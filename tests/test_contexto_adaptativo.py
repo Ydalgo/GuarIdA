@@ -208,5 +208,117 @@ class TestDestilacionMemoriaM2(unittest.TestCase):
             self.assertEqual(est.invalidaciones_prefijo, 0)
 
 
+class TestJustInTimeYPrefetchM3(unittest.TestCase):
+    def test_cola_p0_p4_prioridad_dedup_y_pausa_durante_p0(self):
+        import threading
+        import time
+        from guarida_manager.cola_contexto import ColaTrabajosPrioritarios, PrioridadTrabajo
+
+        cola = ColaTrabajosPrioritarios()
+        orden: list[str] = []
+        evento_p3 = threading.Event()
+
+        try:
+            with cola.seccion_p0():
+                ok1 = cola.encolar(
+                    PrioridadTrabajo.P3_PREFETCH_PREDICTIVO,
+                    "p3_a",
+                    lambda: (orden.append("P3"), evento_p3.set()),
+                    clave_dedup="k_p3",
+                )
+                ok_dup = cola.encolar(
+                    PrioridadTrabajo.P3_PREFETCH_PREDICTIVO,
+                    "p3_dup",
+                    lambda: orden.append("DUP"),
+                    clave_dedup="k_p3",
+                )
+                self.assertTrue(ok1)
+                self.assertFalse(ok_dup)
+                # Mientras P0 está activo, P3 no debe ejecutarse
+                self.assertFalse(evento_p3.wait(timeout=0.15))
+
+                # Encolar P1 estando P0 activo -> P1 sí puede ejecutarse antes que P3
+                cola.encolar(
+                    PrioridadTrabajo.P1_RECUPERACION_AGENTE,
+                    "p1",
+                    lambda: orden.append("P1"),
+                )
+
+            self.assertTrue(cola.drenar(timeout=3.0))
+            self.assertEqual(orden, ["P1", "P3"])
+            stats = cola.estadisticas()
+            self.assertEqual(stats["descartados_dedup"], 1)
+            self.assertEqual(stats["ejecutados"], 2)
+        finally:
+            cola.detener()
+
+    def test_cache_prefetch_hit_ttl_e_invalidacion(self):
+        import time
+        from guarida_manager.cola_contexto import CachePrefetchJustInTime
+
+        cache_pf = CachePrefetchJustInTime(max_entradas=2, ttl_segundos=1.0)
+        cache_pf.guardar("p1", "app/mod.py", "def f(): pass", [{"archivo": "app/mod.py"}])
+        hit = cache_pf.obtener("p1", "app\\mod.py")
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["contexto"], "def f(): pass")
+
+        self.assertEqual(cache_pf.invalidar_proyecto("p1"), 1)
+        self.assertIsNone(cache_pf.obtener("p1", "app/mod.py"))
+
+        cache_short = CachePrefetchJustInTime(max_entradas=2, ttl_segundos=0.05)
+        cache_short.guardar("p1", "a.py", "x", [])
+        time.sleep(0.08)
+        self.assertIsNone(cache_short.obtener("p1", "a.py"))
+
+    def test_prefetch_y_recuperacion_jit_y_mcp(self):
+        from guarida_manager.mcp.server import ServidorMCPGuarida
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo"
+            repo.mkdir()
+            (repo / "servicio.py").write_text(
+                "def conectar_servicio(url: str) -> bool:\n"
+                "    return bool(url)\n",
+                encoding="utf-8",
+            )
+            cache = GestorCache(base / "jit.db")
+            gestor = GestorProyectos(gestor_cache=cache)
+            proy = gestor.crear_proyecto("JIT", repo)
+            gestor.escanear_e_indexar_proyecto(proy.id)
+
+            try:
+                gestor.prefetch_contexto_archivo(proy.id, "servicio.py", asincrono=True)
+                self.assertTrue(gestor.cola_prioridades.drenar(timeout=3.0))
+
+                res_hit = gestor.recuperar_just_in_time(
+                    proy.id, "conectar_servicio", clave_archivo="servicio.py", presupuesto_tokens=200
+                )
+                self.assertEqual(res_hit["origen"], "prefetch_cache")
+                self.assertIn("conectar_servicio", res_hit["contexto"])
+
+                mcp = ServidorMCPGuarida(gestor_cache=cache, gestor_proyectos=gestor)
+                import json as _json
+                res_mcp = mcp.procesar_mensaje(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "guarida_recuperar_jit",
+                            "arguments": {
+                                "proyecto_id": proy.id,
+                                "consulta": "conectar_servicio",
+                                "clave_archivo": "servicio.py",
+                            },
+                        },
+                    }
+                )
+                payload = _json.loads(res_mcp["result"]["content"][0]["text"])
+                self.assertEqual(payload["origen"], "prefetch_cache")
+            finally:
+                gestor.cola_prioridades.detener()
+
+
 if __name__ == "__main__":
     unittest.main()

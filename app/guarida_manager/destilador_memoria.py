@@ -13,6 +13,7 @@ class DestiladorMemoriaL1:
         self._lock_global = threading.Lock()
         self._locks_ambito: dict[str, threading.Lock] = {}
         self._hilos_activos: list[threading.Thread] = []
+        self._colas_asociadas: list[Any] = []
 
     @staticmethod
     def calcular_ambito(proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None) -> str:
@@ -121,7 +122,8 @@ class DestiladorMemoriaL1:
         sesion_id: Optional[str] = None,
         nombre_proyecto: str = "",
         motivo: str = "umbral_hechos",
-    ) -> threading.Thread:
+        cola_prioridades: Optional[Any] = None,
+    ) -> Any:
         def _worker() -> None:
             try:
                 self.consolidar_sincrono(
@@ -134,6 +136,21 @@ class DestiladorMemoriaL1:
             except Exception:
                 pass
 
+        if cola_prioridades is not None:
+            from guarida_manager.cola_contexto import PrioridadTrabajo
+
+            ambito = self.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+            with self._lock_global:
+                if cola_prioridades not in self._colas_asociadas:
+                    self._colas_asociadas.append(cola_prioridades)
+            cola_prioridades.encolar(
+                PrioridadTrabajo.P4_CONSOLIDACION_MEMORIA,
+                f"consolidar_ficha_l1:{ambito}",
+                _worker,
+                clave_dedup=f"ficha_l1:{ambito}",
+            )
+            return cola_prioridades
+
         hilo = threading.Thread(target=_worker, daemon=True, name=f"ficha-l1-{motivo}")
         with self._lock_global:
             self._hilos_activos = [t for t in self._hilos_activos if t.is_alive()]
@@ -144,6 +161,10 @@ class DestiladorMemoriaL1:
     def esperar_pendientes(self, timeout: float = 2.0) -> None:
         with self._lock_global:
             hilos = list(self._hilos_activos)
+            colas = list(self._colas_asociadas)
         for h in hilos:
             if h.is_alive():
                 h.join(timeout=timeout)
+        for c in colas:
+            if hasattr(c, "drenar"):
+                c.drenar(timeout=timeout)

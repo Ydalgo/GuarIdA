@@ -1,6 +1,6 @@
 # ADR 0015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)
 
-* **Estado:** Aceptado (en ejecución: M1 y M2 completados; siguiente: M3)
+* **Estado:** Aceptado (en ejecución: M1, M2 y M3 completados; siguiente: M4)
 * **Fecha:** 2026-11-28
 * **Contexto:** Rama `feat/adr-0015-contexto-adaptativo`. Evolución del arnés de contexto y memoria sobre [ADR 0009](0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md), [ADR 0011](0011-correcciones-auditoria-rag-proyectos.md), [ADR 0012](0012-arquitectura-persistencia-grafo-ast-y-vlm.md) y [ADR 0014](0014-optimizacion-motor-inferencia-n0-n1.md).
 

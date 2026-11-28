@@ -56,6 +56,34 @@ class ServidorMCPGuarida:
                         "proyecto_id": {"type": "string"},
                         "consulta": {"type": "string"},
                         "top_k": {"type": "integer", "default": 5},
+                        "presupuesto_tokens": {"type": "integer"},
+                    },
+                    "required": ["proyecto_id", "consulta"],
+                },
+            },
+            {
+                "name": "guarida_prefetch_contexto",
+                "description": "Pre-carga pasivamente en caché (P3) nodos AST y fragmentos de un archivo sin introducirlos al prompt.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proyecto_id": {"type": "string"},
+                        "ruta_archivo": {"type": "string"},
+                        "asincrono": {"type": "boolean", "default": True},
+                    },
+                    "required": ["proyecto_id", "ruta_archivo"],
+                },
+            },
+            {
+                "name": "guarida_recuperar_jit",
+                "description": "Recuperación Just-in-Time (P1) desde caché de prefetch o búsqueda híbrida bajo presupuesto.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "proyecto_id": {"type": "string"},
+                        "consulta": {"type": "string"},
+                        "clave_archivo": {"type": "string"},
+                        "presupuesto_tokens": {"type": "integer"},
                     },
                     "required": ["proyecto_id", "consulta"],
                 },
@@ -124,6 +152,7 @@ class ServidorMCPGuarida:
             proyecto_id = str(args["proyecto_id"])
             consulta = str(args["consulta"])
             top_k = int(args.get("top_k", 5))
+            presupuesto_tokens = args.get("presupuesto_tokens")
             if (
                 proyecto_id not in self.proyectos._arboles_codigo
                 and proyecto_id not in self.proyectos._chunks_texto
@@ -134,8 +163,44 @@ class ServidorMCPGuarida:
                 proyecto_id=proyecto_id,
                 consulta=consulta,
                 top_k=top_k,
+                presupuesto_tokens=int(presupuesto_tokens) if presupuesto_tokens is not None else None,
             )
             return {"contexto": contexto, "fuentes": fuentes}
+
+        if nombre == "guarida_prefetch_contexto":
+            proyecto_id = str(args["proyecto_id"])
+            ruta_archivo = str(args["ruta_archivo"])
+            asincrono = bool(args.get("asincrono", True))
+            if (
+                proyecto_id not in self.proyectos._arboles_codigo
+                and proyecto_id not in self.proyectos._chunks_texto
+            ):
+                if self.proyectos.obtener_proyecto(proyecto_id):
+                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
+            res = self.proyectos.prefetch_contexto_archivo(
+                proyecto_id=proyecto_id,
+                ruta_archivo=ruta_archivo,
+                asincrono=asincrono,
+            )
+            return {"ok": True, "encolado": bool(res) if asincrono else True}
+
+        if nombre == "guarida_recuperar_jit":
+            proyecto_id = str(args["proyecto_id"])
+            consulta = str(args["consulta"])
+            clave_archivo = args.get("clave_archivo")
+            presupuesto_tokens = args.get("presupuesto_tokens")
+            if (
+                proyecto_id not in self.proyectos._arboles_codigo
+                and proyecto_id not in self.proyectos._chunks_texto
+            ):
+                if self.proyectos.obtener_proyecto(proyecto_id):
+                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
+            return self.proyectos.recuperar_just_in_time(
+                proyecto_id=proyecto_id,
+                consulta=consulta,
+                clave_archivo=str(clave_archivo) if clave_archivo else None,
+                presupuesto_tokens=int(presupuesto_tokens) if presupuesto_tokens is not None else None,
+            )
 
         if nombre == "guarida_expandir_grafo_ast":
             proyecto_id = str(args["proyecto_id"])

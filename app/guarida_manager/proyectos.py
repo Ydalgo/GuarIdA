@@ -718,6 +718,13 @@ class GestorProyectos:
 
         self.destilador_l1 = DestiladorMemoriaL1(umbral_hechos=5)
         self._contador_hechos_ambito: dict[str, int] = {}
+        from guarida_manager.cola_contexto import (
+            CachePrefetchJustInTime,
+            ColaTrabajosPrioritarios,
+        )
+
+        self.cola_prioridades = ColaTrabajosPrioritarios()
+        self.cache_prefetch = CachePrefetchJustInTime()
 
     def configurar_modo_privacidad(self, modo: str) -> None:
         """Conmuta el modo de privacidad ('estandar' o 'rgpd_estricto')."""
@@ -1164,6 +1171,7 @@ class GestorProyectos:
             logger.debug(f"No se pudo guardar snapshot de proyecto '{proyecto_id}': {e_save_snap}")
 
         logger.info(f"Indexación completada para proyecto '{proyecto_id}': {resumen}")
+        self.cache_prefetch.invalidar_proyecto(proyecto_id)
         return resumen
 
     def buscar_contexto_hibrido(
@@ -1417,6 +1425,131 @@ class GestorProyectos:
         contexto_final = "\n\n".join(bloques_contexto)
         return contexto_final, fuentes
 
+    def prefetch_contexto_archivo(
+        self,
+        proyecto_id: str,
+        ruta_archivo: str,
+        asincrono: bool = True,
+    ) -> Any:
+        """M3 (P3): Pre-recupera pasivamente nodos AST y chunks de un archivo fuera del prompt activo."""
+        from guarida_manager.cola_contexto import PrioridadTrabajo
+
+        clave_norm = ruta_archivo.strip().replace("\\", "/").lower()
+
+        def _ejecutar() -> dict[str, Any]:
+            arbol = self._arboles_codigo.get(proyecto_id)
+            chunks = self._chunks_texto.get(proyecto_id, [])
+            bloques: list[str] = []
+            fuentes_p: list[dict[str, Any]] = []
+            semillas: list[str] = []
+
+            if arbol:
+                for nodo in arbol.nodos.values():
+                    if nodo.tipo == TipoNodoAST.MODULO:
+                        continue
+                    if clave_norm in nodo.ruta_archivo.replace("\\", "/").lower():
+                        semillas.append(nodo.id_nodo)
+                        fuentes_p.append({
+                            "tipo": "ast_nodo",
+                            "archivo": nodo.ruta_archivo,
+                            "lineas": f"{nodo.linea_inicio}-{nodo.linea_fin}",
+                            "nombre": nodo.nombre,
+                            "relevancia": 1.0,
+                        })
+                        bloques.append(
+                            f"[Fuente: {nodo.ruta_archivo}:{nodo.linea_inicio}-{nodo.linea_fin} "
+                            f"({nodo.tipo.value} {nodo.nombre})]\n{minificar_codigo_bpe(nodo.codigo)}"
+                        )
+
+            for ch in chunks:
+                if clave_norm in ch.ruta_archivo.replace("\\", "/").lower():
+                    fuentes_p.append({
+                        "tipo": "documento_chunk",
+                        "archivo": ch.ruta_archivo,
+                        "lineas": f"{ch.linea_inicio}-{ch.linea_fin}",
+                        "seccion": ch.seccion,
+                        "relevancia": 1.0,
+                    })
+                    bloques.append(
+                        f"[Fuente: {ch.ruta_archivo}:{ch.linea_inicio}-{ch.linea_fin} "
+                        f"(Sección: {ch.seccion})]\n{ch.texto}"
+                    )
+
+            deps: list[dict[str, Any]] = []
+            if semillas:
+                try:
+                    deps = self.cache.expandir_dependencias_ast_recursivo(
+                        proyecto_id, semillas[:5], max_profundidad=2, limite=6
+                    )
+                except Exception:
+                    deps = []
+
+            ctx_txt = "\n\n".join(bloques)
+            self.cache_prefetch.guardar(
+                proyecto_id=proyecto_id,
+                clave_objetivo=ruta_archivo,
+                contexto=ctx_txt,
+                fuentes=fuentes_p,
+                dependencias_grafo=deps,
+            )
+            return {"contexto": ctx_txt, "fuentes": fuentes_p, "dependencias_grafo": deps}
+
+        if asincrono:
+            return self.cola_prioridades.encolar(
+                PrioridadTrabajo.P3_PREFETCH_PREDICTIVO,
+                f"prefetch:{proyecto_id}:{clave_norm}",
+                _ejecutar,
+                clave_dedup=f"prefetch:{proyecto_id}:{clave_norm}",
+            )
+        return _ejecutar()
+
+    def recuperar_just_in_time(
+        self,
+        proyecto_id: str,
+        consulta: str,
+        clave_archivo: Optional[str] = None,
+        presupuesto_tokens: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """M3 (P1): Recupera contexto bajo demanda desde CachePrefetchJustInTime o búsqueda híbrida."""
+        if clave_archivo:
+            hit = self.cache_prefetch.obtener(proyecto_id, clave_archivo)
+            if hit is not None:
+                ctx_hit = str(hit["contexto"] or "")
+                if presupuesto_tokens is not None and presupuesto_tokens > 0 and ctx_hit:
+                    from guarida_manager.contexto_adaptativo import ControladorPresupuestoContexto
+
+                    ctrl = ControladorPresupuestoContexto()
+                    sel, _ = ctrl.recortar_bloques_rag(
+                        [{"clave": clave_archivo, "texto": ctx_hit, "relevancia": 1.0}],
+                        presupuesto_tokens,
+                    )
+                    ctx_hit = str(sel[0]["texto"]) if sel else ""
+                return {
+                    "origen": "prefetch_cache",
+                    "contexto": ctx_hit,
+                    "fuentes": hit["fuentes"],
+                    "dependencias_grafo": hit["dependencias_grafo"],
+                }
+
+        ctx, fuentes = self.buscar_contexto_hibrido(
+            proyecto_id=proyecto_id,
+            consulta=consulta,
+            presupuesto_tokens=presupuesto_tokens,
+        )
+        if clave_archivo and ctx:
+            self.cache_prefetch.guardar(
+                proyecto_id=proyecto_id,
+                clave_objetivo=clave_archivo,
+                contexto=ctx,
+                fuentes=fuentes,
+            )
+        return {
+            "origen": "busqueda_jit",
+            "contexto": ctx,
+            "fuentes": fuentes,
+            "dependencias_grafo": [],
+        }
+
     # --- Sesiones de Chat ---
 
     def crear_sesion(
@@ -1526,6 +1659,7 @@ class GestorProyectos:
                 sesion_id=sesion_id,
                 nombre_proyecto=nombre_proy,
                 motivo=motivo,
+                cola_prioridades=self.cola_prioridades,
             )
         return self.destilador_l1.consolidar_sincrono(
             gestor_cache=self.cache,
