@@ -20,6 +20,10 @@ import psutil
 
 from guarida_manager import DIRECTORIO_LOGS, menu_actions
 from guarida_manager.cache import GestorCache
+from guarida_manager.contexto_adaptativo import (
+    ControladorPresupuestoContexto,
+    EstadoCacheSesion,
+)
 from guarida_manager.chat import (
     ClienteTensoresChat,
     _es_error_bind_puerto,
@@ -111,6 +115,8 @@ class ControladorWebGuarida:
         self.gestor_tunel = GestorTunelRemoto()
         self._secreto_cookie = secrets.token_bytes(32)
         self.puerto_web_activo: Optional[int] = None
+        self._controlador_contexto = ControladorPresupuestoContexto()
+        self._estados_cache_sesion: dict[str, EstadoCacheSesion] = {}
 
     def _token_tunel_activo(self) -> Optional[str]:
         estado = self.gestor_tunel.estado()
@@ -1007,10 +1013,27 @@ class ControladorWebGuarida:
                     consulta_rag = f"{previos_usr[-1]} {msg}"
 
             t_busq_0 = time.perf_counter()
+            tokens_hist_est = sum(
+                estimar_tokens_rapido(m.get("contenido", "")) for m in historial_previo
+            )
+            ctx_srv = 4096
+            try:
+                est_srv = self.gestor_server.obtener_estado()
+                if est_srv.get("ctx_size"):
+                    ctx_srv = int(est_srv["ctx_size"])
+            except Exception:
+                pass
+            decision_rag = self._controlador_contexto.evaluar_presupuesto(
+                consulta_rag,
+                ctx_disponible_tokens=ctx_srv,
+                tokens_historial_est=tokens_hist_est,
+            )
             ctx_doc, fuentes_turno = self.proyectos.buscar_contexto_hibrido(
                 proyecto_id=proy_activo["id"],
                 consulta=consulta_rag,
-                top_k=5,
+                top_k=decision_rag.top_k_sugerido,
+                presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+                decision_presupuesto=decision_rag,
             )
             t_busq_1 = time.perf_counter()
 
@@ -1036,11 +1059,18 @@ class ControladorWebGuarida:
                 "tokens_contexto": tokens_ctx,
                 "chars_contexto": len(ctx_doc) if ctx_doc else 0,
                 "ficheros_consultados": ficheros_consultados,
+                "complejidad_rag": decision_rag.complejidad,
+                "presupuesto_tokens_rag": decision_rag.presupuesto_tokens_rag,
             }
 
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
         )
+
+        estado_cache = self._estados_cache_sesion.setdefault(
+            sesion_id_activa, EstadoCacheSesion(session_id=sesion_id_activa)
+        )
+        estado_cache.registrar_prefijo(prompt_sistema, ctx_memoria)
 
         historial_convertido = [
             {"role": m["rol"], "content": m["contenido"]} for m in historial_previo
@@ -1077,6 +1107,11 @@ class ControladorWebGuarida:
             contenido_salida=contenido_asistente,
             metricas_rag=datos_rag_turno,
         )
+        estado_cache.registrar_telemetria_turno(
+            prompt_tokens=metricas.get("tokens_enviados_realmente", 0),
+            cache_n=metricas.get("tokens_cache_kv"),
+            prompt_eval_n=metricas.get("prompt_eval_tokens"),
+        )
 
         self.proyectos.registrar_mensaje(
             sesion_id=sesion_id_activa,
@@ -1097,6 +1132,7 @@ class ControladorWebGuarida:
             "respuesta": contenido_asistente,
             "fuentes": fuentes_turno,
             "metricas": _serializar_json(metricas),
+            "cache_sesion": estado_cache.a_dict(),
             "hechos_detectados": hechos_detectados,
             "redacciones_privacidad": redacciones_privacidad,
             "comando": False,

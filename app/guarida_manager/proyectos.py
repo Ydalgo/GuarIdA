@@ -1169,6 +1169,9 @@ class GestorProyectos:
         vector_consulta: Optional[list[float]] = None,
         top_k: int = 5,
         funcion_embedding: Optional[Callable[[str], list[float]]] = None,
+        presupuesto_tokens: Optional[int] = None,
+        max_dependencias_grafo: Optional[int] = None,
+        decision_presupuesto: Optional[Any] = None,
     ) -> tuple[str, list[dict[str, Any]]]:
         """Búsqueda híbrida con Reciprocal Rank Fusion real (ranking denso + ranking léxico) sobre AST y documentos.
 
@@ -1276,72 +1279,136 @@ class GestorProyectos:
                 else:
                     candidatos_chunks.append((obj, relevancia))
 
-        bloques_contexto: list[str] = []
+        bloques_ast_items: list[dict[str, Any]] = []
+        bloques_dep_items: list[dict[str, Any]] = []
+        bloques_doc_items: list[dict[str, Any]] = []
 
         # Formatear contexto de código AST
         if candidatos_ast:
-            bloques_contexto.append("=== FRAGMENTOS DE CÓDIGO (ÁRBOL AST) ===")
             for nodo, score in candidatos_ast:
-                fuentes.append({
+                fuente_ast = {
                     "tipo": "ast_nodo",
                     "archivo": nodo.ruta_archivo,
                     "lineas": f"{nodo.linea_inicio}-{nodo.linea_fin}",
                     "nombre": nodo.nombre,
                     "relevancia": score,
-                })
+                }
                 codigo_comp = minificar_codigo_bpe(nodo.codigo)
-                bloques_contexto.append(
+                texto_ast = (
                     f"[Fuente: {nodo.ruta_archivo}:{nodo.linea_inicio}-{nodo.linea_fin} ({nodo.tipo.value} {nodo.nombre}, Relevancia: {score:.2f})]\n"
                     f"{codigo_comp}"
                 )
+                bloques_ast_items.append({
+                    "clave": f"ast:{nodo.id_nodo}",
+                    "texto": texto_ast,
+                    "relevancia": score,
+                    "fuente": fuente_ast,
+                    "es_dep": False,
+                })
 
-            try:
-                semillas_ast = [n.id_nodo for n, _ in candidatos_ast]
-                deps_grafo = self.cache.expandir_dependencias_ast_recursivo(
-                    proyecto_id, semillas_ast, max_profundidad=2, limite=8
+            limite_deps = (
+                max_dependencias_grafo
+                if max_dependencias_grafo is not None
+                else (
+                    getattr(decision_presupuesto, "max_dependencias_grafo", 8)
+                    if decision_presupuesto is not None
+                    else 8
                 )
-                if isinstance(deps_grafo, list) and deps_grafo:
-                    resumen_deps = [
-                        {
-                            "tipo": "ast_dependencia_grafo",
-                            "archivo": dep["ruta_archivo"],
-                            "lineas": f"{dep['linea_inicio']}-{dep['linea_fin']}",
-                            "nombre": dep["nombre"],
-                            "relacion": dep.get("relaciones") or "",
-                            "profundidad": dep.get("profundidad", 1),
-                        }
-                        for dep in deps_grafo
-                    ]
-                    if fuentes:
-                        fuentes[0]["dependencias_grafo"] = resumen_deps
-                    lineas_dep = ["=== DEPENDENCIAS DEL GRAFO AST (MULTIHOP) ==="]
-                    for dep in deps_grafo:
-                        resumen_dep = dep.get("resumen_sintactico") or dep["nombre"]
-                        lineas_dep.append(
-                            f"- [{dep['tipo']}] {dep['nombre']} "
-                            f"({dep['ruta_archivo']}:{dep['linea_inicio']}-{dep['linea_fin']}) "
-                            f"| Relación: {dep.get('relaciones')} (salto {dep.get('profundidad')}) "
-                            f"-> {resumen_dep}"
-                        )
-                    bloques_contexto.append("\n".join(lineas_dep))
-            except Exception as e_dep:
-                logger.debug(f"Fallo al expandir dependencias de grafo AST: {e_dep}")
+            )
+            if limite_deps > 0:
+                try:
+                    semillas_ast = [n.id_nodo for n, _ in candidatos_ast]
+                    deps_grafo = self.cache.expandir_dependencias_ast_recursivo(
+                        proyecto_id, semillas_ast, max_profundidad=2, limite=limite_deps
+                    )
+                    if isinstance(deps_grafo, list) and deps_grafo:
+                        resumen_deps = [
+                            {
+                                "tipo": "ast_dependencia_grafo",
+                                "archivo": dep["ruta_archivo"],
+                                "lineas": f"{dep['linea_inicio']}-{dep['linea_fin']}",
+                                "nombre": dep["nombre"],
+                                "relacion": dep.get("relaciones") or "",
+                                "profundidad": dep.get("profundidad", 1),
+                            }
+                            for dep in deps_grafo
+                        ]
+                        if bloques_ast_items:
+                            bloques_ast_items[0]["fuente"]["dependencias_grafo"] = resumen_deps
+                        lineas_dep = ["=== DEPENDENCIAS DEL GRAFO AST (MULTIHOP) ==="]
+                        for dep in deps_grafo:
+                            resumen_dep = dep.get("resumen_sintactico") or dep["nombre"]
+                            lineas_dep.append(
+                                f"- [{dep['tipo']}] {dep['nombre']} "
+                                f"({dep['ruta_archivo']}:{dep['linea_inicio']}-{dep['linea_fin']}) "
+                                f"| Relación: {dep.get('relaciones')} (salto {dep.get('profundidad')}) "
+                                f"-> {resumen_dep}"
+                            )
+                        bloques_dep_items.append({
+                            "clave": "deps_grafo_ast",
+                            "texto": "\n".join(lineas_dep),
+                            "relevancia": max((n[1] for n in candidatos_ast), default=0.5) * 0.9,
+                            "fuente": None,
+                            "es_dep": True,
+                        })
+                except Exception as e_dep:
+                    logger.debug(f"Fallo al expandir dependencias de grafo AST: {e_dep}")
 
         # Formatear contexto de documentación
         if candidatos_chunks:
-            bloques_contexto.append("\n=== DOCUMENTOS Y ESPECIFICACIONES ===")
             for ch, score in candidatos_chunks:
-                fuentes.append({
+                fuente_doc = {
                     "tipo": "documento_chunk",
                     "archivo": ch.ruta_archivo,
                     "lineas": f"{ch.linea_inicio}-{ch.linea_fin}",
                     "seccion": ch.seccion,
                     "relevancia": score,
-                })
-                bloques_contexto.append(
+                }
+                texto_doc = (
                     f"[Fuente: {ch.ruta_archivo}:{ch.linea_inicio}-{ch.linea_fin} (Sección: {ch.seccion}, Relevancia: {score:.2f})]\n"
                     f"{ch.texto}"
                 )
+                bloques_doc_items.append({
+                    "clave": f"doc:{ch.id_chunk}",
+                    "texto": texto_doc,
+                    "relevancia": score,
+                    "fuente": fuente_doc,
+                    "es_dep": False,
+                })
+
+        presupuesto_efectivo = (
+            presupuesto_tokens
+            if presupuesto_tokens is not None
+            else (
+                getattr(decision_presupuesto, "presupuesto_tokens_rag", None)
+                if decision_presupuesto is not None
+                else None
+            )
+        )
+        todos_bloques = bloques_ast_items + bloques_dep_items + bloques_doc_items
+        if presupuesto_efectivo is not None and todos_bloques:
+            from guarida_manager.contexto_adaptativo import ControladorPresupuestoContexto
+
+            ctrl_ctx = ControladorPresupuestoContexto()
+            seleccionados, _ = ctrl_ctx.recortar_bloques_rag(todos_bloques, presupuesto_efectivo)
+            bloques_ast_items = [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "ast_nodo"]
+            bloques_dep_items = [b for b in seleccionados if b.get("es_dep")]
+            bloques_doc_items = [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "documento_chunk"]
+
+        bloques_contexto: list[str] = []
+        if bloques_ast_items:
+            bloques_contexto.append("=== FRAGMENTOS DE CÓDIGO (ÁRBOL AST) ===")
+            for b in bloques_ast_items:
+                fuentes.append(b["fuente"])
+                bloques_contexto.append(b["texto"])
+        if bloques_dep_items:
+            for b in bloques_dep_items:
+                bloques_contexto.append(b["texto"])
+        if bloques_doc_items:
+            bloques_contexto.append("\n=== DOCUMENTOS Y ESPECIFICACIONES ===")
+            for b in bloques_doc_items:
+                fuentes.append(b["fuente"])
+                bloques_contexto.append(b["texto"])
 
         contexto_final = "\n\n".join(bloques_contexto)
         return contexto_final, fuentes
