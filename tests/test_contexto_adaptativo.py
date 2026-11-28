@@ -320,5 +320,59 @@ class TestJustInTimeYPrefetchM3(unittest.TestCase):
                 gestor.cola_prioridades.detener()
 
 
+class TestRerankingYRoutingM4(unittest.TestCase):
+    """Pruebas del Módulo M4: reranking determinista y routing por recursos."""
+
+    def test_reranker_prioriza_coincidencia_lexica_y_deduplica(self):
+        from guarida_manager.reranker_routing import RerankerDeterminista
+
+        reranker = RerankerDeterminista()
+        candidatos = [
+            {
+                "ruta_archivo": "app/otro.py",
+                "simbolo": "helper",
+                "linea_inicio": 10,
+                "contenido": "def helper(): return 1",
+                "relevancia": 0.90,
+            },
+            {
+                "ruta_archivo": "app/autenticacion.py",
+                "simbolo": "validar_token",
+                "linea_inicio": 20,
+                "contenido": "def validar_token(jwt_token): verifica firma jwt",
+                "relevancia": 0.72,
+            },
+            {
+                "ruta_archivo": "app/autenticacion.py",
+                "simbolo": "validar_token",
+                "linea_inicio": 20,
+                "contenido": "duplicado",
+                "relevancia": 0.99,
+            },
+        ]
+        res = reranker.reordenar("validar_token jwt autenticacion", candidatos, top_k=2)
+        self.assertEqual(len(res), 2)
+        self.assertEqual(res[0]["simbolo"], "validar_token")
+        self.assertGreater(res[0]["score_rerank"], res[1]["score_rerank"])
+
+    def test_enrutador_adapta_perfil_segun_memoria_y_complejidad(self):
+        from guarida_manager.reranker_routing import EnrutadorModelosRecursos
+
+        enrutador = EnrutadorModelosRecursos()
+        bajo = enrutador.decidir("donde esta main?", memoria_libre_mb=1024)
+        self.assertEqual(bajo.perfil, "rapido")
+        self.assertEqual(bajo.ctx_size, 2048)
+        self.assertEqual(bajo.top_k_sugerido, 2)
+
+        profundo = enrutador.decidir(
+            "analiza la arquitectura y refactor completo del motor de cache",
+            modo="arquitectura",
+            memoria_libre_mb=8192,
+        )
+        self.assertEqual(profundo.perfil, "profundo")
+        self.assertEqual(profundo.ctx_size, 4096)
+        self.assertGreaterEqual(profundo.top_k_sugerido, 5)
+
+
 if __name__ == "__main__":
     unittest.main()

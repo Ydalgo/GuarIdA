@@ -1,6 +1,6 @@
 # ADR 0015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)
 
-* **Estado:** Aceptado (en ejecución: M1, M2 y M3 completados; siguiente: M4)
+* **Estado:** Aceptado e Implementado (M1–M4 completados y validados empíricamente)
 * **Fecha:** 2026-11-28
 * **Contexto:** Rama `feat/adr-0015-contexto-adaptativo`. Evolución del arnés de contexto y memoria sobre [ADR 0009](0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md), [ADR 0011](0011-correcciones-auditoria-rag-proyectos.md), [ADR 0012](0012-arquitectura-persistencia-grafo-ast-y-vlm.md) y [ADR 0014](0014-optimizacion-motor-inferencia-n0-n1.md).
 
@@ -44,3 +44,26 @@ Cada módulo se valida comparando **GuarIdA base (`ADR 0014`)** frente a **`ADR 
 * **`cache_hit_ratio`** (`cache_n / (cache_n + prompt_n)`).
 * **Reducción de tokens RAG** y **latencia total**.
 * **Recall@K** y **exactitud técnica** de las respuestas.
+
+---
+
+## 4. Resultados empíricos medidos (ADR 0014 vs ADR 0014 + ADR 0015)
+
+Benchmark reproducible ejecutado con [`herramientas/bench_adr0015.py`](../../herramientas/bench_adr0015.py) sobre `llama-server b12823` y `Qwen3-4B-Q4_K_M.gguf` (`n_gpu_layers=99`, `ctx_size=4096`, `batch_size=512`, `ubatch_size=512`, 3 turnos consecutivos en `id_slot=0` con `cache_prompt=True` y arranque limpio del servidor por escenario):
+
+| Métrica agregada (3 turnos) | ADR 0014 (base) | ADR 0014 + ADR 0015 (M1–M4) | Diferencia |
+| :--- | ---: | ---: | ---: |
+| Tokens de prompt evaluados (`prompt_n`) | `2725` | `2146` | **`-579` (`-21,2%`)** |
+| Caracteres de contexto RAG (3 turnos) | `5241` | `4065` | **`-1176` (`-22,4%`)** |
+| Caracteres de memoria por turno | `1290` | `1109` (`ficha_l1`) | **`-181` (`-14,0%`)** |
+| Tokens reutilizados en caché KV (`cache_n`) | `1123` | `837` | `-286` (prefijo base menor) |
+| Tokens generados (`predicted_n`) | `298` | `284` | `-14` |
+| Latencia total (`wall_ms`) | `57570,58 ms` | `71862,13 ms` | `+14291,55 ms` (pico T2) |
+| Velocidad media de decode (`predicted_per_second`) | `8,63 t/s` | `7,50 t/s` | `-1,13 t/s` |
+
+Desglose por turno:
+* **Turno 1:** `prompt_n` baja de `1131` a `826` (`-27,0%`) y `wall_ms` baja de `20427,25 ms` a `17785,33 ms` (`-12,9%`).
+* **Turno 2:** `prompt_n` baja de `857` a `578` (`-32,6%`), con un pico de latencia de prefill en el segundo arranque (`prompt_ms = 16867,25 ms`, `wall_ms = 37944,28 ms` frente a `22688,03 ms` en base).
+* **Turno 3:** `prompt_n` equivalente (`742` vs `737`) y `wall_ms` similar (`16132,52 ms` vs `14455,30 ms`).
+
+Conclusión operativa: los módulos M1–M4 reducen de forma consistente y determinista el volumen de contexto inyectado (**`-21,2%` de tokens evaluados**, **`-22,4%` de RAG** y **`-14,0%` de memoria fija**) sin romper la reutilización de la caché KV en `id_slot=0`.

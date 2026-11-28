@@ -725,6 +725,13 @@ class GestorProyectos:
 
         self.cola_prioridades = ColaTrabajosPrioritarios()
         self.cache_prefetch = CachePrefetchJustInTime()
+        from guarida_manager.reranker_routing import (
+            EnrutadorModelosRecursos,
+            RerankerDeterminista,
+        )
+
+        self.reranker = RerankerDeterminista()
+        self.enrutador = EnrutadorModelosRecursos()
 
     def configurar_modo_privacidad(self, modo: str) -> None:
         """Conmuta el modo de privacidad ('estandar' o 'rgpd_estricto')."""
@@ -1217,9 +1224,12 @@ class GestorProyectos:
                         consulta_busqueda = re.sub(re.escape(palabra), "", consulta_busqueda, flags=re.IGNORECASE)
                 break
 
+        usar_rerank = presupuesto_tokens is not None or decision_presupuesto is not None
+        k_rerank = max(top_k, top_k * 2) if usar_rerank else top_k
+
         motor = self._motores_hibridos.get(proyecto_id)
         if motor is not None and motor.indice_bm25 is not None and motor.elementos:
-            k_busqueda = top_k * 10 if filtro_archivo else top_k
+            k_busqueda = top_k * 10 if filtro_archivo else k_rerank
             mejores_objs = motor.buscar_hibrido(
                 consulta=consulta_busqueda.strip() or consulta,
                 vector_consulta=vector_consulta,
@@ -1230,7 +1240,7 @@ class GestorProyectos:
                     (obj, punt) for obj, punt in mejores_objs
                     if filtro_archivo in getattr(obj, "ruta_archivo", "").lower()
                 ]
-                mejores_objs = filtrados[:top_k] if filtrados else mejores_objs[:top_k]
+                mejores_objs = filtrados[:k_rerank] if filtrados else mejores_objs[:k_rerank]
 
             maximo_teorico = 2.0 / (RRF_K + 1)
             candidatos_ast: list[tuple[NodoAST, float]] = []
@@ -1279,7 +1289,7 @@ class GestorProyectos:
                     puntuacion_rrf[idx] = puntuacion_rrf.get(idx, 0.0) + 1.0 / (RRF_K + pos)
 
             maximo_teorico = 2.0 / (RRF_K + 1)
-            mejores = sorted(puntuacion_rrf.items(), key=lambda x: x[1], reverse=True)[:top_k]
+            mejores = sorted(puntuacion_rrf.items(), key=lambda x: x[1], reverse=True)[:k_rerank]
 
             candidatos_ast = []
             candidatos_chunks = []
@@ -1290,6 +1300,15 @@ class GestorProyectos:
                     candidatos_ast.append((obj, relevancia))
                 else:
                     candidatos_chunks.append((obj, relevancia))
+
+        if usar_rerank and hasattr(self, "reranker"):
+            candidatos_ast, candidatos_chunks = self.reranker.reordenar_pares(
+                consulta=consulta,
+                candidatos_ast=candidatos_ast,
+                candidatos_chunks=candidatos_chunks,
+                presupuesto_tokens=presupuesto_tokens,
+                top_k=top_k,
+            )
 
         bloques_ast_items: list[dict[str, Any]] = []
         bloques_dep_items: list[dict[str, Any]] = []
