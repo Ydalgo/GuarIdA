@@ -12,8 +12,8 @@
   - **F3 · Estudio de técnicas `T1–T20`** (`9257cb0`).
   - **F2 · Línea base GuarIdA + N0** (`0c4a5f2`).
   - **F4 · Laboratorio multimotor en Perfil B** (`Qwen3-4B-Q4_K_M.gguf` en `i5-1135G7` + `Intel Iris Xe`, 8 perfiles medidos en `05_resultados_f4_laboratorio.md`).
-  - **F5 · Síntesis y decisión** ([ADR 0014](../adr/0014-optimizacion-motor-inferencia-n0-n1.md), `Propuesto`, pendiente de aprobación).
-- **Siguiente fase:** **F6 · Implementación por lotes** (Lote 1 → Lote 2 → Lote 3 tras aprobar ADR 0014).
+  - **F5 · Síntesis y decisión** ([ADR 0014](../adr/0014-optimizacion-motor-inferencia-n0-n1.md), `Aceptado`, en ejecución F6 Lote 1).
+- **Siguiente fase:** **F6 · Implementación por lotes** (Lote 1 en curso → Lote 2 → Lote 3).
 - **No se ha modificado código de producción** de GuarIdA en esta rama (solo runners de estudio en `herramientas/`).
 
 ## Conclusión ejecutiva de F4 (cifras medidas reales en `Qwen3-4B Q4_K_M`)
@@ -44,6 +44,15 @@
    - Tests unitarios en `tests/` y verificación empírica.
 2. **Lote 2 (`app/guarida_manager/tuning/`):** `-fa` + KV `q8_0` (`T5+T4`) condicional por holgura de memoria o ganancia medida, puerta de calidad y auditoría `<think>` (`T13+T20`), escenarios `F`/`G` y detección ISA (`T2`).
 3. **Lote 3 (`app/guarida_manager/engine/base.py` y Perfiles C/D):** interfaz ligera `MotorInferencia` + `TimingsNormalizados` (`T16`), y soporte condicional opt-in para `T10` (MoE) y `T7` (`-md`).
+
+## Hoja de ruta posterior a F6 (futuro ADR 0015 · Contexto y Memoria)
+
+Una vez cerrados los lotes de F6 y medida la reutilización real de caché KV (`cache_n`), se diseñará el **ADR 0015** sobre `proyecto_grafo.db`, `indice_hibrido.py` y `hechos_proyecto` con cuatro módulos independientes:
+- **M1 · Adaptive Context Budget:** controlador determinista de presupuesto RAG (`512–6.000` tokens según complejidad) y poda de salidas de herramientas sin perder información necesaria para la tarea activa.
+- **M2 · Async Memory Distillation:** consolidación asíncrona de `hechos_proyecto` en `ficha_l1` estable/versionada (en Zona 2 del prefijo, sin invalidar Zona 1).
+- **M3 · Just-in-Time Retrieval & Prefetch:** separación entre recuperación e inyección al prompt + cola de prioridades `P0–P4` (indexación y prefetch pasivo sin competir con la inferencia activa `P0`).
+- **M4 · Lightweight Reranking & Routing:** reordenación determinista y selección de modelo/motor solo cuando los recursos lo justifiquen.
+- **Regla de diseño (Context Cache Awareness):** *ninguna optimización de contexto debe degradar silenciosamente la reutilización de la caché KV.*
 
 ## Bitácora
 

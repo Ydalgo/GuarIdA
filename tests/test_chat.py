@@ -490,11 +490,20 @@ class TestChatTerminal(unittest.TestCase):
             self.assertIn("[SUPERSEDED -> #2]", texto_salida)
 
             mock_cli.completar_chat.assert_called_once()
-            mensajes_enviados = mock_cli.completar_chat.call_args.kwargs["mensajes"]
+            call_kwargs = mock_cli.completar_chat.call_args.kwargs
+            self.assertEqual(call_kwargs["id_slot"], 0)
+            self.assertIs(call_kwargs["cache_prompt"], True)
+            mock_cli.tokenizar.assert_not_called()
+
+            mensajes_enviados = call_kwargs["mensajes"]
+            self.assertEqual(mensajes_enviados[0]["role"], "system")
+            self.assertEqual(mensajes_enviados[1]["role"], "system")
+            zona_memoria = mensajes_enviados[1]["content"]
+            self.assertIn("[Memoria Declarativa Activa (Hechos Verificados)]:", zona_memoria)
+            self.assertIn("puerto_api | es | 9000", zona_memoria)
+            self.assertNotIn("puerto_api | es | 8080", zona_memoria)
             prompt_usuario = mensajes_enviados[-1]["content"]
-            self.assertIn("[Memoria Declarativa Activa (Hechos Verificados)]:", prompt_usuario)
-            self.assertIn("puerto_api | es | 9000", prompt_usuario)
-            self.assertNotIn("puerto_api | es | 8080", prompt_usuario)
+            self.assertNotIn("[Memoria Declarativa Activa (Hechos Verificados)]:", prompt_usuario)
 
             sesiones = cache_real.listar_sesiones_chat()
             self.assertEqual(len(sesiones), 1)

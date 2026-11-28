@@ -247,6 +247,15 @@ class TestClienteLlamaOffline(unittest.TestCase):
 
 class TestOptimizacionesSeguras(unittest.TestCase):
     AYUDA = "--cache-reuse N   min chunk\n-tb, --threads-batch N   hilos batch\n"
+    AYUDA_B12823 = (
+        "--cache-reuse N   min chunk\n"
+        "-tb, --threads-batch N   hilos batch\n"
+        "--spec-type none,ngram-mod\n"
+        "--spec-draft-n-max N\n"
+        "-lm, --load-mode MODE\n"
+        "--ui, --webui, --no-ui, --no-webui\n"
+        "--slot-save-path PATH\n"
+    )
 
     @patch("guarida_manager.engine.server.obtener_ayuda_binario")
     def test_activa_flags_anunciados_por_el_binario(self, mock_ayuda):
@@ -257,6 +266,43 @@ class TestOptimizacionesSeguras(unittest.TestCase):
         cmd = cfg.construir_comando()
         self.assertIn("--cache-reuse", cmd)
         self.assertIn("-tb", cmd)
+
+    @patch("guarida_manager.engine.server.platform.system", return_value="Windows")
+    @patch("guarida_manager.engine.server.obtener_ayuda_binario")
+    def test_flags_modernos_b12823_ngram_y_load_mode(self, mock_ayuda, _):
+        mock_ayuda.return_value = self.AYUDA_B12823
+        cfg = LlamaServerConfig(
+            modelo_path=Path("m.gguf"),
+            binario_path=Path("llama-server"),
+            n_gpu_layers=33,
+            kv_cache_type="q8_0",
+            kv_cache_type_v="q4_0",
+            slot_save_path=Path("slots_dir"),
+            model_draft_path=Path("draft.gguf"),
+            draft_max=8,
+            extra_args=["-cmoe", "--moe-cache-mib=512"],
+        )
+        # Simular modo_codigo sin borrador para activar ngram-mod
+        cfg_code = LlamaServerConfig(
+            modelo_path=Path("m.gguf"),
+            binario_path=Path("llama-server"),
+            n_gpu_layers=33,
+        ).aplicar_optimizaciones_seguras(8)
+        cmd_code = cfg_code.construir_comando()
+        self.assertIn("--spec-type", cmd_code)
+        self.assertIn("ngram-mod", cmd_code)
+        self.assertIn("-lm", cmd_code)
+        self.assertIn("none", cmd_code)
+        self.assertIn("--no-ui", cmd_code)
+
+        cmd = cfg.construir_comando()
+        self.assertIn("--spec-draft-n-max", cmd)
+        self.assertIn("--slot-save-path", cmd)
+        self.assertIn("--cache-type-k", cmd)
+        self.assertIn("q8_0", cmd)
+        self.assertIn("--cache-type-v", cmd)
+        self.assertIn("q4_0", cmd)
+        self.assertIn("-cmoe", cmd)
 
     @patch("guarida_manager.engine.server.obtener_ayuda_binario")
     def test_no_activa_flags_si_binario_no_los_soporta(self, mock_ayuda):
@@ -277,7 +323,47 @@ class TestOptimizacionesSeguras(unittest.TestCase):
         self.assertIsNone(cfg.cache_reuse)
 
 
+class TestSlotsYTimingsCliente(unittest.TestCase):
+    def setUp(self):
+        self.cliente = ClienteLlamaOffline(host="127.0.0.1", port=8083)
+
+    def test_completar_chat_incluye_id_slot_y_cache_prompt(self):
+        with patch.object(self.cliente, "_solicitud_http", return_value={"choices": []}) as mock_http:
+            self.cliente.completar_chat(
+                [{"role": "user", "content": "hola"}],
+                id_slot=0,
+                cache_prompt=True,
+            )
+            datos = mock_http.call_args.kwargs["datos"]
+            self.assertEqual(datos["id_slot"], 0)
+            self.assertIs(datos["cache_prompt"], True)
+
+    def test_slots_save_restore_erase_y_props(self):
+        with patch.object(self.cliente, "_solicitud_http", return_value={"ok": True}) as mock_http:
+            self.cliente.obtener_props()
+            self.assertEqual(mock_http.call_args.args[0], "/props")
+            self.cliente.guardar_slot(0, "ses.bin")
+            self.assertEqual(mock_http.call_args.args[0], "/slots/0?action=save")
+            self.assertEqual(mock_http.call_args.kwargs["datos"], {"filename": "ses.bin"})
+            self.cliente.restaurar_slot(0, "ses.bin")
+            self.assertEqual(mock_http.call_args.args[0], "/slots/0?action=restore")
+            self.cliente.borrar_slot(0)
+            self.assertEqual(mock_http.call_args.args[0], "/slots/0?action=erase")
+
+    def test_extraer_timings_normaliza_cache_n(self):
+        norm = ClienteLlamaOffline.extraer_timings(
+            {"timings": {"cache_n": 1024, "prompt_n": 12, "predicted_per_second": 14.5}}
+        )
+        self.assertEqual(norm["cache_n"], 1024)
+        self.assertEqual(norm["prompt_n"], 12)
+        self.assertAlmostEqual(norm["predicted_per_second"], 14.5)
+
+
 class TestChecksumsBinarios(unittest.TestCase):
+    def test_build_predeterminado_es_b12823(self):
+        from guarida_manager.downloader.binaries import GestorBinariosLlama
+
+        self.assertEqual(GestorBinariosLlama.BUILD_PREDETERMINADO, "b12823")
     def test_todos_los_perfiles_tienen_checksum_real(self):
         from guarida_manager.downloader.binaries import GestorBinariosLlama
 

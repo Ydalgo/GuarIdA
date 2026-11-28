@@ -28,8 +28,9 @@ from guarida_manager.chat import (
     _sincronizar_puerto,
     _tamano_archivo_seguro,
     calcular_metricas_interaccion,
+    ensamblar_mensajes_cache_aware,
+    estimar_tokens_rapido,
     extraer_hechos_declarativos,
-    medir_tokens_mensaje,
     obtener_parejas_recomendadas,
 )
 from guarida_manager.comparator import ComparadorModelosHardware
@@ -989,7 +990,7 @@ class ControladorWebGuarida:
             docs_idx = self.cache.listar_documentos_proyecto(proy_activo["id"])
             if docs_idx:
                 prompt_sistema += (
-                    f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}' ({len(docs_idx)} archivos indexados).\n"
+                    f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}'.\n"
                     "DIRECTIVAS ESTRICTAS DE RESPUESTA Y FIDELIDAD DOCUMENTAL:\n"
                     "1. Responde ÚNICAMENTE basándote en la información explícita de los fragmentos en [Contexto del Repositorio/Documentación].\n"
                     "2. Si la información no aparece en los fragmentos citados, responde con total sinceridad: "
@@ -1019,7 +1020,7 @@ class ControladorWebGuarida:
                 prompt_usuario_final = (
                     f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
                 )
-                tokens_ctx = medir_tokens_mensaje(self.cliente, ctx_doc)
+                tokens_ctx = estimar_tokens_rapido(ctx_doc)
             t_ctx_1 = time.perf_counter()
 
             n_fragmentos = len(self.proyectos._chunks_texto.get(proy_activo["id"], []))
@@ -1040,21 +1041,26 @@ class ControladorWebGuarida:
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
         )
-        if ctx_memoria:
-            prompt_usuario_final = f"{prompt_usuario_final}\n\n{ctx_memoria}"
 
-        mensajes_envio: list[dict[str, str]] = [{"role": "system", "content": prompt_sistema}]
-        for m in historial_previo:
-            mensajes_envio.append({"role": m["rol"], "content": m["contenido"]})
-        mensajes_envio.append({"role": "user", "content": prompt_usuario_final})
+        historial_convertido = [
+            {"role": m["rol"], "content": m["contenido"]} for m in historial_previo
+        ]
+        mensajes_envio = ensamblar_mensajes_cache_aware(
+            prompt_sistema=prompt_sistema,
+            ctx_memoria=ctx_memoria,
+            historial_previo=historial_convertido,
+            prompt_usuario_final=prompt_usuario_final,
+        )
 
-        tokens_msg = medir_tokens_mensaje(self.cliente, msg)
+        tokens_msg = estimar_tokens_rapido(msg)
         t_inicio = time.perf_counter()
         resp = self.cliente.completar_chat(
             mensajes=mensajes_envio,
             temperatura=0.2,
             max_tokens=1024,
             timeout=300.0,
+            id_slot=0,
+            cache_prompt=True,
         )
         tiempo_total_s = time.perf_counter() - t_inicio
 

@@ -33,19 +33,27 @@ class PerfilBinarioLlama:
 class GestorBinariosLlama:
     """Descarga, verifica y despliega los binarios oficiales precompilados de llama.cpp."""
 
-    BUILD_PREDETERMINADO = "b12017"
+    BUILD_PREDETERMINADO = "b12823"
     REPO_GITHUB = "ggml-org/llama.cpp"
 
-    # SHA-256 oficiales extraídos del campo `digest` de los assets de la release b12017
-    # (API de GitHub: ggml-org/llama.cpp). Verificados el 2026-11-15.
+    # SHA-256 oficiales extraídos del campo `digest` de los assets de las releases oficiales
+    # (API de GitHub: ggml-org/llama.cpp). Verificados: b12823 (2026-11-28) y b12017 (2026-11-15).
     CHECKSUMS_CONOCIDOS = {
-        # llama.cpp b12017 Windows
+        # llama.cpp b12823 (v1.1.0-dev) Windows
+        "llama-b12823-bin-win-vulkan-x64.zip": "57f0d96e28222142112cd47e49b6c3519b0df692caa837e2f7239456f1781110",
+        "llama-b12823-bin-win-cpu-x64.zip": "1988ce5b0945f404b19c7dd7778ce64a489983f7ee0f9b0957c016496d380a91",
+        # llama.cpp b12823 (v1.1.0-dev) Linux Ubuntu x64
+        "llama-b12823-bin-ubuntu-vulkan-x64.tar.gz": "760732581b5034f459810c582f7271cb931c392f34f46b237697d11369a117a7",
+        "llama-b12823-bin-ubuntu-x64.tar.gz": "7f5a7c2ea9fe5b4ec3ef2af1ece4841f7dd9d82d07f8f96e6f0b4ac4ec46e16e",
+        # llama.cpp b12823 (v1.1.0-dev) macOS ARM64 Metal
+        "llama-b12823-bin-macos-arm64.tar.gz": "709005367a1fa0e3bc025355a956b8cdb0e9eeea70f70ed9e9c5b1a04fff483a",
+        # llama.cpp b12017 Windows (retrocompatibilidad)
         "llama-b12017-bin-win-vulkan-x64.zip": "e3d43788fed7b2e5983320975cb21d91fbc2579698a497f0f8cecbe9c029312b",
         "llama-b12017-bin-win-cpu-x64.zip": "e89d351a603e91a9e3e944c4c4c4ccf5b4af6acbd44c5434b61bacfa3999b1f6",
-        # llama.cpp b12017 Linux Ubuntu x64
+        # llama.cpp b12017 Linux Ubuntu x64 (retrocompatibilidad)
         "llama-b12017-bin-ubuntu-vulkan-x64.tar.gz": "e940a901831c2e157b6329b8738f6edd6b036889c07e4e39d4fc818831220f61",
         "llama-b12017-bin-ubuntu-x64.tar.gz": "16fe348b1bc2e943bc4c220938ce46af789e88291138bca5bd68c0cc017769a5",
-        # llama.cpp b12017 macOS ARM64 Metal
+        # llama.cpp b12017 macOS ARM64 Metal (retrocompatibilidad)
         "llama-b12017-bin-macos-arm64.tar.gz": "4cfa51501cc3c602b404f43682e713405b4b946847876c5081d0a3f93ff26914",
     }
 

@@ -25,17 +25,22 @@ FLAGS_PERMITIDOS_EXTRA_ARGS = {
     "-lm", "--load-mode",
     "-sm", "--split-mode", "-mg", "-ts",
     "--device", "-dev",
-    "--n-cpu-moe", "-ot",
+    "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ot",
+    "--moe-cache-mib", "--moe-cache-cpu-share",
     "--prio", "--poll",
     "--verbose", "-v", "--log-disable",
     "--defrag-thold", "--n-predict", "-n",
     "--temp", "--top-p", "--top-k",
-    "--ctx-shift", "--cache-reuse",
+    "--ctx-shift", "--cache-reuse", "--cache-ram",
     "--lookup-cache", "--lookup",
-    "-md", "--model-draft",
+    "-lcs", "--lookup-cache-static", "-lcd", "--lookup-cache-dynamic",
+    "-md", "--model-draft", "--spec-draft-model",
+    "-ngld", "--spec-draft-ngl",
     "--draft", "--draft-min", "--draft-max", "--draft-p-min",
+    "--spec-type", "--spec-draft-n-max", "--spec-draft-n-min", "--spec-draft-p-min",
     "--slot-save-path", "--slots",
     "-ctk", "--cache-type-k", "-ctv", "--cache-type-v",
+    "--no-ui", "--no-webui",
     "--cpu-strict",
 }
 
@@ -137,14 +142,24 @@ class LlamaServerConfig:
     draft_max: Optional[int] = None
     mlock: bool = False
     no_mmap: bool = False
+    kv_cache_type_v: Optional[str] = None
+    load_mode: Optional[str] = None
+    spec_type: Optional[str] = None
+    slot_save_path: Optional[Path] = None
     extra_args: list[str] = field(default_factory=list)
 
-    def aplicar_optimizaciones_seguras(self, hilos_logicos: Optional[int] = None) -> "LlamaServerConfig":
+    def aplicar_optimizaciones_seguras(
+        self,
+        hilos_logicos: Optional[int] = None,
+        modo_codigo: bool = True,
+    ) -> "LlamaServerConfig":
         """Activa optimizaciones de bajo riesgo solo si el binario las anuncia en `--help`.
 
         - `--cache-reuse 256`: reutiliza fragmentos de KV entre turnos (prefijos estables).
         - `-tb`: hilos dedicados al prefill (PP).
-        Las opciones de mayor riesgo (`-md`, `--lookup-cache`, `--ctx-shift`) quedan solo bajo petición explícita.
+        - `--spec-type ngram-mod`: aceleración sin VRAM extra en cargas de código/agente (T9).
+        - `-lm none`: carga directa en Windows con GPU/GTT (T1).
+        Las opciones de mayor riesgo (`-md`, `--ctx-shift`) quedan solo bajo petición explícita.
         """
         if self.embedding:
             return self
@@ -158,6 +173,23 @@ class LlamaServerConfig:
             "--threads-batch" in ayuda or "-tb," in ayuda or "-tb " in ayuda
         ):
             self.threads_batch = hilos_logicos
+        if (
+            modo_codigo
+            and self.spec_type is None
+            and self.model_draft_path is None
+            and self.lookup_cache is None
+            and "--spec-type" in ayuda
+            and "ngram-mod" in ayuda
+        ):
+            self.spec_type = "ngram-mod"
+        if (
+            self.load_mode is None
+            and not self.no_mmap
+            and platform.system() == "Windows"
+            and self.n_gpu_layers > 0
+            and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda)
+        ):
+            self.load_mode = "none"
         return self
 
     def construir_comando(self) -> list[str]:
@@ -173,6 +205,8 @@ class LlamaServerConfig:
         if not binario:
             binario_nombre = "llama-server.exe" if platform.system() == "Windows" else "llama-server"
             binario = Path(binario_nombre)
+
+        ayuda = obtener_ayuda_binario(Path(binario) if binario else None)
 
         cmd = [
             str(binario),
@@ -202,23 +236,51 @@ class LlamaServerConfig:
         if self.cache_reuse and self.cache_reuse > 0:
             cmd.extend(["--cache-reuse", str(self.cache_reuse)])
 
+        spec_emitido = False
+        if self.spec_type:
+            cmd.extend(["--spec-type", str(self.spec_type)])
+            spec_emitido = True
+
         if self.lookup_cache and self.lookup_cache > 0:
-            cmd.extend(["--lookup-cache", str(self.lookup_cache)])
+            if ayuda and "--lookup-cache " not in ayuda and "--spec-type" in ayuda:
+                if not spec_emitido:
+                    cmd.extend(["--spec-type", "ngram-mod"])
+                    spec_emitido = True
+            else:
+                cmd.extend(["--lookup-cache", str(self.lookup_cache)])
 
         if self.model_draft_path:
             cmd.extend(["-md", str(self.model_draft_path)])
             if self.draft_max and self.draft_max > 0:
-                cmd.extend(["--draft-max", str(self.draft_max)])
+                flag_draft = "--spec-draft-n-max" if (ayuda and "--spec-draft-n-max" in ayuda) else "--draft-max"
+                cmd.extend([flag_draft, str(self.draft_max)])
+
+        if self.slot_save_path is not None:
+            cmd.extend(["--slot-save-path", str(self.slot_save_path)])
 
         if self.mlock:
-            cmd.append("--mlock")
+            if ayuda and "--mlock" not in ayuda:
+                warnings.warn(
+                    "El binario de llama-server no soporta --mlock; se omite para evitar fallo de arranque.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            else:
+                cmd.append("--mlock")
 
-        if self.no_mmap:
-            cmd.append("--no-mmap")
+        if self.load_mode:
+            cmd.extend(["-lm", str(self.load_mode)])
+        elif self.no_mmap:
+            if ayuda and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda) and "--no-mmap" not in ayuda:
+                cmd.extend(["-lm", "none"])
+            else:
+                cmd.append("--no-mmap")
 
-        if self.kv_cache_type and self.kv_cache_type != "f16":
+        kv_k = self.kv_cache_type or "f16"
+        kv_v = self.kv_cache_type_v or kv_k
+        if kv_k != "f16" or kv_v != "f16":
             # Formatos de kv cache soportados en llama.cpp: q8_0, q4_0, etc.
-            cmd.extend(["--cache-type-k", self.kv_cache_type, "--cache-type-v", self.kv_cache_type])
+            cmd.extend(["--cache-type-k", kv_k, "--cache-type-v", kv_v])
 
         if self.alias:
             cmd.extend(["-a", str(self.alias)])
@@ -227,7 +289,10 @@ class LlamaServerConfig:
             cmd.append("--embedding")
 
         if self.no_webui:
-            cmd.append("--no-webui")
+            if ayuda and "--no-ui" in ayuda:
+                cmd.append("--no-ui")
+            else:
+                cmd.append("--no-webui")
 
         if self.extra_args:
             for arg in self.extra_args:
