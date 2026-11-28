@@ -25,6 +25,13 @@ from guarida_manager.tuning.scoring import EvaluadorScoring
 logger = obtener_logger("tuning.buscador")
 
 
+def es_modelo_moe(modelo_id: str, modelo_path: Optional[Path] = None) -> bool:
+    """Detecta heurísticamente si el modelo es Mixture of Experts (T10)."""
+    nombre = f"{modelo_id} {modelo_path.name if modelo_path else ''}".lower()
+    indicadores = ("moe", "-a3b", "-a2b", "-a14b", "30b-a3b", "mixtral", "8x7b", "8x22b", "16x")
+    return any(ind in nombre for ind in indicadores)
+
+
 class BuscadorAfinamientoEtapas:
     """Orquesta la búsqueda por etapas, poda temprana y validación end-to-end de configuraciones óptimas."""
 
@@ -166,6 +173,66 @@ class BuscadorAfinamientoEtapas:
             "GPU dedicada: explorando FlashAttention y tipos KV del perfil",
         )
 
+    def evaluar_estrategia_moe(self, hw: Any, tamano_modelo_gb: float) -> dict[str, Any]:
+        """Evalúa el reparto selectivo de expertos MoE CPU/GPU (T10)."""
+        es_moe = es_modelo_moe(self.modelo_id, self.modelo_path)
+        gtt_gb = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
+        if not es_moe:
+            return {
+                "es_moe": False,
+                "usar_moe_offload": False,
+                "cpu_moe": False,
+                "moe_cache_mib": None,
+                "motivo": "Modelo denso",
+            }
+        if (
+            tamano_modelo_gb > 0
+            and gtt_gb > 0
+            and tamano_modelo_gb > (gtt_gb * 0.85)
+            and getattr(self.capacidades, "soporta_moe_offload", False)
+        ):
+            moe_cache_mib: Optional[int] = None
+            if self.capacidades.tiene_flag("--moe-cache-mib") and gtt_gb >= 4.0:
+                moe_cache_mib = min(2048, int(gtt_gb * 128))
+            return {
+                "es_moe": True,
+                "usar_moe_offload": True,
+                "cpu_moe": True,
+                "moe_cache_mib": moe_cache_mib,
+                "motivo": "MoE supera 85% de GTT/VRAM: activando -cmoe + caché de expertos",
+            }
+        return {
+            "es_moe": True,
+            "usar_moe_offload": False,
+            "cpu_moe": False,
+            "moe_cache_mib": None,
+            "motivo": "MoE cabe en memoria o binario sin soporte -cmoe",
+        }
+
+    @staticmethod
+    def evaluar_viabilidad_borrador(
+        hw: Any,
+        tamano_modelo_gb: float,
+        tamano_borrador_gb: float,
+        margen_gb: float = 1.5,
+    ) -> tuple[bool, str]:
+        """Decide si es viable activar -md (T7) solo en GPU dedicada con holgura real de VRAM."""
+        gpus = getattr(hw, "gpus", ()) or ()
+        vram_dedicada = max((float(getattr(g, "vram_dedicada_gb", 0.0) or 0.0) for g in gpus), default=0.0)
+        es_igpu = (
+            getattr(hw, "tipo_gpu_principal", "") in ("Intel", "CPU", "Integrada / APU")
+            or not getattr(hw, "tiene_aceleracion_gpu", False)
+            or vram_dedicada <= 0.0
+        )
+        if es_igpu:
+            return False, "Borrador -md desactivado en CPU/iGPU para evitar contención de memoria compartida"
+        if vram_dedicada < 8.0:
+            return False, f"VRAM dedicada insuficiente ({vram_dedicada:.1f} GB < 8.0 GB)"
+        total_req = tamano_modelo_gb + tamano_borrador_gb + margen_gb
+        if total_req > vram_dedicada:
+            return False, f"Sin holgura para borrador ({total_req:.1f} GB > {vram_dedicada:.1f} GB VRAM)"
+        return True, f"GPU dedicada con holgura ({total_req:.1f} GB <= {vram_dedicada:.1f} GB VRAM)"
+
     def probar_configuracion(
         self,
         etapa: str,
@@ -242,6 +309,10 @@ class BuscadorAfinamientoEtapas:
         ):
             spec_type_intento = "ngram-mod"
 
+        estrategia_moe = self.evaluar_estrategia_moe(hw_info, tamano_modelo_gb)
+        usar_cpu_moe = bool(estrategia_moe["usar_moe_offload"] and n_gpu_layers > 0)
+        moe_cache_intento = estrategia_moe["moe_cache_mib"] if usar_cpu_moe else None
+
         cfg_server = LlamaServerConfig(
             modelo_path=self.modelo_path,
             binario_path=Path(self.capacidades.ruta_binario),
@@ -255,6 +326,8 @@ class BuscadorAfinamientoEtapas:
             ubatch_size=ubatch_size if self.capacidades.soporta_ubatch else None,
             flash_attn=flash_attn if self.capacidades.soporta_flash_attn else False,
             spec_type=spec_type_intento,
+            cpu_moe=usar_cpu_moe,
+            moe_cache_mib=moe_cache_intento,
             extra_args=extra_args_intento,
         )
 

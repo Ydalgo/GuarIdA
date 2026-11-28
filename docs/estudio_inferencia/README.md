@@ -1,6 +1,6 @@
 # Estudio de arquitectura de inferencia de GuarIdA
 
-> **Rama:** `estudio/motores-inferencia` · **Inicio:** 2026-11-28 · **Estado global:** Fases 0, 1, Mini-F1b, 3, 2, 4 y 5 cerradas; siguiente fase: **F6 (Implementación por lotes tras aprobar ADR 0014)**
+> **Rama:** `estudio/motores-inferencia` · **Inicio:** 2026-11-28 · **Estado global:** Estudio e implementación (Fases 0–6 y ADR 0014) completados; listo para revisión/fusión a `main` o arranque de ADR 0015
 >
 > Documento raíz del estudio. Si retomas el trabajo (persona u otro modelo), lee primero [TRASPASO.md](TRASPASO.md).
 
@@ -71,7 +71,7 @@ flowchart LR
 | **F2 · Línea base GuarIdA** | Medir el `llama-server` actual con el protocolo, incluyendo el "Nivel 0" (experimentos `N0-1`..`N0-Up` definidos en F3) | [04_resultados_f2_linea_base.md](04_resultados_f2_linea_base.md) + [resultados JSONL](resultados/2026-11-28_731271e2_llama-b12017.jsonl) + [bench_estudio_f2.py](../../herramientas/bench_estudio_f2.py) | Pruebas A–C, F, G y Q ejecutadas en Perfil B real (88 mediciones sin errores; pendiente `N0-5`/`N0-Up` al tener Qwen3/`v1.0.0+`) | ✅ Cerrada *(2026-11-28)* |
 | **F4 · Laboratorio de motores** | Ejecutar candidatos verificados con el mismo protocolo, por perfil de hardware | [05_resultados_f4_laboratorio.md](05_resultados_f4_laboratorio.md) + [resultados F4](resultados/2026-11-28_731271e2_f4_qwen3-4b.jsonl) + [bench_estudio_f4.py](../../herramientas/bench_estudio_f4.py) | Comparativa multimotor ejecutada en Perfil B (`Qwen3-4B Q4_K_M`, 8 perfiles) | ✅ Cerrada *(2026-11-28)* |
 | **F5 · Síntesis y decisión** | Matriz de decisión ponderada y elección por niveles | [ADR 0014](../adr/0014-optimizacion-motor-inferencia-n0-n1.md) (decisión N0/N1 + lotes F6) | ADR aceptado por el responsable del proyecto | ✅ Cerrada *(2026-11-28)* |
-| **F6 · Prototipo de integración** *(siguiente)* | Implementar los 3 lotes en `app/guarida_manager/` (`b12823`, `T6+T17`, `T9`, `tuning/`, `T16`) | Código + tests en rama propia | Tests verdes y mejora medida frente a F2/F4 | ⏳ Siguiente *(pendiente aprobación ADR 0014)* |
+| **F6 · Prototipo de integración** | Implementar los 3 lotes en `app/guarida_manager/` (`b12823`, `T6+T17`, `T9`, `tuning/`, `T16`) | Código + tests en rama propia (`b33f2d6`, `a63eb33`, Lote 3) | Tests verdes y mejora medida frente a F2/F4 | ✅ Cerrada *(2026-11-28)* |
 
 ### Niveles de adopción (marco para F5)
 

@@ -146,6 +146,10 @@ class LlamaServerConfig:
     load_mode: Optional[str] = None
     spec_type: Optional[str] = None
     slot_save_path: Optional[Path] = None
+    cpu_moe: bool = False
+    n_cpu_moe: Optional[int] = None
+    moe_cache_mib: Optional[int] = None
+    moe_cache_cpu_share: Optional[float] = None
     extra_args: list[str] = field(default_factory=list)
 
     def aplicar_optimizaciones_seguras(
@@ -257,6 +261,26 @@ class LlamaServerConfig:
 
         if self.slot_save_path is not None:
             cmd.extend(["--slot-save-path", str(self.slot_save_path)])
+
+        if self.cpu_moe and (not ayuda or "-cmoe" in ayuda or "--cpu-moe" in ayuda):
+            cmd.append("-cmoe")
+
+        if self.n_cpu_moe is not None and self.n_cpu_moe > 0 and (
+            not ayuda or "--n-cpu-moe" in ayuda or "-ncmoe" in ayuda
+        ):
+            cmd.extend(["--n-cpu-moe", str(self.n_cpu_moe)])
+
+        if self.moe_cache_mib is not None and self.moe_cache_mib > 0 and (
+            not ayuda or "--moe-cache-mib" in ayuda
+        ):
+            cmd.extend(["--moe-cache-mib", str(self.moe_cache_mib)])
+
+        if (
+            self.moe_cache_cpu_share is not None
+            and 0.0 <= self.moe_cache_cpu_share <= 1.0
+            and (not ayuda or "--moe-cache-cpu-share" in ayuda)
+        ):
+            cmd.extend(["--moe-cache-cpu-share", str(self.moe_cache_cpu_share)])
 
         if self.mlock:
             if ayuda and "--mlock" not in ayuda:

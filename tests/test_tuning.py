@@ -343,6 +343,42 @@ class TestTuningLote2ADR0014(unittest.TestCase):
             self.assertEqual(fa_ded, [True, False])
             self.assertIn("q4_0", kv_ded)
 
+    def test_moe_t10_y_borrador_t7_opt_in(self):
+        from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas, es_modelo_moe
+
+        self.assertTrue(es_modelo_moe("Qwen3-30B-A3B-Q4_K_M"))
+        self.assertFalse(es_modelo_moe("Qwen3-4B-Q4_K_M"))
+
+        caps = CapacidadesBinario(
+            sha256_binario="x",
+            version_build="b12823",
+            ruta_binario="llama-server",
+            soporta_moe_offload=True,
+            flags_soportados={"--moe-cache-mib": {"flag": "--moe-cache-mib"}},
+        )
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "moe.db")
+            buscador = BuscadorAfinamientoEtapas(Path("qwen3-30b-a3b.gguf"), "qwen3-30b-a3b", caps, gestor_cache=cache)
+            hw_igpu = MagicMock(tipo_gpu_principal="Intel", tiene_aceleracion_gpu=True, gtt_disponible_gb=15.8, gpus=())
+
+            moe = buscador.evaluar_estrategia_moe(hw_igpu, tamano_modelo_gb=17.7)
+            self.assertTrue(moe["usar_moe_offload"])
+            self.assertTrue(moe["cpu_moe"])
+            self.assertGreater(moe["moe_cache_mib"], 0)
+
+            ok_igpu, _ = BuscadorAfinamientoEtapas.evaluar_viabilidad_borrador(hw_igpu, 2.4, 0.5)
+            self.assertFalse(ok_igpu)
+
+            hw_ded_12 = MagicMock(
+                tipo_gpu_principal="NVIDIA",
+                tiene_aceleracion_gpu=True,
+                gpus=(MagicMock(vram_dedicada_gb=12.0),),
+            )
+            ok_ded, _ = BuscadorAfinamientoEtapas.evaluar_viabilidad_borrador(hw_ded_12, 4.5, 0.6)
+            self.assertTrue(ok_ded)
+            ok_sin_holgura, _ = BuscadorAfinamientoEtapas.evaluar_viabilidad_borrador(hw_ded_12, 10.5, 0.6)
+            self.assertFalse(ok_sin_holgura)
+
 
 if __name__ == "__main__":
     unittest.main()

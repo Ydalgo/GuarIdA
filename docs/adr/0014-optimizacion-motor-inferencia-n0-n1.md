@@ -1,6 +1,6 @@
 # ADR 0014: Optimización del motor de inferencia (niveles N0 y N1) y hoja de ruta F6
 
-* **Estado:** Aceptado (en ejecución: Fase 6 · Lote 1)
+* **Estado:** Aceptado e Implementado (Fase 6 completada: Lotes 1, 2 y 3)
 * **Fecha:** 2026-11-28
 * **Contexto:** Cierre del estudio de arquitectura de inferencia abierto en [ADR 0013](0013-estudio-arquitectura-inferencia.md). Rama `estudio/motores-inferencia`.
 

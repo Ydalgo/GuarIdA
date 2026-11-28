@@ -14,8 +14,9 @@
   - **F4 · Laboratorio multimotor en Perfil B** (`Qwen3-4B-Q4_K_M.gguf` en `i5-1135G7` + `Intel Iris Xe`, 8 perfiles medidos en `05_resultados_f4_laboratorio.md`).
   - **F5 · Síntesis y decisión** ([ADR 0014](../adr/0014-optimizacion-motor-inferencia-n0-n1.md), `Aceptado`).
   - **F6 · Lote 1** (`b33f2d6`: `llama.cpp b12823`, flags modernos, `id_slot`/`cache_prompt`/`slots`/`timings`, `T6+T17` por zonas y `T9` `ngram-mod`).
-  - **F6 · Lote 2** (`tuning/`: detección ISA `T2`, capacidades `b12823`, escenarios cortos `F`/`G`, puerta de calidad `T13`, auditoría `<think>` `T20` y `T5+T4` condicional).
-- **Siguiente fase:** **F6 · Lote 3** (`engine/base.py` `MotorInferencia` ligero `T16`, `T10` MoE y `T7` `-md` opt-in).
+  - **F6 · Lote 2** (`a63eb33`: `tuning/` con detección ISA `T2`, capacidades `b12823`, escenarios `F`/`G`, puerta `T13`, auditoría `<think>` `T20` y `T5+T4` condicional).
+  - **F6 · Lote 3** (`engine/base.py` `MotorInferencia` ligero `T16`, `T10` MoE y `T7` `-md` opt-in).
+- **Siguiente paso:** revisión/fusión ordenada de `estudio/motores-inferencia` en `main` o arranque del **ADR 0015 (M1–M4 · Contexto y Memoria)**.
 - **No se ha modificado código de producción** de GuarIdA en esta rama (solo runners de estudio en `herramientas/`).
 
 ## Conclusión ejecutiva de F4 (cifras medidas reales en `Qwen3-4B Q4_K_M`)
@@ -65,4 +66,5 @@ Una vez cerrados los lotes de F6 y medida la reutilización real de caché KV (`
 | 2026-11-28 | Antigravity (Gemini) | F4 cerrada (`24c3541`): comparativa de 8 perfiles sobre `Qwen3-4B-Q4_K_M.gguf` en Perfil B Intel (`05_resultados_f4_laboratorio.md`) | F5 |
 | 2026-11-28 | Antigravity (Gemini) | F5 cerrada (`4038489`): `ADR 0014` con matriz F1–F4, reglas empíricas N0/N1 y plan F6 en 3 lotes | F6 · Lote 1 |
 | 2026-11-28 | Antigravity (Gemini) | F6 Lote 1 (`b33f2d6`): `b12823`, flags modernos, `id_slot`/`cache_prompt`/`slots`/`timings`, `T6+T17` por zonas, `T9` `ngram-mod` | F6 · Lote 2 |
-| 2026-11-28 | Antigravity (Gemini) | **F6 Lote 2:** `tuning/` con detección ISA (`T2`), capacidades `b12823`, escenarios `F`/`G`, puerta `T13`, auditoría `<think>` (`T20`) y `T5+T4` condicional | **F6 · Lote 3** |
+| 2026-11-28 | Antigravity (Gemini) | F6 Lote 2 (`a63eb33`): `tuning/` con detección ISA (`T2`), capacidades `b12823`, escenarios `F`/`G`, puerta `T13`, auditoría `<think>` (`T20`) y `T5+T4` condicional | F6 · Lote 3 |
+| 2026-11-28 | Antigravity (Gemini) | **F6 Lote 3 cerrada:** `engine/base.py` (`MotorInferencia` `T16`), `T10` MoE y `T7` `-md` opt-in; ADR 0014 `Aceptado e Implementado` | **Fusión a `main` o ADR 0015** |

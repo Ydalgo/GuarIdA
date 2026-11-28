@@ -387,6 +387,66 @@ class TestSlotsYTimingsCliente(unittest.TestCase):
         self.assertAlmostEqual(norm["predicted_per_second"], 14.5)
 
 
+class TestMotorInferenciaT16(unittest.TestCase):
+    def test_adaptador_cumple_protocolo_y_timings_normalizados(self):
+        from guarida_manager.engine import AdaptadorLlamaServer, MotorInferencia, TimingsNormalizados
+
+        mock_gestor = MagicMock()
+        mock_gestor.host = "127.0.0.1"
+        mock_gestor.port = 8083
+        mock_gestor.esta_activo.return_value = True
+        mock_gestor.iniciar_servidor.return_value = {"pid": 77}
+        mock_gestor.detener_servidor.return_value = True
+
+        mock_cliente = MagicMock()
+        mock_cliente.obtener_salud.return_value = {"status": "ok"}
+        mock_cliente.completar_chat.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+            "timings": {"cache_n": 300, "prompt_n": 100, "predicted_n": 20, "predicted_per_second": 15.0},
+        }
+        mock_cliente.guardar_slot.return_value = {"ok": True}
+        mock_cliente.restaurar_slot.return_value = {"ok": True}
+        mock_cliente.borrar_slot.return_value = {"ok": True}
+        mock_cliente.obtener_props.return_value = {"total_slots": 1}
+
+        adaptador = AdaptadorLlamaServer(gestor=mock_gestor, cliente=mock_cliente)
+        self.assertIsInstance(adaptador, MotorInferencia)
+
+        cfg = LlamaServerConfig(modelo_path=Path("m.gguf"))
+        self.assertEqual(adaptador.arrancar(cfg)["pid"], 77)
+        self.assertTrue(adaptador.esta_activo())
+        self.assertEqual(adaptador.salud()["status"], "ok")
+
+        resp = adaptador.completar_chat([{"role": "user", "content": "hola"}], id_slot=0, cache_prompt=True)
+        timings = TimingsNormalizados.desde_respuesta(resp)
+        self.assertEqual(timings.cache_n, 300)
+        self.assertAlmostEqual(timings.cache_hit_ratio, 0.75)
+
+        adaptador.guardar_slot(0, "s.bin")
+        adaptador.restaurar_slot(0, "s.bin")
+        adaptador.borrar_slot(0)
+        self.assertEqual(adaptador.props()["total_slots"], 1)
+        self.assertTrue(adaptador.detener())
+
+    @patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value="")
+    def test_flags_moe_t10_en_construir_comando(self, _):
+        cfg = LlamaServerConfig(
+            modelo_path=Path("qwen3-30b-a3b.gguf"),
+            cpu_moe=True,
+            n_cpu_moe=12,
+            moe_cache_mib=1024,
+            moe_cache_cpu_share=0.25,
+        )
+        cmd = cfg.construir_comando()
+        self.assertIn("-cmoe", cmd)
+        self.assertIn("--n-cpu-moe", cmd)
+        self.assertIn("12", cmd)
+        self.assertIn("--moe-cache-mib", cmd)
+        self.assertIn("1024", cmd)
+        self.assertIn("--moe-cache-cpu-share", cmd)
+        self.assertIn("0.25", cmd)
+
+
 class TestChecksumsBinarios(unittest.TestCase):
     def test_build_predeterminado_es_b12823(self):
         from guarida_manager.downloader.binaries import GestorBinariosLlama
