@@ -1,6 +1,6 @@
 # Estudio de arquitectura de inferencia de GuarIdA
 
-> **Rama:** `estudio/motores-inferencia` · **Inicio:** 2026-11-28 · **Estado global:** Fases 0, 1, Mini-F1b, 3, 2 y 4 cerradas; siguiente fase: **F5 (ADR 0014) → F6**
+> **Rama:** `estudio/motores-inferencia` · **Inicio:** 2026-11-28 · **Estado global:** Fases 0, 1, Mini-F1b, 3, 2, 4 y 5 cerradas; siguiente fase: **F6 (Implementación por lotes tras aprobar ADR 0014)**
 >
 > Documento raíz del estudio. Si retomas el trabajo (persona u otro modelo), lee primero [TRASPASO.md](TRASPASO.md).
 
@@ -70,8 +70,8 @@ flowchart LR
 | **F3 · Estudio de técnicas** | Leer código y documentación para entender *cómo* consigue cada proyecto su ventaja (T1–T20) | Fichas en [03_catalogo_tecnicas.md](03_catalogo_tecnicas.md) y [03b_fichas_tecnicas_apoyo.md](03b_fichas_tecnicas_apoyo.md) + plan N0 para F2 | Cada técnica clasificada (`integrar` / `imitar` / `solo estudiar` / `descartar`) y mapeada a GuarIdA | ✅ Cerrada *(2026-11-28)* |
 | **F2 · Línea base GuarIdA** | Medir el `llama-server` actual con el protocolo, incluyendo el "Nivel 0" (experimentos `N0-1`..`N0-Up` definidos en F3) | [04_resultados_f2_linea_base.md](04_resultados_f2_linea_base.md) + [resultados JSONL](resultados/2026-11-28_731271e2_llama-b12017.jsonl) + [bench_estudio_f2.py](../../herramientas/bench_estudio_f2.py) | Pruebas A–C, F, G y Q ejecutadas en Perfil B real (88 mediciones sin errores; pendiente `N0-5`/`N0-Up` al tener Qwen3/`v1.0.0+`) | ✅ Cerrada *(2026-11-28)* |
 | **F4 · Laboratorio de motores** | Ejecutar candidatos verificados con el mismo protocolo, por perfil de hardware | [05_resultados_f4_laboratorio.md](05_resultados_f4_laboratorio.md) + [resultados F4](resultados/2026-11-28_731271e2_f4_qwen3-4b.jsonl) + [bench_estudio_f4.py](../../herramientas/bench_estudio_f4.py) | Comparativa multimotor ejecutada en Perfil B (`Qwen3-4B Q4_K_M`, 8 perfiles) | ✅ Cerrada *(2026-11-28)* |
-| **F5 · Síntesis y decisión** *(siguiente)* | Matriz de decisión ponderada y elección por niveles | ADR 0014 (decisión) | ADR aceptado por el responsable del proyecto | ⏳ Siguiente |
-| **F6 · Prototipo de integración** | Implementar lo decidido (p. ej. interfaz de motores + planificador) | Código + tests en rama propia | Tests verdes y mejora medida frente a F2 | ⏳ Pendiente |
+| **F5 · Síntesis y decisión** | Matriz de decisión ponderada y elección por niveles | [ADR 0014](../adr/0014-optimizacion-motor-inferencia-n0-n1.md) (decisión N0/N1 + lotes F6) | ADR aceptado por el responsable del proyecto | ✅ Cerrada *(2026-11-28)* |
+| **F6 · Prototipo de integración** *(siguiente)* | Implementar los 3 lotes en `app/guarida_manager/` (`b12823`, `T6+T17`, `T9`, `tuning/`, `T16`) | Código + tests en rama propia | Tests verdes y mejora medida frente a F2/F4 | ⏳ Siguiente *(pendiente aprobación ADR 0014)* |
 
 ### Niveles de adopción (marco para F5)
 
@@ -97,7 +97,8 @@ La decisión final no tiene por qué ser "cambiar de motor". Se clasificará cad
 | [03b_fichas_tecnicas_apoyo.md](03b_fichas_tecnicas_apoyo.md) | Fichas completas de apoyo (`T1`, `T2`, `T3`, `T5`, `T11–T15`, `T17`) |
 | [04_resultados_f2_linea_base.md](04_resultados_f2_linea_base.md) | Informe de resultados reales de Fase 2 (Perfil B i5-1135G7 + Iris Xe Vulkan) |
 | [05_resultados_f4_laboratorio.md](05_resultados_f4_laboratorio.md) | Informe de Fase 4 (comparativa multimotor `Qwen3-4B Q4_K_M` en Perfil B) |
-| [../adr/0013-estudio-arquitectura-inferencia.md](../adr/0013-estudio-arquitectura-inferencia.md) | ADR propuesto que abre el estudio |
+| [../adr/0013-estudio-arquitectura-inferencia.md](../adr/0013-estudio-arquitectura-inferencia.md) | ADR que abre el estudio (cerrado) |
+| [../adr/0014-optimizacion-motor-inferencia-n0-n1.md](../adr/0014-optimizacion-motor-inferencia-n0-n1.md) | ADR de decisión N0/N1, matriz F1–F4 y plan de lotes F6 |
 | [resultados/](resultados/) | Prompts (`prompts/`) y JSONL de F2 y F4 |
 | [bench_estudio_f2.py](../../herramientas/bench_estudio_f2.py) / [bench_estudio_f4.py](../../herramientas/bench_estudio_f4.py) | Runners reproducibles y reanudables para F2 y F4 |
 

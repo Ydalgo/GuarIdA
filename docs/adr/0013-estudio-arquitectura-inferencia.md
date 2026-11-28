@@ -1,6 +1,6 @@
 # ADR 0013: Estudio de la arquitectura de inferencia (motores y técnicas)
 
-* **Estado:** Propuesto
+* **Estado:** Cerrado (decisión en [ADR 0014](0014-optimizacion-motor-inferencia-n0-n1.md))
 * **Fecha:** 2026-11-28
 * **Contexto:** Transversal a las fases 3 y 4 del proyecto. Rama `estudio/motores-inferencia`.
 
