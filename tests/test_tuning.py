@@ -224,5 +224,125 @@ class TestTelemetria(unittest.TestCase):
         self.assertIn("RAM:", cadena)
 
 
+class TestTuningLote2ADR0014(unittest.TestCase):
+    def test_deteccion_isa_cpu_no_altera_hash_hardware(self):
+        from guarida_manager.hardware import calcular_hash_hardware, obtener_informacion_hardware
+        from guarida_manager.hardware_detectors import detectar_extensiones_isa_cpu
+
+        exts = detectar_extensiones_isa_cpu()
+        self.assertIsInstance(exts, tuple)
+        hw = obtener_informacion_hardware()
+        self.assertEqual(
+            hw.hash_hardware,
+            calcular_hash_hardware(hw.modelo_cpu, hw.ram_total_bytes, hw.nombre_gpu_principal),
+        )
+
+    def test_capacidades_b12823_y_desde_dict_retrocompatible(self):
+        ayuda_b12823 = (
+            "-fa, --flash-attn {on,off,auto}  set Flash Attention\n"
+            "--spec-type none,ngram-mod       speculative type\n"
+            "--slot-save-path PATH             path to save slot\n"
+            "-lm, --load-mode MODE             load mode\n"
+            "-cmoe, --cpu-moe                  keep MoE in CPU\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            ruta_bin = Path(td) / "llama-server.exe"
+            ruta_bin.write_bytes(b"fake_bin_b12823")
+            cache = GestorCache(Path(td) / "caps.db")
+            proc_ver = MagicMock(stdout="version: 12823 (3ab385146)", stderr="")
+            proc_help = MagicMock(stdout=ayuda_b12823, stderr="")
+            proc_dev = MagicMock(stdout="Available devices:\n  Vulkan0: Intel Iris Xe\n", stderr="")
+            with patch("guarida_manager.tuning.capacidades.subprocess.run", side_effect=[proc_ver, proc_help, proc_dev]):
+                caps = DescubridorCapacidades.descubrir(ruta_bin, gestor_cache=cache, forzar_redescubrimiento=True)
+
+            self.assertTrue(caps.soporta_spec_ngram)
+            self.assertTrue(caps.soporta_slot_save)
+            self.assertTrue(caps.soporta_load_mode)
+            self.assertTrue(caps.soporta_moe_offload)
+
+            caps_legacy = CapacidadesBinario.desde_dict(
+                {"sha256_binario": "abc", "version_build": "b12017", "ruta_binario": "x"}
+            )
+            self.assertFalse(caps_legacy.soporta_spec_ngram)
+
+    def test_auditoria_think_t20_y_puerta_calidad_t13(self):
+        from guarida_manager.tuning.bateria import BateriaEstresLlama, analizar_razonamiento_think
+
+        info_cerrado = analizar_razonamiento_think("<think>razonamiento largo</think>\n{\"estado\": \"ok\"}")
+        self.assertTrue(info_cerrado["tiene_think"])
+        self.assertFalse(info_cerrado["think_sin_cerrar"])
+        self.assertIn("estado", info_cerrado["texto_limpio"])
+
+        info_abierto = analizar_razonamiento_think("<think>bucle infinito sin cierre")
+        self.assertTrue(info_abierto["think_sin_cerrar"])
+
+        # Puerta T13 debe devolver 0.0 si calidad falla aunque TG sea alto
+        score_roto = EvaluadorScoring.calcular_score(
+            [
+                {"es_calentamiento": False, "exito": 1, "tg_tok_s": 80.0, "pp_tok_s": 200.0, "ttft_ms": 100.0},
+                {"es_calentamiento": False, "escenario": "calidad_json", "exito": 0, "puerta_calidad_ok": False},
+            ],
+            memoria_mb=2048,
+            ctx_size=4096,
+        )
+        self.assertEqual(score_roto, 0.0)
+
+        # Penalización T20 por inflación <think>
+        base_ok = [{"es_calentamiento": False, "exito": 1, "tg_tok_s": 20.0, "pp_tok_s": 100.0, "ttft_ms": 300.0, "ratio_think": 0.1}]
+        inflado = [{"es_calentamiento": False, "exito": 1, "tg_tok_s": 20.0, "pp_tok_s": 100.0, "ttft_ms": 300.0, "ratio_think": 0.85}]
+        self.assertGreater(
+            EvaluadorScoring.calcular_score(base_ok, 2048, 4096),
+            EvaluadorScoring.calcular_score(inflado, 2048, 4096),
+        )
+
+        # Escenarios G (edicion_codigo) y F (agente_multiturno)
+        mock_cli = MagicMock()
+        mock_cli.completar_texto.return_value = {
+            "content": "```python\ndef dividir(a: float, b: float) -> float:\n    if b == 0:\n        raise ZeroDivisionError('b=0')\n    return a / b\n```",
+            "timings": {"predicted_per_second": 42.0, "prompt_per_second": 120.0, "prompt_ms": 150.0, "predicted_n": 30},
+        }
+        mock_cli.completar_chat.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "Un adaptador envuelve una interfaz."}}],
+            "timings": {"cache_n": 64, "prompt_n": 16, "predicted_n": 12, "predicted_per_second": 15.0, "prompt_ms": 80.0},
+        }
+        perfil = GestorPerfilesTuning.obtener_perfil_bateria("rapida")
+        bat = BateriaEstresLlama(mock_cli, perfil=perfil)
+        res_g = bat.ejecutar_escenario_edicion_codigo()
+        self.assertTrue(res_g[0]["puerta_calidad_ok"])
+        self.assertEqual(res_g[0]["escenario"], "edicion_codigo")
+        res_f = bat.ejecutar_escenario_multiturno()
+        self.assertEqual(res_f[0]["escenario"], "agente_multiturno")
+        self.assertGreater(res_f[0]["cache_hit_ratio"], 0.7)
+
+    def test_buscador_estrategia_fa_kv_igpu_holgura_vs_justa(self):
+        from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
+
+        caps = CapacidadesBinario(
+            sha256_binario="x", version_build="b12823", ruta_binario="llama-server", soporta_flash_attn=True
+        )
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "b.db")
+            buscador = BuscadorAfinamientoEtapas(Path("m.gguf"), "qwen3-4b", caps, gestor_cache=cache)
+
+            hw_igpu = MagicMock(tipo_gpu_principal="Intel", tiene_aceleracion_gpu=True, gtt_disponible_gb=15.8, gpus=())
+            fa_holgura, kv_holgura, _ = buscador.evaluar_estrategia_fa_kv(hw_igpu, tamano_modelo_gb=2.4, ctx_objetivo=4096)
+            self.assertEqual(fa_holgura, [False, True])
+            self.assertEqual(kv_holgura, ["f16", "q8_0"])
+
+            fa_justa, kv_justa, _ = buscador.evaluar_estrategia_fa_kv(hw_igpu, tamano_modelo_gb=12.5, ctx_objetivo=4096)
+            self.assertEqual(fa_justa, [True, False])
+            self.assertEqual(kv_justa, ["f16", "q8_0"])
+
+            hw_ded = MagicMock(
+                tipo_gpu_principal="NVIDIA",
+                tiene_aceleracion_gpu=True,
+                gtt_disponible_gb=12.0,
+                gpus=(MagicMock(vram_dedicada_gb=12.0),),
+            )
+            fa_ded, kv_ded, _ = buscador.evaluar_estrategia_fa_kv(hw_ded, tamano_modelo_gb=4.0, ctx_objetivo=4096)
+            self.assertEqual(fa_ded, [True, False])
+            self.assertIn("q4_0", kv_ded)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -121,6 +121,51 @@ class BuscadorAfinamientoEtapas:
             args.extend(["-dev", "none"])
         return args
 
+    def evaluar_estrategia_fa_kv(
+        self,
+        hw: Any,
+        tamano_modelo_gb: float,
+        ctx_objetivo: int = 4096,
+    ) -> tuple[list[bool], list[str], str]:
+        """Determina las opciones de FlashAttention y KV cache según hardware y holgura (T5+T4)."""
+        gpus = getattr(hw, "gpus", ()) or ()
+        es_igpu = (
+            getattr(hw, "tipo_gpu_principal", "") in ("Intel", "CPU", "Integrada / APU")
+            or not getattr(hw, "tiene_aceleracion_gpu", False)
+            or (bool(gpus) and all(getattr(g, "vram_dedicada_gb", 0) == 0 for g in gpus))
+        )
+        gtt_gb = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
+        umbral_holgura = float(getattr(self.perfil_barrido, "umbral_holgura_vram_fa", 0.70))
+        puede_fa = bool(self.capacidades.soporta_flash_attn and self.perfil_barrido.probar_flash_attn)
+
+        if es_igpu:
+            con_holgura = (
+                tamano_modelo_gb > 0
+                and gtt_gb > 0
+                and (tamano_modelo_gb / gtt_gb) < umbral_holgura
+                and ctx_objetivo <= 4096
+            )
+            if con_holgura:
+                opciones_fa = [False, True] if puede_fa else [False]
+                return (
+                    opciones_fa,
+                    ["f16", "q8_0"],
+                    "iGPU con holgura GTT: priorizando -fa off + KV f16 para evitar penalización de decode",
+                )
+            opciones_fa = [True, False] if puede_fa else [False]
+            return (
+                opciones_fa,
+                ["f16", "q8_0"],
+                "iGPU justa o contexto largo: explorando -fa on + KV q8_0 como ahorro de GTT",
+            )
+
+        opciones_fa = [True, False] if puede_fa else [False]
+        return (
+            opciones_fa,
+            list(self.perfil_barrido.kv_cache_tipos),
+            "GPU dedicada: explorando FlashAttention y tipos KV del perfil",
+        )
+
     def probar_configuracion(
         self,
         etapa: str,
@@ -189,6 +234,14 @@ class BuscadorAfinamientoEtapas:
             # Evitar que Vulkan reserve el modelo entero de >16 GB en memoria host-pinned WDDM o desborde KV
             extra_args_intento = self._obtener_extra_args_gtt()
 
+        spec_type_intento: Optional[str] = None
+        if (
+            not self.es_modelo_embedding
+            and self.capacidades.soporta_spec_ngram
+            and self.perfil_barrido.objetivo_scoring in ("coder_ast", "agente_contexto_largo", "equilibrado")
+        ):
+            spec_type_intento = "ngram-mod"
+
         cfg_server = LlamaServerConfig(
             modelo_path=self.modelo_path,
             binario_path=Path(self.capacidades.ruta_binario),
@@ -201,6 +254,7 @@ class BuscadorAfinamientoEtapas:
             embedding=self.es_modelo_embedding,
             ubatch_size=ubatch_size if self.capacidades.soporta_ubatch else None,
             flash_attn=flash_attn if self.capacidades.soporta_flash_attn else False,
+            spec_type=spec_type_intento,
             extra_args=extra_args_intento,
         )
 
@@ -531,10 +585,21 @@ class BuscadorAfinamientoEtapas:
         kv_opt = "f16"
         ctx_opt = 2048
         if not self.es_modelo_embedding:
-            self._notificar("Probando Flash Attention y cuantización de KV Cache...", 0.75)
-            opciones_fa = [True, False] if self.capacidades.soporta_flash_attn else [False]
+            tamano_gb_fa = 0.0
+            try:
+                if self.modelo_path.exists():
+                    tamano_gb_fa = self.modelo_path.stat().st_size / (1024**3)
+            except OSError:
+                tamano_gb_fa = 0.0
+            ctx_max_perfil = max(self.perfil_barrido.ctx_escalones) if self.perfil_barrido.ctx_escalones else 4096
+            opciones_fa, kv_candidatos, motivo_fa_kv = self.evaluar_estrategia_fa_kv(
+                hw=hw,
+                tamano_modelo_gb=tamano_gb_fa,
+                ctx_objetivo=min(4096, ctx_max_perfil),
+            )
+            self._notificar(f"Probando Flash Attention y KV Cache ({motivo_fa_kv})...", 0.75)
             for fa in opciones_fa:
-                for kv in self.perfil_barrido.kv_cache_tipos:
+                for kv in kv_candidatos:
                     if self._presupuesto_agotado():
                         break
                     r = self.probar_configuracion(

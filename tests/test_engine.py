@@ -110,6 +110,34 @@ class TestLlamaServer(unittest.TestCase):
             self.assertEqual(config.kv_cache_type, "q8_0")
             self.assertEqual(config.threads, 4)
 
+    @patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value="-fa, --flash-attn\n")
+    def test_desde_afinamiento_respeta_flash_attn_en_igpu_si_kv_cuantizada(self, _):
+        mock_cache = MagicMock()
+        mock_cache.obtener_configuracion_optima.return_value = {
+            "n_gpu_layers": 33,
+            "ctx_size": 4096,
+            "batch_size": 512,
+            "kv_cache_tipo": "q8_0",
+            "flash_attn": 0,
+        }
+        with patch("guarida_manager.engine.server.obtener_informacion_hardware") as mock_info_fn:
+            mock_perfil = MagicMock()
+            mock_perfil.hash_hardware = "igpu_hash"
+            mock_perfil.nucleos_fisicos = 4
+            mock_perfil.nucleos_logicos = 8
+            mock_perfil.tiene_aceleracion_gpu = True
+            mock_perfil.tipo_gpu_principal = "Intel"
+            mock_perfil.gtt_disponible_gb = 15.8
+            mock_perfil.gpus = ()
+            mock_info_fn.return_value = mock_perfil
+
+            config = LlamaServerConfig.desde_afinamiento(
+                modelo_path=Path("modelo.gguf"),
+                modelo_id="qwen3-4b",
+                gestor_cache=mock_cache,
+            )
+            self.assertTrue(config.flash_attn)
+
     @patch("guarida_manager.engine.server.subprocess.Popen")
     def test_gestor_servidor_ciclo_de_vida(self, mock_popen):
         mock_proc = MagicMock()

@@ -389,3 +389,68 @@ def ejecutar_listado_dispositivos_llama(ruta_binario: Path) -> str:
     )
     salida_combinada = f"{proceso.stdout}\n{proceso.stderr}".strip()
     return salida_combinada
+
+
+def detectar_extensiones_isa_cpu() -> tuple[str, ...]:
+    """Detecta extensiones SIMD relevantes de la CPU (T2) para diagnóstico y selección de binario."""
+    encontradas: set[str] = set()
+    sistema = platform.system()
+
+    try:
+        if sistema == "Windows":
+            import ctypes
+
+            is_pf_present = ctypes.windll.kernel32.IsProcessorFeaturePresent
+            mapa_win = {
+                10: "SSE2",      # PF_XMMI64_INSTRUCTIONS_AVAILABLE
+                39: "AVX",       # PF_AVX_INSTRUCTIONS_AVAILABLE
+                40: "AVX2",      # PF_AVX2_INSTRUCTIONS_AVAILABLE
+                41: "AVX512F",   # PF_AVX512F_INSTRUCTIONS_AVAILABLE
+                29: "ARMV8",     # PF_ARM_V8_INSTRUCTIONS_AVAILABLE
+            }
+            for codigo, nombre in mapa_win.items():
+                try:
+                    if is_pf_present(codigo):
+                        encontradas.add(nombre)
+                except Exception:
+                    pass
+        elif sistema == "Linux":
+            cpuinfo = Path("/proc/cpuinfo")
+            if cpuinfo.exists():
+                texto = cpuinfo.read_text(encoding="utf-8", errors="ignore").lower()
+                tokens: set[str] = set()
+                for linea in texto.splitlines():
+                    if linea.startswith("flags") or linea.startswith("features"):
+                        _, _, resto = linea.partition(":")
+                        tokens.update(resto.split())
+                mapa_linux = {
+                    "sse2": "SSE2",
+                    "avx": "AVX",
+                    "avx2": "AVX2",
+                    "avx512f": "AVX512F",
+                    "avx512_vnni": "AVX512_VNNI",
+                    "neon": "NEON",
+                    "asimd": "NEON",
+                    "asimddp": "DOTPROD",
+                }
+                for flag_tok, nombre in mapa_linux.items():
+                    if flag_tok in tokens:
+                        encontradas.add(nombre)
+        elif sistema == "Darwin":
+            proc = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.features", "machdep.cpu.leaf7_features", "hw.optional.arm64"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            salida_low = (proc.stdout or "").lower()
+            for tok in ("sse2", "avx", "avx2", "avx512f"):
+                if tok in salida_low:
+                    encontradas.add(tok.upper())
+            if "1" in salida_low and platform.machine().lower() in ("arm64", "aarch64"):
+                encontradas.add("NEON")
+    except Exception:
+        return ()
+
+    return tuple(sorted(encontradas))

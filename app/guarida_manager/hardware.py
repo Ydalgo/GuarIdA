@@ -44,6 +44,7 @@ class InformacionHardware:
     memoria_extrema_forzable_gb: float = 0.0    # Memoria maxima que se puede forzar para inferencia
     tipo_gpu_principal: str = "CPU"
     reserva_sistema_gb: float = 0.0             # Reserva minima vital para que el SO no sufra OOM
+    extensiones_isa_cpu: tuple[str, ...] = ()   # Extensiones SIMD detectadas (T2)
 
 
 def obtener_modelo_cpu() -> str:
@@ -357,6 +358,7 @@ def obtener_informacion_hardware(
         memoria_extrema_forzable_gb=memoria_extrema,
         tipo_gpu_principal=tipo_gpu_principal,
         reserva_sistema_gb=reserva_so_gb,
+        extensiones_isa_cpu=hwd.detectar_extensiones_isa_cpu(),
     )
 
 

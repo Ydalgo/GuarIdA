@@ -5,7 +5,7 @@ import os
 import platform
 import re
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Optional
 
@@ -29,7 +29,10 @@ FLAGS_CANDIDATOS_EXPLORABLES = {
     "-sm", "--split-mode",
     "-mg", "-ts",
     "--device",
-    "--n-cpu-moe", "-ot",
+    "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ot",
+    "--moe-cache-mib", "--moe-cache-cpu-share",
+    "--spec-type", "--spec-draft-n-max", "--spec-draft-n-min", "--spec-draft-p-min",
+    "--slot-save-path", "--cache-ram", "--cache-reuse", "--no-ui",
     "--prio", "--poll",
     "-dev",
 }
@@ -60,6 +63,10 @@ class CapacidadesBinario:
     soporta_ubatch: bool = False
     soporta_threads_batch: bool = False
     soporta_list_devices: bool = False
+    soporta_spec_ngram: bool = False
+    soporta_slot_save: bool = False
+    soporta_load_mode: bool = False
+    soporta_moe_offload: bool = False
     fecha_descubrimiento: str = field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
 
     def tiene_flag(self, flag: str) -> bool:
@@ -70,7 +77,9 @@ class CapacidadesBinario:
 
     @classmethod
     def desde_dict(cls, datos: dict[str, Any]) -> "CapacidadesBinario":
-        return cls(**datos)
+        campos_validos = {f.name for f in fields(cls)}
+        filtrados = {k: v for k, v in datos.items() if k in campos_validos}
+        return cls(**filtrados)
 
 
 class DescubridorCapacidades:
@@ -255,6 +264,13 @@ class DescubridorCapacidades:
                 soporta_bench = True
                 ruta_bench_str = str(posible_bench)
 
+        soporta_spec_ngram = "--spec-type" in flags_parseados and "ngram-mod" in ayuda_texto
+        soporta_slot_save = "--slot-save-path" in flags_parseados
+        soporta_load_mode = "-lm" in flags_parseados or "--load-mode" in flags_parseados
+        soporta_moe_offload = any(
+            f in flags_parseados for f in ("-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe")
+        )
+
         capacidades = CapacidadesBinario(
             sha256_binario=sha,
             version_build=version,
@@ -268,6 +284,10 @@ class DescubridorCapacidades:
             soporta_ubatch=("-ub" in flags_parseados or "--ubatch-size" in flags_parseados),
             soporta_threads_batch=("-tb" in flags_parseados or "--threads-batch" in flags_parseados),
             soporta_list_devices=soporta_list_dev,
+            soporta_spec_ngram=soporta_spec_ngram,
+            soporta_slot_save=soporta_slot_save,
+            soporta_load_mode=soporta_load_mode,
+            soporta_moe_offload=soporta_moe_offload,
         )
 
         cls.guardar_en_cache(cache, capacidades)
@@ -290,6 +310,9 @@ class DescubridorCapacidades:
 
         if kv_v in ("q8_0", "q4_0") and not fa:
             return False, f"Incompatibilidad: kv_cache cuantizado ({kv_v}) requiere flash attention activo (-fa)"
+
+        if config.get("mlock", False) and capacidades.flags_soportados and not capacidades.tiene_flag("--mlock"):
+            return False, "Incompatibilidad: el binario no soporta --mlock"
 
         if platform.system() == "Windows" and config.get("mlock", False):
             return False, "Incompatibilidad: --mlock suele fallar sin privilegios elevados en Windows"

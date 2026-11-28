@@ -347,9 +347,17 @@ class LlamaServerConfig:
         if optima and not debe_forzar_cpu:
             hilos_opt = optima.get("threads") or hilos
             ubatch = optima.get("ubatch_size")
+            kv_opt = optima.get("kv_cache_tipo", "f16")
             fa = bool(optima.get("flash_attn", 0))
-            if info_hw.tipo_gpu_principal != "NVIDIA" or not info_hw.tiene_aceleracion_gpu:
+            if kv_opt != "f16" and info_hw.tiene_aceleracion_gpu:
+                fa = True
+            if not info_hw.tiene_aceleracion_gpu and kv_opt == "f16":
                 fa = False
+            if fa:
+                bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+                ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
+                if ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
+                    fa = False
             extra = []
             if optima.get("extra_args_json"):
                 try:
@@ -395,6 +403,13 @@ class LlamaServerConfig:
             ngl_por_defecto = 33
             ctx_def, batch_def, ubatch_def, kv_def = 4096, 512, 512, "f16"
 
+        fa_fallback = False
+        if kv_def != "f16" and info_hw.tiene_aceleracion_gpu:
+            bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+            ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
+            if not ayuda_ref or "-fa" in ayuda_ref or "--flash-attn" in ayuda_ref:
+                fa_fallback = True
+
         return cls(
             modelo_path=modelo_path,
             binario_path=binario_path,
@@ -406,6 +421,7 @@ class LlamaServerConfig:
             ubatch_size=ubatch_def,
             threads=hilos,
             kv_cache_type=kv_def,
+            flash_attn=fa_fallback,
             alias=modelo_id,
             api_key=api_key,
             extra_args=extra_fallback,
