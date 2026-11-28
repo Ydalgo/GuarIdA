@@ -1142,6 +1142,25 @@ def ejecutar_chat_terminal(
                     )
                 continue
 
+            if msg_lower in ("/consolidar", "/ficha"):
+                try:
+                    ficha = gestor_proy.consolidar_ficha_l1(
+                        proyecto_id=proyecto_id,
+                        sesion_id=sesion_id_activa,
+                        motivo="manual",
+                        asincrono=False,
+                    )
+                    if ficha:
+                        print_func(
+                            f"\n[OK] Ficha L1 consolidada (v{ficha['version']}, "
+                            f"{ficha['num_hechos']} hechos):\n{ficha['contenido_l1']}"
+                        )
+                    else:
+                        print_func("\n[!] No hay hechos activos para consolidar en Ficha L1.")
+                except Exception as e_ficha:
+                    print_func(f"\n[!] Error al consolidar Ficha L1: {e_ficha}")
+                continue
+
             if gestor_proy.sanitizador.necesita_sanitizacion(msg):
                 res_san_msg = gestor_proy.sanitizador.sanitizar_texto(
                     msg, origen=f"chat:{sesion_id_activa}"
@@ -1330,6 +1349,16 @@ def ejecutar_chat_terminal(
                 print_func(f"\n[!] Error durante la inferencia del modelo: {err}")
 
     finally:
+        try:
+            gestor_proy.destilador_l1.esperar_pendientes(timeout=1.0)
+            gestor_proy.consolidar_ficha_l1(
+                proyecto_id=proyecto_id,
+                sesion_id=sesion_id_activa,
+                motivo="cierre_sesion",
+                asincrono=False,
+            )
+        except Exception:
+            pass
         if gestor_emb is not None:
             try:
                 gestor_emb.detener_servidor()

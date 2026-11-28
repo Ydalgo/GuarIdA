@@ -714,6 +714,10 @@ class GestorProyectos:
         self._chunks_texto: dict[str, list[ChunkDocumento]] = {}
         # Motores híbridos HNSW/Matricial + BM25 en memoria RAM {proyecto_id: MotorBusquedaHibrida}
         self._motores_hibridos: dict[str, Any] = {}
+        from guarida_manager.destilador_memoria import DestiladorMemoriaL1
+
+        self.destilador_l1 = DestiladorMemoriaL1(umbral_hechos=5)
+        self._contador_hechos_ambito: dict[str, int] = {}
 
     def configurar_modo_privacidad(self, modo: str) -> None:
         """Conmuta el modo de privacidad ('estandar' o 'rgpd_estricto')."""
@@ -1490,7 +1494,61 @@ class GestorProyectos:
             origen_tipo=origen_tipo,
             sha_origen=sha_origen,
         )
-        return self.cache.registrar_hecho_memoria(hecho)
+        nuevo_id = self.cache.registrar_hecho_memoria(hecho)
+        ambito = self.destilador_l1.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+        self._contador_hechos_ambito[ambito] = self._contador_hechos_ambito.get(ambito, 0) + 1
+        if self._contador_hechos_ambito[ambito] >= self.destilador_l1.umbral_hechos:
+            self._contador_hechos_ambito[ambito] = 0
+            self.consolidar_ficha_l1(
+                proyecto_id=proyecto_id,
+                sesion_id=sesion_id,
+                motivo="umbral_hechos",
+                asincrono=True,
+            )
+        return nuevo_id
+
+    def consolidar_ficha_l1(
+        self,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        motivo: str = "manual",
+        asincrono: bool = False,
+    ) -> Any:
+        nombre_proy = ""
+        if proyecto_id:
+            proy = self.obtener_proyecto(proyecto_id)
+            if proy:
+                nombre_proy = str(proy.get("nombre") or "")
+        if asincrono:
+            return self.destilador_l1.consolidar_en_segundo_plano(
+                gestor_cache=self.cache,
+                proyecto_id=proyecto_id,
+                sesion_id=sesion_id,
+                nombre_proyecto=nombre_proy,
+                motivo=motivo,
+            )
+        return self.destilador_l1.consolidar_sincrono(
+            gestor_cache=self.cache,
+            proyecto_id=proyecto_id,
+            sesion_id=sesion_id,
+            nombre_proyecto=nombre_proy,
+            motivo=motivo,
+        )
+
+    def obtener_ficha_l1(
+        self, proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
+        ambito = self.destilador_l1.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+        return self.cache.obtener_ficha_l1_activa(ambito)
+
+    def listar_historial_fichas_l1(
+        self,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        limite: int = 20,
+    ) -> list[dict[str, Any]]:
+        ambito = self.destilador_l1.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+        return self.cache.listar_historial_fichas_l1(ambito, limite=limite)
 
     def obtener_hechos_activos(
         self, proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None
@@ -1509,11 +1567,19 @@ class GestorProyectos:
         return res if isinstance(res, list) else []
 
     def formatear_contexto_memoria_canonica(
-        self, proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None
+        self,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        preferir_ficha_l1: bool = True,
     ) -> str:
         hechos = self.obtener_hechos_activos(proyecto_id=proyecto_id, sesion_id=sesion_id)
         if not hechos:
             return ""
+        if preferir_ficha_l1:
+            ficha = self.obtener_ficha_l1(proyecto_id=proyecto_id, sesion_id=sesion_id)
+            hash_actual = self.destilador_l1.calcular_hash_hechos(hechos)
+            if ficha and ficha.get("hash_hechos") == hash_actual and ficha.get("contenido_l1"):
+                return str(ficha["contenido_l1"])
         lineas = ["[Memoria Declarativa Activa (Hechos Verificados)]:"]
         for h in hechos:
             sha_corta = str(h.get("sha_origen", ""))[:8]

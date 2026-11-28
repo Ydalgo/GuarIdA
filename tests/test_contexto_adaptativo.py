@@ -143,5 +143,70 @@ class TestContextoAdaptativoM1(unittest.TestCase):
             self.assertGreaterEqual(len(fuentes), 1)
 
 
+class TestDestilacionMemoriaM2(unittest.TestCase):
+    def test_versionado_idempotente_y_historial_fichas_l1(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "m2.db")
+            gestor = GestorProyectos(gestor_cache=cache)
+            proy = gestor.crear_proyecto("M2 Repo", Path(td))
+
+            gestor.registrar_hecho("puerto_api", "es", "8083", proyecto_id=proy.id)
+            gestor.registrar_hecho("motor", "usa", "llama-server", proyecto_id=proy.id)
+
+            f1 = gestor.consolidar_ficha_l1(proyecto_id=proy.id, motivo="manual")
+            self.assertIsNotNone(f1)
+            self.assertEqual(f1["version"], 1)
+            self.assertIn("[Ficha L1 | Memoria Consolidada v1]:", f1["contenido_l1"])
+            self.assertIn("puerto_api:", f1["contenido_l1"])
+
+            # Mismos hechos -> no incrementa versión (idempotente)
+            f1_rep = gestor.consolidar_ficha_l1(proyecto_id=proy.id, motivo="manual")
+            self.assertEqual(f1_rep["version"], 1)
+
+            # Nuevo hecho -> versión 2 y preserva v1 en historial
+            gestor.registrar_hecho("cache_kv", "es", "f16", proyecto_id=proy.id)
+            f2 = gestor.consolidar_ficha_l1(proyecto_id=proy.id, motivo="manual")
+            self.assertEqual(f2["version"], 2)
+            hist = gestor.listar_historial_fichas_l1(proyecto_id=proy.id)
+            self.assertEqual([h["version"] for h in hist], [2, 1])
+
+    def test_consolidacion_asincrona_por_umbral_y_compatibilidad_zona2(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "m2_async.db")
+            gestor = GestorProyectos(gestor_cache=cache)
+            gestor.destilador_l1.umbral_hechos = 3
+            proy = gestor.crear_proyecto("M2 Async", Path(td))
+
+            gestor.registrar_hecho("e1", "es", "v1", proyecto_id=proy.id)
+            gestor.registrar_hecho("e2", "es", "v2", proyecto_id=proy.id)
+            self.assertIsNone(gestor.obtener_ficha_l1(proyecto_id=proy.id))
+
+            # Tercer hecho dispara consolidación en segundo plano
+            gestor.registrar_hecho("e3", "es", "v3", proyecto_id=proy.id)
+            gestor.destilador_l1.esperar_pendientes(timeout=3.0)
+            ficha = gestor.obtener_ficha_l1(proyecto_id=proy.id)
+            self.assertIsNotNone(ficha)
+            self.assertEqual(ficha["version"], 1)
+            self.assertEqual(ficha["motivo"], "umbral_hechos")
+
+            # formatear_contexto_memoria_canonica usa ficha_l1 si está al día
+            ctx_l1 = gestor.formatear_contexto_memoria_canonica(proyecto_id=proy.id)
+            self.assertIn("[Ficha L1 | Memoria Consolidada v1]:", ctx_l1)
+
+            # Si entra un 4to hecho aún sin consolidar, vuelve al formato clásico para no perder datos
+            gestor.registrar_hecho("e4", "es", "v4", proyecto_id=proy.id)
+            ctx_clasico = gestor.formatear_contexto_memoria_canonica(proyecto_id=proy.id)
+            self.assertIn("[Memoria Declarativa Activa (Hechos Verificados)]:", ctx_clasico)
+            self.assertIn("e4 | es | v4", ctx_clasico)
+
+            # Verificar que cambiar Zona 2 (ficha_l1) no invalida Zona 1 (prefix_version)
+            est = EstadoCacheSesion(session_id="s_m2")
+            est.registrar_prefijo("Sistema Inmutable", ctx_l1)
+            est.registrar_prefijo("Sistema Inmutable", ctx_clasico)
+            self.assertEqual(est.prefix_version, 1)
+            self.assertEqual(est.l1_version, 2)
+            self.assertEqual(est.invalidaciones_prefijo, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
