@@ -446,6 +446,65 @@ class TestMotorInferenciaT16(unittest.TestCase):
         self.assertIn("--moe-cache-cpu-share", cmd)
         self.assertIn("0.25", cmd)
 
+    def test_cliente_bypass_proxy_en_loopback(self):
+        cli = ClienteLlamaOffline(host="127.0.0.1", port=18089)
+        mock_opener = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.getcode.return_value = 200
+        mock_resp.read.return_value = json.dumps({"status": "ok"}).encode("utf-8")
+        mock_opener.open.return_value.__enter__.return_value = mock_resp
+
+        with patch("urllib.request.build_opener", return_value=mock_opener) as mock_build:
+            salud = cli.obtener_salud()
+            self.assertEqual(salud["status"], "ok")
+            mock_build.assert_called_once()
+            mock_opener.open.assert_called_once()
+
+    @patch("guarida_manager.engine.server.obtener_ayuda_binario")
+    def test_lanzamiento_b12823_np1_fa_explicito_y_fit_reasoning(self, mock_ayuda):
+        mock_ayuda.return_value = (
+            "-np, --parallel N\n"
+            "-fa, --flash-attn [on|off|auto]\n"
+            "-fit, --fit [on|off]\n"
+            "--fit-target MiB\n"
+            "--fit-ctx N\n"
+            "--reasoning [on|off|auto]\n"
+            "--reasoning-budget N\n"
+            "--poll <0...100>\n"
+        )
+        cfg_off = LlamaServerConfig(
+            modelo_path=Path("m.gguf"),
+            binario_path=Path("llama-server"),
+            flash_attn=False,
+        ).aplicar_optimizaciones_seguras(8)
+        cmd_off = cfg_off.construir_comando()
+        self.assertIn("-np", cmd_off)
+        self.assertIn("1", cmd_off)
+        idx_fa = cmd_off.index("-fa")
+        self.assertEqual(cmd_off[idx_fa + 1], "off")
+
+        cfg_on = LlamaServerConfig(
+            modelo_path=Path("m.gguf"),
+            binario_path=Path("llama-server"),
+            flash_attn=True,
+            device="Vulkan0",
+            fit_mode="on",
+            fit_target_mib=1024,
+            fit_ctx=4096,
+            reasoning_mode="off",
+            reasoning_budget=0,
+            poll=0,
+        )
+        cmd_on = cfg_on.construir_comando()
+        self.assertEqual(cmd_on[cmd_on.index("-fa") + 1], "on")
+        self.assertEqual(cmd_on[cmd_on.index("--device") + 1], "Vulkan0")
+        self.assertEqual(cmd_on[cmd_on.index("-fit") + 1], "on")
+        self.assertEqual(cmd_on[cmd_on.index("--fit-target") + 1], "1024")
+        self.assertEqual(cmd_on[cmd_on.index("--fit-ctx") + 1], "4096")
+        self.assertEqual(cmd_on[cmd_on.index("--reasoning") + 1], "off")
+        self.assertEqual(cmd_on[cmd_on.index("--reasoning-budget") + 1], "0")
+        self.assertEqual(cmd_on[cmd_on.index("--poll") + 1], "0")
+
 
 class TestChecksumsBinarios(unittest.TestCase):
     def test_build_predeterminado_es_b12823(self):

@@ -10,6 +10,18 @@ class ErrorInferenciaOffline(Exception):
     pass
 
 
+def _es_host_local(host: str, base_url: str) -> bool:
+    """Determina si el destino apunta a loopback local para evitar proxies del sistema."""
+    locales = {"127.0.0.1", "localhost", "::1"}
+    if host.strip("[]").lower() in locales:
+        return True
+    try:
+        parsed = urllib.parse.urlparse(base_url)
+        return (parsed.hostname or "").strip("[]").lower() in locales
+    except Exception:
+        return False
+
+
 class ClienteLlamaOffline:
     """Cliente HTTP offline para interactuar con llama-server usando exclusivamente la libreria estandar."""
 
@@ -29,6 +41,14 @@ class ClienteLlamaOffline:
             self.base_url = base_url.rstrip("/")
         else:
             self.base_url = f"http://{host}:{port}"
+
+    def _abrir_peticion(self, peticion: urllib.request.Request, timeout: float) -> Any:
+        """Abre una petición HTTP omitiendo proxies del sistema en loopback local."""
+        urlopen_fn = urllib.request.urlopen
+        if _es_host_local(self.host, self.base_url) and getattr(urlopen_fn, "__module__", "") == "urllib.request":
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            return opener.open(peticion, timeout=timeout)
+        return urlopen_fn(peticion, timeout=timeout)
 
     def _solicitud_http(
         self,
@@ -57,7 +77,7 @@ class ClienteLlamaOffline:
         )
 
         try:
-            with urllib.request.urlopen(peticion, timeout=tiempo_espera) as respuesta:
+            with self._abrir_peticion(peticion, timeout=tiempo_espera) as respuesta:
                 codigo = respuesta.getcode()
                 cuerpo = respuesta.read().decode("utf-8")
                 if not cuerpo.strip():
@@ -238,7 +258,7 @@ class ClienteLlamaOffline:
 
         peticion = urllib.request.Request(url, data=cuerpo, headers=headers, method="POST")
         inicio = time.perf_counter()
-        with urllib.request.urlopen(peticion, timeout=timeout) as resp:
+        with self._abrir_peticion(peticion, timeout=timeout) as resp:
             for linea in resp:
                 linea_str = linea.decode("utf-8", errors="replace").strip()
                 if linea_str.startswith("data:"):

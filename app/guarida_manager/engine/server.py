@@ -27,6 +27,11 @@ FLAGS_PERMITIDOS_EXTRA_ARGS = {
     "--device", "-dev",
     "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ot",
     "--moe-cache-mib", "--moe-cache-cpu-share",
+    "-fit", "--fit", "-fitt", "--fit-target", "-fitc", "--fit-ctx",
+    "-kvu", "--kv-unified", "-no-kvu", "--no-kv-unified",
+    "--jinja", "--no-jinja",
+    "-rea", "--reasoning", "--reasoning-format", "--reasoning-budget", "--reasoning-effort",
+    "-C", "--cpu-mask", "-Cr", "--cpu-range",
     "--prio", "--poll",
     "--verbose", "-v", "--log-disable",
     "--defrag-thold", "--n-predict", "-n",
@@ -150,6 +155,14 @@ class LlamaServerConfig:
     n_cpu_moe: Optional[int] = None
     moe_cache_mib: Optional[int] = None
     moe_cache_cpu_share: Optional[float] = None
+    parallel: Optional[int] = None
+    device: Optional[str] = None
+    fit_mode: Optional[str] = None
+    fit_target_mib: Optional[int] = None
+    fit_ctx: Optional[int] = None
+    reasoning_mode: Optional[str] = None
+    reasoning_budget: Optional[int] = None
+    poll: Optional[int] = None
     extra_args: list[str] = field(default_factory=list)
 
     def aplicar_optimizaciones_seguras(
@@ -161,6 +174,7 @@ class LlamaServerConfig:
 
         - `--cache-reuse 256`: reutiliza fragmentos de KV entre turnos (prefijos estables).
         - `-tb`: hilos dedicados al prefill (PP).
+        - `-np 1`: reserva 1 slot en local monousuario (evita 4 slots por defecto).
         - `--spec-type ngram-mod`: aceleración sin VRAM extra en cargas de código/agente (T9).
         - `-lm none`: carga directa en Windows con GPU/GTT (T1).
         Las opciones de mayor riesgo (`-md`, `--ctx-shift`) quedan solo bajo petición explícita.
@@ -177,6 +191,12 @@ class LlamaServerConfig:
             "--threads-batch" in ayuda or "-tb," in ayuda or "-tb " in ayuda
         ):
             self.threads_batch = hilos_logicos
+        if (
+            self.parallel is None
+            and self.host in ("127.0.0.1", "localhost", "::1")
+            and ("--parallel" in ayuda or "-np," in ayuda or "-np " in ayuda)
+        ):
+            self.parallel = 1
         if (
             modo_codigo
             and self.spec_type is None
@@ -231,8 +251,38 @@ class LlamaServerConfig:
         if self.ubatch_size and self.ubatch_size > 0:
             cmd.extend(["-ub", str(self.ubatch_size)])
 
+        if self.parallel and self.parallel > 0:
+            cmd.extend(["-np", str(self.parallel)])
+
+        if self.device:
+            cmd.extend(["--device", str(self.device)])
+
+        fa_enum = bool(ayuda and ("on|off|auto" in ayuda or "{on,off,auto}" in ayuda))
         if self.flash_attn:
-            cmd.append("-fa")
+            if fa_enum:
+                cmd.extend(["-fa", "on"])
+            else:
+                cmd.append("-fa")
+        elif not self.embedding and fa_enum:
+            cmd.extend(["-fa", "off"])
+
+        if self.fit_mode and (not ayuda or "-fit" in ayuda or "--fit" in ayuda):
+            cmd.extend(["-fit", str(self.fit_mode)])
+
+        if self.fit_target_mib is not None and (not ayuda or "--fit-target" in ayuda or "-fitt" in ayuda):
+            cmd.extend(["--fit-target", str(self.fit_target_mib)])
+
+        if self.fit_ctx is not None and self.fit_ctx > 0 and (not ayuda or "--fit-ctx" in ayuda or "-fitc" in ayuda):
+            cmd.extend(["--fit-ctx", str(self.fit_ctx)])
+
+        if self.reasoning_mode and (not ayuda or "--reasoning" in ayuda or "-rea" in ayuda):
+            cmd.extend(["--reasoning", str(self.reasoning_mode)])
+
+        if self.reasoning_budget is not None and (not ayuda or "--reasoning-budget" in ayuda):
+            cmd.extend(["--reasoning-budget", str(self.reasoning_budget)])
+
+        if self.poll is not None and 0 <= self.poll <= 100 and (not ayuda or "--poll" in ayuda):
+            cmd.extend(["--poll", str(self.poll)])
 
         if self.ctx_shift:
             cmd.append("--ctx-shift")
