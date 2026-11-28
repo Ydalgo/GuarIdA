@@ -1,6 +1,8 @@
+import ast
 import hashlib
 import math
 import random
+import re
 import time
 from typing import Any, Optional
 
@@ -38,6 +40,47 @@ def generar_prompt_tokens_exactos(
 
     palabras = (TEXTO_BASE_PROMPT * repeticiones).split()
     return " ".join(palabras[: max(1, int(n_tokens_objetivo * 0.75))])
+
+
+def analizar_razonamiento_think(texto: str) -> dict[str, Any]:
+    """Audita bloques <think>...</think> para detectar Token Inflation Trap (T20)."""
+    if not texto:
+        return {
+            "tiene_think": False,
+            "think_sin_cerrar": False,
+            "think_tokens_est": 0,
+            "respuesta_tokens_est": 0,
+            "ratio_think": 0.0,
+            "texto_limpio": "",
+        }
+
+    bloques_cerrados = re.findall(r"<think>(.*?)</think>", texto, flags=re.DOTALL | re.IGNORECASE)
+    sin_cerrados = re.sub(r"<think>.*?</think>", "", texto, flags=re.DOTALL | re.IGNORECASE)
+
+    think_sin_cerrar = "<think>" in sin_cerrados.lower()
+    chars_think = sum(len(b.strip()) for b in bloques_cerrados)
+    texto_limpio = sin_cerrados
+
+    if think_sin_cerrar:
+        idx = sin_cerrados.lower().find("<think>")
+        cola = sin_cerrados[idx + len("<think>") :]
+        chars_think += len(cola.strip())
+        texto_limpio = sin_cerrados[:idx]
+
+    texto_limpio = texto_limpio.strip()
+    think_tok = max(1, chars_think // 4) if chars_think > 0 else 0
+    resp_tok = max(1, len(texto_limpio) // 4) if texto_limpio else 0
+    total_tok = think_tok + resp_tok
+    ratio = round(think_tok / total_tok, 4) if total_tok > 0 else 0.0
+
+    return {
+        "tiene_think": bool(bloques_cerrados or think_sin_cerrar),
+        "think_sin_cerrar": think_sin_cerrar,
+        "think_tokens_est": think_tok,
+        "respuesta_tokens_est": resp_tok,
+        "ratio_think": ratio,
+        "texto_limpio": texto_limpio,
+    }
 
 
 def calcular_intervalo_confianza_bootstrap(
@@ -268,7 +311,7 @@ class BateriaEstresLlama:
         return self._ejecutar_repeticiones_adaptativas("ttft_2048", _run)
 
     def ejecutar_escenario_calidad(self) -> list[dict[str, Any]]:
-        """Verifica la coherencia del modelo y formato JSON determinista."""
+        """Verifica la coherencia del modelo, formato JSON determinista (T13) y auditoría <think> (T20)."""
         prompt_json = (
             "Responde estrictamente con un JSON con formato: "
             '{"estado": "ok", "operacion": "suma", "resultado": 42}'
@@ -285,13 +328,15 @@ class BateriaEstresLlama:
             )
             latencia_ms = (time.perf_counter() - t0) * 1000.0
             texto = resp.get("content", "").strip()
+            info_think = analizar_razonamiento_think(texto)
+            texto_limpio = info_think["texto_limpio"]
 
             es_json_valido = False
             calidad = 50.0
-            if "{" in texto and "}" in texto:
+            if "{" in texto_limpio and "}" in texto_limpio:
                 try:
                     import json
-                    json_str = texto[texto.find("{") : texto.rfind("}") + 1]
+                    json_str = texto_limpio[texto_limpio.find("{") : texto_limpio.rfind("}") + 1]
                     data = json.loads(json_str)
                     if data.get("estado") == "ok":
                         es_json_valido = True
@@ -299,6 +344,7 @@ class BateriaEstresLlama:
                 except Exception:
                     pass
 
+            puerta_calidad_ok = bool(es_json_valido and not info_think["think_sin_cerrar"])
             return {
                 "escenario": "calidad_json",
                 "rep": rep_idx,
@@ -308,11 +354,149 @@ class BateriaEstresLlama:
                 "tg_tok_s": 0.0,
                 "ttft_ms": round(latencia_ms, 2),
                 "latencia_total_ms": round(latencia_ms, 2),
-                "exito": 1 if es_json_valido else 0,
-                "calidad_pct": calidad,
+                "exito": 1 if puerta_calidad_ok else 0,
+                "calidad_pct": calidad if puerta_calidad_ok else 0.0,
+                "puerta_calidad_ok": puerta_calidad_ok,
+                "think_tokens_est": info_think["think_tokens_est"],
+                "ratio_think": info_think["ratio_think"],
+                "think_sin_cerrar": info_think["think_sin_cerrar"],
+                "tiempo_hasta_acierto_ms": round(latencia_ms, 2) if puerta_calidad_ok else None,
             }
 
         return self._ejecutar_repeticiones_adaptativas("calidad_json", _run)
+
+    def ejecutar_escenario_edicion_codigo(self) -> list[dict[str, Any]]:
+        """Escenario corto G: refactorización Python con validación AST (T13), tiempo a acierto y think (T20)."""
+        prompt_codigo = (
+            "Refactoriza la siguiente función Python añadiendo anotaciones de tipos y "
+            "lanzando ZeroDivisionError si b == 0. Devuelve únicamente el bloque Python:\n"
+            "```python\n"
+            "def dividir(a, b):\n"
+            "    return a / b\n"
+            "```"
+        )
+
+        def _run(rep_idx: int, es_calentamiento: bool) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            resp = self.cliente.completar_texto(
+                prompt=prompt_codigo,
+                n_predict=160,
+                temperatura=0.0,
+                cache_prompt=False,
+                seed=self.perfil.seed,
+            )
+            latencia_ms = (time.perf_counter() - t0) * 1000.0
+            texto = resp.get("content", "").strip()
+            info_think = analizar_razonamiento_think(texto)
+            texto_limpio = info_think["texto_limpio"]
+
+            bloque = texto_limpio
+            m_blk = re.search(r"```(?:python)?\s*(.*?)```", texto_limpio, flags=re.DOTALL | re.IGNORECASE)
+            if m_blk:
+                bloque = m_blk.group(1).strip()
+
+            sintaxis_ok = False
+            if "def " in bloque and ("ZeroDivisionError" in bloque or "== 0" in bloque):
+                try:
+                    ast.parse(bloque)
+                    sintaxis_ok = True
+                except SyntaxError:
+                    sintaxis_ok = False
+
+            puerta_calidad_ok = bool(sintaxis_ok and not info_think["think_sin_cerrar"])
+            timings = ClienteLlamaOffline.extraer_timings(resp)
+            pred_n = int(timings.get("predicted_n") or max(1, len(texto) // 4))
+            tg_tok_s = float(timings.get("predicted_per_second") or 0.0)
+            if tg_tok_s == 0.0 and latencia_ms > 0:
+                tg_tok_s = pred_n / (latencia_ms / 1000.0)
+            pp_tok_s = float(timings.get("prompt_per_second") or 0.0)
+            ttft_ms = float(timings.get("prompt_ms") or latencia_ms)
+
+            return {
+                "escenario": "edicion_codigo",
+                "rep": rep_idx,
+                "prompt_n": int(timings.get("prompt_n") or 48),
+                "predicted_n": pred_n,
+                "pp_tok_s": round(pp_tok_s, 2),
+                "tg_tok_s": round(tg_tok_s, 2),
+                "ttft_ms": round(ttft_ms, 2),
+                "latencia_total_ms": round(latencia_ms, 2),
+                "exito": 1 if puerta_calidad_ok else 0,
+                "calidad_pct": 100.0 if puerta_calidad_ok else 0.0,
+                "puerta_calidad_ok": puerta_calidad_ok,
+                "think_tokens_est": info_think["think_tokens_est"],
+                "ratio_think": info_think["ratio_think"],
+                "tiempo_hasta_acierto_ms": round(latencia_ms, 2) if puerta_calidad_ok else None,
+            }
+
+        return self._ejecutar_repeticiones_adaptativas("edicion_codigo", _run)
+
+    def ejecutar_escenario_multiturno(self) -> list[dict[str, Any]]:
+        """Escenario corto F: 2 turnos con prefijo estable para medir reutilización de caché KV (cache_n)."""
+        sistema_estable = (
+            "Eres un asistente técnico de arquitectura de software en entorno local GuarIdA. "
+            "Responde siempre en español de forma breve y precisa."
+        )
+
+        def _run(rep_idx: int, es_calentamiento: bool) -> dict[str, Any]:
+            mensajes_t1 = [
+                {"role": "system", "content": sistema_estable},
+                {"role": "user", "content": "Define brevemente qué es un patrón Adaptador en Python."},
+            ]
+            resp_t1 = self.cliente.completar_chat(
+                mensajes=mensajes_t1,
+                temperatura=0.0,
+                max_tokens=48,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            txt_t1 = (
+                resp_t1.get("choices", [{}])[0].get("message", {}).get("content", "")
+                if resp_t1.get("choices")
+                else ""
+            )
+
+            mensajes_t2 = mensajes_t1 + [
+                {"role": "assistant", "content": txt_t1 or "Un adaptador traduce una interfaz a otra."},
+                {"role": "user", "content": "Pon un ejemplo de una línea."},
+            ]
+            t0 = time.perf_counter()
+            resp_t2 = self.cliente.completar_chat(
+                mensajes=mensajes_t2,
+                temperatura=0.0,
+                max_tokens=48,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            latencia_t2_ms = (time.perf_counter() - t0) * 1000.0
+
+            timings_t2 = ClienteLlamaOffline.extraer_timings(resp_t2)
+            cache_n = int(timings_t2.get("cache_n") or 0)
+            prompt_n = int(timings_t2.get("prompt_n") or 0)
+            pred_n = int(timings_t2.get("predicted_n") or 16)
+            cache_hit_ratio = round(cache_n / max(1, cache_n + prompt_n), 4) if (cache_n + prompt_n) > 0 else 0.0
+            tg_tok_s = float(timings_t2.get("predicted_per_second") or 0.0)
+            if tg_tok_s == 0.0 and latencia_t2_ms > 0:
+                tg_tok_s = pred_n / (latencia_t2_ms / 1000.0)
+            pp_tok_s = float(timings_t2.get("prompt_per_second") or 0.0)
+            ttft_t2_ms = float(timings_t2.get("prompt_ms") or latencia_t2_ms)
+
+            return {
+                "escenario": "agente_multiturno",
+                "rep": rep_idx,
+                "prompt_n": prompt_n,
+                "predicted_n": pred_n,
+                "tokens_cache_kv": cache_n,
+                "cache_hit_ratio": cache_hit_ratio,
+                "pp_tok_s": round(pp_tok_s, 2),
+                "tg_tok_s": round(tg_tok_s, 2),
+                "ttft_ms": round(ttft_t2_ms, 2),
+                "latencia_total_ms": round(latencia_t2_ms, 2),
+                "exito": 1,
+                "calidad_pct": 100.0,
+            }
+
+        return self._ejecutar_repeticiones_adaptativas("agente_multiturno", _run)
 
     def ejecutar_escenario_embedding(self, textos: Optional[list[str]] = None) -> list[dict[str, Any]]:
         """Mide latencia de inferencia vectorial, throughput y consistencia métrica de embeddings."""
@@ -654,6 +838,12 @@ class BateriaEstresLlama:
 
         if "calidad" in self.perfil.escenarios_activos:
             todas_ejecuciones.extend(self.ejecutar_escenario_calidad())
+
+        if "edicion_codigo" in self.perfil.escenarios_activos:
+            todas_ejecuciones.extend(self.ejecutar_escenario_edicion_codigo())
+
+        if "agente_multiturno" in self.perfil.escenarios_activos:
+            todas_ejecuciones.extend(self.ejecutar_escenario_multiturno())
 
         if "embedding" in self.perfil.escenarios_activos:
             todas_ejecuciones.extend(self.ejecutar_escenario_embedding())

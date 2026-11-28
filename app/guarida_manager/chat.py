@@ -559,6 +559,37 @@ def _seleccionar_pareja_manual(
     return gen_elegido, emb_elegido
 
 
+def estimar_tokens_rapido(texto: str) -> int:
+    """Estima tokens localmente (~4 chars/token) sin llamadas HTTP extra a /tokenize."""
+    if not texto:
+        return 0
+    return max(1, len(texto) // 4)
+
+
+def ensamblar_mensajes_cache_aware(
+    prompt_sistema: str,
+    ctx_memoria: str,
+    historial_previo: list[dict[str, str]],
+    prompt_usuario_final: str,
+) -> list[dict[str, str]]:
+    """Ensambla el prompt por zonas para maximizar la reutilización de la caché KV (T6+T17).
+
+    Zona 1: `system` inmutable (`prompt_sistema`).
+    Zona 2: `system` estable/versionable con la memoria declarativa (`ctx_memoria`).
+    Historial: turnos previos limpios (`user`/`assistant`).
+    Zona 3: turno actual del usuario + contexto RAG efímero (`prompt_usuario_final`).
+    """
+    mensajes: list[dict[str, str]] = [{"role": "system", "content": prompt_sistema}]
+    if ctx_memoria:
+        mensajes.append({"role": "system", "content": ctx_memoria})
+    for m in historial_previo:
+        if m.get("role") == "system":
+            continue
+        mensajes.append({"role": m.get("role", "user"), "content": m.get("content", "")})
+    mensajes.append({"role": "user", "content": prompt_usuario_final})
+    return mensajes
+
+
 def medir_tokens_mensaje(cliente: ClienteLlamaOffline, texto: str) -> int:
     """Calcula con exactitud los tokens del mensaje mediante el endpoint /tokenize o aproximación."""
     try:
@@ -598,9 +629,9 @@ def calcular_metricas_interaccion(
     vel_generacion_tok_s = completion_tokens / latencia_s
 
     # Datos de timings reportados directamente por llama.cpp si están presentes
-    timings = respuesta_api.get("timings", {})
-    vel_prompt_tok_s = timings.get("prompt_per_second")
-    vel_pred_timings = timings.get("predicted_per_second")
+    timings_norm = ClienteLlamaOffline.extraer_timings(respuesta_api)
+    vel_prompt_tok_s = timings_norm.get("prompt_per_second")
+    vel_pred_timings = timings_norm.get("predicted_per_second")
 
     hw = metricas_hw
     if hw is None:
@@ -615,12 +646,14 @@ def calcular_metricas_interaccion(
         "tokens_enviados_realmente": prompt_tokens,
         "tokens_generados": completion_tokens,
         "tokens_totales": total_tokens,
+        "tokens_cache_kv": timings_norm.get("cache_n"),
+        "prompt_eval_tokens": timings_norm.get("prompt_n"),
         "tiempo_total_s": latencia_s,
         "latencia_ms": latencia_s * 1000.0,
         "velocidad_generacion_tok_s": vel_pred_timings or vel_generacion_tok_s,
         "velocidad_prompt_tok_s": vel_prompt_tok_s,
-        "prompt_ms": timings.get("prompt_ms"),
-        "predicted_ms": timings.get("predicted_ms"),
+        "prompt_ms": timings_norm.get("prompt_ms"),
+        "predicted_ms": timings_norm.get("predicted_ms"),
         "rag": metricas_rag,
         "hardware": hw,
     }
@@ -635,6 +668,8 @@ def mostrar_metricas_turno(
     print_func("  [MÉTRICAS DEL MENSAJE E INFERENCIA]")
     print_func(f"  * Tokens del mensaje introducido:       {metricas['tokens_mensaje']} tokens")
     print_func(f"  * Tokens realmente enviados al modelo:  {metricas['tokens_enviados_realmente']} tokens (prompt + historial)")
+    if metricas.get("tokens_cache_kv") is not None:
+        print_func(f"  * Caché KV reutilizada (cache_n):       {metricas['tokens_cache_kv']} tokens")
     print_func(f"  * Tokens generados en la respuesta:     {metricas['tokens_generados']} tokens")
     print_func(f"  * Tokens totales del intercambio:       {metricas['tokens_totales']} tokens")
     print_func(f"  * Tiempo de respuesta / latencia:       {metricas['tiempo_total_s']:.3f} s ({metricas['latencia_ms']:.1f} ms)")
@@ -974,7 +1009,7 @@ def ejecutar_chat_terminal(
             docs_idx = cache.listar_documentos_proyecto(proy_activo["id"])
             if docs_idx:
                 prompt_sistema += (
-                    f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}' ({len(docs_idx)} archivos indexados).\n"
+                    f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}'.\n"
                     "DIRECTIVAS ESTRICTAS DE RESPUESTA Y FIDELIDAD DOCUMENTAL:\n"
                     "1. Responde ÚNICAMENTE basándote en la información explícita de los fragmentos en [Contexto del Repositorio/Documentación].\n"
                     "2. Si la información no aparece en los fragmentos citados, responde con total sinceridad: "
@@ -1141,7 +1176,7 @@ def ejecutar_chat_terminal(
                         prompt_usuario_final = (
                             f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
                         )
-                        tokens_ctx = medir_tokens_mensaje(cli, ctx_doc)
+                        tokens_ctx = estimar_tokens_rapido(ctx_doc)
                     t_ctx_1 = time.perf_counter()
 
                     n_fragmentos_totales = len(gestor_proy._chunks_texto.get(proy_activo["id"], []))
@@ -1162,7 +1197,8 @@ def ejecutar_chat_terminal(
                     logger.warning(f"Fallo al recuperar contexto RAG: {e_rag}", exc_info=True)
                     print_func(f"[!] No se pudo recuperar contexto del repositorio: {e_rag}")
 
-            # Captura e inyección de memoria declarativa inmutable (hechos activos)
+            # Captura e inyección de memoria declarativa inmutable (hechos activos en Zona 2 estable)
+            ctx_memoria = ""
             try:
                 hechos_detectados = extraer_hechos_declarativos(msg)
                 if hechos_detectados:
@@ -1180,16 +1216,18 @@ def ejecutar_chat_terminal(
                 ctx_memoria = gestor_proy.formatear_contexto_memoria_canonica(
                     proyecto_id=proyecto_id, sesion_id=sesion_id_activa
                 )
-                if ctx_memoria:
-                    prompt_usuario_final = f"{prompt_usuario_final}\n\n{ctx_memoria}"
             except Exception as e_mem_ctx:
                 logger.debug(f"Fallo al procesar memoria declarativa en turno: {e_mem_ctx}")
 
-            # Medición de tokens del mensaje escrito por el usuario (sin el contexto recuperado)
-            tokens_msg = medir_tokens_mensaje(cli, msg)
-            # El contexto RAG solo viaja en este turno: el historial conserva el mensaje limpio
-            # para que las citas anteriores no inflen la ventana de contexto en turnos sucesivos.
-            mensajes_envio = historial + [{"role": "user", "content": prompt_usuario_final}]
+            # Estimación local sin llamadas HTTP extra a /tokenize
+            tokens_msg = estimar_tokens_rapido(msg)
+            # Ensamblaje por zonas (sistema inmutable + memoria estable + historial + turno actual)
+            mensajes_envio = ensamblar_mensajes_cache_aware(
+                prompt_sistema=prompt_sistema,
+                ctx_memoria=ctx_memoria,
+                historial_previo=historial[1:],
+                prompt_usuario_final=prompt_usuario_final,
+            )
 
             t_inicio = time.perf_counter()
             try:
@@ -1199,6 +1237,8 @@ def ejecutar_chat_terminal(
                     temperatura=0.2,
                     max_tokens=1024,
                     timeout=300.0,
+                    id_slot=0,
+                    cache_prompt=True,
                 )
                 t_fin = time.perf_counter()
                 tiempo_transcurrido = t_fin - t_inicio

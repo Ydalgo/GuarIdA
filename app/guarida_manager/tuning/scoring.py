@@ -19,6 +19,42 @@ class EvaluadorScoring:
     def extraer_metricas_resumen(cls, ejecuciones: list[dict[str, Any]]) -> dict[str, Any]:
         """Agrupa y calcula estadísticas agregadas para PP, TG y TTFT a partir de ejecuciones crudas."""
         validas = [e for e in ejecuciones if not e.get("es_calentamiento") and e.get("exito", 0) == 1]
+        no_calentamiento = [e for e in ejecuciones if not e.get("es_calentamiento")]
+        fallos_calidad = [
+            e for e in no_calentamiento
+            if (
+                e.get("escenario") in ("calidad_json", "edicion_codigo")
+                or "puerta_calidad_ok" in e
+            )
+            and (e.get("puerta_calidad_ok") is False or e.get("exito", 0) == 0)
+        ]
+        puerta_calidad_ok = len(fallos_calidad) == 0
+
+        think_ratios = [
+            float(e["ratio_think"])
+            for e in no_calentamiento
+            if e.get("ratio_think") is not None
+        ]
+        ratio_think_medio = round(sum(think_ratios) / len(think_ratios), 4) if think_ratios else 0.0
+
+        cache_ratios = [
+            float(e["cache_hit_ratio"])
+            for e in validas
+            if e.get("escenario") == "agente_multiturno" and e.get("cache_hit_ratio") is not None
+        ]
+        cache_hit_ratio = round(sum(cache_ratios) / len(cache_ratios), 4) if cache_ratios else None
+
+        tiempos_acierto = [
+            float(e["tiempo_hasta_acierto_ms"])
+            for e in validas
+            if e.get("tiempo_hasta_acierto_ms") is not None
+        ]
+        tiempo_hasta_acierto_ms = (
+            calcular_estadisticas_serie(tiempos_acierto)["mediana"]
+            if tiempos_acierto
+            else None
+        )
+
         if not validas:
             return {
                 "tg_stats": calcular_estadisticas_serie([]),
@@ -26,6 +62,10 @@ class EvaluadorScoring:
                 "ttft_stats": calcular_estadisticas_serie([]),
                 "exito_ratio": 0.0,
                 "calidad_media": 0.0,
+                "puerta_calidad_ok": puerta_calidad_ok,
+                "ratio_think_medio": ratio_think_medio,
+                "cache_hit_ratio": cache_hit_ratio,
+                "tiempo_hasta_acierto_ms": tiempo_hasta_acierto_ms,
             }
 
         tg_vals = [e["tg_tok_s"] for e in validas if e.get("tg_tok_s", 0) > 0]
@@ -33,8 +73,7 @@ class EvaluadorScoring:
         ttft_vals = [e["ttft_ms"] for e in validas if e.get("ttft_ms", 0) > 0]
         calidades = [e.get("calidad_pct", 100.0) for e in validas]
 
-        total_no_calentamiento = [e for e in ejecuciones if not e.get("es_calentamiento")]
-        exito_ratio = len(validas) / len(total_no_calentamiento) if total_no_calentamiento else 0.0
+        exito_ratio = len(validas) / len(no_calentamiento) if no_calentamiento else 0.0
         calidad_media = sum(calidades) / len(calidades) if calidades else 100.0
 
         comparativa_arbol = next(
@@ -58,6 +97,10 @@ class EvaluadorScoring:
             "calidad_media": round(calidad_media, 2),
             "comparativa_arbol": comparativa_arbol,
             "embedding_stats": emb_stats,
+            "puerta_calidad_ok": puerta_calidad_ok,
+            "ratio_think_medio": ratio_think_medio,
+            "cache_hit_ratio": cache_hit_ratio,
+            "tiempo_hasta_acierto_ms": tiempo_hasta_acierto_ms,
         }
 
     @classmethod
@@ -70,6 +113,8 @@ class EvaluadorScoring:
     ) -> float:
         """Calcula el score numérico normalizado según los pesos del objetivo."""
         metricas = cls.extraer_metricas_resumen(ejecuciones)
+        if not metricas.get("puerta_calidad_ok", True):
+            return 0.0
         tg = metricas["tg_stats"]["mediana"]
         pp = metricas["pp_stats"]["mediana"]
         ttft = metricas["ttft_stats"]["mediana"]
@@ -99,6 +144,9 @@ class EvaluadorScoring:
         factor_ctx = (ctx_size / 4096.0) if "bonus_ctx" in pesos else 1.0
         factor_calidad = max(0.5, (metricas.get("calidad_media", 100.0) / 100.0)) * max(0.5, metricas.get("exito_ratio", 1.0))
 
+        ratio_think = float(metricas.get("ratio_think_medio", 0.0))
+        factor_think = max(0.5, 1.0 - (ratio_think - 0.50)) if ratio_think > 0.50 else 1.0
+
         factor_ast = 1.0
         comp_ast = metricas.get("comparativa_arbol")
         if comp_ast and "bonus_ast" in pesos:
@@ -109,7 +157,7 @@ class EvaluadorScoring:
             componente_tg * pesos.get("peso_tg", 0.45)
             + componente_pp * pesos.get("peso_pp", 0.25)
             + componente_ttft * pesos.get("peso_ttft", 0.25)
-        ) * factor_memoria * factor_ctx * factor_calidad * factor_ast
+        ) * factor_memoria * factor_ctx * factor_calidad * factor_ast * factor_think
 
         return round(max(0.01, score_base), 2)
 

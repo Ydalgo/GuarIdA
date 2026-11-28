@@ -34,6 +34,7 @@ class PerfilBarrido:
     ubatch_sizes: list[int] = field(default_factory=lambda: [128, 512])
     kv_cache_tipos: list[str] = field(default_factory=lambda: ["f16", "q8_0", "q4_0"])
     probar_flash_attn: bool = True
+    umbral_holgura_vram_fa: float = 0.70
     ctx_escalones: list[int] = field(default_factory=lambda: [2048, 4096, 8192, 16384])
     umbral_poda_pct: float = 0.85
     top_k_refinado: int = 3
@@ -59,7 +60,10 @@ class PerfilBateria:
     seed: int = 42
     timeout_por_peticion_s: float = 90.0
     escenarios_activos: list[str] = field(
-        default_factory=lambda: ["pp", "tg", "ttft", "mixto", "calidad", "embedding", "arbol_nodos"]
+        default_factory=lambda: [
+            "pp", "tg", "ttft", "mixto", "calidad",
+            "edicion_codigo", "agente_multiturno", "embedding", "arbol_nodos",
+        ]
     )
     pp_tokens_lista: list[int] = field(default_factory=lambda: [512, 2048])
     tg_predict_lista: list[int] = field(default_factory=lambda: [256, 512])
@@ -134,7 +138,7 @@ class GestorPerfilesTuning:
                 umbral_cv_pct=10.0,
                 calentamientos_descartados=0,
                 enfriamiento_segundos=0.3,
-                escenarios_activos=["pp", "tg"],
+                escenarios_activos=["pp", "tg", "calidad"],
                 pp_tokens_lista=[256],
                 tg_predict_lista=[64],
             ),

@@ -205,6 +205,16 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertGreater(res_rag["redacciones_privacidad"], 0)
         self.assertAlmostEqual(res_rag["metricas"]["velocidad_generacion_tok_s"], 41.2, places=1)
 
+        # Verificar T6+T17 en la llamada web al motor
+        self.mock_cli.tokenizar.assert_not_called()
+        call_kw = self.mock_cli.completar_chat.call_args.kwargs
+        self.assertEqual(call_kw["id_slot"], 0)
+        self.assertIs(call_kw["cache_prompt"], True)
+        self.assertIn("[PROYECTO ACTIVO]: 'Demo AST'.\n", call_kw["mensajes"][0]["content"])
+        self.assertNotIn("1 archivos indexados", call_kw["mensajes"][0]["content"])
+        self.assertEqual(call_kw["mensajes"][1]["role"], "system")
+        self.assertIn("framework | es | GuarIdA Web", call_kw["mensajes"][1]["content"])
+
     def test_cierre_automatico_al_cerrar_web(self):
         import time
 

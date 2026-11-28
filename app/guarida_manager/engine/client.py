@@ -10,6 +10,18 @@ class ErrorInferenciaOffline(Exception):
     pass
 
 
+def _es_host_local(host: str, base_url: str) -> bool:
+    """Determina si el destino apunta a loopback local para evitar proxies del sistema."""
+    locales = {"127.0.0.1", "localhost", "::1"}
+    if host.strip("[]").lower() in locales:
+        return True
+    try:
+        parsed = urllib.parse.urlparse(base_url)
+        return (parsed.hostname or "").strip("[]").lower() in locales
+    except Exception:
+        return False
+
+
 class ClienteLlamaOffline:
     """Cliente HTTP offline para interactuar con llama-server usando exclusivamente la libreria estandar."""
 
@@ -29,6 +41,14 @@ class ClienteLlamaOffline:
             self.base_url = base_url.rstrip("/")
         else:
             self.base_url = f"http://{host}:{port}"
+
+    def _abrir_peticion(self, peticion: urllib.request.Request, timeout: float) -> Any:
+        """Abre una petición HTTP omitiendo proxies del sistema en loopback local."""
+        urlopen_fn = urllib.request.urlopen
+        if _es_host_local(self.host, self.base_url) and getattr(urlopen_fn, "__module__", "") == "urllib.request":
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            return opener.open(peticion, timeout=timeout)
+        return urlopen_fn(peticion, timeout=timeout)
 
     def _solicitud_http(
         self,
@@ -57,7 +77,7 @@ class ClienteLlamaOffline:
         )
 
         try:
-            with urllib.request.urlopen(peticion, timeout=tiempo_espera) as respuesta:
+            with self._abrir_peticion(peticion, timeout=tiempo_espera) as respuesta:
                 codigo = respuesta.getcode()
                 cuerpo = respuesta.read().decode("utf-8")
                 if not cuerpo.strip():
@@ -112,6 +132,8 @@ class ClienteLlamaOffline:
         json_mode: bool = False,
         stop: Optional[list[str]] = None,
         timeout: Optional[float] = None,
+        id_slot: Optional[int] = None,
+        cache_prompt: Optional[bool] = None,
     ) -> dict[str, Any]:
         """Genera una respuesta de chat usando el endpoint /v1/chat/completions compatible OpenAI."""
         payload: dict[str, Any] = {
@@ -125,8 +147,59 @@ class ClienteLlamaOffline:
             payload["stop"] = stop
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if id_slot is not None:
+            payload["id_slot"] = int(id_slot)
+        if cache_prompt is not None:
+            payload["cache_prompt"] = bool(cache_prompt)
 
         return self._solicitud_http("/v1/chat/completions", metodo="POST", datos=payload, timeout=timeout)
+
+    def obtener_props(self, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Consulta el endpoint /props con metadatos y capacidades del servidor activo."""
+        return self._solicitud_http("/props", metodo="GET", timeout=timeout)
+
+    def guardar_slot(self, id_slot: int, filename: str, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Guarda en disco el estado KV del slot indicado (requiere --slot-save-path)."""
+        return self._solicitud_http(
+            f"/slots/{int(id_slot)}?action=save",
+            metodo="POST",
+            datos={"filename": filename},
+            timeout=timeout,
+        )
+
+    def restaurar_slot(self, id_slot: int, filename: str, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Restaura desde disco el estado KV del slot indicado (requiere --slot-save-path)."""
+        return self._solicitud_http(
+            f"/slots/{int(id_slot)}?action=restore",
+            metodo="POST",
+            datos={"filename": filename},
+            timeout=timeout,
+        )
+
+    def borrar_slot(self, id_slot: int, timeout: Optional[float] = None) -> dict[str, Any]:
+        """Libera la caché KV del slot indicado."""
+        return self._solicitud_http(
+            f"/slots/{int(id_slot)}?action=erase",
+            metodo="POST",
+            datos={},
+            timeout=timeout,
+        )
+
+    @staticmethod
+    def extraer_timings(respuesta_api: dict[str, Any]) -> dict[str, Any]:
+        """Normaliza los contadores de rendimiento y reutilización de caché KV desde `timings`."""
+        timings = respuesta_api.get("timings")
+        if not isinstance(timings, dict):
+            timings = {}
+        return {
+            "cache_n": timings.get("cache_n"),
+            "prompt_n": timings.get("prompt_n"),
+            "prompt_ms": timings.get("prompt_ms"),
+            "prompt_per_second": timings.get("prompt_per_second"),
+            "predicted_n": timings.get("predicted_n"),
+            "predicted_ms": timings.get("predicted_ms"),
+            "predicted_per_second": timings.get("predicted_per_second"),
+        }
 
     def completar_texto(
         self,
@@ -185,7 +258,7 @@ class ClienteLlamaOffline:
 
         peticion = urllib.request.Request(url, data=cuerpo, headers=headers, method="POST")
         inicio = time.perf_counter()
-        with urllib.request.urlopen(peticion, timeout=timeout) as resp:
+        with self._abrir_peticion(peticion, timeout=timeout) as resp:
             for linea in resp:
                 linea_str = linea.decode("utf-8", errors="replace").strip()
                 if linea_str.startswith("data:"):
