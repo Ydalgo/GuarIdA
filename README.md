@@ -5,6 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 ![Estado](https://img.shields.io/badge/estado-Fase%201%20cerrada-informational)
 ![Plataforma](https://img.shields.io/badge/plataforma-Linux%20%7C%20Windows-lightgrey)
+[![Apoyar en PayPal](https://img.shields.io/badge/Apoyar-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
 
 ---
 
@@ -20,6 +21,7 @@
 - [Ramas activas y líneas de evolución](#ramas-activas-y-líneas-de-evolución)
 - [Instalación y Uso](#instalación-y-uso)
 - [Estructura del proyecto y rutas](#estructura-del-proyecto-y-rutas)
+- [Apoya el proyecto](#apoya-el-proyecto)
 - [Licencia](#licencia)
 - [Créditos y Agradecimientos](#créditos-y-agradecimientos)
 
@@ -281,6 +283,14 @@ Menú principal → `[7] Proyectos y Documentos`:
 - [ADR 0009: Árbol de Nodos AST, Compresión BPE, Búsqueda Híbrida RRF y Comparativa Cara a Cara](docs/adr/0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md)
 - [ADR 0010: Optimizaciones Avanzadas de Inferencia, Subsistema de Proyectos y RAG de Repositorio Local](docs/adr/0010-optimizaciones-motor-proyectos-y-rag-repositorio.md)
 - [ADR 0011: Correcciones de Auditoría del RAG de Proyectos (Fase 3)](docs/adr/0011-correcciones-auditoria-rag-proyectos.md)
+
+## Apoya el proyecto
+
+GuarIdA es software libre (**GPL-3.0**), 100 % local y sin telemetría. Si el proyecto te resulta útil y quieres colaborar de forma voluntaria con su desarrollo y las pruebas en hardware doméstico, puedes hacerlo mediante PayPal:
+
+* [Apoyar en PayPal (`paypal.me/ydalgo`)](https://paypal.me/ydalgo)
+
+---
 
 ## Licencia
 
