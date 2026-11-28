@@ -68,3 +68,4 @@ Una vez cerrados los lotes de F6 y medida la reutilización real de caché KV (`
 | 2026-11-28 | Antigravity (Gemini) | F6 Lote 1 (`b33f2d6`): `b12823`, flags modernos, `id_slot`/`cache_prompt`/`slots`/`timings`, `T6+T17` por zonas, `T9` `ngram-mod` | F6 · Lote 2 |
 | 2026-11-28 | Antigravity (Gemini) | F6 Lote 2 (`a63eb33`): `tuning/` con detección ISA (`T2`), capacidades `b12823`, escenarios `F`/`G`, puerta `T13`, auditoría `<think>` (`T20`) y `T5+T4` condicional | F6 · Lote 3 |
 | 2026-11-28 | Antigravity (Gemini) | **F6 Lote 3 cerrada:** `engine/base.py` (`MotorInferencia` `T16`), `T10` MoE y `T7` `-md` opt-in; ADR 0014 `Aceptado e Implementado` | **Fusión a `main` o ADR 0015** |
+| 2026-11-28 | Antigravity (Gemini) | Corrección lanzamiento (`9296a16`) + anexo sin GGUF `OpenVINO/Qwen3-4B-int4-ov` (`B 8,48`, `C 8,27 t/s`, `5.615 MB` RAM; ratifica `llama-server b12823`) | **Fusión a `main` o ADR 0015** |

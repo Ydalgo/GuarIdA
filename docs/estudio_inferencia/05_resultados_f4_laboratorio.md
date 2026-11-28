@@ -60,3 +60,22 @@
 1. **`llama.cpp` con Vulkan + optimizaciones N0 es el ganador indiscutible en Perfil B (hardware doméstico Intel Iris Xe / CPU):** supera en prefill, decode, memoria, arranque y compatibilidad (*tool calling* + GGUF único) a `DynaLM`, `mistral.rs` y `OpenVINO GenAI` en GGUF.
 2. **Actualizar `llama.cpp` de `b12017` a `b12823`+ (`v1.1.0-dev`) da un salto enorme gratis:** en `Qwen3-4B Q4_K_M` sobre Iris Xe Vulkan pasa de **`8,57 -> 12,96 t/s`** en `B` (**+51 %**), de **`7,41 -> 14,42 t/s`** en `C` (**+95 %**), y de **`10,81 -> 1,67 s`** de TTFT en `Q` manteniendo `42,16 t/s` en edición de código (`G`) con `ngram-mod`.
 3. **No merece la pena sustituir `llama-server` por `DynaLM`, `mistral.rs` ni `OpenVINO GenAI` en GuarIdA** (ni añadir el coste de mantener múltiples formatos/runtimes para Perfil B). La recomendación para **F5 (ADR 0014)** apunta a **N0 + N1 parcial**: actualizar `llama-server` en `downloader/binaries.py`, aplicar los ajustes N0 (`T6+T17`, `T9` `ngram-mod`, `T5/T4` según holgura GTT, `T1`, `T13+T20`) y mantener la interfaz `MotorInferencia` (`T16`) ligera por si en el futuro se añade un adaptador opcional en perfil C/D.
+
+---
+
+## 6. Anexo · Formato nativo sin GGUF (`OpenVINO/Qwen3-4B-int4-ov`)
+
+Para comprobar si el rendimiento discreto de OpenVINO en la tabla principal se debía a cargar GGUF directamente, se midió el modelo oficial pre-cuantizado **`OpenVINO/Qwen3-4B-int4-ov`** (~`2,18 GB`, formato nativo OpenVINO IR INT4, sin GGUF) con `OpenVINO GenAI 2026.4.1` sobre el mismo protocolo y hardware (Perfil B Intel Iris Xe / CPU). Datos en bruto: [2026-11-28_731271e2_f4_qwen3-4b_ov_ir_int4.jsonl](resultados/2026-11-28_731271e2_f4_qwen3-4b_ov_ir_int4.jsonl).
+
+*(En cumplimiento de la Regla 3 del estudio, esta tabla se mantiene separada de la tabla principal GGUF.)*
+
+| Motor / Formato | Backend | Startup (ms) | B · TTFT / TG | C · TTFT / TG | G · TTFT / TG | F_estable T3 | RAM pico (MB) | Calidad (`Q`) |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| **`openvino-ir-int4-gpu`** *(IR INT4)* | Intel GPU | 21.305 | 9,13 s / 8,48 t/s | 42,48 s / 8,27 t/s | 18,60 s / 7,13 t/s | 4,44 s / 8,95 t/s | 5.615 | `ok` / `ok` |
+| **`openvino-ir-int4-cpu`** *(IR INT4)* | CPU | **3.142** | 34,12 s / 9,38 t/s | 130,75 s / 4,10 t/s | *(detenido)* | — | 5.202–6.435 | — |
+| *Ref. F4:* `openvino-genai-gpu` *(GGUF)* | Intel GPU | 24.512 | 23,45 s / 7,04 t/s | 96,88 s / 6,50 t/s | 36,13 s / 5,42 t/s | 4,45 s / 6,16 t/s | 9.624 | `ok` / `ok` |
+| *Ref. F4:* **`llama-latest-N0win` (`b12823`, GGUF)** | **Vulkan** | **4.210** | **7,49 s / 12,96 t/s** | **32,85 s / 14,42 t/s** | **15,06 s / 42,16 t/s** | **2,64 s / 9,79 t/s** | 4.736–8.272 | `ok` / `ok` |
+
+### Conclusión empírica sin GGUF
+1. **El formato nativo IR INT4 mejora mucho a OpenVINO frente a GGUF directo:** en GPU reduce la RAM pico de `9.624 MB` a **`5.615 MB`**, recorta el TTFT de `B` a menos de la mitad (`23,45 s -> 9,13 s`) y el de `C` (`96,88 s -> 42,48 s`); en CPU baja el arranque de `30,5 s` a **`3,14 s`** y alcanza `9,38 t/s` en decode corto `B`.
+2. **Aun así, `llama-server b12823` Vulkan sobre GGUF sigue siendo claramente superior en Perfil B:** arranca 5× más rápido (`4,21 s` vs `21,31 s`), gana en prefill y decode en `B` (`12,96` vs `8,48 t/s`) y `C` (`14,42` vs `8,27 t/s`), multiplica por ~5,9× la edición de código `G` gracias a `ngram-mod` (`42,16` vs `7,13 t/s`) y mantiene un único catálogo GGUF sin duplicar formatos. El **ADR 0014** queda ratificado sin cambios.
