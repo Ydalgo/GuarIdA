@@ -1,6 +1,6 @@
 # ADR 0015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)
 
-* **Estado:** Aceptado e Implementado (M1–M4 completados y validados empíricamente)
+* **Estado:** En ajuste (M1–M4 implementados; pendiente optimizar latencia, caché KV, compresión L1 y benchmark realista antes de fusionar a main)
 * **Fecha:** 2026-11-28
 * **Contexto:** Rama `feat/adr-0015-contexto-adaptativo`. Evolución del arnés de contexto y memoria sobre [ADR 0009](0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md), [ADR 0011](0011-correcciones-auditoria-rag-proyectos.md), [ADR 0012](0012-arquitectura-persistencia-grafo-ast-y-vlm.md) y [ADR 0014](0014-optimizacion-motor-inferencia-n0-n1.md).
 
@@ -67,3 +67,33 @@ Desglose por turno:
 * **Turno 3:** `prompt_n` equivalente (`742` vs `737`) y `wall_ms` similar (`16132,52 ms` vs `14455,30 ms`).
 
 Conclusión operativa: los módulos M1–M4 reducen de forma consistente y determinista el volumen de contexto inyectado (**`-21,2%` de tokens evaluados**, **`-22,4%` de RAG** y **`-14,0%` de memoria fija**) sin romper la reutilización de la caché KV en `id_slot=0`.
+
+---
+
+## 5. Diagnóstico de hallazgos y hoja de ruta para la siguiente sesión
+
+La primera validación empírica (`herramientas/bench_adr0015.py`) cumple la reducción de tokens de entrada, pero **no alcanza todavía el objetivo de latencia total ni de aprovechamiento de caché KV** definido en la sección 3. Antes de fusionar `feat/adr-0015-contexto-adaptativo` a `main`, quedan identificados 4 puntos de ajuste concretos:
+
+1. **Latencia total disparada en la comparativa (`71862,13 ms` vs `57570,58 ms`):**
+   * **Hallazgo:** en el Turno 2 del escenario ADR 0015 se produjo un pico de prefill (`prompt_ms = 16867,25 ms`, `predicted_per_second = 6,97 t/s`), frente a `6384,42 ms` en el baseline, disparando la latencia acumulada en `+14,29 s`. Además, reiniciar `llama-server` entre escenarios introduce ruido térmico y de inicialización GPU/GTT.
+   * **Acción:** añadir *warmup* previo al benchmark, ejecutar repeticiones alternando orden (`A/B` y `B/A`) y arrancar `llama-server` con `--slot-save-path` para limpiar caché entre escenarios mediante `borrar_slot(0)` sin reiniciar el proceso.
+
+2. **Ruptura parcial de la caché KV entre turnos (`app/guarida_manager/chat.py`, `app/guarida_manager/web/server.py` y `herramientas/bench_adr0015.py`):**
+   * **Hallazgo:** en el Turno 1 se envía el mensaje de usuario con el bloque `<RAG T1> + Pregunta 1`, pero en el Turno 2 `historial_previo` conserva solo `Pregunta 1` (sin `<RAG T1>`). Al mutar el contenido del Turno 1 respecto al estado guardado en el slot KV, `llama-server` solo reutiliza Zona 1 + Zona 2 (`375–507` tokens) e invalida el resto del prefijo, obligando a re-evaluar `578–857` tokens (`6–16 s` de prefill) frente a los `2,64–3,05 s` medidos en `F_estable` (F4, con `5.329–5.441` tokens reutilizados).
+   * **Acción:** diseñar y medir una estrategia *KV-preserving* que no mute los mensajes previos del historial en `id_slot=0` (p. ej. mantener el prefijo inmutable en ventana reciente o desacoplar la inyección RAG de turnos pasados sin alterar mensajes ya evaluados) y validar que `cache_hit_ratio` y `prompt_ms` mejoren en T2 y T3.
+
+3. **Compresión baja de `ficha_l1` (`1290` -> `1109` chars, `-14,0%`):**
+   * **Hallazgo:** `DestiladorMemoriaL1.destilar_hechos_a_ficha` (`app/guarida_manager/destilador_memoria.py`) emite un bloque YAML multilínea indentado que ahorra muy pocos caracteres cuando los hechos tienen sujetos distintos.
+   * **Acción:** compactar `ficha_l1` a un formato denso de una línea por sujeto (`sujeto: p1=o1; p2=o2`), suprimir cabeceras y sangrías redundantes, y aplicar un presupuesto máximo explícito para Zona 2.
+
+4. **Benchmark sintético poco representativo (`herramientas/bench_adr0015.py`):**
+   * **Hallazgo:** el repositorio demo de 4 archivos (~60 líneas) solo genera `~1,7 KB` de RAG por turno en baseline, por lo que el presupuesto adaptativo de M1 (`512` tokens) casi no tiene exceso que recortar. Tampoco ejercita la poda de salidas de herramientas (M1) ni los aciertos de prefetch JIT (M3).
+   * **Acción:** ampliar `bench_adr0015.py` para indexar un corpus real (p. ej. `app/guarida_manager/`), registrar 20–30 hechos canónicos, incluir salidas de herramientas voluminosas y turnos con prefetch JIT activo, exigiendo mejora medible en `prompt_n`, `cache_hit_ratio` y `wall_ms` antes de aprobar la fusión a `main`.
+
+### Checklist de reanudación
+* **Estado actual:** rama `feat/adr-0015-contexto-adaptativo`, M1–M4 implementados, suite completa en verde (`185` tests `OK`).
+1. Compactar `DestiladorMemoriaL1.destilar_hechos_a_ficha` en `app/guarida_manager/destilador_memoria.py` y ajustar sus tests.
+2. Implementar/medir la estrategia *KV-preserving* en `ensamblar_mensajes_cache_aware` / `chat.py` / `web/server.py` para evitar invalidación de prefijo en T2/T3.
+3. Actualizar `herramientas/bench_adr0015.py` con `--slot-save-path`, *warmup*, repeticiones `A/B`–`B/A`, corpus real (`app/guarida_manager/`), poda de herramientas y prefetch JIT.
+4. Re-ejecutar benchmark real y suite completa (`python -m unittest discover -s tests -q`) y actualizar la sección 4 de este ADR con las nuevas métricas.
+5. Si `prompt_n`, `cache_hit_ratio` y `wall_ms` mejoran de forma neta, fusionar `feat/adr-0015-contexto-adaptativo` en `main`.
