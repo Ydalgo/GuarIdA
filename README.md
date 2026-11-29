@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 ![Estado](https://img.shields.io/badge/estado-Fase%201%20cerrada-informational)
 ![Plataforma](https://img.shields.io/badge/plataforma-Linux%20%7C%20Windows-lightgrey)
-[![Apoyar en PayPal](https://img.shields.io/badge/Apoyar-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
+[![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
 
 ---
 
@@ -21,9 +21,9 @@
 - [Ramas activas y líneas de evolución](#ramas-activas-y-líneas-de-evolución)
 - [Instalación y Uso](#instalación-y-uso)
 - [Estructura del proyecto y rutas](#estructura-del-proyecto-y-rutas)
-- [Apoya el proyecto](#apoya-el-proyecto)
 - [Licencia](#licencia)
 - [Créditos y Agradecimientos](#créditos-y-agradecimientos)
+- [Invítame a un café](#invítame-a-un-café)
 
 ---
 
@@ -284,14 +284,6 @@ Menú principal → `[7] Proyectos y Documentos`:
 - [ADR 0010: Optimizaciones Avanzadas de Inferencia, Subsistema de Proyectos y RAG de Repositorio Local](docs/adr/0010-optimizaciones-motor-proyectos-y-rag-repositorio.md)
 - [ADR 0011: Correcciones de Auditoría del RAG de Proyectos (Fase 3)](docs/adr/0011-correcciones-auditoria-rag-proyectos.md)
 
-## Apoya el proyecto
-
-GuarIdA es software libre (**GPL-3.0**), 100 % local y sin telemetría. Si el proyecto te resulta útil y quieres colaborar de forma voluntaria con su desarrollo y las pruebas en hardware doméstico, puedes hacerlo mediante PayPal:
-
-* [Apoyar en PayPal (`paypal.me/ydalgo`)](https://paypal.me/ydalgo)
-
----
-
 ## Licencia
 
 GuarIdA se distribuye bajo **GNU General Public License v3.0 (GPL-3.0)**. Es una licencia *copyleft*: cualquier derivado distribuido debe mantener la misma licencia y publicar su código fuente. El proyecto es y será siempre OpenSource; quien lo siga no puede cerrarlo.
@@ -307,3 +299,12 @@ Este proyecto se construye y evoluciona mediante desarrollo asistido en colabora
 - **DeepSeek:** Por su valiosa colaboración en los inicios del proyecto, ayudando a plantear los primeros experimentos y la conceptualización de la inferencia local offline.
 - **Claude:** Por su apoyo fundamental en la definición de la arquitectura, el enfoque de seguridad desacoplado del modelo y la estructuración del diseño general.
 - **Gemini:** Por la ingeniería de software y el desarrollo técnico activo de la Fase 1 (detección de hardware nativo, persistencia en SQLite, gestión de binarios y construcción del entorno).
+
+---
+
+## Invítame a un café
+
+GuarIdA es software libre (**GPL-3.0**), 100 % local y sin telemetría. Si el proyecto te resulta útil y quieres apoyar de forma voluntaria su desarrollo y las pruebas en hardware doméstico, puedes invitarme a un café:
+
+[![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
+[![Volver arriba](https://img.shields.io/badge/%E2%AC%86%EF%B8%8F%20Volver%20arriba-Inicio-555555)](#guarida)
