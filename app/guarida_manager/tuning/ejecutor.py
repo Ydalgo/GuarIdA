@@ -242,8 +242,7 @@ class EjecutorIntentoLlama:
                 pass
 
             m_mb, kv_mb, c_mb = self.parsear_memoria_log(texto_log_final)
-            hw = obtener_informacion_hardware()
-            vram_gtt_pico = hw.gtt_disponible_gb * 1024 if hw.tiene_aceleracion_gpu else 0.0
+            vram_gtt_pico = round(m_mb + kv_mb + c_mb, 2)
 
             metricas_mem = MetricasMemoriaIntento(
                 mem_modelo_mb=m_mb,

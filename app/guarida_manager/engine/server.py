@@ -53,6 +53,12 @@ _SERVIDORES_ACTIVOS: set["GestorLlamaServer"] = set()
 _CACHE_AYUDA_BINARIO: dict[str, str] = {}
 
 
+def es_modelo_razonamiento_hibrido(nombre: str) -> bool:
+    """Detecta modelos con modo de pensamiento híbrido (<think> / --reasoning)."""
+    low = (nombre or "").lower()
+    return any(tok in low for tok in ("qwen3", "deepseek-r1", "qwq", "r1-distill"))
+
+
 def obtener_ayuda_binario(binario: Optional[Path]) -> str:
     """Devuelve la salida de `--help` del binario (cacheada por ruta y mtime). Cadena vacía si no es ejecutable."""
     if not binario:
@@ -163,20 +169,26 @@ class LlamaServerConfig:
     reasoning_mode: Optional[str] = None
     reasoning_budget: Optional[int] = None
     poll: Optional[int] = None
+    cache_ram_mib: Optional[int] = None
     extra_args: list[str] = field(default_factory=list)
 
     def aplicar_optimizaciones_seguras(
         self,
         hilos_logicos: Optional[int] = None,
         modo_codigo: bool = True,
+        ram_libre_gb: Optional[float] = None,
+        desactivar_razonamiento_rapido: bool = False,
     ) -> "LlamaServerConfig":
-        """Activa optimizaciones de bajo riesgo solo si el binario las anuncia en `--help`.
+        """Activa la Base Universal empírica solo si el binario la anuncia y no fue fijada por el afinador.
 
         - `--cache-reuse 256`: reutiliza fragmentos de KV entre turnos (prefijos estables).
+        - `--cache-ram`: mantiene prefijos en RAM al alternar proyectos (E4: ~46x speedup en vuelta).
+        - `--poll 0`: evita contención CPU/Vulkan durante prefill en iGPU/GPU (E5: +81% PP).
         - `-tb`: hilos dedicados al prefill (PP).
         - `-np 1`: reserva 1 slot en local monousuario (evita 4 slots por defecto).
-        - `--spec-type ngram-mod`: aceleración sin VRAM extra en cargas de código/agente (T9).
+        - `--spec-type ngram-simple` (con fallback a `ngram-mod`): aceleración sin VRAM extra (E1: +108% en código).
         - `-lm none`: carga directa en Windows con GPU/GTT (T1).
+        - `--reasoning off`: opt-in para respuestas directas en modelos híbridos (E3).
         Las opciones de mayor riesgo (`-md`, `--ctx-shift`) quedan solo bajo petición explícita.
         """
         if self.embedding:
@@ -187,6 +199,15 @@ class LlamaServerConfig:
             return self
         if self.cache_reuse is None and "--cache-reuse" in ayuda:
             self.cache_reuse = 256
+        if self.cache_ram_mib is None and ("--cache-ram" in ayuda or "-cram" in ayuda):
+            if ram_libre_gb is not None and ram_libre_gb >= 12.0:
+                self.cache_ram_mib = 2048
+            elif ram_libre_gb is not None and ram_libre_gb < 6.0:
+                self.cache_ram_mib = 512
+            else:
+                self.cache_ram_mib = 1024
+        if self.poll is None and self.n_gpu_layers > 0 and "--poll" in ayuda:
+            self.poll = 0
         if self.threads_batch is None and isinstance(hilos_logicos, int) and hilos_logicos > 0 and (
             "--threads-batch" in ayuda or "-tb," in ayuda or "-tb " in ayuda
         ):
@@ -203,9 +224,18 @@ class LlamaServerConfig:
             and self.model_draft_path is None
             and self.lookup_cache is None
             and "--spec-type" in ayuda
-            and "ngram-mod" in ayuda
         ):
-            self.spec_type = "ngram-mod"
+            if "ngram-simple" in ayuda:
+                self.spec_type = "ngram-simple"
+            elif "ngram-mod" in ayuda:
+                self.spec_type = "ngram-mod"
+        if (
+            desactivar_razonamiento_rapido
+            and self.reasoning_mode is None
+            and ("--reasoning" in ayuda or "-rea" in ayuda)
+            and es_modelo_razonamiento_hibrido(f"{self.alias or ''} {self.modelo_path.name}")
+        ):
+            self.reasoning_mode = "off"
         if (
             self.load_mode is None
             and not self.no_mmap
@@ -290,8 +320,15 @@ class LlamaServerConfig:
         if self.cache_reuse and self.cache_reuse > 0:
             cmd.extend(["--cache-reuse", str(self.cache_reuse)])
 
+        if (
+            self.cache_ram_mib is not None
+            and self.cache_ram_mib >= 0
+            and (not ayuda or "--cache-ram" in ayuda or "-cram" in ayuda)
+        ):
+            cmd.extend(["--cache-ram", str(self.cache_ram_mib)])
+
         spec_emitido = False
-        if self.spec_type:
+        if self.spec_type and str(self.spec_type).lower() != "none":
             cmd.extend(["--spec-type", str(self.spec_type)])
             spec_emitido = True
 
@@ -432,13 +469,26 @@ class LlamaServerConfig:
                 ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
                 if ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
                     fa = False
-            extra = []
+            extra: list[str] = []
+            kv_v_opt: Optional[str] = None
+            spec_opt: Optional[str] = None
+            poll_opt: Optional[int] = None
+            cache_ram_opt: Optional[int] = None
+            reasoning_opt: Optional[str] = None
             if optima.get("extra_args_json"):
                 try:
                     import json
                     parsed_extra = json.loads(optima["extra_args_json"])
                     if isinstance(parsed_extra, list):
                         extra = parsed_extra
+                    elif isinstance(parsed_extra, dict):
+                        kv_v_opt = parsed_extra.get("kv_cache_type_v")
+                        spec_opt = parsed_extra.get("spec_type")
+                        poll_opt = parsed_extra.get("poll")
+                        cache_ram_opt = parsed_extra.get("cache_ram_mib")
+                        reasoning_opt = parsed_extra.get("reasoning_mode")
+                        if isinstance(parsed_extra.get("extra_args"), list):
+                            extra = parsed_extra["extra_args"]
                 except Exception:
                     pass
             return cls(
@@ -451,12 +501,20 @@ class LlamaServerConfig:
                 batch_size=optima.get("batch_size", 512),
                 threads=hilos_opt,
                 kv_cache_type=optima.get("kv_cache_tipo", "f16"),
+                kv_cache_type_v=kv_v_opt,
                 alias=modelo_id,
                 api_key=api_key,
                 ubatch_size=ubatch,
                 flash_attn=fa,
+                spec_type=spec_opt,
+                poll=poll_opt,
+                cache_ram_mib=cache_ram_opt,
+                reasoning_mode=reasoning_opt,
                 extra_args=extra,
-            ).aplicar_optimizaciones_seguras(getattr(info_hw, "nucleos_logicos", None))
+            ).aplicar_optimizaciones_seguras(
+                getattr(info_hw, "nucleos_logicos", None),
+                ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
+            )
 
         vram_util_gb = max(0.0, info_hw.gtt_disponible_gb - 1.5)
         extra_fallback: list[str] = []

@@ -380,5 +380,85 @@ class TestTuningLote2ADR0014(unittest.TestCase):
             self.assertFalse(ok_sin_holgura)
 
 
+class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
+    def test_capacidades_detecta_poll_cache_ram_reasoning_y_variantes_ngram(self):
+        from guarida_manager.tuning.capacidades import DescubridorCapacidades
+
+        ayuda = (
+            "-cram, --cache-ram N\n"
+            "--poll N\n"
+            "-rea, --reasoning [on|off|auto]\n"
+            "--spec-type none,ngram-simple,ngram-map-k4v,ngram-mod\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            bin_fake = Path(td) / "llama-server.exe"
+            bin_fake.write_bytes(b"fake")
+            cache = GestorCache(Path(td) / "caps.db")
+            with patch("subprocess.run") as mock_run:
+                mock_run.return_value = MagicMock(stdout=ayuda, stderr="")
+                caps = DescubridorCapacidades.descubrir(bin_fake, gestor_cache=cache, forzar_redescubrimiento=True)
+            self.assertTrue(caps.soporta_poll)
+            self.assertTrue(caps.soporta_cache_ram)
+            self.assertTrue(caps.soporta_reasoning)
+            self.assertIn("ngram-simple", caps.variantes_spec_ngram)
+            self.assertIn("ngram-map-k4v", caps.variantes_spec_ngram)
+
+    def test_explicacion_sencilla_usuario_no_avanzado_y_export_markdown(self):
+        import json
+        from guarida_manager.tuning.informes import GeneradorInformesTuning
+
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "inf.db")
+            with cache.sesion() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                    ("qwen3-4b", "local", "qwen3-4b.gguf", "qwen3-4b.gguf", "disponible"),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO bench_sesiones (
+                        id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                        version_build, hash_perfil_barrido, hash_perfil_bateria,
+                        objetivo, estado, inicio
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    ("ses_demo_1", "qwen3-4b", "sha_m", "hw_1234", "sha_b", "b12823", "hb", "hbat", "equilibrado", "completada", "2026-11-29"),
+                )
+                args_base = {"n_gpu_layers": 0, "ctx_size": 2048, "batch_size": 512, "ubatch_size": 512, "kv_cache_tipo": "f16", "spec_type": "none", "poll": 50}
+                args_win = {"n_gpu_layers": 33, "ctx_size": 4096, "batch_size": 2048, "ubatch_size": 512, "kv_cache_tipo": "q8_0", "kv_cache_tipo_v": "q8_0", "flash_attn": True, "spec_type": "ngram-simple", "poll": 0, "cache_ram_mib": 1024, "reasoning_mode": "off"}
+                conn.execute(
+                    "INSERT INTO bench_configs (id, sesion_id, hash_config, args_json, etapa, estado, ram_pico_mb, vram_pico_mb, score) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    ("cfg_base", "ses_demo_1", "h1", json.dumps(args_base), "etapa_0_baseline", "ok", 3500.0, 0.0, 40.0),
+                )
+                conn.execute(
+                    "INSERT INTO bench_configs (id, sesion_id, hash_config, args_json, etapa, estado, ram_pico_mb, vram_pico_mb, score) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    ("cfg_win", "ses_demo_1", "h2", json.dumps(args_win), "etapa_6_ctx", "ok", 3800.0, 0.0, 92.5),
+                )
+                conn.execute(
+                    "INSERT INTO bench_ejecuciones (config_id, escenario, rep, es_calentamiento, prompt_n, predicted_n, pp_tok_s, tg_tok_s, ttft_ms, latencia_total_ms, exito, calidad_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    ("cfg_base", "pp", 1, 0, 512, 64, 45.0, 5.5, 4000.0, 15000.0, 1, 100.0),
+                )
+                conn.execute(
+                    "INSERT INTO bench_ejecuciones (config_id, escenario, rep, es_calentamiento, prompt_n, predicted_n, pp_tok_s, tg_tok_s, ttft_ms, latencia_total_ms, exito, calidad_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    ("cfg_win", "pp", 1, 0, 512, 64, 115.0, 14.0, 1200.0, 5500.0, 1, 100.0),
+                )
+
+            gen = GeneradorInformesTuning(gestor_cache=cache, dir_salida=Path(td))
+            hw = MagicMock(cpu_nombre="Intel Core i5", ram_total_gb=32.0, tipo_gpu_principal="Intel")
+            texto = gen.formatear_explicacion_sencilla("ses_demo_1", hw=hw)
+            self.assertIn("TU CONFIGURACIÓN IDEAL EN ESTE ORDENADOR", texto)
+            self.assertIn("palabras/s", texto)
+            self.assertIn("Acelerador inteligente de código (ngram-simple)", texto)
+            self.assertIn("Memoria rápida entre proyectos (1024 MB)", texto)
+            ruta_md = gen.exportar_explicacion_markdown("ses_demo_1", hw=hw)
+            self.assertTrue(ruta_md.is_file())
+
+    def test_obtener_perfil_bateria_normaliza_masculino_rapido_y_exhaustivo(self):
+        from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+
+        self.assertEqual(GestorPerfilesTuning.obtener_perfil_bateria("rapido").nombre, "rapida")
+        self.assertEqual(GestorPerfilesTuning.obtener_perfil_bateria("exhaustivo").nombre, "exhaustiva")
+
+
 if __name__ == "__main__":
     unittest.main()

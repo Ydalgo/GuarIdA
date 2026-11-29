@@ -1109,6 +1109,11 @@ def opcion_afinador_y_benchmark(gestor_cache: Optional[GestorCache] = None) -> N
                             ganador = buscador.ejecutar_barrido_completo()
                             if ganador and ganador.estado == "ok":
                                 print(f"\n[OK] ¡Punto Dulce encontrado! Score: {ganador.score}")
+                                if buscador.ultima_sesion_id:
+                                    hw_actual = obtener_informacion_hardware()
+                                    print(generador_informes.formatear_explicacion_sencilla(buscador.ultima_sesion_id, hw=hw_actual))
+                                    ruta_md = generador_informes.exportar_explicacion_markdown(buscador.ultima_sesion_id, hw=hw_actual)
+                                    print(f"[INFO] Explicación guardada en: {ruta_md}")
                             else:
                                 print("\n[!] No se encontró configuración estable.")
                         except Exception as e:

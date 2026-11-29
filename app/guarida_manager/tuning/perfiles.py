@@ -36,6 +36,15 @@ class PerfilBarrido:
     probar_flash_attn: bool = True
     umbral_holgura_vram_fa: float = 0.70
     ctx_escalones: list[int] = field(default_factory=lambda: [2048, 4096, 8192, 16384])
+    kv_pares_asimetricos: list[tuple[str, str]] = field(
+        default_factory=lambda: [("f16", "f16"), ("q8_0", "q8_0"), ("q8_0", "q4_0")]
+    )
+    poll_valores: list[int] = field(default_factory=lambda: [0, 50])
+    spec_variantes: list[str] = field(
+        default_factory=lambda: ["none", "ngram-simple", "ngram-map-k4v", "ngram-mod"]
+    )
+    cache_ram_valores: list[int] = field(default_factory=lambda: [0, 1024])
+    probar_reasoning_off: bool = True
     umbral_poda_pct: float = 0.85
     top_k_refinado: int = 3
     usar_llama_bench_si_disponible: bool = True
@@ -92,11 +101,15 @@ class GestorPerfilesTuning:
         predefinidos = {
             "rapido": PerfilBarrido(
                 nombre="rapido",
-                descripcion="Barrido acelerado (~10 min) enfocado en encontrar ngl y batch óptimos rápidamente.",
+                descripcion="Barrido acelerado (~10 min) enfocado en encontrar ngl, batch, poll, KV y spec óptimos.",
                 presupuesto_minutos=10.0,
-                batch_sizes=[512, 1024],
-                ubatch_sizes=[256, 512],
+                batch_sizes=[512, 2048],
+                ubatch_sizes=[512],
                 kv_cache_tipos=["f16", "q8_0"],
+                kv_pares_asimetricos=[("f16", "f16"), ("q8_0", "q8_0"), ("q8_0", "q4_0")],
+                poll_valores=[0, 50],
+                spec_variantes=["none", "ngram-simple", "ngram-mod"],
+                cache_ram_valores=[0, 1024],
                 ctx_escalones=[2048, 4096],
                 top_k_refinado=2,
                 umbral_poda_pct=0.80,
@@ -108,6 +121,10 @@ class GestorPerfilesTuning:
                 batch_sizes=[256, 512, 1024, 2048],
                 ubatch_sizes=[128, 256, 512],
                 kv_cache_tipos=["f16", "q8_0", "q4_0"],
+                kv_pares_asimetricos=[("f16", "f16"), ("q8_0", "q8_0"), ("q8_0", "q4_0")],
+                poll_valores=[0, 50, 100],
+                spec_variantes=["none", "ngram-simple", "ngram-map-k4v", "ngram-mod"],
+                cache_ram_valores=[0, 1024, 2048],
                 ctx_escalones=[2048, 4096, 8192, 16384],
                 top_k_refinado=3,
                 umbral_poda_pct=0.85,
@@ -119,6 +136,10 @@ class GestorPerfilesTuning:
                 batch_sizes=[256, 512, 1024, 2048, 4096],
                 ubatch_sizes=[128, 256, 512, 1024],
                 kv_cache_tipos=["f16", "q8_0", "q4_0"],
+                kv_pares_asimetricos=[("f16", "f16"), ("q8_0", "q8_0"), ("q8_0", "q4_0"), ("q4_0", "q4_0")],
+                poll_valores=[0, 50, 100],
+                spec_variantes=["none", "ngram-simple", "ngram-map-k4v", "ngram-mod", "ngram-cache"],
+                cache_ram_valores=[0, 1024, 2048, 4096],
                 ctx_escalones=[2048, 4096, 8192, 16384, 32768],
                 top_k_refinado=5,
                 umbral_poda_pct=0.90,
@@ -165,4 +186,4 @@ class GestorPerfilesTuning:
                 tg_predict_lista=[256, 512, 1024],
             ),
         }
-        return predefinidos.get(nombre.lower()) or predefinidos["estandar"]
+        return predefinidos.get(nombre_norm) or predefinidos["estandar"]

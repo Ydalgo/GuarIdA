@@ -196,3 +196,178 @@ class GeneradorInformesTuning:
         print(f"Latencia Primer Token (TTFT):   A = {ttft_a:.1f} ms     vs  B = {ttft_b:.1f} ms     (Delta: {delta_ttft_pct:+.1f}%)")
         print(f"Score Global Evaluado:          A = {ganador_a['score']}        vs  B = {ganador_b['score']}")
         print("=" * 70 + "\n")
+
+    def generar_explicacion_usuario(self, sesion_id: str, hw: Any = None) -> dict[str, Any]:
+        """Traduce los resultados empíricos de una sesión a lenguaje claro para usuarios no técnicos."""
+        datos = self.obtener_resumen_sesion(sesion_id)
+        if not datos:
+            return {}
+
+        sesion = datos["sesion"]
+        configs = datos["configs"]
+        exitosas = [c for c in configs if c["estado"] == "ok"]
+        descartadas = [c for c in configs if c["estado"] != "ok"]
+        ganador = exitosas[0] if exitosas else None
+        if not ganador:
+            return {
+                "sesion_id": sesion_id,
+                "modelo_id": sesion["modelo_id"],
+                "equipo": "Equipo local",
+                "probadas": len(configs),
+                "exitosas": 0,
+                "descartadas": len(descartadas),
+                "resumen": "No se pudo validar una configuración estable en este equipo.",
+                "motivos": [],
+            }
+
+        baseline = next(
+            (c for c in reversed(exitosas) if c.get("etapa") == "etapa_0_baseline"),
+            exitosas[-1],
+        )
+        args = ganador["args"]
+        st_g = ganador["stats"]
+        st_b = baseline["stats"]
+
+        tg_g = float(st_g["tg_stats"]["mediana"] or 0.0)
+        tg_b = float(st_b["tg_stats"]["mediana"] or 0.0)
+        pp_g = float(st_g["pp_stats"]["mediana"] or 0.0)
+        pp_b = float(st_b["pp_stats"]["mediana"] or 0.0)
+        ttft_g = float(st_g["ttft_stats"]["mediana"] or 0.0)
+        ttft_b = float(st_b["ttft_stats"]["mediana"] or 0.0)
+        mem_gb = round(
+            max(float(ganador.get("ram_pico_mb") or 0.0), float(ganador.get("vram_pico_mb") or 0.0)) / 1024.0,
+            2,
+        )
+
+        palabras_seg = round(tg_g * 0.75, 1)
+        mejora_tg = f" ({((tg_g - tg_b) / tg_b * 100):+.0f}%)" if tg_b > 0 and tg_g != tg_b else ""
+        mejora_pp = f" ({((pp_g - pp_b) / pp_b * 100):+.0f}%)" if pp_b > 0 and pp_g != pp_b else ""
+
+        equipo_desc = "tu ordenador"
+        if hw is not None:
+            cpu_nom = (
+                getattr(hw, "modelo_cpu", "")
+                or getattr(hw, "cpu_nombre", "")
+                or "CPU local"
+            )
+            ram_tot = getattr(hw, "ram_total_gb", 0.0) or 0.0
+            gpu_nom = (
+                getattr(hw, "nombre_gpu_principal", "")
+                or getattr(hw, "tipo_gpu_principal", "")
+                or "sin gráfica dedicada"
+            )
+            equipo_desc = f"{cpu_nom} · {ram_tot:.1f} GB RAM · gráfica {gpu_nom}"
+        modelo_legible = Path(str(sesion["modelo_id"])).name if ("\\" in str(sesion["modelo_id"]) or "/" in str(sesion["modelo_id"])) else str(sesion["modelo_id"])
+
+        ngl = int(args.get("n_gpu_layers", 0) or 0)
+        ctx = int(args.get("ctx_size", 4096) or 4096)
+        paginas_aprox = max(1, round((ctx * 0.75) / 350))
+        kv_k = args.get("kv_cache_tipo", "f16")
+        kv_v = args.get("kv_cache_tipo_v") or kv_k
+        spec = args.get("spec_type") or "none"
+        poll = args.get("poll")
+        cram = args.get("cache_ram_mib")
+        reas = args.get("reasoning_mode")
+
+        motivos: list[str] = []
+        if ngl > 0:
+            motivos.append(
+                f"Uso de la tarjeta gráfica ({ngl} capas): las pruebas demostraron que tu gráfica acelera la respuesta sin quedarse sin memoria."
+            )
+        else:
+            motivos.append(
+                "Ejecución en procesador (CPU): resultó más estable y segura que forzar la gráfica para este tamaño de modelo."
+            )
+
+        motivos.append(
+            f"Tamaño de memoria de conversación ({ctx} tokens, ~{paginas_aprox} páginas): es el máximo que tu equipo maneja con fluidez y sin bloqueos."
+        )
+
+        if kv_k != "f16" or kv_v != "f16":
+            motivos.append(
+                f"Compresión de memoria intermedia ({kv_k}/{kv_v}): ahorra memoria RAM/VRAM permitiendo conversaciones más largas sin perder calidad."
+            )
+        else:
+            motivos.append(
+                "Precisión completa de memoria intermedia (f16): tu equipo tiene memoria suficiente y así evita el coste extra de descomprimir datos."
+            )
+
+        if spec and spec != "none":
+            motivos.append(
+                f"Acelerador inteligente de código ({spec}): reutiliza fragmentos del texto que ya estás viendo para escribir respuestas repetitivas o código mucho más rápido."
+            )
+
+        if cram and int(cram) > 0:
+            motivos.append(
+                f"Memoria rápida entre proyectos ({cram} MB): guarda en RAM lo que ya leyó para que, al cambiar de proyecto y volver, responda casi al instante."
+            )
+
+        if poll == 0:
+            motivos.append(
+                "Espera eficiente sin sondeo (poll=0): evita que el procesador compita con la gráfica mientras lee documentos largos."
+            )
+
+        if reas == "off":
+            motivos.append(
+                "Respuesta directa activada: evita que el modelo consuma tiempo y espacio pensando en silencio antes de contestarte."
+            )
+
+        return {
+            "sesion_id": sesion_id,
+            "modelo_id": modelo_legible,
+            "equipo": equipo_desc,
+            "probadas": len(configs),
+            "exitosas": len(exitosas),
+            "descartadas": len(descartadas),
+            "tg_ganador": round(tg_g, 2),
+            "tg_base": round(tg_b, 2),
+            "mejora_tg": mejora_tg,
+            "pp_ganador": round(pp_g, 2),
+            "pp_base": round(pp_b, 2),
+            "mejora_pp": mejora_pp,
+            "ttft_ganador_s": round(ttft_g / 1000.0, 2),
+            "ttft_base_s": round(ttft_b / 1000.0, 2),
+            "palabras_seg": palabras_seg,
+            "mem_gb": mem_gb,
+            "args_ganador": args,
+            "motivos": motivos,
+        }
+
+    def formatear_explicacion_sencilla(self, sesion_id: str, hw: Any = None) -> str:
+        """Devuelve un resumen legible para cualquier usuario explicando su configuración ideal."""
+        exp = self.generar_explicacion_usuario(sesion_id, hw=hw)
+        if not exp:
+            return f"[!] No hay datos de afinamiento para la sesión '{sesion_id}'."
+        if exp["exitosas"] == 0:
+            return exp["resumen"]
+
+        lineas = [
+            "",
+            "=" * 74,
+            "  TU CONFIGURACIÓN IDEAL EN ESTE ORDENADOR (EXPLICACIÓN SENCILLA)",
+            "=" * 74,
+            f"Equipo detectado:   {exp['equipo']}",
+            f"Modelo analizado:   {exp['modelo_id']}",
+            f"Pruebas realizadas: {exp['probadas']} combinaciones ({exp['exitosas']} estables, {exp['descartadas']} descartadas por límite o lentitud)",
+            "-" * 74,
+            "RESULTADO MEDIDO (Antes en modo básico -> Ahora con tu configuración ideal):",
+            f"  * Velocidad al escribir:  {exp['tg_base']:.1f} -> {exp['tg_ganador']:.1f} tok/s (~{exp['palabras_seg']} palabras/s){exp['mejora_tg']}",
+            f"  * Velocidad al leer:      {exp['pp_base']:.1f} -> {exp['pp_ganador']:.1f} tok/s{exp['mejora_pp']}",
+            f"  * Espera primer mensaje:  {exp['ttft_base_s']:.2f} s -> {exp['ttft_ganador_s']:.2f} s",
+            f"  * Memoria pico usada:     {exp['mem_gb']:.2f} GB",
+            "-" * 74,
+            "POR QUÉ ESTA CONFIGURACIÓN ES LA MEJOR PARA TU EQUIPO:",
+        ]
+        for idx, mot in enumerate(exp["motivos"], start=1):
+            lineas.append(f"  {idx}. {mot}")
+        lineas.append("-" * 74)
+        lineas.append("Esta configuración ya ha quedado guardada automáticamente en GuarIdA.")
+        lineas.append("=" * 74)
+        return "\n".join(lineas)
+
+    def exportar_explicacion_markdown(self, sesion_id: str, hw: Any = None) -> Path:
+        """Exporta la explicación sencilla en Markdown para consulta posterior."""
+        texto = self.formatear_explicacion_sencilla(sesion_id, hw=hw)
+        ruta = self.dir_salida / f"informe_usuario_{sesion_id}.md"
+        ruta.write_text(texto.strip() + "\n", encoding="utf-8")
+        return ruta

@@ -319,15 +319,31 @@ class BateriaEstresLlama:
 
         def _run(rep_idx: int, es_calentamiento: bool) -> dict[str, Any]:
             t0 = time.perf_counter()
-            resp = self.cliente.completar_texto(
-                prompt=prompt_json,
-                n_predict=64,
-                temperatura=0.0,
-                cache_prompt=False,
-                seed=self.perfil.seed,
-            )
+            texto = ""
+            if hasattr(self.cliente, "completar_chat"):
+                try:
+                    resp_chat = self.cliente.completar_chat(
+                        mensajes=[{"role": "user", "content": f"{prompt_json} /no_think"}],
+                        temperatura=0.0,
+                        max_tokens=64,
+                        cache_prompt=False,
+                    )
+                    if isinstance(resp_chat, dict) and isinstance(resp_chat.get("choices"), list) and resp_chat["choices"]:
+                        msg_obj = resp_chat["choices"][0].get("message", {})
+                        if isinstance(msg_obj, dict) and isinstance(msg_obj.get("content"), str):
+                            texto = msg_obj["content"].strip()
+                except Exception:
+                    texto = ""
+            if not texto:
+                resp = self.cliente.completar_texto(
+                    prompt=prompt_json,
+                    n_predict=64,
+                    temperatura=0.0,
+                    cache_prompt=False,
+                    seed=self.perfil.seed,
+                )
+                texto = resp.get("content", "").strip()
             latencia_ms = (time.perf_counter() - t0) * 1000.0
-            texto = resp.get("content", "").strip()
             info_think = analizar_razonamiento_think(texto)
             texto_limpio = info_think["texto_limpio"]
 

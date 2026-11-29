@@ -533,5 +533,103 @@ class TestChecksumsBinarios(unittest.TestCase):
         self.assertEqual(len(valores), len(set(valores)))
 
 
+class TestBaseUniversalYPrecedenciaAfinador(unittest.TestCase):
+    def test_base_universal_activa_ngram_simple_cache_ram_y_poll0(self):
+        ayuda_b12823 = (
+            "--cache-reuse N\n"
+            "-cram, --cache-ram N\n"
+            "--poll N\n"
+            "-tb, --threads-batch N\n"
+            "-np, --parallel N\n"
+            "--spec-type none,ngram-simple,ngram-map-k4v,ngram-mod\n"
+            "-rea, --reasoning [on|off|auto]\n"
+            "-lm, --load-mode MODE\n"
+        )
+        cfg = LlamaServerConfig(
+            modelo_path=Path("Qwen3-4B-Q4_K_M.gguf"),
+            binario_path=Path("llama-server.exe"),
+            n_gpu_layers=33,
+        )
+        with patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value=ayuda_b12823), patch(
+            "guarida_manager.engine.server.platform.system", return_value="Windows"
+        ):
+            cfg.aplicar_optimizaciones_seguras(
+                hilos_logicos=8,
+                modo_codigo=True,
+                ram_libre_gb=16.0,
+                desactivar_razonamiento_rapido=True,
+            )
+            cmd = cfg.construir_comando()
+
+        self.assertEqual(cfg.spec_type, "ngram-simple")
+        self.assertEqual(cfg.cache_ram_mib, 2048)
+        self.assertEqual(cfg.poll, 0)
+        self.assertEqual(cfg.reasoning_mode, "off")
+        self.assertIn("--cache-ram", cmd)
+        self.assertEqual(cmd[cmd.index("--cache-ram") + 1], "2048")
+        self.assertEqual(cmd[cmd.index("--spec-type") + 1], "ngram-simple")
+
+    def test_desde_afinamiento_prevalece_sobre_base_universal(self):
+        import tempfile
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, GestorCache
+        from guarida_manager.hardware import obtener_informacion_hardware
+
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "prec.db")
+            with cache.sesion() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                    ("qwen3-4b-test", "local", "qwen3-4b.gguf", "qwen3-4b.gguf", "disponible"),
+                )
+            hw = obtener_informacion_hardware()
+            extra = {
+                "kv_cache_type_v": "q4_0",
+                "spec_type": "none",
+                "poll": 50,
+                "cache_ram_mib": 0,
+                "reasoning_mode": "auto",
+            }
+            from guarida_manager.cache import ConfiguracionOptimaRegistro
+
+            cache.guardar_configuracion_optima(
+                ConfiguracionOptimaRegistro(
+                    modelo_id="qwen3-4b-test",
+                    hash_hardware=hw.hash_hardware,
+                    n_gpu_layers=20,
+                    ctx_size=8192,
+                    batch_size=1024,
+                    kv_cache_tipo="q8_0",
+                    tok_s_medido=12.5,
+                    gtt_pico_mb=3500.0,
+                    fecha_afinamiento="2026-11-29T00:00:00Z",
+                    threads=4,
+                    ubatch_size=512,
+                    flash_attn=1,
+                    extra_args_json=__import__("json").dumps(extra),
+                )
+            )
+            ayuda = (
+                "--cache-reuse N\n--cache-ram N\n--poll N\n"
+                "--spec-type none,ngram-simple,ngram-mod\n--reasoning [on|off|auto]\n-fa [on|off|auto]\n"
+            )
+            with patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value=ayuda):
+                cfg = LlamaServerConfig.desde_afinamiento(
+                    modelo_path=Path("qwen3-4b.gguf"),
+                    modelo_id="qwen3-4b-test",
+                    gestor_cache=cache,
+                )
+                cmd = cfg.construir_comando()
+
+            self.assertEqual(cfg.kv_cache_type, "q8_0")
+            self.assertEqual(cfg.kv_cache_type_v, "q4_0")
+            self.assertEqual(cfg.spec_type, "none")
+            self.assertEqual(cfg.poll, 50)
+            self.assertEqual(cfg.cache_ram_mib, 0)
+            self.assertEqual(cfg.reasoning_mode, "auto")
+            self.assertNotIn("--spec-type", cmd)
+            self.assertEqual(cmd[cmd.index("--poll") + 1], "50")
+            self.assertEqual(cmd[cmd.index("--cache-ram") + 1], "0")
+
+
 if __name__ == "__main__":
     unittest.main()
