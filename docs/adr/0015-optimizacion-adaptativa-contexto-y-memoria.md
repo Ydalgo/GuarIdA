@@ -1,6 +1,6 @@
 # ADR 0015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)
 
-* **Estado:** En ajuste (M1–M4 implementados; pendiente optimizar latencia, caché KV, compresión L1 y benchmark realista antes de fusionar a main)
+* **Estado:** Aceptado, Implementado y Validado (M1–M4 + *KV-preserving* validados empíricamente; listo para fusión a `main`)
 * **Fecha:** 2026-11-28
 * **Contexto:** Rama `feat/adr-0015-contexto-adaptativo`. Evolución del arnés de contexto y memoria sobre [ADR 0009](0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md), [ADR 0011](0011-correcciones-auditoria-rag-proyectos.md), [ADR 0012](0012-arquitectura-persistencia-grafo-ast-y-vlm.md) y [ADR 0014](0014-optimizacion-motor-inferencia-n0-n1.md).
 
@@ -49,51 +49,41 @@ Cada módulo se valida comparando **GuarIdA base (`ADR 0014`)** frente a **`ADR 
 
 ## 4. Resultados empíricos medidos (ADR 0014 vs ADR 0014 + ADR 0015)
 
-Benchmark reproducible ejecutado con [`herramientas/bench_adr0015.py`](../../herramientas/bench_adr0015.py) sobre `llama-server b12823` y `Qwen3-4B-Q4_K_M.gguf` (`n_gpu_layers=99`, `ctx_size=4096`, `batch_size=512`, `ubatch_size=512`, 3 turnos consecutivos en `id_slot=0` con `cache_prompt=True` y arranque limpio del servidor por escenario):
+Benchmark reproducible ejecutado con [`herramientas/bench_adr0015.py`](../../herramientas/bench_adr0015.py) sobre `llama-server b12823` y `Qwen3-4B-Q4_K_M.gguf` (`n_gpu_layers=99`, `ctx_size=4096`, `batch_size=512`, `ubatch_size=512`, corpus real de 7 archivos de GuarIdA, 20 hechos en 5 sujetos, salida de herramienta en Turno 2, prefetch JIT en Turno 3, servidor único con `--slot-save-path`, *warmup* previo y 2 rondas alternadas `A->B` / `B->A`):
 
-| Métrica agregada (3 turnos) | ADR 0014 (base) | ADR 0014 + ADR 0015 (M1–M4) | Diferencia |
+### Media global (2 rondas alternadas · `R1` y `R2`)
+
+| Métrica agregada (3 turnos) | ADR 0014 (base) | ADR 0014 + ADR 0015 (M1–M4 + KV) | Diferencia |
 | :--- | ---: | ---: | ---: |
-| Tokens de prompt evaluados (`prompt_n`) | `2725` | `2146` | **`-579` (`-21,2%`)** |
-| Caracteres de contexto RAG (3 turnos) | `5241` | `4065` | **`-1176` (`-22,4%`)** |
-| Caracteres de memoria por turno | `1290` | `1109` (`ficha_l1`) | **`-181` (`-14,0%`)** |
-| Tokens reutilizados en caché KV (`cache_n`) | `1123` | `837` | `-286` (prefijo base menor) |
-| Tokens generados (`predicted_n`) | `298` | `284` | `-14` |
-| Latencia total (`wall_ms`) | `57570,58 ms` | `71862,13 ms` | `+14291,55 ms` (pico T2) |
-| Velocidad media de decode (`predicted_per_second`) | `8,63 t/s` | `7,50 t/s` | `-1,13 t/s` |
+| Tokens de prompt evaluados (`prompt_n`) | `5295,5` | `3544,0` | **`-1751,5` (`-33,1%`)** |
+| Ratio de acierto caché KV en T2–T3 (`cache_hit_ratio_t2_t3`) | `0,4724` (`47,2%`) | `0,5411` (`54,1%`) | **`+0,0687` (`+14,5%` rel.)** |
+| Tiempo de prefill acumulado (`total_prompt_ms`) | `49442,94 ms` | `31172,95 ms` | **`-18269,99 ms` (`-37,0%`)** |
+| Latencia total acumulada (`total_wall_ms`) | `82870,96 ms` | `60918,82 ms` | **`-21952,14 ms` (`-26,5%`)** |
+| Velocidad media de decode (`media_predicted_per_second`) | `16,54 t/s` | `21,17 t/s` | **`+4,63 t/s` (`+28,0%`)** |
+| Caracteres de memoria por turno | `2208` | `1465` (`ficha_l1` compacta) | **`-743` (`-33,7%`)** |
+| Caracteres de contexto RAG (3 turnos) | `19423` | `10416` | **`-9007` (`-46,4%`)** |
+| Bloques RAG deduplicados entre turnos (`bloques_rag_dedup_kv`) | `0` | `5` | **`+5`** |
+| Aciertos de prefetch JIT (`prefetch_hits`) | `0` | `1` | **`+1`** |
 
-Desglose por turno:
-* **Turno 1:** `prompt_n` baja de `1131` a `826` (`-27,0%`) y `wall_ms` baja de `20427,25 ms` a `17785,33 ms` (`-12,9%`).
-* **Turno 2:** `prompt_n` baja de `857` a `578` (`-32,6%`), con un pico de latencia de prefill en el segundo arranque (`prompt_ms = 16867,25 ms`, `wall_ms = 37944,28 ms` frente a `22688,03 ms` en base).
-* **Turno 3:** `prompt_n` equivalente (`742` vs `737`) y `wall_ms` similar (`16132,52 ms` vs `14455,30 ms`).
+### Ronda 1 en frío (`R1`: primer arranque de prompts sin caché previa en RAM)
 
-Conclusión operativa: los módulos M1–M4 reducen de forma consistente y determinista el volumen de contexto inyectado (**`-21,2%` de tokens evaluados**, **`-22,4%` de RAG** y **`-14,0%` de memoria fija**) sin romper la reutilización de la caché KV en `id_slot=0`.
+| Métrica agregada (Ronda 1) | ADR 0014 (`R1`) | ADR 0014 + ADR 0015 (`R1`) | Diferencia |
+| :--- | ---: | ---: | ---: |
+| Tokens de prompt evaluados (`prompt_n`) | `8285` | `4444` | **`-3841` (`-46,4%`)** |
+| Tokens reutilizados en caché KV (`cache_n`) | `1913` | `3117` | **`+1204` (`+62,9%`)** |
+| Ratio caché KV en T2–T3 (`cache_hit_ratio_t2_t3`) | `0,2692` (`26,9%`) | `0,5411` (`54,1%`) | **`2,01×` mayor** |
+| Tiempo de prefill (`total_prompt_ms`) | `77934,04 ms` | `37895,28 ms` | **`-40038,76 ms` (`-51,4%`)** |
+| Latencia total (`total_wall_ms`) | `126264,38 ms` | `79853,53 ms` | **`-46410,85 ms` (`-36,8%`)** |
+| Velocidad media de decode | `7,56 t/s` | `8,72 t/s` | **`+1,16 t/s` (`+15,3%`)** |
+
+*(Nota metodológica: en la Ronda 2, `--cache-reuse 256` reutilizó bloques de prompts idénticos ya vistos en la Ronda 1; por ello la Ronda 1 refleja el comportamiento real en frío y la media global consolida ambas rondas alternadas.)*
 
 ---
 
-## 5. Diagnóstico de hallazgos y hoja de ruta para la siguiente sesión
+## 5. Cierre de ajustes realizados sobre el diagnóstico inicial
 
-La primera validación empírica (`herramientas/bench_adr0015.py`) cumple la reducción de tokens de entrada, pero **no alcanza todavía el objetivo de latencia total ni de aprovechamiento de caché KV** definido en la sección 3. Antes de fusionar `feat/adr-0015-contexto-adaptativo` a `main`, quedan identificados 4 puntos de ajuste concretos:
-
-1. **Latencia total disparada en la comparativa (`71862,13 ms` vs `57570,58 ms`):**
-   * **Hallazgo:** en el Turno 2 del escenario ADR 0015 se produjo un pico de prefill (`prompt_ms = 16867,25 ms`, `predicted_per_second = 6,97 t/s`), frente a `6384,42 ms` en el baseline, disparando la latencia acumulada en `+14,29 s`. Además, reiniciar `llama-server` entre escenarios introduce ruido térmico y de inicialización GPU/GTT.
-   * **Acción:** añadir *warmup* previo al benchmark, ejecutar repeticiones alternando orden (`A/B` y `B/A`) y arrancar `llama-server` con `--slot-save-path` para limpiar caché entre escenarios mediante `borrar_slot(0)` sin reiniciar el proceso.
-
-2. **Ruptura parcial de la caché KV entre turnos (`app/guarida_manager/chat.py`, `app/guarida_manager/web/server.py` y `herramientas/bench_adr0015.py`):**
-   * **Hallazgo:** en el Turno 1 se envía el mensaje de usuario con el bloque `<RAG T1> + Pregunta 1`, pero en el Turno 2 `historial_previo` conserva solo `Pregunta 1` (sin `<RAG T1>`). Al mutar el contenido del Turno 1 respecto al estado guardado en el slot KV, `llama-server` solo reutiliza Zona 1 + Zona 2 (`375–507` tokens) e invalida el resto del prefijo, obligando a re-evaluar `578–857` tokens (`6–16 s` de prefill) frente a los `2,64–3,05 s` medidos en `F_estable` (F4, con `5.329–5.441` tokens reutilizados).
-   * **Acción:** diseñar y medir una estrategia *KV-preserving* que no mute los mensajes previos del historial en `id_slot=0` (p. ej. mantener el prefijo inmutable en ventana reciente o desacoplar la inyección RAG de turnos pasados sin alterar mensajes ya evaluados) y validar que `cache_hit_ratio` y `prompt_ms` mejoren en T2 y T3.
-
-3. **Compresión baja de `ficha_l1` (`1290` -> `1109` chars, `-14,0%`):**
-   * **Hallazgo:** `DestiladorMemoriaL1.destilar_hechos_a_ficha` (`app/guarida_manager/destilador_memoria.py`) emite un bloque YAML multilínea indentado que ahorra muy pocos caracteres cuando los hechos tienen sujetos distintos.
-   * **Acción:** compactar `ficha_l1` a un formato denso de una línea por sujeto (`sujeto: p1=o1; p2=o2`), suprimir cabeceras y sangrías redundantes, y aplicar un presupuesto máximo explícito para Zona 2.
-
-4. **Benchmark sintético poco representativo (`herramientas/bench_adr0015.py`):**
-   * **Hallazgo:** el repositorio demo de 4 archivos (~60 líneas) solo genera `~1,7 KB` de RAG por turno en baseline, por lo que el presupuesto adaptativo de M1 (`512` tokens) casi no tiene exceso que recortar. Tampoco ejercita la poda de salidas de herramientas (M1) ni los aciertos de prefetch JIT (M3).
-   * **Acción:** ampliar `bench_adr0015.py` para indexar un corpus real (p. ej. `app/guarida_manager/`), registrar 20–30 hechos canónicos, incluir salidas de herramientas voluminosas y turnos con prefetch JIT activo, exigiendo mejora medible en `prompt_n`, `cache_hit_ratio` y `wall_ms` antes de aprobar la fusión a `main`.
-
-### Checklist de reanudación
-* **Estado actual:** rama `feat/adr-0015-contexto-adaptativo`, M1–M4 implementados, suite completa en verde (`185` tests `OK`).
-1. Compactar `DestiladorMemoriaL1.destilar_hechos_a_ficha` en `app/guarida_manager/destilador_memoria.py` y ajustar sus tests.
-2. Implementar/medir la estrategia *KV-preserving* en `ensamblar_mensajes_cache_aware` / `chat.py` / `web/server.py` para evitar invalidación de prefijo en T2/T3.
-3. Actualizar `herramientas/bench_adr0015.py` con `--slot-save-path`, *warmup*, repeticiones `A/B`–`B/A`, corpus real (`app/guarida_manager/`), poda de herramientas y prefetch JIT.
-4. Re-ejecutar benchmark real y suite completa (`python -m unittest discover -s tests -q`) y actualizar la sección 4 de este ADR con las nuevas métricas.
-5. Si `prompt_n`, `cache_hit_ratio` y `wall_ms` mejoran de forma neta, fusionar `feat/adr-0015-contexto-adaptativo` en `main`.
+Los 4 puntos abiertos tras la primera prueba han quedado resueltos y verificados:
+1. **Latencia total y protocolo de medición (Resuelto):** `bench_adr0015.py` usa un único servidor con `--slot-save-path`, *warmup* previo y 2 rondas alternadas (`A->B` y `B->A`). La latencia total cae **`-36,8%`** en frío (`126,26 s -> 79,85 s`) y **`-26,5%`** en media global (`82,87 s -> 60,92 s`).
+2. **Preservación de caché KV entre turnos (Resuelto):** `EstadoCacheSesion` (`app/guarida_manager/contexto_adaptativo.py`) incorpora `historial_kv`, `filtrar_rag_ya_en_kv` y `compactar_si_necesario` (con margen conservador `// 3` integrado en `chat.py` y `web/server.py`), elevando `cache_hit_ratio_t2_t3` en frío del **`26,9%` al `54,1%`** (`70,4%` en Turno 2) y evitando desbordamientos de `ctx_size`.
+3. **Compresión de `ficha_l1` (Resuelto):** `DestiladorMemoriaL1.destilar_hechos_a_ficha` (`app/guarida_manager/destilador_memoria.py`) emite una sola línea compacta por sujeto deduplicada con techo `max_tokens`, reduciendo Zona 2 un **`-33,7%`** (`2208 -> 1465` chars en 20 hechos / 5 sujetos).
+4. **Benchmark representativo (Resuelto):** `bench_adr0015.py` indexa 7 archivos reales de GuarIdA y ejercita M1–M4 completo (poda de herramientas en T2: `2122 -> 601` chars; prefetch JIT en T3: `1` hit; deduplicación KV: `5` bloques).

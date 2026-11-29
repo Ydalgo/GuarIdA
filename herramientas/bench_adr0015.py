@@ -1,12 +1,13 @@
-"""Benchmark empírico comparativo: ADR 0014 baseline vs ADR 0014 + ADR 0015 (M1–M4).
+"""Benchmark empírico comparativo realista: ADR 0014 baseline vs ADR 0014 + ADR 0015 (M1–M4 + KV-preserving).
 
-Ejecuta 3 turnos reales contra llama-server b12823 con Qwen3-4B-Q4_K_M.gguf
-midiendo tokens de prompt, reutilización de caché KV, prefill, decode y latencia.
+Usa un corpus real de GuarIdA, 20 hechos agrupados en 5 sujetos, salida de herramienta en T2,
+prefetch JIT en T3, servidor único con --slot-save-path, warmup previo y 2 rondas alternadas (A->B, B->A).
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -21,6 +22,7 @@ from guarida_manager.cache import GestorCache
 from guarida_manager.chat import ensamblar_mensajes_cache_aware
 from guarida_manager.contexto_adaptativo import (
     ControladorPresupuestoContexto,
+    ElementoContexto,
     EstadoCacheSesion,
 )
 from guarida_manager.engine import AdaptadorLlamaServer, LlamaServerConfig
@@ -39,58 +41,56 @@ PROMPT_SISTEMA = (
 )
 
 TURNOS = [
-    "Explica brevemente cómo validar_token verifica el JWT en auth.py. /no_think",
-    "Ahora indica qué hace CacheLocal en cache.py y cómo se relaciona con el router. /no_think",
-    "Resume en 2 frases cómo optimizar el arranque y la caché KV del proyecto. /no_think",
+    "Explica cómo EstadoCacheSesion mantiene la caché KV y deduplica bloques RAG en contexto_adaptativo.py. /no_think",
+    "Analiza cómo DestiladorMemoriaL1 compacta ficha_l1 y qué indica la salida de herramienta adjunta. /no_think",
+    "Resume cómo ControladorPresupuestoContexto y ColaTrabajosPrioritarios coordinan el presupuesto y el prefetch en contexto_adaptativo.py. /no_think",
+]
+
+ARCHIVOS_CORPUS = [
+    RAIZ / "app" / "guarida_manager" / "contexto_adaptativo.py",
+    RAIZ / "app" / "guarida_manager" / "destilador_memoria.py",
+    RAIZ / "app" / "guarida_manager" / "cola_contexto.py",
+    RAIZ / "app" / "guarida_manager" / "reranker_routing.py",
+    RAIZ / "app" / "guarida_manager" / "indice_hibrido.py",
+    RAIZ / "app" / "guarida_manager" / "arbol_nodos.py",
+    RAIZ / "docs" / "adr" / "0015-optimizacion-adaptativa-contexto-y-memoria.md",
 ]
 
 
-def _preparar_repo_demo(base_dir: Path) -> tuple[GestorCache, GestorProyectos, str]:
-    repo_dir = base_dir / "repo_demo"
-    repo_dir.mkdir(parents=True, exist_ok=True)
+def _construir_elementos_herramienta_t2() -> list[ElementoContexto]:
+    elementos: list[ElementoContexto] = []
+    for i in range(1, 21):
+        elementos.append(
+            ElementoContexto(
+                clave_dedup=f"log_paso_{i}",
+                contenido=f"[DEBUG] Verificando chunk #{i:02d} del índice local; hash comprobado sin anomalías en lote {i}.",
+                categoria="descartable",
+            )
+        )
+    resumenes_activos = [
+        "ERROR_MENOR: 2 bloques duplicados detectados en historial RAG previo.",
+        "METRICA: Ficha L1 consolidada v1 con 20 hechos en 5 sujetos.",
+        "TAREA_ACTIVA: Reducir prompt_n en Turno 2 y preservar prefijo KV.",
+        "BUDGET: Presupuesto RAG asignado para consulta de complejidad media.",
+        "PREFETCH: Cola P0-P4 lista para precargar contexto_adaptativo.py.",
+    ]
+    for idx, texto in enumerate(resumenes_activos, start=1):
+        elementos.append(
+            ElementoContexto(
+                clave_dedup=f"resultado_activo_{idx}",
+                contenido=texto,
+                categoria="tarea_activa",
+            )
+        )
+    return elementos
 
-    (repo_dir / "auth.py").write_text(
-        '"""Módulo de autenticación JWT."""\n\n'
-        "def validar_token(jwt_token: str, secreto: str) -> dict:\n"
-        '    """Verifica firma HMAC, expiración y emisor del token JWT."""\n'
-        '    if not jwt_token or "." not in jwt_token:\n'
-        '        raise ValueError("Token JWT inválido")\n'
-        '    return {"sub": "usuario", "valido": True, "alg": "HS256"}\n\n'
-        "def revocar_sesion(sesion_id: str) -> bool:\n"
-        '    """Marca una sesión como revocada en memoria."""\n'
-        "    return bool(sesion_id)\n",
-        encoding="utf-8",
-    )
-    (repo_dir / "cache.py").write_text(
-        '"""Caché local con TTL para rutas y metadatos."""\n\n'
-        "class CacheLocal:\n"
-        '    """Almacena entradas por clave con invalidación determinista."""\n'
-        "    def __init__(self, ttl_segundos: int = 300) -> None:\n"
-        "        self.ttl_segundos = ttl_segundos\n"
-        "        self._datos: dict[str, str] = {}\n\n"
-        "    def obtener(self, clave: str) -> str | None:\n"
-        "        return self._datos.get(clave)\n\n"
-        "    def guardar(self, clave: str, valor: str) -> None:\n"
-        "        self._datos[clave] = valor\n",
-        encoding="utf-8",
-    )
-    (repo_dir / "router.py").write_text(
-        '"""Enrutador principal de peticiones."""\n\n'
-        "from auth import validar_token\n"
-        "from cache import CacheLocal\n\n"
-        "def despachar_peticion(token: str, ruta: str, cache: CacheLocal) -> dict:\n"
-        '    """Valida token JWT, consulta CacheLocal y devuelve respuesta."""\n'
-        '    claims = validar_token(token, "secreto")\n'
-        "    en_cache = cache.obtener(ruta)\n"
-        '    return {"usuario": claims["sub"], "ruta": ruta, "hit": en_cache is not None}\n',
-        encoding="utf-8",
-    )
-    (repo_dir / "README.md").write_text(
-        "# Proyecto Demo ADR 0015\n\n"
-        "Arquitectura modular con auth.py (JWT), cache.py (CacheLocal con TTL) y router.py.\n"
-        "Optimiza el arranque manteniendo caché KV estable en slot 0.\n",
-        encoding="utf-8",
-    )
+
+def _preparar_repo_real(base_dir: Path) -> tuple[GestorCache, GestorProyectos, str]:
+    repo_dir = base_dir / "repo_real"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    for src in ARCHIVOS_CORPUS:
+        if src.is_file():
+            shutil.copy2(src, repo_dir / src.name)
 
     cache = GestorCache(
         ruta_base_datos=base_dir / "guarida_bench.db",
@@ -98,46 +98,40 @@ def _preparar_repo_demo(base_dir: Path) -> tuple[GestorCache, GestorProyectos, s
         ruta_db_proyectos=base_dir / "proyectos_bench.db",
     )
     gestor = GestorProyectos(gestor_cache=cache)
-    proyecto = gestor.crear_proyecto("demo-adr0015", repo_dir, proyecto_id="p_bench")
+    proyecto = gestor.crear_proyecto("guarida-core-bench", repo_dir, proyecto_id="p_bench_real")
     gestor.escanear_e_indexar_proyecto(proyecto.id)
 
     hechos_demo = [
-        ("auth_algoritmo", "Todos los tokens JWT usan HS256 y validación estricta de formato."),
-        ("cache_ttl", "CacheLocal usa ttl_segundos=300 por defecto en memoria."),
-        ("router_flujo", "despachar_peticion valida el token antes de consultar CacheLocal."),
-        ("kv_slot", "Las sesiones interactivas reutilizan id_slot=0 con cache_prompt=True."),
-        ("politica_logs", "No registrar secretos ni tokens completos en logs de depuración."),
-        ("estilo_codigo", "Todas las funciones públicas llevan docstrings breves en español."),
-        ("modelo_objetivo", "El perfil local objetivo ejecuta Qwen3-4B Q4_K_M con GPU layers=99."),
-        ("limite_ctx", "La ventana de contexto por defecto es 4096 tokens."),
-        ("prefijo_estable", "La Zona 1 del prompt del sistema nunca debe mutar entre turnos."),
-        ("consolidacion", "Las fichas L1 resumen hechos canónicos para reducir tokens fijos."),
+        ("motor_inferencia", "binario", "llama-server b12823 con backend Vulkan en Perfil B"),
+        ("motor_inferencia", "kv_slot", "id_slot=0 con cache_prompt=True y --cache-reuse 256"),
+        ("motor_inferencia", "spec_decoding", "--spec-type ngram-mod en perfil de código"),
+        ("motor_inferencia", "carga_windows", "-lm none en Windows con GPU/GTT compartida"),
+        ("memoria_l1", "formato", "Una línea compacta por sujeto deduplicada y acotada por presupuesto"),
+        ("memoria_l1", "umbral", "Consolidación automática en segundo plano cada 5 hechos o al cerrar"),
+        ("memoria_l1", "versionado", "Incremento idempotente solo cuando cambia hash_hechos"),
+        ("memoria_l1", "zona_2", "Cambios en Zona 2 no invalidan Zona 1 (prefix_version)"),
+        ("contexto_rag", "indice", "Búsqueda híbrida BM25/léxica + RRF sobre nodos AST y Markdown"),
+        ("contexto_rag", "presupuesto", "ControladorPresupuestoContexto asigna 512/1500/3000/6000 tokens"),
+        ("contexto_rag", "reranker", "RerankerDeterminista reordena pool 2*top_k por solapamiento léxico"),
+        ("contexto_rag", "kv_dedup", "filtrar_rag_ya_en_kv omite bloques ya cacheados en el slot"),
+        ("seguridad", "offline", "Operación 100% local sin telemetría ni llamadas externas"),
+        ("seguridad", "exclusiones", "Ignora .env, claves privadas y rutas fuera del repositorio"),
+        ("seguridad", "integridad", "Verificación SHA-256 de binarios y modelos descargados"),
+        ("seguridad", "licencia", "Distribución libre bajo GNU GPL-3.0"),
+        ("hardware_perfil_b", "cpu", "Intel Core i5-1135G7 4C/8T con threads=4 y tb=8"),
+        ("hardware_perfil_b", "igpu", "Intel Iris Xe Graphics Vulkan0 con 15,82 GB GTT compartida"),
+        ("hardware_perfil_b", "ctx_default", "Ventana por defecto ctx_size=4096 con batch=512 y ubatch=512"),
+        ("hardware_perfil_b", "flash_attn", "Desactivado por defecto cuando hay holgura de memoria en Iris Xe"),
     ]
-    for clave, valor in hechos_demo:
+    for sujeto, predicado, objeto in hechos_demo:
         gestor.registrar_hecho(
-            sujeto=clave,
-            predicado="regla_arquitectura",
-            objeto=valor,
+            sujeto=sujeto,
+            predicado=predicado,
+            objeto=objeto,
             proyecto_id=proyecto.id,
         )
-    time.sleep(0.5)
-
+    gestor.consolidar_ficha_l1(proyecto_id=proyecto.id, motivo="benchmark")
     return cache, gestor, proyecto.id
-
-
-def _formatear_contexto_rag(res: tuple[list[tuple[Any, float]], list[tuple[Any, float]]]) -> str:
-    ast_items, chunk_items = res
-    partes: list[str] = []
-    for nodo, _rel in ast_items:
-        ruta = getattr(nodo, "ruta_archivo", "")
-        nombre = getattr(nodo, "nombre", "")
-        contenido = getattr(nodo, "contenido", "") or getattr(nodo, "firma", "")
-        partes.append(f"[AST {ruta}:{nombre}]\n{contenido}")
-    for chunk, _rel in chunk_items:
-        ruta = getattr(chunk, "ruta_archivo", "")
-        contenido = getattr(chunk, "contenido", "")
-        partes.append(f"[DOC {ruta}]\n{contenido}")
-    return "\n\n".join(partes)
 
 
 def _esperar_servidor(motor: AdaptadorLlamaServer, timeout_s: float = 45.0) -> None:
@@ -156,70 +150,116 @@ def _ejecutar_escenario(
     proyecto_id: str,
     usar_adr0015: bool,
 ) -> dict[str, Any]:
+    motor.borrar_slot(0)
     historial: list[dict[str, str]] = []
     controlador = ControladorPresupuestoContexto() if usar_adr0015 else None
-    estado_cache = EstadoCacheSesion(session_id="bench-adr0015") if usar_adr0015 else None
+    estado_cache = EstadoCacheSesion(session_id=f"bench-{nombre}") if usar_adr0015 else None
+    elementos_herr = _construir_elementos_herramienta_t2()
+    prefetch_hits = 0
+
+    if usar_adr0015:
+        gestor.prefetch_contexto_archivo(
+            proyecto_id=proyecto_id,
+            ruta_archivo="contexto_adaptativo.py",
+            asincrono=False,
+        )
 
     turnos_metrics: list[dict[str, Any]] = []
     for idx, pregunta in enumerate(TURNOS, start=1):
         t0 = time.perf_counter()
+        bloque_herr = ""
+
         if usar_adr0015 and controlador is not None and estado_cache is not None:
+            tokens_hist_est = sum(
+                max(1, len(m.get("content", "")) // 4)
+                for m in estado_cache.obtener_historial_kv()
+            )
             decision_ruta = gestor.enrutador.decidir(
                 consulta=pregunta,
                 modo="codigo",
                 memoria_libre_mb=6144,
                 historial_turnos=len(historial),
             )
-            tokens_hist = sum(len(m["content"]) // 4 for m in historial)
             decision_presupuesto = controlador.evaluar_presupuesto(
                 consulta=pregunta,
                 ctx_disponible_tokens=4096,
-                tokens_historial_est=tokens_hist,
+                tokens_historial_est=tokens_hist_est,
             )
-            rag_tokens = getattr(
-                decision_presupuesto,
-                "presupuesto_rag_tokens",
-                getattr(decision_presupuesto, "rag_tokens", 1024),
-            )
-            ctx_rag, _fuentes = gestor.buscar_contexto_hibrido(
-                proyecto_id=proyecto_id,
-                consulta=pregunta,
-                top_k=min(decision_ruta.top_k_sugerido, 3),
-                presupuesto_tokens=rag_tokens,
-                decision_presupuesto=decision_presupuesto,
-            )
+
+            ctx_rag = ""
+            if idx == 3:
+                jit = gestor.recuperar_just_in_time(
+                    proyecto_id=proyecto_id,
+                    consulta=pregunta,
+                    clave_archivo="contexto_adaptativo.py",
+                    presupuesto_tokens=decision_presupuesto.presupuesto_tokens_rag,
+                )
+                if jit and jit.get("origen") == "prefetch_cache":
+                    prefetch_hits += 1
+                    ctx_rag = str(jit.get("contexto") or "")
+
+            if not ctx_rag:
+                ctx_rag, _fuentes = gestor.buscar_contexto_hibrido(
+                    proyecto_id=proyecto_id,
+                    consulta=pregunta,
+                    top_k=min(decision_ruta.top_k_sugerido, 3),
+                    presupuesto_tokens=decision_presupuesto.presupuesto_tokens_rag,
+                    decision_presupuesto=decision_presupuesto,
+                )
+
+            ctx_rag, _omitidos_kv = estado_cache.filtrar_rag_ya_en_kv(ctx_rag)
+
+            if idx == 2:
+                podados = controlador.podar_salidas_herramientas(
+                    elementos_herr, presupuesto_tokens=160
+                )
+                bloque_herr = "\n".join(el.contenido for el in podados)
+
             ctx_memoria = gestor.formatear_contexto_memoria_canonica(
                 proyecto_id=proyecto_id,
                 preferir_ficha_l1=True,
             )
-            max_tokens = min(160, decision_ruta.max_tokens)
-            estado_cache.registrar_prefijo(
-                prompt_sistema=PROMPT_SISTEMA,
-                ctx_memoria=ctx_memoria,
-            )
+            estado_cache.registrar_prefijo(PROMPT_SISTEMA, ctx_memoria)
+            historial_envio = estado_cache.obtener_historial_kv()
+            max_tokens = min(120, decision_ruta.max_tokens)
         else:
             ctx_rag, _fuentes = gestor.buscar_contexto_hibrido(
                 proyecto_id=proyecto_id,
                 consulta=pregunta,
                 top_k=5,
             )
+            if idx == 2:
+                bloque_herr = "\n".join(el.contenido for el in elementos_herr)
             ctx_memoria = gestor.formatear_contexto_memoria_canonica(
                 proyecto_id=proyecto_id,
                 preferir_ficha_l1=False,
             )
-            max_tokens = 160
+            historial_envio = historial
+            max_tokens = 120
 
-        prompt_usuario = f"Contexto recuperado:\n{ctx_rag}\n\nPregunta:\n{pregunta}" if ctx_rag else pregunta
+        partes_usr: list[str] = []
+        if ctx_rag:
+            partes_usr.append(f"Contexto recuperado:\n{ctx_rag}")
+        if bloque_herr:
+            partes_usr.append(f"Salida herramienta:\n{bloque_herr}")
+        partes_usr.append(f"Pregunta:\n{pregunta}")
+        prompt_usuario = "\n\n".join(partes_usr)
+
+        if usar_adr0015 and estado_cache is not None:
+            tokens_extra = max(1, (len(PROMPT_SISTEMA) + len(ctx_memoria) + len(prompt_usuario)) // 3) + max_tokens
+            estado_cache.compactar_si_necesario(tokens_extra_est=tokens_extra, ctx_size=4096)
+            historial_envio = estado_cache.obtener_historial_kv()
+
         mensajes = ensamblar_mensajes_cache_aware(
             prompt_sistema=PROMPT_SISTEMA,
             ctx_memoria=ctx_memoria,
-            historial_previo=historial,
+            historial_previo=historial_envio,
             prompt_usuario_final=prompt_usuario,
         )
 
         resp = motor.completar_chat(
             mensajes=mensajes,
-            temperatura=0.1,
+            temperatura=0.0,
             max_tokens=max_tokens,
             id_slot=0,
             cache_prompt=True,
@@ -229,12 +269,16 @@ def _ejecutar_escenario(
         contenido = (
             resp.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
         )
+        prompt_n = int(timings.get("prompt_n", 0))
+        cache_n = int(timings.get("cache_n", 0))
+        hit_ratio = round(cache_n / max(1, cache_n + prompt_n), 4)
 
         turnos_metrics.append(
             {
                 "turno": idx,
-                "prompt_n": int(timings.get("prompt_n", 0)),
-                "cache_n": int(timings.get("cache_n", 0)),
+                "prompt_n": prompt_n,
+                "cache_n": cache_n,
+                "cache_hit_ratio": hit_ratio,
                 "predicted_n": int(timings.get("predicted_n", 0)),
                 "prompt_ms": round(float(timings.get("prompt_ms", 0.0)), 2),
                 "predicted_ms": round(float(timings.get("predicted_ms", 0.0)), 2),
@@ -242,31 +286,52 @@ def _ejecutar_escenario(
                 "wall_ms": round(wall_ms, 2),
                 "chars_memoria": len(ctx_memoria),
                 "chars_rag": len(ctx_rag),
-                "chars_respuesta": len(contenido),
+                "chars_herramienta": len(bloque_herr),
             }
         )
+
         historial.append({"role": "user", "content": pregunta})
         historial.append({"role": "assistant", "content": contenido})
+        if usar_adr0015 and estado_cache is not None:
+            estado_cache.registrar_telemetria_turno(
+                prompt_tokens=prompt_n + cache_n,
+                cache_n=cache_n,
+                prompt_eval_n=prompt_n,
+            )
+            estado_cache.registrar_turno_kv(
+                prompt_usuario_enviado=prompt_usuario,
+                respuesta_asistente=contenido,
+                msg_usuario_limpio=pregunta,
+                ctx_size=4096,
+            )
 
-    total_prompt_n = sum(t["prompt_n"] for t in turnos_metrics)
-    total_cache_n = sum(t["cache_n"] for t in turnos_metrics)
-    total_pred_n = sum(t["predicted_n"] for t in turnos_metrics)
-    total_wall_ms = round(sum(t["wall_ms"] for t in turnos_metrics), 2)
-    avg_tps = round(
-        sum(t["predicted_per_second"] for t in turnos_metrics) / max(1, len(turnos_metrics)),
-        2,
-    )
-    return {
-        "escenario": nombre,
-        "turnos": turnos_metrics,
-        "resumen": {
-            "total_prompt_n_evaluados": total_prompt_n,
-            "total_cache_n_reutilizados": total_cache_n,
-            "total_predicted_n": total_pred_n,
-            "total_wall_ms": total_wall_ms,
-            "media_predicted_per_second": avg_tps,
-        },
+    t2_t3 = turnos_metrics[1:]
+    t2_t3_cache = sum(t["cache_n"] for t in t2_t3)
+    t2_t3_prompt = sum(t["prompt_n"] for t in t2_t3)
+    resumen = {
+        "total_prompt_n_evaluados": sum(t["prompt_n"] for t in turnos_metrics),
+        "total_cache_n_reutilizados": sum(t["cache_n"] for t in turnos_metrics),
+        "cache_hit_ratio_t2_t3": round(t2_t3_cache / max(1, t2_t3_cache + t2_t3_prompt), 4),
+        "total_prompt_ms": round(sum(t["prompt_ms"] for t in turnos_metrics), 2),
+        "total_wall_ms": round(sum(t["wall_ms"] for t in turnos_metrics), 2),
+        "media_predicted_per_second": round(
+            sum(t["predicted_per_second"] for t in turnos_metrics) / max(1, len(turnos_metrics)),
+            2,
+        ),
+        "chars_memoria": turnos_metrics[0]["chars_memoria"],
+        "total_chars_rag": sum(t["chars_rag"] for t in turnos_metrics),
+        "bloques_rag_dedup_kv": estado_cache.bloques_rag_dedup_kv if estado_cache else 0,
+        "prefetch_hits": prefetch_hits,
     }
+    return {"escenario": nombre, "turnos": turnos_metrics, "resumen": resumen}
+
+
+def _promediar_rondas(rondas: list[dict[str, Any]]) -> dict[str, Any]:
+    claves = list(rondas[0]["resumen"].keys())
+    media: dict[str, Any] = {}
+    for k in claves:
+        media[k] = round(sum(float(r["resumen"][k]) for r in rondas) / len(rondas), 4)
+    return media
 
 
 def main() -> int:
@@ -277,7 +342,10 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
-        _cache, gestor, proyecto_id = _preparar_repo_demo(tmp_path)
+        slots_dir = tmp_path / "slots"
+        slots_dir.mkdir(parents=True, exist_ok=True)
+        _cache, gestor, proyecto_id = _preparar_repo_real(tmp_path)
+
         motor = AdaptadorLlamaServer()
         cfg = LlamaServerConfig(
             modelo_path=MOD_PATH,
@@ -289,23 +357,40 @@ def main() -> int:
             ubatch_size=512,
             threads=4,
             flash_attn=False,
+            slot_save_path=slots_dir,
         ).aplicar_optimizaciones_seguras(hilos_logicos=8)
 
         try:
             motor.arrancar(cfg)
             _esperar_servidor(motor)
-            res_a = _ejecutar_escenario(
-                "ADR_0014_baseline", motor, gestor, proyecto_id, usar_adr0015=False
-            )
-            motor.detener()
-            time.sleep(0.5)
 
-            motor.arrancar(cfg)
-            _esperar_servidor(motor)
-            res_b = _ejecutar_escenario(
-                "ADR_0014_mas_ADR_0015", motor, gestor, proyecto_id, usar_adr0015=True
+            # Warmup previo antes de medir
+            motor.completar_chat(
+                mensajes=[{"role": "user", "content": "Di OK. /no_think"}],
+                temperatura=0.0,
+                max_tokens=8,
+                id_slot=0,
+                cache_prompt=False,
             )
-            salida = {"baseline": res_a, "adr0015": res_b}
+            motor.borrar_slot(0)
+
+            ronda1_a = _ejecutar_escenario("ADR_0014_R1", motor, gestor, proyecto_id, usar_adr0015=False)
+            ronda1_b = _ejecutar_escenario("ADR_0015_R1", motor, gestor, proyecto_id, usar_adr0015=True)
+            ronda2_b = _ejecutar_escenario("ADR_0015_R2", motor, gestor, proyecto_id, usar_adr0015=True)
+            ronda2_a = _ejecutar_escenario("ADR_0014_R2", motor, gestor, proyecto_id, usar_adr0015=False)
+
+            salida = {
+                "rondas": {
+                    "r1_baseline": ronda1_a,
+                    "r1_adr0015": ronda1_b,
+                    "r2_adr0015": ronda2_b,
+                    "r2_baseline": ronda2_a,
+                },
+                "media_global": {
+                    "baseline": _promediar_rondas([ronda1_a, ronda2_a]),
+                    "adr0015": _promediar_rondas([ronda1_b, ronda2_b]),
+                },
+            }
             print(json.dumps(salida, indent=2, ensure_ascii=False))
         finally:
             gestor.cola_prioridades.detener()

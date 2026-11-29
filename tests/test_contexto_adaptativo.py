@@ -110,6 +110,47 @@ class TestContextoAdaptativoM1(unittest.TestCase):
         self.assertEqual(datos["l1_version"], "v2")
         self.assertAlmostEqual(datos["kv_cache"]["ultimo_cache_hit_ratio"], 0.75)
 
+    def test_estado_cache_kv_preserving_dedup_y_compactacion(self):
+        est = EstadoCacheSesion(session_id="s_kv")
+        bloque_a = "[AST auth.py:validar]\ndef validar(): pass"
+        bloque_b = "[DOC README.md]\nArquitectura modular local."
+        rag_t1 = f"[Contexto del Repositorio]:\n\n{bloque_a}\n\n{bloque_b}"
+        delta1, om1 = est.filtrar_rag_ya_en_kv(rag_t1)
+        self.assertEqual(om1, 0)
+        self.assertIn("validar", delta1)
+
+        # Turno 2 repite bloque_a -> debe deduplicarse
+        rag_t2 = f"{bloque_a}\n\n[DOC cache.py]\nclass CacheLocal: pass"
+        delta2, om2 = est.filtrar_rag_ya_en_kv(rag_t2)
+        self.assertEqual(om2, 1)
+        self.assertNotIn("validar", delta2)
+        self.assertIn("CacheLocal", delta2)
+        self.assertEqual(est.bloques_rag_dedup_kv, 1)
+
+        # Turno 1 registrado conserva prompt completo mientras quepa en umbral
+        comp1 = est.registrar_turno_kv(
+            prompt_usuario_enviado="Pregunta 1\n\n" + ("R" * 400),
+            respuesta_asistente="Respuesta 1",
+            msg_usuario_limpio="Pregunta 1",
+            ctx_size=4096,
+        )
+        self.assertFalse(comp1)
+        self.assertIn("R" * 20, est.obtener_historial_kv()[0]["content"])
+
+        # Turno 2 muy largo supera 65% de ctx_size=1024 -> compacta solo el turno 1 antiguo
+        comp2 = est.registrar_turno_kv(
+            prompt_usuario_enviado="Pregunta 2\n\n" + ("X" * 3000),
+            respuesta_asistente="Respuesta 2",
+            msg_usuario_limpio="Pregunta 2",
+            ctx_size=1024,
+            ratio_compactacion=0.65,
+        )
+        self.assertTrue(comp2)
+        self.assertEqual(est.compactaciones_kv, 1)
+        hist = est.obtener_historial_kv()
+        self.assertEqual(hist[0]["content"], "Pregunta 1")
+        self.assertIn("X" * 20, hist[2]["content"])
+
     def test_integracion_buscar_contexto_hibrido_con_presupuesto(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -206,6 +247,42 @@ class TestDestilacionMemoriaM2(unittest.TestCase):
             self.assertEqual(est.prefix_version, 1)
             self.assertEqual(est.l1_version, 2)
             self.assertEqual(est.invalidaciones_prefijo, 0)
+
+    def test_ficha_l1_compacta_supera_ahorro_clasico_y_respeta_presupuesto(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "m2_compact.db")
+            gestor = GestorProyectos(gestor_cache=cache)
+            proy = gestor.crear_proyecto("M2 Compact", Path(td))
+
+            sujetos = ["motor_inferencia", "memoria_l1", "contexto_rag", "seguridad", "hardware"]
+            for i in range(15):
+                suj = sujetos[i % len(sujetos)]
+                gestor.registrar_hecho(
+                    suj,
+                    f"regla_{i}",
+                    f"Configuración estable número {i} para {suj} en perfil local",
+                    proyecto_id=proy.id,
+                )
+            # Duplicado intencional para validar deduplicación
+            gestor.registrar_hecho(
+                "motor_inferencia",
+                "regla_0",
+                "Configuración estable número 0 para motor_inferencia en perfil local",
+                proyecto_id=proy.id,
+            )
+
+            ficha = gestor.consolidar_ficha_l1(proyecto_id=proy.id, motivo="manual")
+            self.assertIsNotNone(ficha)
+            ctx_l1 = gestor.formatear_contexto_memoria_canonica(proyecto_id=proy.id, preferir_ficha_l1=True)
+            ctx_clasico = gestor.formatear_contexto_memoria_canonica(proyecto_id=proy.id, preferir_ficha_l1=False)
+            self.assertLess(len(ctx_l1), len(ctx_clasico))
+            self.assertIn("motor_inferencia: regla_0=", ctx_l1)
+
+            # Verificar techo de presupuesto en destilar_hechos_a_ficha
+            hechos = gestor.obtener_hechos_activos(proyecto_id=proy.id)
+            recortada = gestor.destilador_l1.destilar_hechos_a_ficha(hechos, max_tokens=60)
+            self.assertLessEqual(len(recortada), 420)
+            self.assertIn("hechos omitidos por presupuesto", recortada)
 
 
 class TestJustInTimeYPrefetchM3(unittest.TestCase):

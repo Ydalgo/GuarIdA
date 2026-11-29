@@ -983,6 +983,10 @@ class ControladorWebGuarida:
         fuentes_turno: list[dict[str, Any]] = []
         datos_rag_turno: Optional[dict[str, Any]] = None
         prompt_usuario_final = msg
+        ctx_srv = 4096
+        estado_cache = self._estados_cache_sesion.setdefault(
+            sesion_id_activa, EstadoCacheSesion(session_id=sesion_id_activa)
+        )
 
         if proy_activo:
             if (
@@ -1040,6 +1044,8 @@ class ControladorWebGuarida:
             t_ctx_0 = time.perf_counter()
             tokens_ctx = 0
             if ctx_doc:
+                ctx_doc, _omitidos_kv = estado_cache.filtrar_rag_ya_en_kv(ctx_doc)
+            if ctx_doc:
                 prompt_usuario_final = (
                     f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
                 )
@@ -1067,18 +1073,23 @@ class ControladorWebGuarida:
             proyecto_id=proy_id, sesion_id=sesion_id_activa
         )
 
-        estado_cache = self._estados_cache_sesion.setdefault(
-            sesion_id_activa, EstadoCacheSesion(session_id=sesion_id_activa)
-        )
         estado_cache.registrar_prefijo(prompt_sistema, ctx_memoria)
+        tokens_extra = max(1, (len(prompt_sistema) + len(ctx_memoria) + len(prompt_usuario_final)) // 3)
+        estado_cache.compactar_si_necesario(tokens_extra_est=tokens_extra, ctx_size=ctx_srv)
 
         historial_convertido = [
             {"role": m["rol"], "content": m["contenido"]} for m in historial_previo
         ]
+        historial_kv = estado_cache.obtener_historial_kv()
+        historial_envio = (
+            historial_kv
+            if historial_kv and len(historial_kv) == len(historial_convertido)
+            else historial_convertido
+        )
         mensajes_envio = ensamblar_mensajes_cache_aware(
             prompt_sistema=prompt_sistema,
             ctx_memoria=ctx_memoria,
-            historial_previo=historial_convertido,
+            historial_previo=historial_envio,
             prompt_usuario_final=prompt_usuario_final,
         )
 
@@ -1111,6 +1122,12 @@ class ControladorWebGuarida:
             prompt_tokens=metricas.get("tokens_enviados_realmente", 0),
             cache_n=metricas.get("tokens_cache_kv"),
             prompt_eval_n=metricas.get("prompt_eval_tokens"),
+        )
+        estado_cache.registrar_turno_kv(
+            prompt_usuario_enviado=prompt_usuario_final,
+            respuesta_asistente=contenido_asistente,
+            msg_usuario_limpio=msg,
+            ctx_size=ctx_srv,
         )
 
         self.proyectos.registrar_mensaje(

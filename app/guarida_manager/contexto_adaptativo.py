@@ -87,6 +87,10 @@ class EstadoCacheSesion:
     ultimo_cache_n: int = 0
     ultimo_cache_hit_ratio: float = 0.0
     invalidaciones_prefijo: int = 0
+    historial_kv: list[dict[str, str]] = field(default_factory=list, repr=False)
+    huellas_rag_en_kv: set[str] = field(default_factory=set, repr=False)
+    compactaciones_kv: int = 0
+    bloques_rag_dedup_kv: int = 0
     _turnos_registrados: int = field(default=0, repr=False)
 
     @staticmethod
@@ -94,6 +98,90 @@ class EstadoCacheSesion:
         if not texto:
             return ""
         return hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16]
+
+    def obtener_historial_kv(self) -> list[dict[str, str]]:
+        """Devuelve el historial exacto ya evaluado en el slot KV sin mutar prefijos."""
+        return [{"role": m["role"], "content": m["content"]} for m in self.historial_kv]
+
+    def compactar_si_necesario(
+        self,
+        tokens_extra_est: int = 0,
+        ctx_size: int = 4096,
+        ratio_maximo: float = 0.72,
+    ) -> bool:
+        """Compacta turnos antiguos de `historial_kv` antes de enviar si el total supera el margen seguro."""
+        if len(self.historial_kv) <= 2:
+            return False
+        tokens_hist = sum(max(1, len(m.get("content", "")) // 3) for m in self.historial_kv)
+        umbral = max(512, int(max(1024, int(ctx_size)) * ratio_maximo))
+        if tokens_hist + max(0, int(tokens_extra_est)) <= umbral:
+            return False
+        compactado = False
+        for m in self.historial_kv[:-2]:
+            if m.get("role") == "user" and "_limpio" in m and m["content"] != m["_limpio"]:
+                m["content"] = m["_limpio"]
+                compactado = True
+        if compactado:
+            self.huellas_rag_en_kv.clear()
+            self.compactaciones_kv += 1
+        return compactado
+
+    def filtrar_rag_ya_en_kv(self, ctx_rag: str) -> tuple[str, int]:
+        """Omite bloques RAG ya presentes en turnos previos del slot KV actual."""
+        if not ctx_rag or not ctx_rag.strip():
+            return "", 0
+
+        bloques = [b.strip() for b in ctx_rag.split("\n\n") if b.strip()]
+        nuevos: list[str] = []
+        cabeceras_pendientes: list[str] = []
+        omitidos = 0
+
+        for bloque in bloques:
+            if bloque.startswith("[Contexto") and "\n" not in bloque and len(bloque) < 120:
+                cabeceras_pendientes.append(bloque)
+                continue
+            huella = hashlib.sha256(bloque.encode("utf-8")).hexdigest()[:12]
+            if huella in self.huellas_rag_en_kv:
+                omitidos += 1
+                self.bloques_rag_dedup_kv += 1
+                continue
+            self.huellas_rag_en_kv.add(huella)
+            if cabeceras_pendientes:
+                nuevos.extend(cabeceras_pendientes)
+                cabeceras_pendientes.clear()
+            nuevos.append(bloque)
+
+        return "\n\n".join(nuevos), omitidos
+
+    def registrar_turno_kv(
+        self,
+        prompt_usuario_enviado: str,
+        respuesta_asistente: str,
+        msg_usuario_limpio: str = "",
+        ctx_size: int = 4096,
+        ratio_compactacion: float = 0.65,
+    ) -> bool:
+        """Registra el turno exacto en `historial_kv` y compacta solo turnos antiguos si supera el umbral."""
+        limpio = msg_usuario_limpio or prompt_usuario_enviado
+        self.historial_kv.append(
+            {
+                "role": "user",
+                "content": prompt_usuario_enviado,
+                "_limpio": limpio,
+            }
+        )
+        self.historial_kv.append(
+            {
+                "role": "assistant",
+                "content": respuesta_asistente,
+            }
+        )
+
+        return self.compactar_si_necesario(
+            tokens_extra_est=0,
+            ctx_size=ctx_size,
+            ratio_maximo=ratio_compactacion,
+        )
 
     def registrar_prefijo(self, prompt_sistema: str, ctx_memoria: str = "") -> dict[str, bool]:
         """Actualiza versiones independientes de Zona 1 (sistema) y Zona 2 (memoria L1)."""
@@ -142,6 +230,8 @@ class EstadoCacheSesion:
                 "ultimo_cache_n": self.ultimo_cache_n,
                 "ultimo_cache_hit_ratio": self.ultimo_cache_hit_ratio,
                 "invalidaciones_prefijo": self.invalidaciones_prefijo,
+                "compactaciones_kv": self.compactaciones_kv,
+                "bloques_rag_dedup_kv": self.bloques_rag_dedup_kv,
             },
         }
 

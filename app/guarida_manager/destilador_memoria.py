@@ -43,17 +43,29 @@ class DestiladorMemoriaL1:
         hechos: list[dict[str, Any]],
         nombre_proyecto: str = "",
         version: Optional[int] = None,
+        max_tokens: int = 384,
     ) -> str:
         if not hechos:
             return ""
         agrupado: dict[str, list[tuple[str, str]]] = {}
+        vistos_por_suj: dict[str, set[tuple[str, str]]] = {}
         for h in hechos:
-            suj = str(h.get("sujeto", "")).strip()
-            pred = str(h.get("predicado", "")).strip()
-            obj = str(h.get("objeto", "")).strip()
+            suj = " ".join(str(h.get("sujeto", "")).split())
+            pred = " ".join(str(h.get("predicado", "")).split())
+            obj = " ".join(str(h.get("objeto", "")).split())
             if not suj or not pred or not obj:
                 continue
+            if len(obj) > 120:
+                obj = obj[:119].rstrip() + "…"
+            clave_dedup = (pred.lower(), obj.lower())
+            vistos = vistos_por_suj.setdefault(suj, set())
+            if clave_dedup in vistos:
+                continue
+            vistos.add(clave_dedup)
             agrupado.setdefault(suj, []).append((pred, obj))
+
+        if not agrupado:
+            return ""
 
         cabecera = "[Ficha L1 | Memoria Consolidada"
         if version is not None:
@@ -62,11 +74,22 @@ class DestiladorMemoriaL1:
         lineas = [cabecera]
         if nombre_proyecto:
             lineas.append(f"proyecto: {nombre_proyecto}")
-        lineas.append("entidades:")
+
+        max_chars = max(120, int(max_tokens) * 4)
+        total_chars = sum(len(l) + 1 for l in lineas)
+        omitidos = 0
+
         for suj in sorted(agrupado.keys(), key=lambda x: x.lower()):
-            lineas.append(f"  {suj}:")
-            for pred, obj in agrupado[suj]:
-                lineas.append(f"    {pred}: {obj}")
+            pares = "; ".join(f"{pred}={obj}" for pred, obj in agrupado[suj])
+            linea = f"{suj}: {pares}"
+            if total_chars + len(linea) + 1 > max_chars and len(lineas) > (2 if nombre_proyecto else 1):
+                omitidos += len(agrupado[suj])
+                continue
+            lineas.append(linea)
+            total_chars += len(linea) + 1
+
+        if omitidos > 0:
+            lineas.append(f"(+{omitidos} hechos omitidos por presupuesto)")
         return "\n".join(lineas)
 
     def _obtener_lock_ambito(self, ambito: str) -> threading.Lock:

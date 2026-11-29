@@ -1176,6 +1176,7 @@ def ejecutar_chat_terminal(
             fuentes_turno: list[dict[str, Any]] = []
             prompt_usuario_final = msg
             datos_rag_turno: Optional[dict[str, Any]] = None
+            ctx_srv = 4096
 
             if proy_activo:
                 try:
@@ -1214,6 +1215,8 @@ def ejecutar_chat_terminal(
 
                     t_ctx_0 = time.perf_counter()
                     tokens_ctx = 0
+                    if ctx_doc:
+                        ctx_doc, _omitidos_kv = estado_cache_sesion.filtrar_rag_ya_en_kv(ctx_doc)
                     if ctx_doc:
                         prompt_usuario_final = (
                             f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
@@ -1267,10 +1270,13 @@ def ejecutar_chat_terminal(
             tokens_msg = estimar_tokens_rapido(msg)
             # Ensamblaje por zonas (sistema inmutable + memoria estable + historial + turno actual)
             estado_cache_sesion.registrar_prefijo(prompt_sistema, ctx_memoria)
+            tokens_extra = max(1, (len(prompt_sistema) + len(ctx_memoria) + len(prompt_usuario_final)) // 3)
+            estado_cache_sesion.compactar_si_necesario(tokens_extra_est=tokens_extra, ctx_size=ctx_srv)
+            historial_kv = estado_cache_sesion.obtener_historial_kv()
             mensajes_envio = ensamblar_mensajes_cache_aware(
                 prompt_sistema=prompt_sistema,
                 ctx_memoria=ctx_memoria,
-                historial_previo=historial[1:],
+                historial_previo=historial_kv if historial_kv else historial[1:],
                 prompt_usuario_final=prompt_usuario_final,
             )
 
@@ -1303,6 +1309,12 @@ def ejecutar_chat_terminal(
 
                 historial.append({"role": "user", "content": msg})
                 historial.append({"role": "assistant", "content": contenido_asistente})
+                estado_cache_sesion.registrar_turno_kv(
+                    prompt_usuario_enviado=prompt_usuario_final,
+                    respuesta_asistente=contenido_asistente,
+                    msg_usuario_limpio=msg,
+                    ctx_size=ctx_srv,
+                )
 
                 # Cálculo y presentación de mediciones de tokens y velocidad
                 metricas = calcular_metricas_interaccion(
