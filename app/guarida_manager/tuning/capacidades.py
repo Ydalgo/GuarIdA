@@ -32,7 +32,8 @@ FLAGS_CANDIDATOS_EXPLORABLES = {
     "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ot",
     "--moe-cache-mib", "--moe-cache-cpu-share",
     "--spec-type", "--spec-draft-n-max", "--spec-draft-n-min", "--spec-draft-p-min",
-    "--slot-save-path", "--cache-ram", "--cache-reuse", "--no-ui",
+    "--slot-save-path", "--cache-ram", "-cram", "--cache-reuse", "--no-ui",
+    "--reasoning", "-rea", "--reasoning-budget",
     "--prio", "--poll",
     "-dev",
 }
@@ -67,6 +68,10 @@ class CapacidadesBinario:
     soporta_slot_save: bool = False
     soporta_load_mode: bool = False
     soporta_moe_offload: bool = False
+    soporta_poll: bool = False
+    soporta_cache_ram: bool = False
+    soporta_reasoning: bool = False
+    variantes_spec_ngram: list[str] = field(default_factory=list)
     fecha_descubrimiento: str = field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
 
     def tiene_flag(self, flag: str) -> bool:
@@ -264,11 +269,25 @@ class DescubridorCapacidades:
                 soporta_bench = True
                 ruta_bench_str = str(posible_bench)
 
-        soporta_spec_ngram = "--spec-type" in flags_parseados and "ngram-mod" in ayuda_texto
+        soporta_spec_ngram = "--spec-type" in flags_parseados and (
+            "ngram-mod" in ayuda_texto or "ngram-simple" in ayuda_texto
+        )
+        variantes_ngram = [
+            v
+            for v in ("ngram-simple", "ngram-map-k4v", "ngram-mod", "ngram-cache")
+            if "--spec-type" in flags_parseados and v in ayuda_texto
+        ]
         soporta_slot_save = "--slot-save-path" in flags_parseados
         soporta_load_mode = "-lm" in flags_parseados or "--load-mode" in flags_parseados
         soporta_moe_offload = any(
             f in flags_parseados for f in ("-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe")
+        )
+        soporta_poll = "--poll" in flags_parseados or "--poll" in ayuda_texto
+        soporta_cache_ram = (
+            "--cache-ram" in flags_parseados or "-cram" in flags_parseados or "--cache-ram" in ayuda_texto
+        )
+        soporta_reasoning = (
+            "--reasoning" in flags_parseados or "-rea" in flags_parseados or "--reasoning" in ayuda_texto
         )
 
         capacidades = CapacidadesBinario(
@@ -288,6 +307,10 @@ class DescubridorCapacidades:
             soporta_slot_save=soporta_slot_save,
             soporta_load_mode=soporta_load_mode,
             soporta_moe_offload=soporta_moe_offload,
+            soporta_poll=soporta_poll,
+            soporta_cache_ram=soporta_cache_ram,
+            soporta_reasoning=soporta_reasoning,
+            variantes_spec_ngram=variantes_ngram,
         )
 
         cls.guardar_en_cache(cache, capacidades)
@@ -306,10 +329,14 @@ class DescubridorCapacidades:
             return False, f"Incompatibilidad: ubatch ({ub}) no puede ser mayor que batch ({b})"
 
         fa = config.get("flash_attn", False)
-        kv_v = config.get("kv_cache_tipo_v", config.get("kv_cache_tipo", "f16"))
+        kv_k = config.get("kv_cache_tipo", "f16")
+        kv_v = config.get("kv_cache_tipo_v") or kv_k
 
-        if kv_v in ("q8_0", "q4_0") and not fa:
-            return False, f"Incompatibilidad: kv_cache cuantizado ({kv_v}) requiere flash attention activo (-fa)"
+        if (kv_k in ("q8_0", "q4_0", "f8_e4m3") or kv_v in ("q8_0", "q4_0", "f8_e4m3")) and not fa:
+            return False, f"Incompatibilidad: kv_cache cuantizado ({kv_k}/{kv_v}) requiere flash attention activo (-fa)"
+
+        if "f8_e4m3" in (kv_k, kv_v) and not config.get("permitir_kv_f8", False):
+            return False, "Incompatibilidad: f8_e4m3 deshabilitado por defecto en backends Vulkan domésticos"
 
         if config.get("mlock", False) and capacidades.flags_soportados and not capacidades.tiene_flag("--mlock"):
             return False, "Incompatibilidad: el binario no soporta --mlock"

@@ -12,6 +12,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from guarida_manager.cache import GestorCache
+from guarida_manager.contexto_adaptativo import (
+    ControladorPresupuestoContexto,
+    EstadoCacheSesion,
+)
 from guarida_manager.comparator import ComparadorModelosHardware
 from guarida_manager.downloader.models import CatalogoModelos, DefinicionModeloCatalogo, DescargadorModelos
 from guarida_manager.downloader.tools import GestorHerramientasBunker
@@ -973,6 +977,8 @@ def ejecutar_chat_terminal(
     total_tokens_enviados = 0
     total_tokens_generados = 0
     tiempo_total_inferencia = 0.0
+    controlador_contexto = ControladorPresupuestoContexto()
+    estado_cache_sesion = EstadoCacheSesion(session_id=sesion_id_activa or "local")
 
     # Indexación incremental del proyecto (embeddings reutilizados desde SQLite)
     gestor_emb: Optional[GestorLlamaServer] = None
@@ -1136,6 +1142,25 @@ def ejecutar_chat_terminal(
                     )
                 continue
 
+            if msg_lower in ("/consolidar", "/ficha"):
+                try:
+                    ficha = gestor_proy.consolidar_ficha_l1(
+                        proyecto_id=proyecto_id,
+                        sesion_id=sesion_id_activa,
+                        motivo="manual",
+                        asincrono=False,
+                    )
+                    if ficha:
+                        print_func(
+                            f"\n[OK] Ficha L1 consolidada (v{ficha['version']}, "
+                            f"{ficha['num_hechos']} hechos):\n{ficha['contenido_l1']}"
+                        )
+                    else:
+                        print_func("\n[!] No hay hechos activos para consolidar en Ficha L1.")
+                except Exception as e_ficha:
+                    print_func(f"\n[!] Error al consolidar Ficha L1: {e_ficha}")
+                continue
+
             if gestor_proy.sanitizador.necesita_sanitizacion(msg):
                 res_san_msg = gestor_proy.sanitizador.sanitizar_texto(
                     msg, origen=f"chat:{sesion_id_activa}"
@@ -1151,6 +1176,7 @@ def ejecutar_chat_terminal(
             fuentes_turno: list[dict[str, Any]] = []
             prompt_usuario_final = msg
             datos_rag_turno: Optional[dict[str, Any]] = None
+            ctx_srv = 4096
 
             if proy_activo:
                 try:
@@ -1162,16 +1188,35 @@ def ejecutar_chat_terminal(
                             consulta_rag = f"{previos_usr[-1]} {msg}"
 
                     t_busq_0 = time.perf_counter()
+                    tokens_hist_est = sum(
+                        estimar_tokens_rapido(m.get("content", "")) for m in historial
+                    )
+                    ctx_srv = 4096
+                    try:
+                        est_srv = gestor_server.obtener_estado()
+                        if est_srv.get("ctx_size"):
+                            ctx_srv = int(est_srv["ctx_size"])
+                    except Exception:
+                        pass
+                    decision_rag = controlador_contexto.evaluar_presupuesto(
+                        consulta_rag,
+                        ctx_disponible_tokens=ctx_srv,
+                        tokens_historial_est=tokens_hist_est,
+                    )
                     ctx_doc, fuentes_turno = gestor_proy.buscar_contexto_hibrido(
                         proyecto_id=proy_activo["id"],
                         consulta=consulta_rag,
-                        top_k=5,
+                        top_k=decision_rag.top_k_sugerido,
                         funcion_embedding=fn_emb,
+                        presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+                        decision_presupuesto=decision_rag,
                     )
                     t_busq_1 = time.perf_counter()
 
                     t_ctx_0 = time.perf_counter()
                     tokens_ctx = 0
+                    if ctx_doc:
+                        ctx_doc, _omitidos_kv = estado_cache_sesion.filtrar_rag_ya_en_kv(ctx_doc)
                     if ctx_doc:
                         prompt_usuario_final = (
                             f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
@@ -1192,6 +1237,8 @@ def ejecutar_chat_terminal(
                         "tokens_contexto": tokens_ctx,
                         "chars_contexto": len(ctx_doc) if ctx_doc else 0,
                         "ficheros_consultados": ficheros_consultados,
+                        "complejidad_rag": decision_rag.complejidad,
+                        "presupuesto_tokens_rag": decision_rag.presupuesto_tokens_rag,
                     }
                 except Exception as e_rag:
                     logger.warning(f"Fallo al recuperar contexto RAG: {e_rag}", exc_info=True)
@@ -1222,10 +1269,14 @@ def ejecutar_chat_terminal(
             # Estimación local sin llamadas HTTP extra a /tokenize
             tokens_msg = estimar_tokens_rapido(msg)
             # Ensamblaje por zonas (sistema inmutable + memoria estable + historial + turno actual)
+            estado_cache_sesion.registrar_prefijo(prompt_sistema, ctx_memoria)
+            tokens_extra = max(1, (len(prompt_sistema) + len(ctx_memoria) + len(prompt_usuario_final)) // 3)
+            estado_cache_sesion.compactar_si_necesario(tokens_extra_est=tokens_extra, ctx_size=ctx_srv)
+            historial_kv = estado_cache_sesion.obtener_historial_kv()
             mensajes_envio = ensamblar_mensajes_cache_aware(
                 prompt_sistema=prompt_sistema,
                 ctx_memoria=ctx_memoria,
-                historial_previo=historial[1:],
+                historial_previo=historial_kv if historial_kv else historial[1:],
                 prompt_usuario_final=prompt_usuario_final,
             )
 
@@ -1258,6 +1309,12 @@ def ejecutar_chat_terminal(
 
                 historial.append({"role": "user", "content": msg})
                 historial.append({"role": "assistant", "content": contenido_asistente})
+                estado_cache_sesion.registrar_turno_kv(
+                    prompt_usuario_enviado=prompt_usuario_final,
+                    respuesta_asistente=contenido_asistente,
+                    msg_usuario_limpio=msg,
+                    ctx_size=ctx_srv,
+                )
 
                 # Cálculo y presentación de mediciones de tokens y velocidad
                 metricas = calcular_metricas_interaccion(
@@ -1267,6 +1324,11 @@ def ejecutar_chat_terminal(
                     cliente=cli,
                     contenido_salida=contenido_asistente,
                     metricas_rag=datos_rag_turno,
+                )
+                estado_cache_sesion.registrar_telemetria_turno(
+                    prompt_tokens=metricas.get("tokens_enviados_realmente", 0),
+                    cache_n=metricas.get("tokens_cache_kv"),
+                    prompt_eval_n=metricas.get("prompt_eval_tokens"),
                 )
                 mostrar_metricas_turno(metricas, print_func=print_func)
 
@@ -1299,6 +1361,16 @@ def ejecutar_chat_terminal(
                 print_func(f"\n[!] Error durante la inferencia del modelo: {err}")
 
     finally:
+        try:
+            gestor_proy.destilador_l1.esperar_pendientes(timeout=1.0)
+            gestor_proy.consolidar_ficha_l1(
+                proyecto_id=proyecto_id,
+                sesion_id=sesion_id_activa,
+                motivo="cierre_sesion",
+                asincrono=False,
+            )
+        except Exception:
+            pass
         if gestor_emb is not None:
             try:
                 gestor_emb.detener_servidor()

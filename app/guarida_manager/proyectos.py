@@ -714,6 +714,24 @@ class GestorProyectos:
         self._chunks_texto: dict[str, list[ChunkDocumento]] = {}
         # Motores híbridos HNSW/Matricial + BM25 en memoria RAM {proyecto_id: MotorBusquedaHibrida}
         self._motores_hibridos: dict[str, Any] = {}
+        from guarida_manager.destilador_memoria import DestiladorMemoriaL1
+
+        self.destilador_l1 = DestiladorMemoriaL1(umbral_hechos=5)
+        self._contador_hechos_ambito: dict[str, int] = {}
+        from guarida_manager.cola_contexto import (
+            CachePrefetchJustInTime,
+            ColaTrabajosPrioritarios,
+        )
+
+        self.cola_prioridades = ColaTrabajosPrioritarios()
+        self.cache_prefetch = CachePrefetchJustInTime()
+        from guarida_manager.reranker_routing import (
+            EnrutadorModelosRecursos,
+            RerankerDeterminista,
+        )
+
+        self.reranker = RerankerDeterminista()
+        self.enrutador = EnrutadorModelosRecursos()
 
     def configurar_modo_privacidad(self, modo: str) -> None:
         """Conmuta el modo de privacidad ('estandar' o 'rgpd_estricto')."""
@@ -1160,6 +1178,7 @@ class GestorProyectos:
             logger.debug(f"No se pudo guardar snapshot de proyecto '{proyecto_id}': {e_save_snap}")
 
         logger.info(f"Indexación completada para proyecto '{proyecto_id}': {resumen}")
+        self.cache_prefetch.invalidar_proyecto(proyecto_id)
         return resumen
 
     def buscar_contexto_hibrido(
@@ -1169,6 +1188,9 @@ class GestorProyectos:
         vector_consulta: Optional[list[float]] = None,
         top_k: int = 5,
         funcion_embedding: Optional[Callable[[str], list[float]]] = None,
+        presupuesto_tokens: Optional[int] = None,
+        max_dependencias_grafo: Optional[int] = None,
+        decision_presupuesto: Optional[Any] = None,
     ) -> tuple[str, list[dict[str, Any]]]:
         """Búsqueda híbrida con Reciprocal Rank Fusion real (ranking denso + ranking léxico) sobre AST y documentos.
 
@@ -1202,9 +1224,12 @@ class GestorProyectos:
                         consulta_busqueda = re.sub(re.escape(palabra), "", consulta_busqueda, flags=re.IGNORECASE)
                 break
 
+        usar_rerank = presupuesto_tokens is not None or decision_presupuesto is not None
+        k_rerank = max(top_k, top_k * 2) if usar_rerank else top_k
+
         motor = self._motores_hibridos.get(proyecto_id)
         if motor is not None and motor.indice_bm25 is not None and motor.elementos:
-            k_busqueda = top_k * 10 if filtro_archivo else top_k
+            k_busqueda = top_k * 10 if filtro_archivo else k_rerank
             mejores_objs = motor.buscar_hibrido(
                 consulta=consulta_busqueda.strip() or consulta,
                 vector_consulta=vector_consulta,
@@ -1215,7 +1240,7 @@ class GestorProyectos:
                     (obj, punt) for obj, punt in mejores_objs
                     if filtro_archivo in getattr(obj, "ruta_archivo", "").lower()
                 ]
-                mejores_objs = filtrados[:top_k] if filtrados else mejores_objs[:top_k]
+                mejores_objs = filtrados[:k_rerank] if filtrados else mejores_objs[:k_rerank]
 
             maximo_teorico = 2.0 / (RRF_K + 1)
             candidatos_ast: list[tuple[NodoAST, float]] = []
@@ -1264,7 +1289,7 @@ class GestorProyectos:
                     puntuacion_rrf[idx] = puntuacion_rrf.get(idx, 0.0) + 1.0 / (RRF_K + pos)
 
             maximo_teorico = 2.0 / (RRF_K + 1)
-            mejores = sorted(puntuacion_rrf.items(), key=lambda x: x[1], reverse=True)[:top_k]
+            mejores = sorted(puntuacion_rrf.items(), key=lambda x: x[1], reverse=True)[:k_rerank]
 
             candidatos_ast = []
             candidatos_chunks = []
@@ -1276,75 +1301,273 @@ class GestorProyectos:
                 else:
                     candidatos_chunks.append((obj, relevancia))
 
-        bloques_contexto: list[str] = []
+        if usar_rerank and hasattr(self, "reranker"):
+            candidatos_ast, candidatos_chunks = self.reranker.reordenar_pares(
+                consulta=consulta,
+                candidatos_ast=candidatos_ast,
+                candidatos_chunks=candidatos_chunks,
+                presupuesto_tokens=presupuesto_tokens,
+                top_k=top_k,
+            )
+
+        bloques_ast_items: list[dict[str, Any]] = []
+        bloques_dep_items: list[dict[str, Any]] = []
+        bloques_doc_items: list[dict[str, Any]] = []
 
         # Formatear contexto de código AST
         if candidatos_ast:
-            bloques_contexto.append("=== FRAGMENTOS DE CÓDIGO (ÁRBOL AST) ===")
             for nodo, score in candidatos_ast:
-                fuentes.append({
+                fuente_ast = {
                     "tipo": "ast_nodo",
                     "archivo": nodo.ruta_archivo,
                     "lineas": f"{nodo.linea_inicio}-{nodo.linea_fin}",
                     "nombre": nodo.nombre,
                     "relevancia": score,
-                })
+                }
                 codigo_comp = minificar_codigo_bpe(nodo.codigo)
-                bloques_contexto.append(
+                texto_ast = (
                     f"[Fuente: {nodo.ruta_archivo}:{nodo.linea_inicio}-{nodo.linea_fin} ({nodo.tipo.value} {nodo.nombre}, Relevancia: {score:.2f})]\n"
                     f"{codigo_comp}"
                 )
+                bloques_ast_items.append({
+                    "clave": f"ast:{nodo.id_nodo}",
+                    "texto": texto_ast,
+                    "relevancia": score,
+                    "fuente": fuente_ast,
+                    "es_dep": False,
+                })
 
-            try:
-                semillas_ast = [n.id_nodo for n, _ in candidatos_ast]
-                deps_grafo = self.cache.expandir_dependencias_ast_recursivo(
-                    proyecto_id, semillas_ast, max_profundidad=2, limite=8
+            limite_deps = (
+                max_dependencias_grafo
+                if max_dependencias_grafo is not None
+                else (
+                    getattr(decision_presupuesto, "max_dependencias_grafo", 8)
+                    if decision_presupuesto is not None
+                    else 8
                 )
-                if isinstance(deps_grafo, list) and deps_grafo:
-                    resumen_deps = [
-                        {
-                            "tipo": "ast_dependencia_grafo",
-                            "archivo": dep["ruta_archivo"],
-                            "lineas": f"{dep['linea_inicio']}-{dep['linea_fin']}",
-                            "nombre": dep["nombre"],
-                            "relacion": dep.get("relaciones") or "",
-                            "profundidad": dep.get("profundidad", 1),
-                        }
-                        for dep in deps_grafo
-                    ]
-                    if fuentes:
-                        fuentes[0]["dependencias_grafo"] = resumen_deps
-                    lineas_dep = ["=== DEPENDENCIAS DEL GRAFO AST (MULTIHOP) ==="]
-                    for dep in deps_grafo:
-                        resumen_dep = dep.get("resumen_sintactico") or dep["nombre"]
-                        lineas_dep.append(
-                            f"- [{dep['tipo']}] {dep['nombre']} "
-                            f"({dep['ruta_archivo']}:{dep['linea_inicio']}-{dep['linea_fin']}) "
-                            f"| Relación: {dep.get('relaciones')} (salto {dep.get('profundidad')}) "
-                            f"-> {resumen_dep}"
-                        )
-                    bloques_contexto.append("\n".join(lineas_dep))
-            except Exception as e_dep:
-                logger.debug(f"Fallo al expandir dependencias de grafo AST: {e_dep}")
+            )
+            if limite_deps > 0:
+                try:
+                    semillas_ast = [n.id_nodo for n, _ in candidatos_ast]
+                    deps_grafo = self.cache.expandir_dependencias_ast_recursivo(
+                        proyecto_id, semillas_ast, max_profundidad=2, limite=limite_deps
+                    )
+                    if isinstance(deps_grafo, list) and deps_grafo:
+                        resumen_deps = [
+                            {
+                                "tipo": "ast_dependencia_grafo",
+                                "archivo": dep["ruta_archivo"],
+                                "lineas": f"{dep['linea_inicio']}-{dep['linea_fin']}",
+                                "nombre": dep["nombre"],
+                                "relacion": dep.get("relaciones") or "",
+                                "profundidad": dep.get("profundidad", 1),
+                            }
+                            for dep in deps_grafo
+                        ]
+                        if bloques_ast_items:
+                            bloques_ast_items[0]["fuente"]["dependencias_grafo"] = resumen_deps
+                        lineas_dep = ["=== DEPENDENCIAS DEL GRAFO AST (MULTIHOP) ==="]
+                        for dep in deps_grafo:
+                            resumen_dep = dep.get("resumen_sintactico") or dep["nombre"]
+                            lineas_dep.append(
+                                f"- [{dep['tipo']}] {dep['nombre']} "
+                                f"({dep['ruta_archivo']}:{dep['linea_inicio']}-{dep['linea_fin']}) "
+                                f"| Relación: {dep.get('relaciones')} (salto {dep.get('profundidad')}) "
+                                f"-> {resumen_dep}"
+                            )
+                        bloques_dep_items.append({
+                            "clave": "deps_grafo_ast",
+                            "texto": "\n".join(lineas_dep),
+                            "relevancia": max((n[1] for n in candidatos_ast), default=0.5) * 0.9,
+                            "fuente": None,
+                            "es_dep": True,
+                        })
+                except Exception as e_dep:
+                    logger.debug(f"Fallo al expandir dependencias de grafo AST: {e_dep}")
 
         # Formatear contexto de documentación
         if candidatos_chunks:
-            bloques_contexto.append("\n=== DOCUMENTOS Y ESPECIFICACIONES ===")
             for ch, score in candidatos_chunks:
-                fuentes.append({
+                fuente_doc = {
                     "tipo": "documento_chunk",
                     "archivo": ch.ruta_archivo,
                     "lineas": f"{ch.linea_inicio}-{ch.linea_fin}",
                     "seccion": ch.seccion,
                     "relevancia": score,
-                })
-                bloques_contexto.append(
+                }
+                texto_doc = (
                     f"[Fuente: {ch.ruta_archivo}:{ch.linea_inicio}-{ch.linea_fin} (Sección: {ch.seccion}, Relevancia: {score:.2f})]\n"
                     f"{ch.texto}"
                 )
+                bloques_doc_items.append({
+                    "clave": f"doc:{ch.id_chunk}",
+                    "texto": texto_doc,
+                    "relevancia": score,
+                    "fuente": fuente_doc,
+                    "es_dep": False,
+                })
+
+        presupuesto_efectivo = (
+            presupuesto_tokens
+            if presupuesto_tokens is not None
+            else (
+                getattr(decision_presupuesto, "presupuesto_tokens_rag", None)
+                if decision_presupuesto is not None
+                else None
+            )
+        )
+        todos_bloques = bloques_ast_items + bloques_dep_items + bloques_doc_items
+        if presupuesto_efectivo is not None and todos_bloques:
+            from guarida_manager.contexto_adaptativo import ControladorPresupuestoContexto
+
+            ctrl_ctx = ControladorPresupuestoContexto()
+            seleccionados, _ = ctrl_ctx.recortar_bloques_rag(todos_bloques, presupuesto_efectivo)
+            bloques_ast_items = [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "ast_nodo"]
+            bloques_dep_items = [b for b in seleccionados if b.get("es_dep")]
+            bloques_doc_items = [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "documento_chunk"]
+
+        bloques_contexto: list[str] = []
+        if bloques_ast_items:
+            bloques_contexto.append("=== FRAGMENTOS DE CÓDIGO (ÁRBOL AST) ===")
+            for b in bloques_ast_items:
+                fuentes.append(b["fuente"])
+                bloques_contexto.append(b["texto"])
+        if bloques_dep_items:
+            for b in bloques_dep_items:
+                bloques_contexto.append(b["texto"])
+        if bloques_doc_items:
+            bloques_contexto.append("\n=== DOCUMENTOS Y ESPECIFICACIONES ===")
+            for b in bloques_doc_items:
+                fuentes.append(b["fuente"])
+                bloques_contexto.append(b["texto"])
 
         contexto_final = "\n\n".join(bloques_contexto)
         return contexto_final, fuentes
+
+    def prefetch_contexto_archivo(
+        self,
+        proyecto_id: str,
+        ruta_archivo: str,
+        asincrono: bool = True,
+    ) -> Any:
+        """M3 (P3): Pre-recupera pasivamente nodos AST y chunks de un archivo fuera del prompt activo."""
+        from guarida_manager.cola_contexto import PrioridadTrabajo
+
+        clave_norm = ruta_archivo.strip().replace("\\", "/").lower()
+
+        def _ejecutar() -> dict[str, Any]:
+            arbol = self._arboles_codigo.get(proyecto_id)
+            chunks = self._chunks_texto.get(proyecto_id, [])
+            bloques: list[str] = []
+            fuentes_p: list[dict[str, Any]] = []
+            semillas: list[str] = []
+
+            if arbol:
+                for nodo in arbol.nodos.values():
+                    if nodo.tipo == TipoNodoAST.MODULO:
+                        continue
+                    if clave_norm in nodo.ruta_archivo.replace("\\", "/").lower():
+                        semillas.append(nodo.id_nodo)
+                        fuentes_p.append({
+                            "tipo": "ast_nodo",
+                            "archivo": nodo.ruta_archivo,
+                            "lineas": f"{nodo.linea_inicio}-{nodo.linea_fin}",
+                            "nombre": nodo.nombre,
+                            "relevancia": 1.0,
+                        })
+                        bloques.append(
+                            f"[Fuente: {nodo.ruta_archivo}:{nodo.linea_inicio}-{nodo.linea_fin} "
+                            f"({nodo.tipo.value} {nodo.nombre})]\n{minificar_codigo_bpe(nodo.codigo)}"
+                        )
+
+            for ch in chunks:
+                if clave_norm in ch.ruta_archivo.replace("\\", "/").lower():
+                    fuentes_p.append({
+                        "tipo": "documento_chunk",
+                        "archivo": ch.ruta_archivo,
+                        "lineas": f"{ch.linea_inicio}-{ch.linea_fin}",
+                        "seccion": ch.seccion,
+                        "relevancia": 1.0,
+                    })
+                    bloques.append(
+                        f"[Fuente: {ch.ruta_archivo}:{ch.linea_inicio}-{ch.linea_fin} "
+                        f"(Sección: {ch.seccion})]\n{ch.texto}"
+                    )
+
+            deps: list[dict[str, Any]] = []
+            if semillas:
+                try:
+                    deps = self.cache.expandir_dependencias_ast_recursivo(
+                        proyecto_id, semillas[:5], max_profundidad=2, limite=6
+                    )
+                except Exception:
+                    deps = []
+
+            ctx_txt = "\n\n".join(bloques)
+            self.cache_prefetch.guardar(
+                proyecto_id=proyecto_id,
+                clave_objetivo=ruta_archivo,
+                contexto=ctx_txt,
+                fuentes=fuentes_p,
+                dependencias_grafo=deps,
+            )
+            return {"contexto": ctx_txt, "fuentes": fuentes_p, "dependencias_grafo": deps}
+
+        if asincrono:
+            return self.cola_prioridades.encolar(
+                PrioridadTrabajo.P3_PREFETCH_PREDICTIVO,
+                f"prefetch:{proyecto_id}:{clave_norm}",
+                _ejecutar,
+                clave_dedup=f"prefetch:{proyecto_id}:{clave_norm}",
+            )
+        return _ejecutar()
+
+    def recuperar_just_in_time(
+        self,
+        proyecto_id: str,
+        consulta: str,
+        clave_archivo: Optional[str] = None,
+        presupuesto_tokens: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """M3 (P1): Recupera contexto bajo demanda desde CachePrefetchJustInTime o búsqueda híbrida."""
+        if clave_archivo:
+            hit = self.cache_prefetch.obtener(proyecto_id, clave_archivo)
+            if hit is not None:
+                ctx_hit = str(hit["contexto"] or "")
+                if presupuesto_tokens is not None and presupuesto_tokens > 0 and ctx_hit:
+                    from guarida_manager.contexto_adaptativo import ControladorPresupuestoContexto
+
+                    ctrl = ControladorPresupuestoContexto()
+                    sel, _ = ctrl.recortar_bloques_rag(
+                        [{"clave": clave_archivo, "texto": ctx_hit, "relevancia": 1.0}],
+                        presupuesto_tokens,
+                    )
+                    ctx_hit = str(sel[0]["texto"]) if sel else ""
+                return {
+                    "origen": "prefetch_cache",
+                    "contexto": ctx_hit,
+                    "fuentes": hit["fuentes"],
+                    "dependencias_grafo": hit["dependencias_grafo"],
+                }
+
+        ctx, fuentes = self.buscar_contexto_hibrido(
+            proyecto_id=proyecto_id,
+            consulta=consulta,
+            presupuesto_tokens=presupuesto_tokens,
+        )
+        if clave_archivo and ctx:
+            self.cache_prefetch.guardar(
+                proyecto_id=proyecto_id,
+                clave_objetivo=clave_archivo,
+                contexto=ctx,
+                fuentes=fuentes,
+            )
+        return {
+            "origen": "busqueda_jit",
+            "contexto": ctx,
+            "fuentes": fuentes,
+            "dependencias_grafo": [],
+        }
 
     # --- Sesiones de Chat ---
 
@@ -1423,7 +1646,62 @@ class GestorProyectos:
             origen_tipo=origen_tipo,
             sha_origen=sha_origen,
         )
-        return self.cache.registrar_hecho_memoria(hecho)
+        nuevo_id = self.cache.registrar_hecho_memoria(hecho)
+        ambito = self.destilador_l1.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+        self._contador_hechos_ambito[ambito] = self._contador_hechos_ambito.get(ambito, 0) + 1
+        if self._contador_hechos_ambito[ambito] >= self.destilador_l1.umbral_hechos:
+            self._contador_hechos_ambito[ambito] = 0
+            self.consolidar_ficha_l1(
+                proyecto_id=proyecto_id,
+                sesion_id=sesion_id,
+                motivo="umbral_hechos",
+                asincrono=True,
+            )
+        return nuevo_id
+
+    def consolidar_ficha_l1(
+        self,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        motivo: str = "manual",
+        asincrono: bool = False,
+    ) -> Any:
+        nombre_proy = ""
+        if proyecto_id:
+            proy = self.obtener_proyecto(proyecto_id)
+            if proy:
+                nombre_proy = str(proy.get("nombre") or "")
+        if asincrono:
+            return self.destilador_l1.consolidar_en_segundo_plano(
+                gestor_cache=self.cache,
+                proyecto_id=proyecto_id,
+                sesion_id=sesion_id,
+                nombre_proyecto=nombre_proy,
+                motivo=motivo,
+                cola_prioridades=self.cola_prioridades,
+            )
+        return self.destilador_l1.consolidar_sincrono(
+            gestor_cache=self.cache,
+            proyecto_id=proyecto_id,
+            sesion_id=sesion_id,
+            nombre_proyecto=nombre_proy,
+            motivo=motivo,
+        )
+
+    def obtener_ficha_l1(
+        self, proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None
+    ) -> Optional[dict[str, Any]]:
+        ambito = self.destilador_l1.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+        return self.cache.obtener_ficha_l1_activa(ambito)
+
+    def listar_historial_fichas_l1(
+        self,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        limite: int = 20,
+    ) -> list[dict[str, Any]]:
+        ambito = self.destilador_l1.calcular_ambito(proyecto_id=proyecto_id, sesion_id=sesion_id)
+        return self.cache.listar_historial_fichas_l1(ambito, limite=limite)
 
     def obtener_hechos_activos(
         self, proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None
@@ -1442,11 +1720,19 @@ class GestorProyectos:
         return res if isinstance(res, list) else []
 
     def formatear_contexto_memoria_canonica(
-        self, proyecto_id: Optional[str] = None, sesion_id: Optional[str] = None
+        self,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        preferir_ficha_l1: bool = True,
     ) -> str:
         hechos = self.obtener_hechos_activos(proyecto_id=proyecto_id, sesion_id=sesion_id)
         if not hechos:
             return ""
+        if preferir_ficha_l1:
+            ficha = self.obtener_ficha_l1(proyecto_id=proyecto_id, sesion_id=sesion_id)
+            hash_actual = self.destilador_l1.calcular_hash_hechos(hechos)
+            if ficha and ficha.get("hash_hechos") == hash_actual and ficha.get("contenido_l1"):
+                return str(ficha["contenido_l1"])
         lineas = ["[Memoria Declarativa Activa (Hechos Verificados)]:"]
         for h in hechos:
             sha_corta = str(h.get("sha_origen", ""))[:8]

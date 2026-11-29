@@ -251,7 +251,7 @@ El estado del búnker y los datos locales se aseguran con derivación SHAKE-256 
 ### 9. Afinador Empírico, Punto Dulce y Árbol de Nodos AST (Compresión BPE + KV Cache)
 Sistema automatizado para encontrar el **Punto Dulce** de cualquier modelo sobre el hardware local y acelerar la inferencia de código mediante poda sintáctica AST:
 - **Descubrimiento de capacidades:** Detección dinámica de flags de `llama-server` y `llama-bench`.
-- **Búsqueda por etapas con guardado progresivo en SQLite:** Exploración guiada ($ngl \to threads \to batch/ubatch \to kv/fa \to ctx$) que persiste la mejor configuración parcial en `configuraciones_optimas` y `bench_configs` (reportando velocidad de lectura `PP tok/s`, velocidad de creación `TG tok/s` y contexto máximo estable).
+- **Búsqueda por etapas con guardado progresivo en SQLite:** Exploración guiada ($ngl \to threads \to batch/ubatch/poll \to kv/fa \to spec/cache\text{-}ram/reasoning \to ctx$) que parte de una Base Universal empírica, valida objetivamente todas las opciones compatibles en el hardware de cada usuario, persiste la mejor configuración en `configuraciones_optimas` y `bench_configs`, y genera un informe explicativo en lenguaje sencillo (`GeneradorInformesTuning`).
 - **Árbol de Nodos AST + Compresión BPE + Búsqueda Híbrida RRF (`guarida_manager/arbol_nodos.py`):** Descompone archivos de código en nodos sintácticos (`MODULO`, `CLASE`, `FUNCION`, `METODO`), indexa embeddings con caché `SHA-256`, fusiona similitud coseno con símbolos AST (RRF) y construye un esqueleto minificado consciente de BPE reutilizando la caché KV (`cache_prompt=True`).
 - **Resultados empíricos medidos en Intel Core i5-1135G7 + Iris Xe (`qwen2.5-coder-7b` + `nomic-embed-text-v1.5`):**
   - **Ahorro de tokens:** de `629` a `164 tokens` (**73.93% de ahorro / `3.84x` menos tokens**).
@@ -283,6 +283,11 @@ Menú principal → `[7] Proyectos y Documentos`:
 - [ADR 0009: Árbol de Nodos AST, Compresión BPE, Búsqueda Híbrida RRF y Comparativa Cara a Cara](docs/adr/0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md)
 - [ADR 0010: Optimizaciones Avanzadas de Inferencia, Subsistema de Proyectos y RAG de Repositorio Local](docs/adr/0010-optimizaciones-motor-proyectos-y-rag-repositorio.md)
 - [ADR 0011: Correcciones de Auditoría del RAG de Proyectos (Fase 3)](docs/adr/0011-correcciones-auditoria-rag-proyectos.md)
+- [ADR 0012: Persistencia de Grafo AST y VLM](docs/adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md)
+- [ADR 0013: Estudio de Arquitectura de Inferencia](docs/adr/0013-estudio-arquitectura-inferencia.md)
+- [ADR 0014: Optimización del Motor de Inferencia (N0 y N1)](docs/adr/0014-optimizacion-motor-inferencia-n0-n1.md)
+- [ADR 0015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)](docs/adr/0015-optimizacion-adaptativa-contexto-y-memoria.md)
+- [ADR 0016: Afinamiento Universal Empírico y Explicación para Usuario No Avanzado](docs/adr/0016-afinamiento-universal-empirico-y-explicacion-usuario.md)
 
 ## Licencia
 

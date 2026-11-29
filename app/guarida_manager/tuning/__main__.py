@@ -4,6 +4,7 @@ from pathlib import Path
 
 from guarida_manager.cache import GestorCache
 from guarida_manager.downloader.tools import GestorHerramientasBunker
+from guarida_manager.hardware import obtener_informacion_hardware
 from guarida_manager.menu_actions import obtener_modelos_locales
 from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
 from guarida_manager.tuning.capacidades import DescubridorCapacidades
@@ -18,9 +19,10 @@ def main() -> None:
     parser.add_argument("--perfil", type=str, default="estandar", choices=["rapido", "estandar", "exhaustivo"])
     parser.add_argument("--objetivo", type=str, default="equilibrado", choices=["chat", "batch", "agente_contexto_largo", "equilibrado"])
     parser.add_argument("--binario", type=str, default=None, help="Ruta opcional al ejecutable de llama-server")
+    parser.add_argument("--db", type=str, default=None, help="Ruta opcional a la base de datos SQLite de pruebas")
 
     args = parser.parse_args()
-    cache = GestorCache()
+    cache = GestorCache(ruta_base_datos=args.db) if args.db else GestorCache()
 
     locales = obtener_modelos_locales(cache)
 
@@ -82,6 +84,12 @@ def main() -> None:
     if ganador and ganador.estado == "ok":
         print("\n[OK] ¡Afinamiento completado con éxito!")
         print(f"Mejor configuración guardada en SQLite para el modelo '{modelo_id}'.")
+        if buscador.ultima_sesion_id:
+            hw = obtener_informacion_hardware()
+            informes = GeneradorInformesTuning(gestor_cache=cache)
+            print(informes.formatear_explicacion_sencilla(buscador.ultima_sesion_id, hw=hw))
+            ruta_html = informes.exportar_explicacion_html(buscador.ultima_sesion_id, hw=hw)
+            print(f"[INFO] Informe visual (HTML / imprimir a PDF) guardado en: {ruta_html}")
     else:
         print("\n[!] El barrido finalizó sin encontrar una configuración estable.")
 

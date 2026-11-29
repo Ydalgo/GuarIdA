@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from guarida_manager.cache import ConfiguracionOptimaRegistro, GestorCache
-from guarida_manager.engine.server import LlamaServerConfig
+from guarida_manager.engine.server import (
+    LlamaServerConfig,
+    es_modelo_razonamiento_hibrido,
+)
 from guarida_manager.hardware import obtener_informacion_hardware
 from guarida_manager.logger import obtener_logger
 from guarida_manager.telemetry import MonitorTelemetriaHardware
@@ -62,6 +65,8 @@ class BuscadorAfinamientoEtapas:
         self.memo_configs: dict[str, ResultadoIntentoConfig] = {}
         self.mejor_score_global = 0.0
         self.mejor_resultado: Optional[ResultadoIntentoConfig] = None
+        self.baseline_resultado: Optional[ResultadoIntentoConfig] = None
+        self.ultima_sesion_id: Optional[str] = None
         self.tiempo_inicio = 0.0
 
     def _notificar(self, mensaje: str, progreso: float = 0.0) -> None:
@@ -101,8 +106,13 @@ class BuscadorAfinamientoEtapas:
             "batch_size": args_dict.get("batch_size", 512),
             "ubatch_size": args_dict.get("ubatch_size", 512),
             "kv_cache_tipo": args_dict.get("kv_cache_tipo", "f16"),
+            "kv_cache_tipo_v": args_dict.get("kv_cache_tipo_v") or args_dict.get("kv_cache_tipo", "f16"),
             "flash_attn": bool(args_dict.get("flash_attn", False)),
             "ctx_size": args_dict.get("ctx_size", 4096),
+            "spec_type": args_dict.get("spec_type"),
+            "poll": args_dict.get("poll"),
+            "cache_ram_mib": args_dict.get("cache_ram_mib"),
+            "reasoning_mode": args_dict.get("reasoning_mode"),
         }
         return calcular_hash_canonico_dict(claves_relevantes)
 
@@ -245,16 +255,39 @@ class BuscadorAfinamientoEtapas:
         ctx_size: int,
         sesion_id: str,
         progreso_etapa: float = 0.0,
+        kv_cache_tipo_v: Optional[str] = None,
+        spec_type: Optional[str] = None,
+        poll: Optional[int] = None,
+        cache_ram_mib: Optional[int] = None,
+        reasoning_mode: Optional[str] = None,
     ) -> ResultadoIntentoConfig:
         """Valida compatibilidad, comprueba memoización/reanudación y ejecuta el intento."""
+        kv_v_efectivo = kv_cache_tipo_v or kv_cache_tipo
+        if spec_type is not None:
+            spec_type_intento: Optional[str] = spec_type
+        elif (
+            not self.es_modelo_embedding
+            and self.capacidades.soporta_spec_ngram
+            and self.perfil_barrido.objetivo_scoring in ("coder_ast", "agente_contexto_largo", "equilibrado")
+        ):
+            vars_disp = getattr(self.capacidades, "variantes_spec_ngram", []) or []
+            spec_type_intento = "ngram-simple" if "ngram-simple" in vars_disp else "ngram-mod"
+        else:
+            spec_type_intento = None
+
         args_dict = {
             "n_gpu_layers": n_gpu_layers,
             "threads": threads,
             "batch_size": batch_size,
             "ubatch_size": ubatch_size,
             "kv_cache_tipo": kv_cache_tipo,
+            "kv_cache_tipo_v": kv_v_efectivo,
             "flash_attn": flash_attn,
             "ctx_size": ctx_size,
+            "spec_type": spec_type_intento,
+            "poll": poll,
+            "cache_ram_mib": cache_ram_mib,
+            "reasoning_mode": reasoning_mode,
         }
         hash_cfg = self._crear_hash_config(args_dict)
 
@@ -301,14 +334,6 @@ class BuscadorAfinamientoEtapas:
             # Evitar que Vulkan reserve el modelo entero de >16 GB en memoria host-pinned WDDM o desborde KV
             extra_args_intento = self._obtener_extra_args_gtt()
 
-        spec_type_intento: Optional[str] = None
-        if (
-            not self.es_modelo_embedding
-            and self.capacidades.soporta_spec_ngram
-            and self.perfil_barrido.objetivo_scoring in ("coder_ast", "agente_contexto_largo", "equilibrado")
-        ):
-            spec_type_intento = "ngram-mod"
-
         estrategia_moe = self.evaluar_estrategia_moe(hw_info, tamano_modelo_gb)
         usar_cpu_moe = bool(estrategia_moe["usar_moe_offload"] and n_gpu_layers > 0)
         moe_cache_intento = estrategia_moe["moe_cache_mib"] if usar_cpu_moe else None
@@ -322,10 +347,14 @@ class BuscadorAfinamientoEtapas:
             batch_size=batch_size,
             threads=threads,
             kv_cache_type=kv_cache_tipo,
+            kv_cache_type_v=kv_v_efectivo,
             embedding=self.es_modelo_embedding,
             ubatch_size=ubatch_size if self.capacidades.soporta_ubatch else None,
             flash_attn=flash_attn if self.capacidades.soporta_flash_attn else False,
             spec_type=spec_type_intento,
+            poll=poll,
+            cache_ram_mib=cache_ram_mib,
+            reasoning_mode=reasoning_mode,
             cpu_moe=usar_cpu_moe,
             moe_cache_mib=moe_cache_intento,
             extra_args=extra_args_intento,
@@ -479,9 +508,17 @@ class BuscadorAfinamientoEtapas:
         sesion_id = hashlib.sha256(
             f"{self.modelo_id}_{hw.hash_hardware}_{self.capacidades.sha256_binario}_{time.time()}".encode("utf-8")
         ).hexdigest()[:16]
+        self.ultima_sesion_id = sesion_id
 
-        # Registrar sesión en BD
+        # Registrar modelo local si aún no existe en tabla modelos (p. ej. ruta directa .gguf) y sesión en BD
         with self.cache.sesion() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (self.modelo_id, "local", self.modelo_path.name, str(self.modelo_path), "disponible"),
+            )
             conn.execute(
                 """
                 INSERT INTO bench_sesiones (
@@ -530,7 +567,11 @@ class BuscadorAfinamientoEtapas:
             ctx_size=2048,
             sesion_id=sesion_id,
             progreso_etapa=0.10,
+            spec_type="none",
+            poll=50 if self.capacidades.soporta_poll else None,
+            cache_ram_mib=0 if self.capacidades.soporta_cache_ram else None,
         )
+        self.baseline_resultado = res_base
         if res_base.estado == "ok" and self.mejor_resultado is None:
             self.mejor_resultado = res_base
         elif res_base.estado != "ok" and "cargar pesos" in (res_base.error_resumen or "").lower():
@@ -541,6 +582,42 @@ class BuscadorAfinamientoEtapas:
             with self.cache.sesion() as conn:
                 conn.execute("UPDATE bench_sesiones SET estado = 'fallida' WHERE id = ?;", (sesion_id,))
             return None
+
+        # ETAPA 0b: Base Universal GuarIdA (referencia empírica inicial con GPU si aplica)
+        if hw.tiene_aceleracion_gpu and not self.es_modelo_embedding and res_base.estado == "ok" and not self._presupuesto_agotado():
+            tamano_gb_u = 0.0
+            try:
+                if self.modelo_path.exists():
+                    tamano_gb_u = self.modelo_path.stat().st_size / (1024**3)
+            except OSError:
+                tamano_gb_u = 0.0
+            vram_util_u = max(0.0, getattr(hw, "gtt_disponible_gb", 0.0) - 1.5)
+            ngl_univ = 33 if (tamano_gb_u <= 0 or tamano_gb_u <= vram_util_u) else max(4, int(32 * (vram_util_u / max(0.1, tamano_gb_u))))
+            vars_disp_u = getattr(self.capacidades, "variantes_spec_ngram", []) or []
+            spec_univ = "ngram-simple" if "ngram-simple" in vars_disp_u else ("ngram-mod" if self.capacidades.soporta_spec_ngram else "none")
+            poll_univ = 0 if self.capacidades.soporta_poll else None
+            cram_univ = 1024 if self.capacidades.soporta_cache_ram else None
+            reas_univ = (
+                "off"
+                if (es_modelo_razonamiento_hibrido(f"{self.modelo_id} {self.modelo_path.name}") and self.capacidades.soporta_reasoning)
+                else None
+            )
+            self.probar_configuracion(
+                etapa="etapa_0_base_universal",
+                n_gpu_layers=ngl_univ,
+                threads=hilos_def,
+                batch_size=512,
+                ubatch_size=512,
+                kv_cache_tipo="f16",
+                flash_attn=False,
+                ctx_size=2048,
+                sesion_id=sesion_id,
+                progreso_etapa=0.13,
+                spec_type=spec_univ,
+                poll=poll_univ,
+                cache_ram_mib=cram_univ,
+                reasoning_mode=reas_univ,
+            )
 
         # ETAPA 1: Búsqueda binaria de n_gpu_layers (omitida en modelos de embeddings cooperativos)
         ngl_optimo = 0
@@ -557,14 +634,11 @@ class BuscadorAfinamientoEtapas:
                 limite_capas_max = max(4, int(18 * (hw.gtt_disponible_gb * 0.55 / tamano_gb)))
             else:
                 limite_capas_max = 45  # Límite práctico general para modelos 7B-14B
-            bajo, alto = 0, limite_capas_max
-            mejor_ngl_res = res_base
 
-            while bajo <= alto:
-                medio = (bajo + alto) // 2
-                res = self.probar_configuracion(
+            if (tamano_gb <= 0 or tamano_gb < (hw.gtt_disponible_gb * 0.85)) and not self._presupuesto_agotado():
+                res_99 = self.probar_configuracion(
                     etapa="etapa_1_ngl",
-                    n_gpu_layers=medio,
+                    n_gpu_layers=99,
                     threads=hilos_def,
                     batch_size=512,
                     ubatch_size=512,
@@ -574,29 +648,75 @@ class BuscadorAfinamientoEtapas:
                     sesion_id=sesion_id,
                     progreso_etapa=0.25,
                 )
-                if res.estado == "ok":
-                    ngl_optimo = medio
-                    mejor_ngl_res = res
-                    bajo = medio + 1  # Intentar meter más capas
+                if res_99.estado == "ok":
+                    ngl_optimo = 99
+                    mejor_ngl_res = res_99
                 else:
-                    alto = medio - 1  # Desbordó o falló, reducir capas
-                if self._presupuesto_agotado():
-                    break
+                    bajo, alto = 0, limite_capas_max
+                    mejor_ngl_res = res_base
+                    while bajo <= alto:
+                        medio = (bajo + alto) // 2
+                        res = self.probar_configuracion(
+                            etapa="etapa_1_ngl",
+                            n_gpu_layers=medio,
+                            threads=hilos_def,
+                            batch_size=512,
+                            ubatch_size=512,
+                            kv_cache_tipo="f16",
+                            flash_attn=False,
+                            ctx_size=2048,
+                            sesion_id=sesion_id,
+                            progreso_etapa=0.25,
+                        )
+                        if res.estado == "ok":
+                            ngl_optimo = medio
+                            mejor_ngl_res = res
+                            bajo = medio + 1
+                        else:
+                            alto = medio - 1
+                        if self._presupuesto_agotado():
+                            break
+            else:
+                bajo, alto = 0, limite_capas_max
+                mejor_ngl_res = res_base
 
-            # Probar también un escalón inmediatamente inferior por overhead de GTT
-            if ngl_optimo > 4 and not self._presupuesto_agotado():
-                self.probar_configuracion(
-                    etapa="etapa_1_ngl_refinado",
-                    n_gpu_layers=ngl_optimo - 2,
-                    threads=hilos_def,
-                    batch_size=512,
-                    ubatch_size=512,
-                    kv_cache_tipo="f16",
-                    flash_attn=False,
-                    ctx_size=2048,
-                    sesion_id=sesion_id,
-                    progreso_etapa=0.30,
-                )
+                while bajo <= alto:
+                    medio = (bajo + alto) // 2
+                    res = self.probar_configuracion(
+                        etapa="etapa_1_ngl",
+                        n_gpu_layers=medio,
+                        threads=hilos_def,
+                        batch_size=512,
+                        ubatch_size=512,
+                        kv_cache_tipo="f16",
+                        flash_attn=False,
+                        ctx_size=2048,
+                        sesion_id=sesion_id,
+                        progreso_etapa=0.25,
+                    )
+                    if res.estado == "ok":
+                        ngl_optimo = medio
+                        mejor_ngl_res = res
+                        bajo = medio + 1  # Intentar meter más capas
+                    else:
+                        alto = medio - 1  # Desbordó o falló, reducir capas
+                    if self._presupuesto_agotado():
+                        break
+
+                # Probar también un escalón inmediatamente inferior por overhead de GTT
+                if ngl_optimo > 4 and not self._presupuesto_agotado():
+                    self.probar_configuracion(
+                        etapa="etapa_1_ngl_refinado",
+                        n_gpu_layers=ngl_optimo - 2,
+                        threads=hilos_def,
+                        batch_size=512,
+                        ubatch_size=512,
+                        kv_cache_tipo="f16",
+                        flash_attn=False,
+                        ctx_size=2048,
+                        sesion_id=sesion_id,
+                        progreso_etapa=0.30,
+                    )
 
         # ETAPA 2: Optimización de Hilos
         self._notificar("Afinando hilos de CPU...", 0.35)
@@ -604,6 +724,8 @@ class BuscadorAfinamientoEtapas:
             # No superar la mitad de núcleos físicos para no restar CPU al modelo Coder
             max_coop = max(2, (hw.nucleos_fisicos or 4) // 2)
             hilos_candidatos = sorted(list({1, 2, max_coop}))
+        elif self.perfil_barrido.nombre == "rapido":
+            hilos_candidatos = sorted(list({hilos_def, hw.nucleos_logicos}))
         else:
             hilos_candidatos = sorted(list({
                 max(1, hilos_def // 2),
@@ -627,13 +749,14 @@ class BuscadorAfinamientoEtapas:
                 sesion_id=sesion_id,
                 progreso_etapa=0.45,
             )
-            if r.score > self.mejor_score_global:
+            if r.score > 0 and self.mejor_resultado is r:
                 hilos_optimos = h
 
-        # ETAPA 3: Batch y UBatch
-        self._notificar("Afinando batch y ubatch...", 0.55)
+        # ETAPA 3: Batch, UBatch y Polling (--poll)
+        self._notificar("Afinando batch, ubatch y sondeo (--poll)...", 0.55)
         b_opt = 512
         ub_opt = 512
+        poll_opt: Optional[int] = 0 if (self.capacidades.soporta_poll and ngl_optimo > 0) else None
         for b in self.perfil_barrido.batch_sizes:
             for ub in self.perfil_barrido.ubatch_sizes:
                 if ub > b or self._presupuesto_agotado():
@@ -648,14 +771,39 @@ class BuscadorAfinamientoEtapas:
                     flash_attn=False,
                     ctx_size=2048,
                     sesion_id=sesion_id,
-                    progreso_etapa=0.65,
+                    progreso_etapa=0.60,
+                    poll=poll_opt,
                 )
-                if r.score > self.mejor_score_global:
+                if r.score > 0 and self.mejor_resultado is r:
                     b_opt, ub_opt = b, ub
 
-        # ETAPA 4 y 5: Flash Attention, KV Cache y Contexto (solo modelos generativos)
+        if self.capacidades.soporta_poll and not self.es_modelo_embedding:
+            for p_val in getattr(self.perfil_barrido, "poll_valores", [0, 50]):
+                if self._presupuesto_agotado():
+                    break
+                r = self.probar_configuracion(
+                    etapa="etapa_3_poll",
+                    n_gpu_layers=ngl_optimo,
+                    threads=hilos_optimos,
+                    batch_size=b_opt,
+                    ubatch_size=ub_opt,
+                    kv_cache_tipo="f16",
+                    flash_attn=False,
+                    ctx_size=2048,
+                    sesion_id=sesion_id,
+                    progreso_etapa=0.66,
+                    poll=p_val,
+                )
+                if r.score > 0 and self.mejor_resultado is r:
+                    poll_opt = p_val
+
+        # ETAPA 4: Flash Attention y KV Cache (simétrica y asimétrica)
         fa_opt = False
         kv_opt = "f16"
+        kv_v_opt = "f16"
+        spec_opt: Optional[str] = None
+        cram_opt: Optional[int] = None
+        reas_opt: Optional[str] = None
         ctx_opt = 2048
         if not self.es_modelo_embedding:
             tamano_gb_fa = 0.0
@@ -670,44 +818,166 @@ class BuscadorAfinamientoEtapas:
                 tamano_modelo_gb=tamano_gb_fa,
                 ctx_objetivo=min(4096, ctx_max_perfil),
             )
-            self._notificar(f"Probando Flash Attention y KV Cache ({motivo_fa_kv})...", 0.75)
+            self._notificar(f"Probando Flash Attention y KV Cache ({motivo_fa_kv})...", 0.72)
+            pares_kv: list[tuple[bool, str, str]] = []
             for fa in opciones_fa:
                 for kv in kv_candidatos:
-                    if self._presupuesto_agotado():
-                        break
-                    r = self.probar_configuracion(
-                        etapa="etapa_4_kv_fa",
-                        n_gpu_layers=ngl_optimo,
-                        threads=hilos_optimos,
-                        batch_size=b_opt,
-                        ubatch_size=ub_opt,
-                        kv_cache_tipo=kv,
-                        flash_attn=fa,
-                        ctx_size=2048,
-                        sesion_id=sesion_id,
-                        progreso_etapa=0.80,
-                    )
-                    if r.score > self.mejor_score_global:
-                        fa_opt, kv_opt = fa, kv
+                    pares_kv.append((fa, kv, kv))
+                if fa:
+                    for kv_k, kv_v in getattr(self.perfil_barrido, "kv_pares_asimetricos", []):
+                        if (fa, kv_k, kv_v) not in pares_kv:
+                            pares_kv.append((fa, kv_k, kv_v))
 
-            self._notificar("Determinando contexto máximo estable...", 0.85)
-            for c in self.perfil_barrido.ctx_escalones:
+            for fa, kv_k, kv_v in pares_kv:
                 if self._presupuesto_agotado():
                     break
                 r = self.probar_configuracion(
-                    etapa="etapa_5_ctx",
+                    etapa="etapa_4_kv_fa",
+                    n_gpu_layers=ngl_optimo,
+                    threads=hilos_optimos,
+                    batch_size=b_opt,
+                    ubatch_size=ub_opt,
+                    kv_cache_tipo=kv_k,
+                    kv_cache_tipo_v=kv_v,
+                    flash_attn=fa,
+                    ctx_size=2048,
+                    sesion_id=sesion_id,
+                    progreso_etapa=0.76,
+                    poll=poll_opt,
+                )
+                if r.score > 0 and self.mejor_resultado is r:
+                    fa_opt, kv_opt, kv_v_opt = fa, kv_k, kv_v
+
+            # ETAPA 5: Motor avanzado (spec-type, --cache-ram, --reasoning)
+            self._notificar("Probando aceleración n-gram, --cache-ram y modo directo...", 0.82)
+            vars_bin = getattr(self.capacidades, "variantes_spec_ngram", []) or []
+            for sp in getattr(self.perfil_barrido, "spec_variantes", ["none", "ngram-simple", "ngram-mod"]):
+                if self._presupuesto_agotado():
+                    break
+                if sp != "none":
+                    if not self.capacidades.soporta_spec_ngram:
+                        continue
+                    if vars_bin and sp not in vars_bin:
+                        continue
+                r = self.probar_configuracion(
+                    etapa="etapa_5_spec",
                     n_gpu_layers=ngl_optimo,
                     threads=hilos_optimos,
                     batch_size=b_opt,
                     ubatch_size=ub_opt,
                     kv_cache_tipo=kv_opt,
+                    kv_cache_tipo_v=kv_v_opt,
+                    flash_attn=fa_opt,
+                    ctx_size=2048,
+                    sesion_id=sesion_id,
+                    progreso_etapa=0.84,
+                    poll=poll_opt,
+                    spec_type=sp,
+                )
+                if r.score > 0 and self.mejor_resultado is r:
+                    spec_opt = sp
+
+            if self.capacidades.soporta_cache_ram:
+                ram_libre_mb = float(getattr(hw, "ram_libre_gb", 8.0) or 8.0) * 1024.0
+                for cram in getattr(self.perfil_barrido, "cache_ram_valores", [0, 1024]):
+                    if self._presupuesto_agotado():
+                        break
+                    if cram > 0 and cram > ram_libre_mb * 0.25:
+                        continue
+                    r = self.probar_configuracion(
+                        etapa="etapa_5_cache_ram",
+                        n_gpu_layers=ngl_optimo,
+                        threads=hilos_optimos,
+                        batch_size=b_opt,
+                        ubatch_size=ub_opt,
+                        kv_cache_tipo=kv_opt,
+                        kv_cache_tipo_v=kv_v_opt,
+                        flash_attn=fa_opt,
+                        ctx_size=2048,
+                        sesion_id=sesion_id,
+                        progreso_etapa=0.86,
+                        poll=poll_opt,
+                        spec_type=spec_opt,
+                        cache_ram_mib=cram,
+                    )
+                    if r.score > 0 and self.mejor_resultado is r:
+                        cram_opt = cram
+
+            if (
+                getattr(self.perfil_barrido, "probar_reasoning_off", True)
+                and self.capacidades.soporta_reasoning
+                and es_modelo_razonamiento_hibrido(f"{self.modelo_id} {self.modelo_path.name}")
+            ):
+                for r_mode in ("off", "auto"):
+                    if self._presupuesto_agotado():
+                        break
+                    r = self.probar_configuracion(
+                        etapa="etapa_5_reasoning",
+                        n_gpu_layers=ngl_optimo,
+                        threads=hilos_optimos,
+                        batch_size=b_opt,
+                        ubatch_size=ub_opt,
+                        kv_cache_tipo=kv_opt,
+                        kv_cache_tipo_v=kv_v_opt,
+                        flash_attn=fa_opt,
+                        ctx_size=2048,
+                        sesion_id=sesion_id,
+                        progreso_etapa=0.88,
+                        poll=poll_opt,
+                        spec_type=spec_opt,
+                        cache_ram_mib=cram_opt,
+                        reasoning_mode=r_mode,
+                    )
+                    if r.score > 0 and self.mejor_resultado is r:
+                        reas_opt = r_mode
+
+            # ETAPA 6: Contexto máximo estable (con respaldo KV q8_0 en contextos >= 8192)
+            self._notificar("Determinando contexto máximo estable...", 0.90)
+            for c in self.perfil_barrido.ctx_escalones:
+                if self._presupuesto_agotado():
+                    break
+                r = self.probar_configuracion(
+                    etapa="etapa_6_ctx",
+                    n_gpu_layers=ngl_optimo,
+                    threads=hilos_optimos,
+                    batch_size=b_opt,
+                    ubatch_size=ub_opt,
+                    kv_cache_tipo=kv_opt,
+                    kv_cache_tipo_v=kv_v_opt,
                     flash_attn=fa_opt,
                     ctx_size=c,
                     sesion_id=sesion_id,
-                    progreso_etapa=0.90,
+                    progreso_etapa=0.94,
+                    poll=poll_opt,
+                    spec_type=spec_opt,
+                    cache_ram_mib=cram_opt,
+                    reasoning_mode=reas_opt,
                 )
                 if r.estado == "ok":
                     ctx_opt = c
+                elif c >= 8192 and kv_opt == "f16" and self.capacidades.soporta_flash_attn and not self._presupuesto_agotado():
+                    r_q8 = self.probar_configuracion(
+                        etapa="etapa_6_ctx_q8",
+                        n_gpu_layers=ngl_optimo,
+                        threads=hilos_optimos,
+                        batch_size=b_opt,
+                        ubatch_size=ub_opt,
+                        kv_cache_tipo="q8_0",
+                        kv_cache_tipo_v="q8_0",
+                        flash_attn=True,
+                        ctx_size=c,
+                        sesion_id=sesion_id,
+                        progreso_etapa=0.96,
+                        poll=poll_opt,
+                        spec_type=spec_opt,
+                        cache_ram_mib=cram_opt,
+                        reasoning_mode=reas_opt,
+                    )
+                    if r_q8.estado == "ok":
+                        ctx_opt = c
+                        fa_opt, kv_opt, kv_v_opt = True, "q8_0", "q8_0"
+                    else:
+                        break
                 else:
                     break
 
@@ -728,6 +998,14 @@ class BuscadorAfinamientoEtapas:
             metricas = EvaluadorScoring.extraer_metricas_resumen(self.mejor_resultado.ejecuciones_crudo)
             tg_tok_s = metricas["tg_stats"]["mediana"] or 15.0
 
+            extra_meta = {
+                "kv_cache_type_v": args.get("kv_cache_tipo_v") or args.get("kv_cache_tipo", kv_opt),
+                "spec_type": args.get("spec_type"),
+                "poll": args.get("poll"),
+                "cache_ram_mib": args.get("cache_ram_mib"),
+                "reasoning_mode": args.get("reasoning_mode"),
+                "sesion_id": sesion_id,
+            }
             opt_reg = ConfiguracionOptimaRegistro(
                 modelo_id=self.modelo_id,
                 hash_hardware=hw.hash_hardware,
@@ -743,6 +1021,7 @@ class BuscadorAfinamientoEtapas:
                 threads=args.get("threads", hilos_optimos),
                 ubatch_size=args.get("ubatch_size", ub_opt),
                 flash_attn=1 if args.get("flash_attn") else 0,
+                extra_args_json=json.dumps(extra_meta, ensure_ascii=False),
             )
             self.cache.guardar_configuracion_optima(opt_reg)
 

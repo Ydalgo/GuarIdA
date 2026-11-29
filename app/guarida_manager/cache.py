@@ -539,6 +539,29 @@ class GestorCache:
                 ON hechos_memoria(proyecto_id, sesion_id, estado, sujeto, predicado);
                 """
             )
+            conexion.execute(
+                """
+                CREATE TABLE IF NOT EXISTS fichas_l1 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ambito_clave TEXT NOT NULL,
+                    proyecto_id TEXT,
+                    sesion_id TEXT,
+                    version INTEGER NOT NULL,
+                    hash_hechos TEXT NOT NULL,
+                    contenido_l1 TEXT NOT NULL,
+                    num_hechos INTEGER NOT NULL DEFAULT 0,
+                    motivo TEXT NOT NULL DEFAULT 'manual',
+                    es_activa INTEGER NOT NULL DEFAULT 1,
+                    fecha_creacion TEXT NOT NULL
+                );
+                """
+            )
+            conexion.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_fichas_l1_ambito
+                ON fichas_l1(ambito_clave, es_activa, version DESC);
+                """
+            )
 
         self._migrar_desde_guarida_db_legacy()
 
@@ -1299,6 +1322,100 @@ class GestorCache:
                 params,
             )
             return [dict(fila) for fila in cursor.fetchall()]
+
+    def guardar_ficha_l1(
+        self,
+        ambito_clave: str,
+        contenido_l1: str,
+        hash_hechos: str,
+        num_hechos: int,
+        proyecto_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        motivo: str = "manual",
+    ) -> dict[str, Any]:
+        fecha = datetime.now(timezone.utc).isoformat()
+        with self.sesion_chat() as conexion:
+            activa = conexion.execute(
+                """
+                SELECT * FROM fichas_l1
+                WHERE ambito_clave = ? AND es_activa = 1
+                ORDER BY version DESC LIMIT 1;
+                """,
+                (ambito_clave,),
+            ).fetchone()
+            if activa and str(activa["hash_hechos"]) == hash_hechos:
+                return dict(activa)
+
+            fila_max = conexion.execute(
+                "SELECT COALESCE(MAX(version), 0) AS max_v FROM fichas_l1 WHERE ambito_clave = ?;",
+                (ambito_clave,),
+            ).fetchone()
+            nueva_version = int(fila_max["max_v"] if fila_max else 0) + 1
+
+            conexion.execute(
+                "UPDATE fichas_l1 SET es_activa = 0 WHERE ambito_clave = ? AND es_activa = 1;",
+                (ambito_clave,),
+            )
+            cursor = conexion.execute(
+                """
+                INSERT INTO fichas_l1 (
+                    ambito_clave, proyecto_id, sesion_id, version, hash_hechos,
+                    contenido_l1, num_hechos, motivo, es_activa, fecha_creacion
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?);
+                """,
+                (
+                    ambito_clave,
+                    proyecto_id,
+                    sesion_id,
+                    nueva_version,
+                    hash_hechos,
+                    contenido_l1,
+                    int(num_hechos),
+                    motivo,
+                    fecha,
+                ),
+            )
+            nuevo_id = int(cursor.lastrowid or 0)
+            return {
+                "id": nuevo_id,
+                "ambito_clave": ambito_clave,
+                "proyecto_id": proyecto_id,
+                "sesion_id": sesion_id,
+                "version": nueva_version,
+                "hash_hechos": hash_hechos,
+                "contenido_l1": contenido_l1,
+                "num_hechos": int(num_hechos),
+                "motivo": motivo,
+                "es_activa": 1,
+                "fecha_creacion": fecha,
+            }
+
+    def obtener_ficha_l1_activa(self, ambito_clave: str) -> Optional[dict[str, Any]]:
+        with self.sesion_chat() as conexion:
+            fila = conexion.execute(
+                """
+                SELECT * FROM fichas_l1
+                WHERE ambito_clave = ? AND es_activa = 1
+                ORDER BY version DESC LIMIT 1;
+                """,
+                (ambito_clave,),
+            ).fetchone()
+            return dict(fila) if fila else None
+
+    def listar_historial_fichas_l1(
+        self, ambito_clave: str, limite: int = 20
+    ) -> list[dict[str, Any]]:
+        with self.sesion_chat() as conexion:
+            filas = conexion.execute(
+                """
+                SELECT * FROM fichas_l1
+                WHERE ambito_clave = ?
+                ORDER BY version DESC
+                LIMIT ?;
+                """,
+                (ambito_clave, int(limite)),
+            ).fetchall()
+            return [dict(f) for f in filas]
 
     def obtener_historial_hecho(
         self,

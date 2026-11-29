@@ -284,9 +284,14 @@ class TestProyectosCorrecciones(TestProyectosNotebookLM):
         primer_envio = llamadas[0].kwargs["mensajes"][-1]["content"]
         self.assertIn("Contexto del Repositorio", primer_envio)
         self.assertIn("calcular_hash_sha256", primer_envio)
-        # Segundo turno: el historial enviado conserva el primer mensaje limpio (sin contexto)
+        # Segundo turno (ADR 0015 KV-preserving): conserva el prefijo exacto del primer envío
+        # en el slot KV mientras quepa en ventana, y la BD guarda el mensaje limpio sin RAG.
         previos = [m["content"] for m in llamadas[1].kwargs["mensajes"][:-1] if m["role"] == "user"]
-        self.assertEqual(previos, ["calcular hash sha256"])
+        self.assertEqual(previos, [primer_envio])
+        guardados = self.gestor.obtener_historial_sesion(
+            self.gestor.listar_sesiones(proy.id)[0]["id"]
+        )
+        self.assertEqual([m["contenido"] for m in guardados if m["rol"] == "user"], ["calcular hash sha256", "segunda pregunta"])
         mock_emb_srv.detener_servidor.assert_called()
 
     def test_menu_proyectos_crear_y_listar(self):
