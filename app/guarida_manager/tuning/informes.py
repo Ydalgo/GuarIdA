@@ -1,4 +1,5 @@
 import csv
+import html
 import json
 from pathlib import Path
 from typing import Any, Optional
@@ -370,4 +371,101 @@ class GeneradorInformesTuning:
         texto = self.formatear_explicacion_sencilla(sesion_id, hw=hw)
         ruta = self.dir_salida / f"informe_usuario_{sesion_id}.md"
         ruta.write_text(texto.strip() + "\n", encoding="utf-8")
+        return ruta
+
+    def exportar_explicacion_html(self, sesion_id: str, hw: Any = None) -> Path:
+        """Genera un informe HTML autocontenido (100% offline y listo para imprimir/guardar como PDF)."""
+        exp = self.generar_explicacion_usuario(sesion_id, hw=hw)
+        ruta = self.dir_salida / f"informe_usuario_{sesion_id}.html"
+        if not exp or exp.get("exitosas", 0) == 0:
+            msg = html.escape(
+                exp.get("resumen", f"No hay datos de afinamiento para la sesión '{sesion_id}'.")
+                if exp
+                else f"No hay datos de afinamiento para la sesión '{sesion_id}'."
+            )
+            doc = f"""<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>GuarIdA · Informe</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:1rem;">
+<h1>GuarIdA · Informe de Afinamiento</h1><p>{msg}</p></body></html>\n"""
+            ruta.write_text(doc, encoding="utf-8")
+            return ruta
+
+        equipo = html.escape(str(exp["equipo"]))
+        modelo = html.escape(str(exp["modelo_id"]))
+        motivos_html = "\n".join(f"<li>{html.escape(str(m))}</li>" for m in exp["motivos"])
+        doc = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GuarIdA · Tu configuración ideal ({modelo})</title>
+<style>
+  :root {{ --bg:#f6f7fb; --card:#ffffff; --fg:#1b1f24; --muted:#57606a; --acc:#0f62fe; --bd:#d0d7de; }}
+  body {{ margin:0; padding:24px; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; line-height:1.55; }}
+  .wrap {{ max-width:860px; margin:0 auto; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:28px 32px; box-shadow:0 4px 18px rgba(0,0,0,.05); }}
+  header {{ display:flex; justify-content:space-between; align-items:flex-start; gap:16px; border-bottom:1px solid var(--bd); padding-bottom:16px; margin-bottom:20px; }}
+  h1 {{ margin:0 0 6px 0; font-size:1.45rem; }}
+  .sub {{ color:var(--muted); font-size:0.95rem; margin:2px 0; }}
+  .btn {{ background:var(--acc); color:#fff; border:none; border-radius:8px; padding:10px 14px; font-weight:600; cursor:pointer; white-space:nowrap; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:18px 0 24px 0; }}
+  .kpi {{ border:1px solid var(--bd); border-radius:10px; padding:12px 14px; background:#fafbfc; }}
+  .kpi .lbl {{ font-size:0.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }}
+  .kpi .val {{ font-size:1.15rem; font-weight:700; margin-top:4px; }}
+  .kpi .delta {{ font-size:0.85rem; color:#116329; margin-top:2px; }}
+  ol {{ padding-left:20px; }}
+  li {{ margin-bottom:10px; }}
+  footer {{ margin-top:22px; padding-top:12px; border-top:1px solid var(--bd); color:var(--muted); font-size:0.88rem; }}
+  @media print {{ body {{ background:#fff; padding:0; }} .wrap {{ border:none; box-shadow:none; padding:0; }} .btn {{ display:none; }} }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Tu configuración ideal en este ordenador</h1>
+      <p class="sub"><strong>Equipo detectado:</strong> {equipo}</p>
+      <p class="sub"><strong>Modelo analizado:</strong> {modelo}</p>
+      <p class="sub"><strong>Pruebas realizadas:</strong> {exp['probadas']} combinaciones ({exp['exitosas']} estables, {exp['descartadas']} descartadas por límite o lentitud)</p>
+    </div>
+    <button class="btn" onclick="window.print()">Imprimir / Guardar PDF</button>
+  </header>
+
+  <section class="grid">
+    <div class="kpi">
+      <div class="lbl">Velocidad al escribir</div>
+      <div class="val">{exp['tg_base']:.1f} &rarr; {exp['tg_ganador']:.1f} tok/s</div>
+      <div class="delta">~{exp['palabras_seg']} palabras/s{html.escape(str(exp['mejora_tg']))}</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Velocidad al leer</div>
+      <div class="val">{exp['pp_base']:.1f} &rarr; {exp['pp_ganador']:.1f} tok/s</div>
+      <div class="delta">{html.escape(str(exp['mejora_pp'])) or 'Medido en tu hardware'}</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Espera primer mensaje</div>
+      <div class="val">{exp['ttft_base_s']:.2f} s &rarr; {exp['ttft_ganador_s']:.2f} s</div>
+      <div class="delta">Tiempo hasta empezar a responder</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Memoria pico usada</div>
+      <div class="val">{exp['mem_gb']:.2f} GB</div>
+      <div class="delta">Dentro de los márgenes seguros</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Por qué esta configuración es la mejor para tu equipo</h2>
+    <ol>
+      {motivos_html}
+    </ol>
+  </section>
+
+  <footer>
+    Esta configuración ya ha quedado guardada automáticamente en GuarIdA (sesión <code>{html.escape(str(sesion_id))}</code>).
+  </footer>
+</div>
+</body>
+</html>
+"""
+        ruta.write_text(doc, encoding="utf-8")
         return ruta

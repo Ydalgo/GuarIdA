@@ -88,8 +88,8 @@ def main() -> None:
             hw = obtener_informacion_hardware()
             informes = GeneradorInformesTuning(gestor_cache=cache)
             print(informes.formatear_explicacion_sencilla(buscador.ultima_sesion_id, hw=hw))
-            ruta_md = informes.exportar_explicacion_markdown(buscador.ultima_sesion_id, hw=hw)
-            print(f"[INFO] Informe explicativo exportado en: {ruta_md}")
+            ruta_html = informes.exportar_explicacion_html(buscador.ultima_sesion_id, hw=hw)
+            print(f"[INFO] Informe visual (HTML / imprimir a PDF) guardado en: {ruta_html}")
     else:
         print("\n[!] El barrido finalizó sin encontrar una configuración estable.")
 

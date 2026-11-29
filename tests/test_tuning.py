@@ -444,7 +444,7 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
                 )
 
             gen = GeneradorInformesTuning(gestor_cache=cache, dir_salida=Path(td))
-            hw = MagicMock(cpu_nombre="Intel Core i5", ram_total_gb=32.0, tipo_gpu_principal="Intel")
+            hw = MagicMock(modelo_cpu="Intel <Core> i5", ram_total_gb=32.0, nombre_gpu_principal="Iris Xe")
             texto = gen.formatear_explicacion_sencilla("ses_demo_1", hw=hw)
             self.assertIn("TU CONFIGURACIÓN IDEAL EN ESTE ORDENADOR", texto)
             self.assertIn("palabras/s", texto)
@@ -452,6 +452,12 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
             self.assertIn("Memoria rápida entre proyectos (1024 MB)", texto)
             ruta_md = gen.exportar_explicacion_markdown("ses_demo_1", hw=hw)
             self.assertTrue(ruta_md.is_file())
+            ruta_html = gen.exportar_explicacion_html("ses_demo_1", hw=hw)
+            self.assertTrue(ruta_html.is_file())
+            contenido_html = ruta_html.read_text(encoding="utf-8")
+            self.assertIn("Tu configuración ideal en este ordenador", contenido_html)
+            self.assertIn("Imprimir / Guardar PDF", contenido_html)
+            self.assertIn("Intel &lt;Core&gt; i5", contenido_html)
 
     def test_obtener_perfil_bateria_normaliza_masculino_rapido_y_exhaustivo(self):
         from guarida_manager.tuning.perfiles import GestorPerfilesTuning
