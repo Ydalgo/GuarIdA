@@ -308,6 +308,43 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertEqual(code_stop, 200)
         self.assertFalse(res_stop["activo"])
 
+    def test_chat_stream_sse_emite_delta_y_fin(self):
+        self.ctrl.cliente = MagicMock()
+        self.ctrl.cliente.esta_disponible.return_value = True
+        self.ctrl.cliente.completar_chat_stream.return_value = iter([
+            {"tipo": "delta", "texto": "Respuesta "},
+            {"tipo": "delta", "texto": "en vivo"},
+            {
+                "tipo": "fin",
+                "contenido": "Respuesta en vivo",
+                "respuesta": {
+                    "choices": [{"message": {"role": "assistant", "content": "Respuesta en vivo"}}],
+                    "usage": {"prompt_tokens": 15, "completion_tokens": 4, "total_tokens": 19},
+                    "timings": {"cache_n": 10, "prompt_n": 5, "predicted_per_second": 18.0},
+                },
+            },
+        ])
+
+        req = urllib.request.Request(
+            f"{self.base_url}/api/chat/stream",
+            data=json.dumps({"mensaje": "hola stream"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self._opener.open(req, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/event-stream", resp.headers.get("Content-Type", ""))
+            cuerpo = resp.read().decode("utf-8")
+
+        eventos = [
+            json.loads(line[5:].strip())
+            for line in cuerpo.splitlines()
+            if line.startswith("data:")
+        ]
+        self.assertEqual([e["texto"] for e in eventos if e["tipo"] == "delta"], ["Respuesta ", "en vivo"])
+        self.assertEqual(eventos[-1]["tipo"], "fin")
+        self.assertEqual(eventos[-1]["payload"]["respuesta"], "Respuesta en vivo")
+
 
 if __name__ == "__main__":
     unittest.main()

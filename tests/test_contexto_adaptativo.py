@@ -450,6 +450,42 @@ class TestRerankingYRoutingM4(unittest.TestCase):
         self.assertEqual(profundo.ctx_size, 4096)
         self.assertGreaterEqual(profundo.top_k_sugerido, 5)
 
+    def test_watcher_mtime_invalida_cache_prefetch_al_cambiar_archivo(self):
+        import os
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo = base / "repo_watch"
+            repo.mkdir()
+            archivo = repo / "auth.py"
+            archivo.write_text("def verificar():\n    return 1\n", encoding="utf-8")
+
+            cache = GestorCache(base / "w.db")
+            gestor = GestorProyectos(gestor_cache=cache)
+            try:
+                proy = gestor.crear_proyecto("Watcher M3", repo)
+                gestor.escanear_e_indexar_proyecto(proy.id)
+
+                gestor.prefetch_contexto_archivo(proy.id, "auth.py", asincrono=False)
+                r1 = gestor.verificar_cambios_y_prefetch_proyecto(proy.id, "revisa auth.py")
+                self.assertEqual(r1["invalidados"], [])
+                self.assertIsNotNone(r1["hit_jit"])
+                self.assertEqual(r1["hit_jit"]["origen"], "prefetch_cache")
+
+                # Modificar archivo en disco y forzar cambio de mtime_ns
+                archivo.write_text("def verificar():\n    return 2\n", encoding="utf-8")
+                nuevo_ns = archivo.stat().st_mtime_ns + 5_000_000_000
+                os.utime(archivo, ns=(nuevo_ns, nuevo_ns))
+
+                r2 = gestor.verificar_cambios_y_prefetch_proyecto(proy.id, "revisa auth.py")
+                self.assertIn("auth.py", r2["invalidados"])
+                self.assertIsNone(r2["hit_jit"])
+                self.assertIn("auth.py", r2["prefetch_encolados"])
+                time.sleep(0.1)
+            finally:
+                gestor.cola_prioridades.detener()
+
 
 if __name__ == "__main__":
     unittest.main()

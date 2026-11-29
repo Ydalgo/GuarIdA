@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 import psutil
 
-from guarida_manager import DIRECTORIO_LOGS, menu_actions
+from guarida_manager import DIRECTORIO_LOGS, DIRECTORIO_RAIZ_GUARIDA, menu_actions
 from guarida_manager.cache import GestorCache
 from guarida_manager.contexto_adaptativo import (
     ControladorPresupuestoContexto,
@@ -117,6 +117,7 @@ class ControladorWebGuarida:
         self.puerto_web_activo: Optional[int] = None
         self._controlador_contexto = ControladorPresupuestoContexto()
         self._estados_cache_sesion: dict[str, EstadoCacheSesion] = {}
+        self._slots_restaurados: set[str] = set()
 
     def _token_tunel_activo(self) -> Optional[str]:
         estado = self.gestor_tunel.estado()
@@ -910,7 +911,7 @@ class ControladorWebGuarida:
 
         return None
 
-    def procesar_turno_chat(
+    def _preparar_turno_chat(
         self,
         mensaje: str,
         sesion_id: Optional[str] = None,
@@ -918,7 +919,7 @@ class ControladorWebGuarida:
         modelo_id: Optional[str] = None,
         motor_emb_id: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Procesa un comando o turno conversacional con RAG local, memoria declarativa y métricas."""
+        """Prepara contexto RAG/M3/M4, memoria L1 y mensajes para un turno (síncrono o streaming)."""
         msg = (mensaje or "").strip()
         if not msg:
             raise ValueError("El mensaje no puede estar vacío.")
@@ -934,7 +935,7 @@ class ControladorWebGuarida:
 
         res_cmd = self._ejecutar_comando_chat(msg, sesion_id_activa, proy_activo, proy_id)
         if res_cmd is not None:
-            return res_cmd
+            return {"comando_resultado": res_cmd}
 
         if motor_emb_id:
             self.motor_emb_id = motor_emb_id
@@ -948,6 +949,15 @@ class ControladorWebGuarida:
                 parejas = obtener_parejas_recomendadas(self.cache)
                 modelo_objetivo = parejas[0]["modelo_gen_id"] if parejas else "qwen2.5-3b-chat-q4"
             self.iniciar_motor(modelo_objetivo, motor_emb_id=motor_emb_id)
+
+        if sesion_id_activa not in self._slots_restaurados and hasattr(self.cliente, "restaurar_slot"):
+            ruta_slot = DIRECTORIO_RAIZ_GUARIDA / "kv_slots" / f"slot_{sesion_id_activa}.bin"
+            if ruta_slot.is_file():
+                try:
+                    self.cliente.restaurar_slot(0, ruta_slot.name)
+                except Exception:
+                    pass
+            self._slots_restaurados.add(sesion_id_activa)
 
         redacciones_privacidad = 0
         if self.proyectos.sanitizador.necesita_sanitizacion(msg):
@@ -984,6 +994,7 @@ class ControladorWebGuarida:
         datos_rag_turno: Optional[dict[str, Any]] = None
         prompt_usuario_final = msg
         ctx_srv = 4096
+        max_tokens_turno = 1024
         estado_cache = self._estados_cache_sesion.setdefault(
             sesion_id_activa, EstadoCacheSesion(session_id=sesion_id_activa)
         )
@@ -1020,7 +1031,6 @@ class ControladorWebGuarida:
             tokens_hist_est = sum(
                 estimar_tokens_rapido(m.get("contenido", "")) for m in historial_previo
             )
-            ctx_srv = 4096
             try:
                 est_srv = self.gestor_server.obtener_estado()
                 if est_srv.get("ctx_size"):
@@ -1032,13 +1042,31 @@ class ControladorWebGuarida:
                 ctx_disponible_tokens=ctx_srv,
                 tokens_historial_est=tokens_hist_est,
             )
-            ctx_doc, fuentes_turno = self.proyectos.buscar_contexto_hibrido(
-                proyecto_id=proy_activo["id"],
-                consulta=consulta_rag,
-                top_k=decision_rag.top_k_sugerido,
-                presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
-                decision_presupuesto=decision_rag,
+            decision_ruta = self.proyectos.enrutador.decidir(
+                consulta=msg,
+                modo="codigo",
+                historial_turnos=len(historial_previo) // 2,
             )
+            max_tokens_turno = max(384, min(1024, decision_ruta.max_tokens))
+            top_k_turno = min(decision_rag.top_k_sugerido, decision_ruta.top_k_sugerido)
+
+            res_m3 = self.proyectos.verificar_cambios_y_prefetch_proyecto(
+                proy_activo["id"],
+                msg,
+                presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+            )
+            hit_jit = res_m3.get("hit_jit")
+            if hit_jit and hit_jit.get("contexto"):
+                ctx_doc = str(hit_jit["contexto"])
+                fuentes_turno = list(hit_jit.get("fuentes") or [])
+            else:
+                ctx_doc, fuentes_turno = self.proyectos.buscar_contexto_hibrido(
+                    proyecto_id=proy_activo["id"],
+                    consulta=consulta_rag,
+                    top_k=top_k_turno,
+                    presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+                    decision_presupuesto=decision_rag,
+                )
             t_busq_1 = time.perf_counter()
 
             t_ctx_0 = time.perf_counter()
@@ -1072,7 +1100,6 @@ class ControladorWebGuarida:
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
         )
-
         estado_cache.registrar_prefijo(prompt_sistema, ctx_memoria)
         tokens_extra = max(1, (len(prompt_sistema) + len(ctx_memoria) + len(prompt_usuario_final)) // 3)
         estado_cache.compactar_si_necesario(tokens_extra_est=tokens_extra, ctx_size=ctx_srv)
@@ -1093,67 +1120,183 @@ class ControladorWebGuarida:
             prompt_usuario_final=prompt_usuario_final,
         )
 
-        tokens_msg = estimar_tokens_rapido(msg)
-        t_inicio = time.perf_counter()
-        resp = self.cliente.completar_chat(
-            mensajes=mensajes_envio,
-            temperatura=0.2,
-            max_tokens=1024,
-            timeout=300.0,
-            id_slot=0,
-            cache_prompt=True,
-        )
-        tiempo_total_s = time.perf_counter() - t_inicio
+        return {
+            "comando_resultado": None,
+            "msg": msg,
+            "sesion_id_activa": sesion_id_activa,
+            "mensajes_envio": mensajes_envio,
+            "max_tokens": max_tokens_turno,
+            "tokens_msg": estimar_tokens_rapido(msg),
+            "prompt_usuario_final": prompt_usuario_final,
+            "ctx_srv": ctx_srv,
+            "estado_cache": estado_cache,
+            "fuentes_turno": fuentes_turno,
+            "datos_rag_turno": datos_rag_turno,
+            "hechos_detectados": hechos_detectados,
+            "redacciones_privacidad": redacciones_privacidad,
+        }
 
-        elecciones = resp.get("choices", [])
-        contenido_asistente = (
-            elecciones[0].get("message", {}).get("content", "") if elecciones else ""
-        )
-
+    def _finalizar_turno_chat(
+        self,
+        prep: dict[str, Any],
+        contenido_asistente: str,
+        resp: dict[str, Any],
+        tiempo_total_s: float,
+    ) -> dict[str, Any]:
+        """Calcula métricas, registra en BD/KV-cache y persiste el slot en disco si procede."""
         metricas = calcular_metricas_interaccion(
-            tokens_mensaje=tokens_msg,
+            tokens_mensaje=prep["tokens_msg"],
             respuesta_api=resp,
             tiempo_total_s=tiempo_total_s,
             cliente=self.cliente,
             contenido_salida=contenido_asistente,
-            metricas_rag=datos_rag_turno,
+            metricas_rag=prep["datos_rag_turno"],
         )
+        estado_cache = prep["estado_cache"]
         estado_cache.registrar_telemetria_turno(
             prompt_tokens=metricas.get("tokens_enviados_realmente", 0),
             cache_n=metricas.get("tokens_cache_kv"),
             prompt_eval_n=metricas.get("prompt_eval_tokens"),
         )
         estado_cache.registrar_turno_kv(
-            prompt_usuario_enviado=prompt_usuario_final,
+            prompt_usuario_enviado=prep["prompt_usuario_final"],
             respuesta_asistente=contenido_asistente,
-            msg_usuario_limpio=msg,
-            ctx_size=ctx_srv,
+            msg_usuario_limpio=prep["msg"],
+            ctx_size=prep["ctx_srv"],
         )
 
+        sesion_id_activa = prep["sesion_id_activa"]
         self.proyectos.registrar_mensaje(
             sesion_id=sesion_id_activa,
             rol="user",
-            contenido=msg,
+            contenido=prep["msg"],
             tokens_prompt=metricas["tokens_mensaje"],
         )
         self.proyectos.registrar_mensaje(
             sesion_id=sesion_id_activa,
             rol="assistant",
             contenido=contenido_asistente,
-            fuentes=fuentes_turno if fuentes_turno else None,
+            fuentes=prep["fuentes_turno"] if prep["fuentes_turno"] else None,
             tokens_generados=metricas["tokens_generados"],
         )
+        if hasattr(self.cliente, "guardar_slot"):
+            try:
+                self.cliente.guardar_slot(0, f"slot_{sesion_id_activa}.bin")
+            except Exception:
+                pass
 
         return {
             "sesion_id": sesion_id_activa,
             "respuesta": contenido_asistente,
-            "fuentes": fuentes_turno,
+            "fuentes": prep["fuentes_turno"],
             "metricas": _serializar_json(metricas),
             "cache_sesion": estado_cache.a_dict(),
-            "hechos_detectados": hechos_detectados,
-            "redacciones_privacidad": redacciones_privacidad,
+            "hechos_detectados": prep["hechos_detectados"],
+            "redacciones_privacidad": prep["redacciones_privacidad"],
             "comando": False,
         }
+
+    def procesar_turno_chat(
+        self,
+        mensaje: str,
+        sesion_id: Optional[str] = None,
+        proyecto_id: Optional[str] = None,
+        modelo_id: Optional[str] = None,
+        motor_emb_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Procesa un comando o turno conversacional con RAG local, memoria declarativa y métricas."""
+        prep = self._preparar_turno_chat(
+            mensaje=mensaje,
+            sesion_id=sesion_id,
+            proyecto_id=proyecto_id,
+            modelo_id=modelo_id,
+            motor_emb_id=motor_emb_id,
+        )
+        if prep["comando_resultado"] is not None:
+            return prep["comando_resultado"]
+
+        t_inicio = time.perf_counter()
+        resp = self.cliente.completar_chat(
+            mensajes=prep["mensajes_envio"],
+            temperatura=0.2,
+            max_tokens=prep["max_tokens"],
+            timeout=300.0,
+            id_slot=0,
+            cache_prompt=True,
+        )
+        tiempo_total_s = time.perf_counter() - t_inicio
+        elecciones = resp.get("choices", [])
+        contenido_asistente = (
+            elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+        )
+        return self._finalizar_turno_chat(prep, contenido_asistente, resp, tiempo_total_s)
+
+    def procesar_turno_chat_stream(
+        self,
+        mensaje: str,
+        sesion_id: Optional[str] = None,
+        proyecto_id: Optional[str] = None,
+        modelo_id: Optional[str] = None,
+        motor_emb_id: Optional[str] = None,
+    ):
+        """Genera eventos SSE (`delta` y `fin`) para el turno conversacional web."""
+        prep = self._preparar_turno_chat(
+            mensaje=mensaje,
+            sesion_id=sesion_id,
+            proyecto_id=proyecto_id,
+            modelo_id=modelo_id,
+            motor_emb_id=motor_emb_id,
+        )
+        if prep["comando_resultado"] is not None:
+            yield {"tipo": "fin", "payload": prep["comando_resultado"]}
+            return
+
+        t_inicio = time.perf_counter()
+        resp: dict[str, Any] = {}
+        contenido_asistente = ""
+        emitio_delta = False
+
+        if hasattr(self.cliente, "completar_chat_stream"):
+            try:
+                for ev in self.cliente.completar_chat_stream(
+                    mensajes=prep["mensajes_envio"],
+                    temperatura=0.2,
+                    max_tokens=prep["max_tokens"],
+                    timeout=300.0,
+                    id_slot=0,
+                    cache_prompt=True,
+                ):
+                    if ev.get("tipo") == "delta":
+                        frag = str(ev.get("texto") or "")
+                        if frag:
+                            emitio_delta = True
+                            yield {"tipo": "delta", "texto": frag}
+                    elif ev.get("tipo") == "fin":
+                        resp = ev.get("respuesta") or {}
+                        contenido_asistente = str(ev.get("contenido") or "")
+            except Exception:
+                if emitio_delta:
+                    raise
+
+        if not resp and not emitio_delta:
+            resp = self.cliente.completar_chat(
+                mensajes=prep["mensajes_envio"],
+                temperatura=0.2,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            elecciones = resp.get("choices", [])
+            contenido_asistente = (
+                elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+            )
+            if contenido_asistente:
+                yield {"tipo": "delta", "texto": contenido_asistente}
+
+        tiempo_total_s = time.perf_counter() - t_inicio
+        payload = self._finalizar_turno_chat(prep, contenido_asistente, resp, tiempo_total_s)
+        yield {"tipo": "fin", "payload": payload}
 
 
 class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
@@ -1492,6 +1635,30 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     motor_emb_id=body.get("motor_emb_id"),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/chat/stream":
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    for ev in ctrl.procesar_turno_chat_stream(
+                        mensaje=str(body.get("mensaje") or ""),
+                        sesion_id=body.get("sesion_id"),
+                        proyecto_id=body.get("proyecto_id"),
+                        modelo_id=body.get("modelo_id"),
+                        motor_emb_id=body.get("motor_emb_id"),
+                    ):
+                        linea = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                        self.wfile.write(linea)
+                        self.wfile.flush()
+                except Exception as exc_st:
+                    err_ev = f"data: {json.dumps({'tipo': 'error', 'error': str(exc_st)}, ensure_ascii=False)}\n\n".encode("utf-8")
+                    try:
+                        self.wfile.write(err_ev)
+                        self.wfile.flush()
+                    except Exception:
+                        pass
             else:
                 self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from guarida_manager import DIRECTORIO_RAIZ_GUARIDA
 from guarida_manager.cache import GestorCache
 from guarida_manager.contexto_adaptativo import (
     ControladorPresupuestoContexto,
@@ -979,6 +980,13 @@ def ejecutar_chat_terminal(
     tiempo_total_inferencia = 0.0
     controlador_contexto = ControladorPresupuestoContexto()
     estado_cache_sesion = EstadoCacheSesion(session_id=sesion_id_activa or "local")
+    if sesion_id_activa and hasattr(cli, "restaurar_slot"):
+        ruta_slot = DIRECTORIO_RAIZ_GUARIDA / "kv_slots" / f"slot_{sesion_id_activa}.bin"
+        if ruta_slot.is_file():
+            try:
+                cli.restaurar_slot(0, ruta_slot.name)
+            except Exception:
+                pass
 
     # Indexación incremental del proyecto (embeddings reutilizados desde SQLite)
     gestor_emb: Optional[GestorLlamaServer] = None
@@ -1177,6 +1185,7 @@ def ejecutar_chat_terminal(
             prompt_usuario_final = msg
             datos_rag_turno: Optional[dict[str, Any]] = None
             ctx_srv = 4096
+            max_tokens_turno = 1024
 
             if proy_activo:
                 try:
@@ -1191,7 +1200,6 @@ def ejecutar_chat_terminal(
                     tokens_hist_est = sum(
                         estimar_tokens_rapido(m.get("content", "")) for m in historial
                     )
-                    ctx_srv = 4096
                     try:
                         est_srv = gestor_server.obtener_estado()
                         if est_srv.get("ctx_size"):
@@ -1203,14 +1211,32 @@ def ejecutar_chat_terminal(
                         ctx_disponible_tokens=ctx_srv,
                         tokens_historial_est=tokens_hist_est,
                     )
-                    ctx_doc, fuentes_turno = gestor_proy.buscar_contexto_hibrido(
-                        proyecto_id=proy_activo["id"],
-                        consulta=consulta_rag,
-                        top_k=decision_rag.top_k_sugerido,
-                        funcion_embedding=fn_emb,
-                        presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
-                        decision_presupuesto=decision_rag,
+                    decision_ruta = gestor_proy.enrutador.decidir(
+                        consulta=msg,
+                        modo="codigo",
+                        historial_turnos=len(historial) // 2,
                     )
+                    max_tokens_turno = max(384, min(1024, decision_ruta.max_tokens))
+                    top_k_turno = min(decision_rag.top_k_sugerido, decision_ruta.top_k_sugerido)
+
+                    res_m3 = gestor_proy.verificar_cambios_y_prefetch_proyecto(
+                        proy_activo["id"],
+                        msg,
+                        presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+                    )
+                    hit_jit = res_m3.get("hit_jit")
+                    if hit_jit and hit_jit.get("contexto"):
+                        ctx_doc = str(hit_jit["contexto"])
+                        fuentes_turno = list(hit_jit.get("fuentes") or [])
+                    else:
+                        ctx_doc, fuentes_turno = gestor_proy.buscar_contexto_hibrido(
+                            proyecto_id=proy_activo["id"],
+                            consulta=consulta_rag,
+                            top_k=top_k_turno,
+                            funcion_embedding=fn_emb,
+                            presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+                            decision_presupuesto=decision_rag,
+                        )
                     t_busq_1 = time.perf_counter()
 
                     t_ctx_0 = time.perf_counter()
@@ -1283,20 +1309,46 @@ def ejecutar_chat_terminal(
             t_inicio = time.perf_counter()
             try:
                 print_func("\n[Generando respuesta...]")
-                resp = cli.completar_chat(
-                    mensajes=mensajes_envio,
-                    temperatura=0.2,
-                    max_tokens=1024,
-                    timeout=300.0,
-                    id_slot=0,
-                    cache_prompt=True,
+                usar_stream = (
+                    type(cli) is ClienteLlamaOffline
+                    and hasattr(cli, "completar_chat_stream")
+                    and print_func is print
                 )
-                t_fin = time.perf_counter()
-                tiempo_transcurrido = t_fin - t_inicio
+                if usar_stream:
+                    print("\nAsistente > ", end="", flush=True)
+                    resp = {}
+                    for ev in cli.completar_chat_stream(
+                        mensajes=mensajes_envio,
+                        temperatura=0.2,
+                        max_tokens=max_tokens_turno,
+                        timeout=300.0,
+                        id_slot=0,
+                        cache_prompt=True,
+                    ):
+                        if ev.get("tipo") == "delta":
+                            print(ev.get("texto", ""), end="", flush=True)
+                        elif ev.get("tipo") == "fin":
+                            resp = ev.get("respuesta") or {}
+                    print("", flush=True)
+                    t_fin = time.perf_counter()
+                    tiempo_transcurrido = t_fin - t_inicio
+                    elecciones = resp.get("choices", [])
+                    contenido_asistente = elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+                else:
+                    resp = cli.completar_chat(
+                        mensajes=mensajes_envio,
+                        temperatura=0.2,
+                        max_tokens=max_tokens_turno,
+                        timeout=300.0,
+                        id_slot=0,
+                        cache_prompt=True,
+                    )
+                    t_fin = time.perf_counter()
+                    tiempo_transcurrido = t_fin - t_inicio
 
-                elecciones = resp.get("choices", [])
-                contenido_asistente = elecciones[0].get("message", {}).get("content", "") if elecciones else ""
-                print_func(f"\nAsistente > {contenido_asistente}")
+                    elecciones = resp.get("choices", [])
+                    contenido_asistente = elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+                    print_func(f"\nAsistente > {contenido_asistente}")
 
                 if fuentes_turno:
                     print_func("\n  [Fuentes citadas del repositorio/documentación]:")
@@ -1361,6 +1413,11 @@ def ejecutar_chat_terminal(
                 print_func(f"\n[!] Error durante la inferencia del modelo: {err}")
 
     finally:
+        if sesion_id_activa and total_turnos > 0 and hasattr(cli, "guardar_slot"):
+            try:
+                cli.guardar_slot(0, f"slot_{sesion_id_activa}.bin")
+            except Exception:
+                pass
         try:
             gestor_proy.destilador_l1.esperar_pendientes(timeout=1.0)
             gestor_proy.consolidar_ficha_l1(

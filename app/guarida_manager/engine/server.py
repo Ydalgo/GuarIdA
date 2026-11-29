@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from guarida_manager import DIRECTORIO_RAIZ_GUARIDA
 from guarida_manager.cache import GestorCache
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.hardware import obtener_informacion_hardware
@@ -464,11 +465,17 @@ class LlamaServerConfig:
                 fa = True
             if not info_hw.tiene_aceleracion_gpu and kv_opt == "f16":
                 fa = False
-            if fa:
-                bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
-                ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
-                if ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
-                    fa = False
+            bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+            ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
+            if fa and ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
+                fa = False
+            slot_dir_opt: Optional[Path] = None
+            if ayuda_ref and "--slot-save-path" in ayuda_ref:
+                slot_dir_opt = DIRECTORIO_RAIZ_GUARIDA / "kv_slots"
+                try:
+                    slot_dir_opt.mkdir(parents=True, exist_ok=True)
+                except Exception:
+                    slot_dir_opt = None
             extra: list[str] = []
             kv_v_opt: Optional[str] = None
             spec_opt: Optional[str] = None
@@ -510,6 +517,7 @@ class LlamaServerConfig:
                 poll=poll_opt,
                 cache_ram_mib=cache_ram_opt,
                 reasoning_mode=reasoning_opt,
+                slot_save_path=slot_dir_opt,
                 extra_args=extra,
             ).aplicar_optimizaciones_seguras(
                 getattr(info_hw, "nucleos_logicos", None),
@@ -536,11 +544,18 @@ class LlamaServerConfig:
             ctx_def, batch_def, ubatch_def, kv_def = 4096, 512, 512, "f16"
 
         fa_fallback = False
+        bin_ref_fb = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+        ayuda_ref_fb = obtener_ayuda_binario(Path(bin_ref_fb) if bin_ref_fb else None)
         if kv_def != "f16" and info_hw.tiene_aceleracion_gpu:
-            bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
-            ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
-            if not ayuda_ref or "-fa" in ayuda_ref or "--flash-attn" in ayuda_ref:
+            if not ayuda_ref_fb or "-fa" in ayuda_ref_fb or "--flash-attn" in ayuda_ref_fb:
                 fa_fallback = True
+        slot_dir_fb: Optional[Path] = None
+        if ayuda_ref_fb and "--slot-save-path" in ayuda_ref_fb:
+            slot_dir_fb = DIRECTORIO_RAIZ_GUARIDA / "kv_slots"
+            try:
+                slot_dir_fb.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                slot_dir_fb = None
 
         return cls(
             modelo_path=modelo_path,
@@ -556,6 +571,7 @@ class LlamaServerConfig:
             flash_attn=fa_fallback,
             alias=modelo_id,
             api_key=api_key,
+            slot_save_path=slot_dir_fb,
             extra_args=extra_fallback,
         ).aplicar_optimizaciones_seguras(getattr(info_hw, "nucleos_logicos", None))
 

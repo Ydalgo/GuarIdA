@@ -790,17 +790,75 @@
     const opt = sel.selectedOptions[0];
     const embId = opt ? opt.getAttribute("data-emb") : null;
 
+    const payloadChat = {
+      mensaje: msg,
+      sesion_id: state.activeSessionId,
+      proyecto_id: state.activeProjectId,
+      modelo_id: sel.value || null,
+      motor_emb_id: embId,
+    };
+
     try {
-      const res = await api("/api/chat", {
+      let res = null;
+      const respStream = await fetch("/api/chat/stream", {
         method: "POST",
-        body: JSON.stringify({
-          mensaje: msg,
-          sesion_id: state.activeSessionId,
-          proyecto_id: state.activeProjectId,
-          modelo_id: sel.value || null,
-          motor_emb_id: embId,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payloadChat),
       });
+      const ct = (respStream.headers.get("content-type") || "").toLowerCase();
+
+      if (respStream.ok && ct.includes("text/event-stream") && respStream.body && respStream.body.getReader) {
+        $("chat-hero").classList.add("hidden");
+        const cont = $("chat-messages");
+        const cardLive = document.createElement("article");
+        cardLive.className = "msg-card msg-assistant";
+        cardLive.innerHTML = `<div class="msg-meta"><span>ASISTENTE GUARIDA</span></div><div class="msg-body"></div>`;
+        const bodyLive = cardLive.querySelector(".msg-body");
+        cont.appendChild(cardLive);
+
+        const reader = respStream.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let acum = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const partes = buffer.split("\n\n");
+          buffer = partes.pop() || "";
+          for (const bloque of partes) {
+            const linea = bloque.trim();
+            if (!linea.startsWith("data:")) continue;
+            const raw = linea.slice(5).trim();
+            if (!raw) continue;
+            let ev;
+            try {
+              ev = JSON.parse(raw);
+            } catch (_) {
+              continue;
+            }
+            if (ev.tipo === "delta" && ev.texto) {
+              acum += ev.texto;
+              bodyLive.textContent = acum;
+              cont.scrollTop = cont.scrollHeight;
+            } else if (ev.tipo === "error") {
+              throw new Error(ev.error || "Error en streaming");
+            } else if (ev.tipo === "fin") {
+              res = ev.payload || {};
+            }
+          }
+        }
+        cardLive.remove();
+        if (!res) {
+          res = { respuesta: acum, fuentes: [], metricas: null };
+        }
+      } else {
+        res = await api("/api/chat", {
+          method: "POST",
+          body: JSON.stringify(payloadChat),
+        });
+      }
 
       if (res.sesion_id && res.sesion_id !== state.activeSessionId) {
         state.activeSessionId = res.sesion_id;

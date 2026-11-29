@@ -732,6 +732,7 @@ class GestorProyectos:
 
         self.reranker = RerankerDeterminista()
         self.enrutador = EnrutadorModelosRecursos()
+        self._mtimes_archivos: dict[str, int] = {}
 
     def configurar_modo_privacidad(self, modo: str) -> None:
         """Conmuta el modo de privacidad ('estandar' o 'rgpd_estricto')."""
@@ -1567,6 +1568,89 @@ class GestorProyectos:
             "contexto": ctx,
             "fuentes": fuentes,
             "dependencias_grafo": [],
+        }
+
+    @staticmethod
+    def detectar_archivos_mencionados(texto: str) -> list[str]:
+        """Extrae nombres o rutas relativas de archivos mencionados en una consulta."""
+        if not texto:
+            return []
+        patron = re.compile(
+            r"\b([A-Za-z0-9_./\\-]+\.(?:py|md|txt|json|ya?ml|toml|js|ts|html|css|sql))\b",
+            re.IGNORECASE,
+        )
+        vistos: list[str] = []
+        for match in patron.finditer(texto):
+            limpio = match.group(1).replace("\\", "/")
+            if limpio not in vistos:
+                vistos.append(limpio)
+        return vistos
+
+    def verificar_cambios_y_prefetch_proyecto(
+        self,
+        proyecto_id: str,
+        consulta: str,
+        presupuesto_tokens: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """M3: vigila mtime en disco de archivos mencionados, invalida si cambiaron y dispara prefetch."""
+        proy = self.obtener_proyecto(proyecto_id)
+        mencionados = self.detectar_archivos_mencionados(consulta)
+        if not proy or not mencionados:
+            return {"hit_jit": None, "invalidados": [], "prefetch_encolados": []}
+
+        raiz = Path(proy["ruta_directorio"])
+        docs = self.cache.listar_documentos_proyecto(proyecto_id)
+        rutas_idx = [str(d.get("ruta_relativa") or "").replace("\\", "/") for d in docs]
+
+        invalidados: list[str] = []
+        prefetch_encolados: list[str] = []
+        hit_jit: Optional[dict[str, Any]] = None
+
+        for menc in mencionados:
+            menc_low = menc.lower()
+            candidata = next(
+                (r for r in rutas_idx if r.lower() == menc_low or r.lower().endswith("/" + menc_low) or Path(r).name.lower() == Path(menc_low).name),
+                None,
+            )
+            if not candidata:
+                continue
+            clave_mt = f"{proyecto_id}:{candidata.lower()}"
+            ruta_abs = raiz / candidata
+            try:
+                mtime_actual = ruta_abs.stat().st_mtime_ns
+            except OSError:
+                continue
+
+            mtime_prev = self._mtimes_archivos.get(clave_mt)
+            if mtime_prev is not None and mtime_actual != mtime_prev:
+                self.cache_prefetch.invalidar(proyecto_id, candidata)
+                invalidados.append(candidata)
+            self._mtimes_archivos[clave_mt] = mtime_actual
+
+            if hit_jit is None:
+                cached = self.cache_prefetch.obtener(proyecto_id, candidata)
+                if cached is not None:
+                    jit = self.recuperar_just_in_time(
+                        proyecto_id=proyecto_id,
+                        consulta=consulta,
+                        clave_archivo=candidata,
+                        presupuesto_tokens=presupuesto_tokens,
+                    )
+                    hit_jit = jit
+                    for dep in jit.get("dependencias_grafo", [])[:2]:
+                        dep_ruta = str(dep.get("archivo") or "")
+                        if dep_ruta and dep_ruta not in prefetch_encolados:
+                            self.prefetch_contexto_archivo(proyecto_id, dep_ruta, asincrono=True)
+                            prefetch_encolados.append(dep_ruta)
+                    continue
+
+            self.prefetch_contexto_archivo(proyecto_id, candidata, asincrono=True)
+            prefetch_encolados.append(candidata)
+
+        return {
+            "hit_jit": hit_jit,
+            "invalidados": invalidados,
+            "prefetch_encolados": prefetch_encolados,
         }
 
     # --- Sesiones de Chat ---

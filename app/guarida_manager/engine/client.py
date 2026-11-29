@@ -2,7 +2,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 
 class ErrorInferenciaOffline(Exception):
@@ -153,6 +153,90 @@ class ClienteLlamaOffline:
             payload["cache_prompt"] = bool(cache_prompt)
 
         return self._solicitud_http("/v1/chat/completions", metodo="POST", datos=payload, timeout=timeout)
+
+    def completar_chat_stream(
+        self,
+        mensajes: list[dict[str, str]],
+        temperatura: float = 0.2,
+        top_p: float = 0.95,
+        max_tokens: int = 2048,
+        stop: Optional[list[str]] = None,
+        timeout: Optional[float] = None,
+        id_slot: Optional[int] = None,
+        cache_prompt: Optional[bool] = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Genera una respuesta de chat en streaming SSE emitiendo eventos `delta` y `fin`."""
+        payload: dict[str, Any] = {
+            "messages": mensajes,
+            "temperature": temperatura,
+            "top_p": top_p,
+            "max_tokens": max_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if stop:
+            payload["stop"] = stop
+        if id_slot is not None:
+            payload["id_slot"] = int(id_slot)
+        if cache_prompt is not None:
+            payload["cache_prompt"] = bool(cache_prompt)
+
+        url = f"{self.base_url}/v1/chat/completions"
+        tiempo_espera = timeout or self.timeout
+        headers = {
+            "Accept": "text/event-stream",
+            "Content-Type": "application/json",
+        }
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        cuerpo_bytes = json.dumps(payload).encode("utf-8")
+        peticion = urllib.request.Request(url, data=cuerpo_bytes, headers=headers, method="POST")
+
+        partes: list[str] = []
+        usage_final: dict[str, Any] = {}
+        timings_final: dict[str, Any] = {}
+
+        try:
+            with self._abrir_peticion(peticion, timeout=tiempo_espera) as respuesta:
+                for raw_line in respuesta:
+                    linea = raw_line.decode("utf-8", errors="replace").strip()
+                    if not linea or not linea.startswith("data:"):
+                        continue
+                    dato = linea[5:].strip()
+                    if dato == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(dato)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(chunk.get("usage"), dict):
+                        usage_final = chunk["usage"]
+                    if isinstance(chunk.get("timings"), dict):
+                        timings_final = chunk["timings"]
+                    choices = chunk.get("choices") or []
+                    if choices and isinstance(choices[0], dict):
+                        delta = choices[0].get("delta") or {}
+                        frag = delta.get("content")
+                        if isinstance(frag, str) and frag:
+                            partes.append(frag)
+                            yield {"tipo": "delta", "texto": frag}
+        except urllib.error.HTTPError as e:
+            cuerpo_err = e.read().decode("utf-8", errors="replace")
+            raise ErrorInferenciaOffline(f"Error HTTP {e.code} en /v1/chat/completions: {cuerpo_err}") from e
+        except urllib.error.URLError as e:
+            raise ErrorInferenciaOffline(f"No se pudo conectar con {url}: {e.reason}") from e
+
+        texto_completo = "".join(partes)
+        yield {
+            "tipo": "fin",
+            "contenido": texto_completo,
+            "respuesta": {
+                "choices": [{"message": {"role": "assistant", "content": texto_completo}}],
+                "usage": usage_final,
+                "timings": timings_final,
+            },
+        }
 
     def obtener_props(self, timeout: Optional[float] = None) -> dict[str, Any]:
         """Consulta el endpoint /props con metadatos y capacidades del servidor activo."""

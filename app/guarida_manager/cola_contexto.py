@@ -220,6 +220,13 @@ class CachePrefetchJustInTime:
                 "dependencias_grafo": list(entrada["dependencias_grafo"]),
             }
 
+    def invalidar(self, proyecto_id: str, clave_objetivo: Optional[str] = None) -> int:
+        if clave_objetivo is None:
+            return self.invalidar_proyecto(proyecto_id)
+        clave = (proyecto_id, self._norm_clave(clave_objetivo))
+        with self._lock:
+            return 1 if self._datos.pop(clave, None) is not None else 0
+
     def invalidar_proyecto(self, proyecto_id: str) -> int:
         with self._lock:
             claves = [k for k in self._datos if k[0] == proyecto_id]

@@ -30,6 +30,11 @@ def inicializar_logging(
 
     if not _LOGGER_INICIALIZADO or forzar_reconfiguracion:
         if forzar_reconfiguracion:
+            for handler_existente in list(logger.handlers):
+                try:
+                    handler_existente.close()
+                except Exception:
+                    pass
             logger.handlers.clear()
         try:
             handler = logging.handlers.RotatingFileHandler(

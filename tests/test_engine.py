@@ -630,6 +630,47 @@ class TestBaseUniversalYPrecedenciaAfinador(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--poll") + 1], "50")
             self.assertEqual(cmd[cmd.index("--cache-ram") + 1], "0")
 
+    def test_completar_chat_stream_y_slot_save_path_automatico(self):
+        import io
+        import tempfile
+        from guarida_manager.engine.client import ClienteLlamaOffline
+
+        sse_body = (
+            b'data: {"choices":[{"delta":{"content":"Hola "}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"mundo"}}],"usage":{"prompt_tokens":12,"completion_tokens":2},"timings":{"cache_n":4,"prompt_n":8,"predicted_per_second":20.0}}\n\n'
+            b"data: [DONE]\n\n"
+        )
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        cli = ClienteLlamaOffline(host="127.0.0.1", port=8083)
+        with patch.object(cli, "_abrir_peticion", return_value=_FakeResp(sse_body)):
+            eventos = list(cli.completar_chat_stream([{"role": "user", "content": "di hola"}], id_slot=0, cache_prompt=True))
+
+        self.assertEqual([e["texto"] for e in eventos if e["tipo"] == "delta"], ["Hola ", "mundo"])
+        fin = eventos[-1]
+        self.assertEqual(fin["tipo"], "fin")
+        self.assertEqual(fin["contenido"], "Hola mundo")
+        self.assertEqual(fin["respuesta"]["timings"]["cache_n"], 4)
+
+        with tempfile.TemporaryDirectory() as td:
+            from guarida_manager.cache import GestorCache
+
+            cache = GestorCache(Path(td) / "slot.db")
+            with patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value="--slot-save-path PATH\n"):
+                cfg = LlamaServerConfig.desde_afinamiento(
+                    modelo_path=Path("m.gguf"),
+                    modelo_id="m_sin_registro",
+                    gestor_cache=cache,
+                )
+            self.assertIsNotNone(cfg.slot_save_path)
+            self.assertIn("--slot-save-path", cfg.construir_comando())
+
 
 if __name__ == "__main__":
     unittest.main()
