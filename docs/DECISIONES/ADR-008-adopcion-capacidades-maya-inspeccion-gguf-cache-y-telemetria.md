@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-08
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/core/gguf_reader.py`, `verificador.py`, `hardware/telemetria.py`, `downloader/`, `engine/`
+- **Ubicación en el proyecto:** `src/guarida_manager/core/gguf_reader.py`, `verificador.py`, `hardware/telemetria.py`, `downloader/`, `engine/`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

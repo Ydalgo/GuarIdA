@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-15
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/projects/proyectos.py`, `engine/server.py`, `downloader/binaries.py`, `chat.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/projects/proyectos.py`, `engine/server.py`, `downloader/binaries.py`, `chat.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

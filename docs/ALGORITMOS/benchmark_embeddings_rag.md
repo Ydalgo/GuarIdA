@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-12-02
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Verificado
-- **Ubicación en el proyecto:** `app/guarida_manager/tuning/bateria.py` (`_obtener_corpus_embedding_rag`, `ejecutar_escenario_embedding_rag`), `app/guarida_manager/web/server.py`, `app/guarida_manager/web/static/app.js`
+- **Ubicación en el proyecto:** `src/guarida_manager/tuning/bateria.py` (`_obtener_corpus_embedding_rag`, `ejecutar_escenario_embedding_rag`), `src/guarida_manager/web/server.py`, `src/guarida_manager/web/static/app.js`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

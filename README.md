@@ -155,16 +155,18 @@ powershell -ExecutionPolicy Bypass -File scripts\crear_msi_offline.ps1
 
 ```text
 GuarIdA/
-├── Iniciar_GuarIdA.bat / iniciar_guarida.sh   # Arranque CLI (usa runtime/ embebido)
-├── Iniciar_Web.bat / iniciar_web.sh           # Arranque Web (usa runtime/ embebido)
-├── Instalar_Desde_Cero.bat / instalar_desde_cero.sh
-├── main.py
-├── guarida_manager/                           # Código fuente del paquete
+├── Iniciar_GuarIdA.bat / Iniciar_Web.bat / Iniciar_Servicio.bat   # Arranque CLI, Web y servicio (usan runtime/ embebido)
+├── Instalar.bat
+├── src/                                       # Código fuente versionado
+│   ├── main.py
+│   └── guarida_manager/                       # Paquete principal
+├── tests/                                     # Suite de pruebas
+├── herramientas/                              # Instaladores, benchmarks y generadores de Release (.zip / .msi)
+├── configuracion/                             # pyproject.toml y configuración de empaquetado
+├── servidor/                                  # Dockerfile y docker-compose
+├── docs/                                      # Documentación técnica estándar (ver docs/README.md)
 ├── runtime/                                   # Python embebido + dependencias (ignorado en Git)
-├── datos/                                     # Modo portable: bin/, models/, logs/, *.db, config.json
-├── scripts/                                   # Instaladores internos y generadores de Release (.zip / .msi)
-├── docs/                                      # ADRs y documentación técnica
-└── tests/                                     # Suite de pruebas
+└── datos/                                     # Modo portable: bin/, models/, logs/, *.db, config.json (ignorado en Git)
 ```
 
 **Resolución de rutas (`DIRECTORIO_RAIZ_GUARIDA`):**
@@ -176,7 +178,7 @@ GuarIdA/
 Si prefieres usar tu propio Python 3.10+ del sistema en lugar del runtime embebido:
 ```bash
 pip install -e .
-python main.py
+python src/main.py
 ```
 
 ### 3. Comandos directos por submódulo

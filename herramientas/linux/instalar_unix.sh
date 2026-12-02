@@ -65,7 +65,7 @@ echo "[2/3] Instalando dependencias Python..."
     "uvicorn==0.32.0"
 
 echo "[3/3] Descargando herramientas del bunker (llama-server, ripgrep)..."
-PYTHONPATH="$RAIZ/app" "$PY_EMB" -c '
+PYTHONPATH="$RAIZ/src" "$PY_EMB" -c '
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 
 for hid in ("llama-server", "ripgrep"):

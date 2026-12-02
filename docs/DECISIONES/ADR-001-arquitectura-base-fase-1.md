@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-01
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/` (`core.py`, `menu.py`, `hardware/`, `downloader/`, `engine/`)
+- **Ubicación en el proyecto:** `src/guarida_manager/` (`core.py`, `menu.py`, `hardware/`, `downloader/`, `engine/`)
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad
@@ -113,7 +113,7 @@ Biblioteca estándar de Python (`sqlite3`, `subprocess`, `hashlib`, `json`) y `p
 
 - **Seguridad:** Sin demonio Docker ni privilegios root; vigilancia de integridad con `psutil`/`watchdog`.
 - **Rendimiento:** Cero overhead de virtualización; acceso directo a Vulkan/GTT y CPU.
-- **Mantenimiento:** Centralizado en paquetes desacoplados bajo `app/guarida_manager/`.
+- **Mantenimiento:** Centralizado en paquetes desacoplados bajo `src/guarida_manager/`.
 
 ## 8. Integración y pruebas
 

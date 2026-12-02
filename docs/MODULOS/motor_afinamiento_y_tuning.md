@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-07
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Verificado
-- **Ubicación en el proyecto:** `app/guarida_manager/tuning/` (`capacidades.py`, `perfiles.py`, `buscador.py`, `ejecutor.py`, `bateria.py`, `scoring.py`, `informes.py`, `__main__.py`), `app/guarida_manager/comparator.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/tuning/` (`capacidades.py`, `perfiles.py`, `buscador.py`, `ejecutor.py`, `bateria.py`, `scoring.py`, `informes.py`, `__main__.py`), `src/guarida_manager/comparator.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

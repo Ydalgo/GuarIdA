@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-28
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Validado
-- **Ubicación en el proyecto:** `app/guarida_manager/contexto_adaptativo.py`, `app/guarida_manager/cola_contexto.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/contexto_adaptativo.py`, `src/guarida_manager/cola_contexto.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

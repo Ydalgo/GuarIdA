@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-08
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/telemetry.py`, `app/guarida_manager/logger.py`, `app/guarida_manager/web/server.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/telemetry.py`, `src/guarida_manager/logger.py`, `src/guarida_manager/web/server.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

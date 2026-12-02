@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 RAIZ = Path(__file__).resolve().parents[1]
-if str(RAIZ / "app") not in sys.path:
-    sys.path.insert(0, str(RAIZ / "app"))
+if str(RAIZ / "src") not in sys.path:
+    sys.path.insert(0, str(RAIZ / "src"))
 
 from guarida_manager.engine import AdaptadorLlamaServer, LlamaServerConfig
 
@@ -160,10 +160,10 @@ def _medir_chat(
 
 def _cargar_fragmento_real(max_chars: int = 12500, inyectar_aguja: bool = False) -> str:
     fuentes = [
-        RAIZ / "app" / "guarida_manager" / "contexto_adaptativo.py",
-        RAIZ / "app" / "guarida_manager" / "destilador_memoria.py",
-        RAIZ / "app" / "guarida_manager" / "cola_contexto.py",
-        RAIZ / "app" / "guarida_manager" / "reranker_routing.py",
+        RAIZ / "src" / "guarida_manager" / "contexto_adaptativo.py",
+        RAIZ / "src" / "guarida_manager" / "destilador_memoria.py",
+        RAIZ / "src" / "guarida_manager" / "cola_contexto.py",
+        RAIZ / "src" / "guarida_manager" / "reranker_routing.py",
     ]
     partes: list[str] = []
     acum = 0
@@ -189,7 +189,7 @@ def _cargar_fragmento_real(max_chars: int = 12500, inyectar_aguja: bool = False)
 
 
 def ejecutar_e1_spec_types() -> list[dict[str, Any]]:
-    codigo_base = (RAIZ / "app" / "guarida_manager" / "destilador_memoria.py").read_text(
+    codigo_base = (RAIZ / "src" / "guarida_manager" / "destilador_memoria.py").read_text(
         encoding="utf-8"
     )[:1800]
     prompt_code = (
@@ -318,7 +318,7 @@ def ejecutar_e3_reasoning() -> list[dict[str, Any]]:
 
 def ejecutar_e4_cache_ram() -> list[dict[str, Any]]:
     ctx_a = _cargar_fragmento_real(max_chars=5000, inyectar_aguja=False)
-    ctx_b = (RAIZ / "app" / "guarida_manager" / "reranker_routing.py").read_text(encoding="utf-8")[:5000]
+    ctx_b = (RAIZ / "src" / "guarida_manager" / "reranker_routing.py").read_text(encoding="utf-8")[:5000]
     p_a1 = f"Contexto Proyecto A:\n{ctx_a}\n\nPregunta: Resume en 1 frase EstadoCacheSesion. /no_think"
     p_b = f"Contexto Proyecto B:\n{ctx_b}\n\nPregunta: Resume en 1 frase RerankerDeterminista. /no_think"
     p_a2 = f"Contexto Proyecto A:\n{ctx_a}\n\nPregunta: Resume en 1 frase ControladorPresupuestoContexto. /no_think"

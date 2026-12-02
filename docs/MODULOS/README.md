@@ -1,6 +1,6 @@
 # Modulos del Sistema (`docs/MODULOS/`)
 
-> Cada modulo de `app/guarida_manager/` esta documentado con la ficha oficial de 10 secciones [`FICHA_TECNICA.md`](../PLANTILLAS/FICHA_TECNICA.md).
+> Cada modulo de `src/guarida_manager/` esta documentado con la ficha oficial de 10 secciones [`FICHA_TECNICA.md`](../PLANTILLAS/FICHA_TECNICA.md).
 
 | Modulo | Responsabilidad Principal | Codigo Fuente | Ficha |
 | :--- | :--- | :--- | :--- |

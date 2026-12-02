@@ -22,5 +22,6 @@
 | **ADR-016** | Afinamiento Universal Empirico y Explicacion Sencilla | Implementado y Validado | [`ADR-016`](ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md) |
 | **ADR-017** | Adopcion Selectiva de `llm.asm` y Coordinador CPU | Propuesto | [`ADR-017`](ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md) |
 | **ADR-018** | Libro Web de 10 Fases, Mantenimiento GGUF y Tests Embeddings | Implementado y Verificado | [`ADR-018`](ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) |
+| **ADR-019** | Migracion de `app/` a `src/` y Estandar de Estructura | Implementado | [`ADR-019`](ADR-019-migracion-app-a-src-y-estandar-de-estructura.md) |
 
 [Volver al indice principal de documentacion](../README.md)

@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-12-02
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Verificado
-- **Ubicación en el proyecto:** `app/guarida_manager/downloader/models.py` (`validar_integridad_gguf_estricta`, `limpiar_archivos_modelos_danados`)
+- **Ubicación en el proyecto:** `src/guarida_manager/downloader/models.py` (`validar_integridad_gguf_estricta`, `limpiar_archivos_modelos_danados`)
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

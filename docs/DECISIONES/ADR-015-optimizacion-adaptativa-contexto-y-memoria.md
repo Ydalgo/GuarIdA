@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-28
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Validado
-- **Ubicación en el proyecto:** `app/guarida_manager/projects/contexto_adaptativo.py`, `destilador_memoria.py`, `cola_contexto.py`, `reranker_routing.py`, `herramientas/bench_adr0015.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/projects/contexto_adaptativo.py`, `destilador_memoria.py`, `cola_contexto.py`, `reranker_routing.py`, `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

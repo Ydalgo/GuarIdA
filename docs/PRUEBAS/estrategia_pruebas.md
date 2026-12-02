@@ -46,6 +46,7 @@ Garantizar validación rápida, determinista y 100 % offline de todos los módul
 - `test_cache.py` / `test_core.py`: segregación SQLite, migraciones, telemetría rotativa y memoria inmutable `superseded`.
 - `test_proyectos.py` / `test_arbol_nodos.py` / `test_bateria_arbol.py` / `test_indice_hibrido.py`: AST, BPE, seguridad de escaneo, RAG híbrido, VLM y servidor MCP.
 - `test_chat.py` / `test_comparator.py` / `test_engine.py` / `test_hardware.py` / `test_security.py` / `test_roles.py`.
+- `test_estructura_rutas.py`: verificacion post-migracion `app/ -> src/` (resolucion de raiz portable, imports desde `src/`, ejecucion real de `src/main.py --web --help` y `guarida_manager.tuning --help`, lanzadores `.bat`/`.sh`/`.ps1`, CI, Docker, `python312._pth`, nombres ASCII y enlaces relativos en `docs/`).
 
 ## 5. Algoritmos y lógica de decisión
 
@@ -71,9 +72,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 - Total ejecutado: **`213 tests` en `68.432s`**
 - Resultado global: **`210 OK`**, `2 failures`, `1 error` (los 3 listados en la Sección 7).
 - Suites críticas recientes verificadas al 100 %:
-  - `test_downloader.py`: **`9/9 OK`** (`1.202s`)
-  - `test_tuning.py`: **`22/22 OK`** (`3.221s`)
-  - `test_web.py`: **`20/20 OK`** (`24.320s`)
+  - `test_downloader.py`: **`9/9 OK`** (`1.225s`)
+  - `test_tuning.py`: **`22/22 OK`** (`3.340s`)
+  - `test_web.py`: **`20/20 OK`** (`25.087s`)
+  - `test_estructura_rutas.py`: **`8/8 OK`** (`1.897s`)
 
 **Pendiente de verificar:**
 

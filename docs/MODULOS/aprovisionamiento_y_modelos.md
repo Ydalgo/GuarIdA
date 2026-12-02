@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-03
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Verificado
-- **Ubicación en el proyecto:** `app/guarida_manager/downloader/` (`models.py`, `binaries.py`, `compliance.py`, `crypto.py`, `core.py`, `provisioning.py`, `tools.py`, `packages.py`)
+- **Ubicación en el proyecto:** `src/guarida_manager/downloader/` (`models.py`, `binaries.py`, `compliance.py`, `crypto.py`, `core.py`, `provisioning.py`, `tools.py`, `packages.py`)
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

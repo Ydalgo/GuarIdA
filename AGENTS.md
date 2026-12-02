@@ -12,7 +12,7 @@ Ninguna funcionalidad, refactorización, optimización, algoritmo, corrección d
 1. **Decisiones de arquitectura y diseño (`docs/DECISIONES/ADR-NNN-<slug>.md`):**
    - Obligatorio crear o actualizar un ADR usando `docs/PLANTILLAS/FICHA_TECNICA.md` (10 secciones completas) ante cambios de arquitectura, selección de motores, esquemas de persistencia, protocolos o flujos de producto, y enlazarlo en `docs/DECISIONES/README.md`.
 2. **Módulos del sistema (`docs/MODULOS/<modulo>.md`):**
-   - Si el cambio crea o altera la responsabilidad, APIs públicas, entradas/salidas o esquema SQLite de un módulo en `app/guarida_manager/`, debe actualizarse su ficha técnica (10 secciones) y `docs/MODULOS/README.md`.
+   - Si el cambio crea o altera la responsabilidad, APIs públicas, entradas/salidas o esquema SQLite de un módulo en `src/guarida_manager/`, debe actualizarse su ficha técnica (10 secciones) y `docs/MODULOS/README.md`.
 3. **Algoritmos y heurísticas (`docs/ALGORITMOS/<algoritmo>.md`):**
    - Cualquier cambio en fórmulas de scoring, pesos, umbrales, colas de prioridad, cálculo de VRAM/KV, chunking, búsqueda híbrida, reranking o destilación de memoria exige actualizar la ficha del algoritmo con su ejemplo práctico, casos especiales y limitaciones, y su índice en `docs/ALGORITMOS/README.md`.
 4. **Pruebas y verificación (`docs/PRUEBAS/estrategia_pruebas.md`):**
@@ -40,6 +40,8 @@ Ninguna funcionalidad, refactorización, optimización, algoritmo, corrección d
 ---
 
 ## 3. Reglas técnicas y de entorno del proyecto
+
+- **Estructura de carpetas (estándar `estandar-proyectos`):** el código fuente vive en `src/` (`src/main.py`, `src/guarida_manager/`); pruebas en `tests/`; scripts en `herramientas/`; `runtime/` (Python embebido) y `datos/` están ignorados en Git. `PYTHONPATH` debe apuntar a `src` (el Python embebido lo hace vía `runtime/python/python312._pth` con `..\..\src`).
 
 - **Intérprete Python oficial del proyecto:** En Windows usar siempre `.\runtime\python\python.exe` con `-m unittest discover -s tests -p <patron> -v` (no invocar rutas con `/` directamente sobre `unittest` por compatibilidad del Python embebido).
 - **Aislamiento de workspaces:** Trabajar únicamente dentro de `GuarIdA`; no modificar carpetas limpias de referencia ni archivos temporales fuera del proyecto.

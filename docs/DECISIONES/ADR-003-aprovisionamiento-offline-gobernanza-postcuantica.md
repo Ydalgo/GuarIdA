@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-03
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/downloader/`, `app/guarida_manager/security/`, `app/guarida_manager/core.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/downloader/`, `src/guarida_manager/security/`, `src/guarida_manager/core.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

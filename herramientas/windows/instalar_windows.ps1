@@ -36,8 +36,8 @@ if (-not (Test-Path $PyExe)) {
     if ($PthFile) {
         $Contenido = Get-Content $PthFile.FullName
         $Contenido = $Contenido -replace "^#\s*import site", "import site"
-        if ($Contenido -notcontains "..\..\app") {
-            $Contenido += "..\..\app"
+        if ($Contenido -notcontains "..\..\src") {
+            $Contenido += "..\..\src"
         }
         $Contenido | Set-Content -Path $PthFile.FullName -Encoding ascii
     }
@@ -77,7 +77,7 @@ for hid in ("llama-server", "git", "ripgrep"):
     GestorHerramientasBunker.descargar_y_desplegar(hid)
 print("Herramientas listas.")
 "@
-    $env:PYTHONPATH = Join-Path $Raiz "app"
+    $env:PYTHONPATH = Join-Path $Raiz "src"
     & $PyExe -c $CodigoTools
 } else {
     Write-Host "[4/4] Omitiendo descarga de herramientas (-SinHerramientas)." -ForegroundColor DarkGray

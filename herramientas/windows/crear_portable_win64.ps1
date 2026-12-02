@@ -44,8 +44,8 @@ if (Test-Path (Join-Path $Raiz "configuracion\pyproject.toml")) {
 }
 "portable=1" | Out-File -FilePath (Join-Path $DirStaging ".portable") -Encoding ascii
 
-# Copiar paquete app sin __pycache__
-robocopy (Join-Path $Raiz "app") (Join-Path $DirStaging "app") /E /XD __pycache__ .pytest_cache /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null
+# Copiar paquete src sin __pycache__
+robocopy (Join-Path $Raiz "src") (Join-Path $DirStaging "src") /E /XD __pycache__ .pytest_cache /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null
 
 Write-Host "[2/3] Copiando runtime Python embebido y herramientas binarias..." -ForegroundColor Yellow
 robocopy (Join-Path $Raiz "runtime") (Join-Path $DirStaging "runtime") /E /XD __pycache__ /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null

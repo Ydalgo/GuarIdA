@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-01
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/cache.py`, `app/guarida_manager/downloader/config_store.py`, `app/guarida_manager/downloader/core.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/cache.py`, `src/guarida_manager/downloader/config_store.py`, `src/guarida_manager/downloader/core.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

@@ -86,7 +86,7 @@ def _ram_pico_proceso_mb(pid: int) -> Optional[float]:
 def _hash_hardware_guarida() -> str:
     try:
         raiz = Path(__file__).resolve().parents[1]
-        app_dir = str(raiz / "app")
+        app_dir = str(raiz / "src")
         if app_dir not in sys.path:
             sys.path.insert(0, app_dir)
         from guarida_manager.hardware import obtener_informacion_hardware

@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-16
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/core.py`, `projects/`, `security/`, `telemetry.py`, `mcp/`
+- **Ubicación en el proyecto:** `src/guarida_manager/core.py`, `projects/`, `security/`, `telemetry.py`, `mcp/`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

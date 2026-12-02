@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-18
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Verificado
-- **Ubicación en el proyecto:** `app/guarida_manager/web/server.py`, `tunnel.py`, `static/index.html`, `static/app.js`, `static/styles.css`, `menu.py`, `chat.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/web/server.py`, `tunnel.py`, `static/index.html`, `static/app.js`, `static/styles.css`, `menu.py`, `chat.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

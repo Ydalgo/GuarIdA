@@ -6,12 +6,12 @@
 
 ## 1. Capas del Sistema
 
-GuarIdA está diseñado como un sistema modular **100 % local y offline-first** en Python (`app/guarida_manager/`), sin dependencias de servicios en la nube para inferencia o indexación:
+GuarIdA está diseñado como un sistema modular **100 % local y offline-first** en Python (`src/guarida_manager/`), sin dependencias de servicios en la nube para inferencia o indexación:
 
 ```mermaid
 flowchart TD
-    UI["Interfaz Web SPA (10 Fases) / CLI\napp/guarida_manager/web/static/ + menu.py"]
-    WEB["Servidor HTTP & API REST\napp/guarida_manager/web/server.py + tunnel.py"]
+    UI["Interfaz Web SPA (10 Fases) / CLI\nsrc/guarida_manager/web/static/ + menu.py"]
+    WEB["Servidor HTTP & API REST\nsrc/guarida_manager/web/server.py + tunnel.py"]
     CORE["Núcleo, Config, Roles y Seguridad\ncore.py + roles/ + security/ + telemetry.py"]
     HW["Detección de Hardware y VRAM\nhardware/ + verificar_vram.py"]
     DL["Aprovisionamiento Seguro & GGUF\ndownloader/models.py + downloader/engine.py"]

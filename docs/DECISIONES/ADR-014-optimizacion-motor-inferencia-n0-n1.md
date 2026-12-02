@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-28
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/downloader/binaries.py`, `engine/server.py`, `engine/client.py`, `engine/base.py`, `tuning/`
+- **Ubicación en el proyecto:** `src/guarida_manager/downloader/binaries.py`, `engine/server.py`, `engine/client.py`, `engine/base.py`, `tuning/`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

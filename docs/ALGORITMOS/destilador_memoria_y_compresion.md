@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-08
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado y Validado
-- **Ubicación en el proyecto:** `app/guarida_manager/destilador_memoria.py`, `app/guarida_manager/arbol_nodos.py` (`minificar_codigo_bpe`, `construir_contexto_optimo`)
+- **Ubicación en el proyecto:** `src/guarida_manager/destilador_memoria.py`, `src/guarida_manager/arbol_nodos.py` (`minificar_codigo_bpe`, `construir_contexto_optimo`)
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-02
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/memory_probe.py`, `app/guarida_manager/comparator.py`, `app/guarida_manager/engine/server.py`, `app/guarida_manager/tuning/buscador.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/memory_probe.py`, `src/guarida_manager/comparator.py`, `src/guarida_manager/engine/server.py`, `src/guarida_manager/tuning/buscador.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

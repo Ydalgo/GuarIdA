@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-06
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/engine/server.py`, `client.py`, `base.py`, `tensors_engine.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/engine/server.py`, `client.py`, `base.py`, `tensors_engine.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

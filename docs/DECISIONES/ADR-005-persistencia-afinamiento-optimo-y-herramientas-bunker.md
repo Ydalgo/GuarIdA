@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-05
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/core.py`, `app/guarida_manager/downloader/binaries.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/core.py`, `src/guarida_manager/downloader/binaries.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-08
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/proyectos.py`, `arbol_nodos.py`, `indice_hibrido.py`, `reranker_routing.py`, `mcp/server.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/proyectos.py`, `arbol_nodos.py`, `indice_hibrido.py`, `reranker_routing.py`, `mcp/server.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

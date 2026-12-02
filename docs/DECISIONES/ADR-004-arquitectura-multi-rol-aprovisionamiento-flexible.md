@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-11-04
 - **Última modificación:** 2026-12-02
 - **Estado:** Implementado
-- **Ubicación en el proyecto:** `app/guarida_manager/roles/`, `app/guarida_manager/tuning/comparator.py`, `app/guarida_manager/downloader/models.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/roles/`, `src/guarida_manager/tuning/comparator.py`, `src/guarida_manager/downloader/models.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad

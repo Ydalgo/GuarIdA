@@ -10,7 +10,7 @@
 - **Fecha de creación:** 2026-12-02
 - **Última modificación:** 2026-12-02
 - **Estado:** Propuesto (en backlog de desarrollo)
-- **Ubicación en el proyecto:** `app/guarida_manager/engine/server.py`, `engine/base.py`, futuro `engine/llm_asm_client.py`
+- **Ubicación en el proyecto:** `src/guarida_manager/engine/server.py`, `engine/base.py`, futuro `engine/llm_asm_client.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad
