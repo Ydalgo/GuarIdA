@@ -4,11 +4,15 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import urllib.parse
+import uuid
 import webbrowser
 from dataclasses import asdict, is_dataclass
 from http import HTTPStatus
@@ -38,7 +42,16 @@ from guarida_manager.chat import (
     obtener_parejas_recomendadas,
 )
 from guarida_manager.comparator import ComparadorModelosHardware
-from guarida_manager.downloader.models import CatalogoModelos, DescargadorModelos
+from guarida_manager.downloader.models import (
+    CatalogoModelos,
+    DescargadorModelos,
+    limpiar_archivos_modelos_danados,
+)
+from guarida_manager.downloader.compliance import (
+    EstadoCumplimiento,
+    GestorCumplimientoNormativo,
+    RegionNormativa,
+)
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, LlamaServerConfig
 from guarida_manager.engine.server import asegurar_puerto_disponible, puerto_esta_disponible
@@ -49,8 +62,72 @@ from guarida_manager.telemetry import MetricasTelemetria, MonitorTelemetriaHardw
 from guarida_manager.web.tunnel import GestorTunelRemoto
 
 logger = obtener_logger("web")
+_CONSOLA_LOCK = threading.Lock()
 
 DIRECTORIO_STATIC = Path(__file__).resolve().parent / "static"
+
+TEMPERATURA_BASE_CALIBRADA = 0.2
+PROMPT_MADRE_DEFECTO = (
+    "Eres un asistente de inteligencia artificial preciso y técnico que corre 100% en local "
+    "dentro del entorno bunkerizado GuarIdA. Responde en perfecto español de forma concisa y útil."
+)
+
+IDIOMAS_SOPORTADOS: dict[str, dict[str, Any]] = {
+    "es": {
+        "nombre": "Español (España · UE)",
+        "region_defecto": "ES_EU",
+        "prompt_idioma": "Responde en perfecto español de España de forma concisa y útil.",
+        "tokens_lang": ("es", "multiling"),
+    },
+    "es-us": {
+        "nombre": "Español (EE.UU. · Global)",
+        "region_defecto": "GLOBAL",
+        "prompt_idioma": "Responde en español claro y natural (EE.UU.) de forma concisa y útil.",
+        "tokens_lang": ("es", "multiling"),
+    },
+    "en": {
+        "nombre": "English (UE · EU AI Act)",
+        "region_defecto": "ES_EU",
+        "prompt_idioma": "Respond in clear, concise English.",
+        "tokens_lang": ("en", "multiling"),
+    },
+    "en-gb": {
+        "nombre": "English (UK · Reino Unido)",
+        "region_defecto": "UK",
+        "prompt_idioma": "Respond in clear, concise British English.",
+        "tokens_lang": ("en", "multiling"),
+    },
+    "en-us": {
+        "nombre": "English (EE.UU. · Global)",
+        "region_defecto": "GLOBAL",
+        "prompt_idioma": "Respond in clear, concise American English.",
+        "tokens_lang": ("en", "multiling"),
+    },
+    "sv": {
+        "nombre": "Svenska (Suecia · UE)",
+        "region_defecto": "ES_EU",
+        "prompt_idioma": "Svara på tydlig och koncis svenska.",
+        "tokens_lang": ("sv", "multiling"),
+    },
+    "fr": {
+        "nombre": "Français (UE)",
+        "region_defecto": "ES_EU",
+        "prompt_idioma": "Réponds en français clair et concis.",
+        "tokens_lang": ("fr", "multiling"),
+    },
+    "de": {
+        "nombre": "Deutsch (UE)",
+        "region_defecto": "ES_EU",
+        "prompt_idioma": "Antworte auf klarem und präzisem Deutsch.",
+        "tokens_lang": ("de", "multiling"),
+    },
+    "pt": {
+        "nombre": "Português (UE)",
+        "region_defecto": "ES_EU",
+        "prompt_idioma": "Responde em português claro e conciso.",
+        "tokens_lang": ("pt", "multiling"),
+    },
+}
 
 _MIME_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -118,6 +195,35 @@ class ControladorWebGuarida:
         self._controlador_contexto = ControladorPresupuestoContexto()
         self._estados_cache_sesion: dict[str, EstadoCacheSesion] = {}
         self._slots_restaurados: set[str] = set()
+        self._precision_desglose_cache: dict[str, dict[str, Any]] = {}
+        self._lock_descargas = threading.Lock()
+        self._descargas_activas: dict[str, dict[str, Any]] = {}
+        self._descargas_en_ejecucion: set[str] = set()
+        self._orden_descarga = 0
+        self._lote_descarga_inicio_ts: Optional[float] = None
+        self._lock_calibracion = threading.Lock()
+        self._calibracion_trabajos: dict[str, dict[str, Any]] = {}
+        self._calibracion_orden = 0
+        self._calibracion_lote_inicio_ts: Optional[float] = None
+        self._calibracion_duraciones_ok: list[float] = []
+        self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
+
+    @staticmethod
+    def _consola(msg: str, categoria: str = "INFO") -> None:
+        """Registra actividad en guarida.log y la muestra en la consola viva si está disponible."""
+        cat = (categoria or "INFO").strip().upper()
+        if cat == "ERROR":
+            logger.error(msg)
+        else:
+            logger.info(f"[{cat}] {msg}")
+        if sys.stdout:
+            hora = time.strftime("%H:%M:%S")
+            linea = f"[{hora}] [GuarIdA][{cat}] {msg}"
+            with _CONSOLA_LOCK:
+                try:
+                    print(linea, flush=True)
+                except UnicodeEncodeError:
+                    print(linea.encode("ascii", "replace").decode("ascii"), flush=True)
 
     def _token_tunel_activo(self) -> Optional[str]:
         estado = self.gestor_tunel.estado()
@@ -147,9 +253,13 @@ class ControladorWebGuarida:
 
     def iniciar_tunel_remoto(self, puerto: Optional[int] = None) -> dict[str, Any]:
         puerto_objetivo = puerto or self.puerto_web_activo or 8080
-        return self.gestor_tunel.iniciar(puerto_local=int(puerto_objetivo))
+        self._consola(f"Abriendo túnel HTTPS remoto hacia 127.0.0.1:{puerto_objetivo}...", "TUNEL")
+        info = self.gestor_tunel.iniciar(puerto_local=int(puerto_objetivo))
+        self._consola(f"Túnel HTTPS activo en {info.get('url_publica')}", "TUNEL")
+        return info
 
     def detener_tunel_remoto(self) -> dict[str, Any]:
+        self._consola("Cerrando túnel HTTPS remoto...", "TUNEL")
         return self.gestor_tunel.detener()
 
     def reiniciar_monitor_cierre(self) -> None:
@@ -169,6 +279,7 @@ class ControladorWebGuarida:
 
     def solicitar_cierre_web(self, motivo: str = "tab_closed") -> dict[str, Any]:
         """Procesa una señal de cierre manual o de cierre de pestaña del navegador."""
+        self._consola(f"Cierre solicitado desde el navegador (motivo: {motivo})", "SISTEMA")
         with self._lock_web:
             if motivo == "manual":
                 self.evento_cierre_web.set()
@@ -178,14 +289,18 @@ class ControladorWebGuarida:
 
     def debe_finalizar_por_cierre_web(
         self,
-        gracia_beacon_s: float = 10.0,
-        timeout_inactividad_s: float = 30.0,
+        gracia_beacon_s: float = 8.0,
+        timeout_inactividad_s: float = 180.0,
     ) -> bool:
         """Indica si la sesión web se cerró y procede detener la aplicación."""
+        with self._lock_descargas:
+            hay_descarga = any(
+                d.get("estado") == "descargando" for d in self._descargas_activas.values()
+            )
         with self._lock_web:
             if self.evento_cierre_web.is_set():
                 return True
-            if self.peticiones_activas > 0:
+            if self.peticiones_activas > 0 or hay_descarga:
                 return False
             ahora = time.monotonic()
             if (
@@ -210,6 +325,104 @@ class ControladorWebGuarida:
     def _invalidar_caches_modelos(self) -> None:
         self._parejas_cache = None
         self._catalogo_cache = None
+        self._props_ctx_cache = None
+
+    def _obtener_info_contexto_modelo(
+        self, est_srv: dict[str, Any]
+    ) -> tuple[int, Optional[int]]:
+        """Obtiene la ventana de contexto activa del servidor y el límite nativo si `/props` lo expone."""
+        ctx_activo = int(est_srv.get("ctx_size") or 4096)
+        cache_key = (self.modelo_activo_id, est_srv.get("pid"), ctx_activo)
+        cached = getattr(self, "_props_ctx_cache", None)
+        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == cache_key:
+            return cached[1]
+
+        ctx_nativo: Optional[int] = None
+        if hasattr(self.cliente, "obtener_props"):
+            try:
+                props = self.cliente.obtener_props(timeout=1.5)
+                if isinstance(props, dict):
+                    dgs = props.get("default_generation_settings")
+                    if isinstance(dgs, dict):
+                        n_ctx_dgs = dgs.get("n_ctx")
+                        if isinstance(n_ctx_dgs, int) and n_ctx_dgs > 0:
+                            ctx_activo = n_ctx_dgs
+                    for cand in (
+                        props.get("n_ctx_train"),
+                        props.get("model_n_ctx_train"),
+                        dgs.get("n_ctx_train") if isinstance(dgs, dict) else None,
+                    ):
+                        if isinstance(cand, int) and cand > 0:
+                            ctx_nativo = cand
+                            break
+            except Exception:
+                pass
+
+        res = (ctx_activo, ctx_nativo)
+        self._props_ctx_cache = (cache_key, res)
+        return res
+
+    def _obtener_precision_modelo_activo(
+        self, modelo_id: Optional[str], fuentes_turno: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Obtiene la precisión calibrada del modelo activo, su desglose y avisos de ajuste fino."""
+        precision_pct: Optional[float] = None
+        score_general: Optional[float] = None
+        desglose_db: Optional[dict[str, Any]] = None
+
+        if modelo_id:
+            try:
+                hw = self._obtener_hw()
+                opt = self.cache.obtener_configuracion_optima(modelo_id, hw.hash_hardware)
+                if isinstance(opt, dict):
+                    if opt.get("precision_pct") is not None:
+                        precision_pct = float(opt["precision_pct"])
+                    if opt.get("score_general") is not None:
+                        score_general = float(opt["score_general"])
+                    if opt.get("precision_desglose_json"):
+                        try:
+                            parsed = json.loads(opt["precision_desglose_json"])
+                            if isinstance(parsed, dict):
+                                desglose_db = parsed
+                        except Exception:
+                            pass
+            except Exception:
+                opt = None
+
+            if precision_pct is None:
+                try:
+                    with self.cache.sesion() as conn:
+                        fila = conn.execute(
+                            """
+                            SELECT bc.precision_pct
+                            FROM bench_configs bc
+                            JOIN bench_sesiones bs ON bc.sesion_id = bs.id
+                            WHERE bs.modelo_id = ? AND bc.estado = 'ok' AND bc.precision_pct IS NOT NULL
+                            ORDER BY bc.score DESC
+                            LIMIT 1;
+                            """,
+                            (modelo_id,),
+                        ).fetchone()
+                        if fila and fila["precision_pct"] is not None:
+                            precision_pct = float(fila["precision_pct"])
+                except Exception:
+                    pass
+
+        ajuste = self.obtener_ajuste_fino()
+        top_rel = fuentes_turno[0].get("relevancia") if fuentes_turno else None
+        desglose_cache = getattr(self, "_precision_desglose_cache", {})
+        desglose = desglose_db or (desglose_cache.get(modelo_id) if modelo_id else None)
+        return {
+            "modelo_pct": round(float(precision_pct), 1) if precision_pct is not None else None,
+            "score_general": round(float(score_general), 1) if score_general is not None else None,
+            "calibrada": precision_pct is not None,
+            "modelo_id": modelo_id,
+            "fuentes_citadas": len(fuentes_turno),
+            "top_relevancia_rag": round(float(top_rel), 2) if isinstance(top_rel, (int, float)) else None,
+            "desglose": desglose,
+            "ajuste_fino_modificado": bool(ajuste.get("modificado_manual")),
+            "aviso_precision": ajuste.get("aviso_precision") or "",
+        }
 
     def _capturar_telemetria_rapida(self, hw: Any) -> MetricasTelemetria:
         """Captura telemetría del sistema sin invocar subprocesos externos en cada sondeo."""
@@ -264,6 +477,33 @@ class ControladorWebGuarida:
             nucleos_cpu=f"{hw.nucleos_fisicos}C / {hw.nucleos_logicos}T",
         )
 
+    def ejecutar_mantenimiento_inicio(
+        self, directorio_modelos: Optional[Path] = None
+    ) -> dict[str, Any]:
+        """Limpia archivos .gguf dañados/truncados y .part huérfanos al iniciar GuarIdA."""
+        res = limpiar_archivos_modelos_danados(
+            directorio_modelos=directorio_modelos,
+            gestor_cache=self.cache,
+            limpiar_part=True,
+            callback_log=lambda m: self._consola(m, "MANTENIMIENTO"),
+        )
+        self._ultimo_mantenimiento = res
+        n_elim = len(res.get("eliminados") or [])
+        n_part = len(res.get("part_eliminados") or [])
+        if n_elim > 0 or n_part > 0:
+            self._invalidar_caches_modelos()
+            self._consola(
+                f"Mantenimiento automático: eliminados {n_elim} modelo(s) dañado(s) y "
+                f"{n_part} temporal(es) .part ({res.get('mb_liberados_total', 0):.1f} MB liberados).",
+                "MANTENIMIENTO",
+            )
+        else:
+            self._consola(
+                f"Mantenimiento automático: {res.get('revisados', 0)} modelo(s) GGUF verificados (todos íntegros).",
+                "MANTENIMIENTO",
+            )
+        return res
+
     def obtener_estado_sistema(self) -> dict[str, Any]:
         """Devuelve el estado consolidado de hardware, telemetría, motor, parejas y privacidad."""
         hw = self._obtener_hw()
@@ -298,6 +538,7 @@ class ControladorWebGuarida:
             "servidor": estado_srv,
             "parejas_recomendadas": self._parejas_cache,
             "modelos_locales": menu_actions.obtener_modelos_locales(self.cache),
+            "mantenimiento": self._ultimo_mantenimiento,
             "privacidad": {
                 "modo": self.proyectos.sanitizador.modo,
                 "eventos_hmac": len(self.proyectos.sanitizador.historial_auditoria),
@@ -305,10 +546,12 @@ class ControladorWebGuarida:
         }
 
     def listar_catalogo_modelos(self) -> list[dict[str, Any]]:
-        """Lista todos los modelos del catálogo con evaluación hardware, estado local y afinamiento."""
+        """Lista todos los modelos del catálogo con evaluación hardware, cumplimiento legal y afinamiento."""
         if self._catalogo_cache is not None:
             return self._catalogo_cache
         hw = self._obtener_hw()
+        loc_cfg = self.obtener_config_idioma_normativa()
+        region_str = loc_cfg["region_normativa"]
         locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
         catalogo = []
         for mod in CatalogoModelos.MODELOS.values():
@@ -317,6 +560,7 @@ class ControladorWebGuarida:
             )
             opt = self.cache.obtener_configuracion_optima(mod.id, hw.hash_hardware)
             loc = locales.get(mod.id)
+            cump = self._evaluar_cumplimiento_modelo(mod, region_str)
             catalogo.append(
                 {
                     "id": mod.id,
@@ -326,6 +570,8 @@ class ControladorWebGuarida:
                     "formato": getattr(mod, "formato", "gguf"),
                     "tamano_gb": mod.tamano_gb,
                     "idiomas_destacados": mod.idiomas_destacados,
+                    "es_sin_censura": bool(mod.es_sin_censura),
+                    "cumplimiento": cump,
                     "descripcion": mod.descripcion,
                     "en_disco": loc is not None,
                     "ruta_local": loc.get("ruta_local", "") if loc else "",
@@ -344,6 +590,13 @@ class ControladorWebGuarida:
                             "kv_cache_tipo": opt.get("kv_cache_tipo", "f16"),
                             "tok_s_medido": opt.get("tok_s_medido", 0.0),
                             "threads": opt.get("threads"),
+                            "precision_pct": opt.get("precision_pct"),
+                            "score_general": opt.get("score_general"),
+                            "precision_desglose": (
+                                json.loads(opt["precision_desglose_json"])
+                                if opt.get("precision_desglose_json")
+                                else None
+                            ),
                         }
                         if opt
                         else None
@@ -353,19 +606,1313 @@ class ControladorWebGuarida:
         self._catalogo_cache = catalogo
         return catalogo
 
+    def redetectar_hardware(self) -> dict[str, Any]:
+        """Fuerza una nueva detección completa de CPU, RAM, GPU/GTT y disco."""
+        self._consola("Redetectando hardware local (CPU, RAM, GPU/GTT)...", "HARDWARE")
+        self._hw_info = None
+        self._invalidar_caches_modelos()
+        est = self.obtener_estado_sistema()
+        hw = est.get("hardware") or {}
+        self._consola(
+            f"Hardware detectado: {hw.get('nombre_gpu_principal', 'CPU')} · "
+            f"{hw.get('ram_total_gb', 0):.1f} GB RAM · {hw.get('gtt_disponible_gb', 0):.1f} GB VRAM/GTT",
+            "HARDWARE",
+        )
+        return est
+
+    def obtener_config_idioma_normativa(self) -> dict[str, Any]:
+        """Devuelve el idioma activo, región normativa aplicable (EU AI Act / Global) y opciones."""
+        raw_lang = str(self.cache.obtener_preferencia("idioma_ui", "es") or "es").lower()
+        idioma = raw_lang if raw_lang in IDIOMAS_SOPORTADOS else "es"
+        info_lang = IDIOMAS_SOPORTADOS[idioma]
+
+        raw_reg = self.cache.obtener_preferencia("region_normativa", None)
+        region_str = str(raw_reg or info_lang["region_defecto"]).upper()
+        if region_str not in ("ES_EU", "UK", "GLOBAL"):
+            region_str = info_lang["region_defecto"]
+
+        if region_str == "ES_EU":
+            normativa_desc = "Reglamento (UE) 2024/1689 (EU AI Act) + Directiva Copyright (UE) 2019/790"
+        elif region_str == "UK":
+            normativa_desc = "Marco de Regulación IA de Reino Unido (DSIT) + UK GDPR"
+        else:
+            normativa_desc = "Estándar EE.UU. / Internacional (NIST AI RMF · sin restricciones territoriales UE)"
+        return {
+            "idioma": idioma,
+            "nombre_idioma": info_lang["nombre"],
+            "prompt_idioma": info_lang["prompt_idioma"],
+            "tokens_lang": list(info_lang["tokens_lang"]),
+            "region_normativa": region_str,
+            "normativa_descripcion": normativa_desc,
+            "idiomas_disponibles": [
+                {"id": k, "nombre": v["nombre"], "region_defecto": v["region_defecto"]}
+                for k, v in IDIOMAS_SOPORTADOS.items()
+            ],
+        }
+
+    def guardar_config_idioma_normativa(
+        self,
+        idioma: Optional[str] = None,
+        region_normativa: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Actualiza idioma de interfaz/LLM y normativa legal aplicable."""
+        if idioma is not None:
+            lang = str(idioma).strip().lower()
+            if lang not in IDIOMAS_SOPORTADOS:
+                raise ValueError(f"Idioma no soportado: '{idioma}'.")
+            self.cache.guardar_preferencia("idioma_ui", lang)
+            if region_normativa is None:
+                self.cache.guardar_preferencia(
+                    "region_normativa", IDIOMAS_SOPORTADOS[lang]["region_defecto"]
+                )
+        if region_normativa is not None:
+            reg = str(region_normativa).strip().upper()
+            if reg not in ("ES_EU", "UK", "GLOBAL"):
+                raise ValueError("Región normativa inválida; usa 'ES_EU', 'UK' o 'GLOBAL'.")
+            self.cache.guardar_preferencia("region_normativa", reg)
+
+        self._invalidar_caches_modelos()
+        cfg = self.obtener_config_idioma_normativa()
+        self._consola(
+            f"Idioma actualizado a '{cfg['nombre_idioma']}' · Normativa: {cfg['region_normativa']}",
+            "CONFIG",
+        )
+        return cfg
+
+    @staticmethod
+    def _evaluar_cumplimiento_modelo(mod: Any, region_str: str) -> dict[str, Any]:
+        if region_str == "GLOBAL":
+            region_enum = RegionNormativa.GLOBAL
+        elif region_str == "UK":
+            region_enum = RegionNormativa.UK
+        else:
+            region_enum = RegionNormativa.ES_EU
+        ev = GestorCumplimientoNormativo.evaluar_modelo(
+            modelo_id=mod.id,
+            licencia=mod.licencia,
+            training_summary_url=mod.training_summary_url,
+            copyright_compliant=mod.copyright_compliant,
+            es_sin_censura=mod.es_sin_censura,
+            region=region_enum,
+        )
+        return {
+            "estado": ev.estado.value,
+            "normativa": ev.normativa_aplicable,
+            "licencia": ev.licencia,
+            "resumen_legal": ev.resumen_legal,
+            "es_sin_censura": bool(mod.es_sin_censura),
+            "region": region_enum.value,
+        }
+
     def afinar_modelos(self, modelo_id: Optional[str] = None) -> list[dict[str, Any]]:
         """Auto-afina un modelo concreto o todos los modelos presentes en disco."""
         if modelo_id:
+            self._consola(f"Auto-afinando parámetros hardware para '{modelo_id}'...", "TESTS")
             locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
             ruta_loc = Path(locales[modelo_id]["ruta_local"]) if modelo_id in locales else None
             reg = menu_actions.afinar_modelo_automatico(
                 self.cache, modelo_id, ruta_local=ruta_loc, forzar=True
             )
             self._invalidar_caches_modelos()
+            self._consola(f"Afinamiento completado para '{modelo_id}'.", "TESTS")
             return [asdict(reg)]
+        self._consola("Auto-afinando parámetros hardware de todos los modelos en disco...", "TESTS")
         regs = menu_actions.afinar_todos_automatico(self.cache, forzar=True)
         self._invalidar_caches_modelos()
+        self._consola(f"Afinamiento completado ({len(regs)} modelo(s)).", "TESTS")
         return [asdict(r) for r in regs]
+
+    @staticmethod
+    def _traducir_error_modelo(exc: Exception) -> str:
+        """Convierte errores técnicos de llama-server/GGUF en mensajes claros."""
+        raw = str(exc)
+        low = raw.lower()
+        if "corrupted or incomplete" in low or "not within the file bounds" in low:
+            return "Archivo .gguf incompleto o dañado; descárgalo de nuevo en la Fase 3."
+        return raw.splitlines()[0][:180] if raw else "Error desconocido en calibración."
+
+    def _actualizar_progreso_calibracion(
+        self,
+        modelo_id: str,
+        nombre: str,
+        estado: str,
+        paso: int,
+        total_pasos: int,
+        paso_texto: str,
+        precision_pct: Optional[float] = None,
+        score_general: Optional[float] = None,
+        tg_mediana: Optional[float] = None,
+        error: Optional[str] = None,
+        reiniciar_si_inactivo: bool = False,
+    ) -> None:
+        ahora = time.monotonic()
+        with self._lock_calibracion:
+            if reiniciar_si_inactivo:
+                hay_activos = any(
+                    t.get("estado") in ("probando", "en_cola")
+                    for t in self._calibracion_trabajos.values()
+                )
+                if not hay_activos:
+                    self._calibracion_trabajos.clear()
+                    self._calibracion_lote_inicio_ts = ahora
+
+            if self._calibracion_lote_inicio_ts is None:
+                self._calibracion_lote_inicio_ts = ahora
+
+            prev = self._calibracion_trabajos.get(modelo_id)
+            if prev:
+                orden = prev.get("orden", 0)
+                iniciado_ts = prev.get("iniciado_ts")
+            else:
+                self._calibracion_orden += 1
+                orden = self._calibracion_orden
+                iniciado_ts = None
+
+            if estado == "probando" and (iniciado_ts is None or (prev and prev.get("estado") == "en_cola")):
+                iniciado_ts = ahora
+
+            if estado == "ok" and iniciado_ts is not None:
+                dur = max(1.0, ahora - float(iniciado_ts))
+                self._calibracion_duraciones_ok.append(dur)
+                if len(self._calibracion_duraciones_ok) > 12:
+                    self._calibracion_duraciones_ok = self._calibracion_duraciones_ok[-12:]
+
+            pct = round((paso / max(1, total_pasos)) * 100.0, 1) if estado != "ok" else 100.0
+            self._calibracion_trabajos[modelo_id] = {
+                "modelo_id": modelo_id,
+                "nombre": nombre or modelo_id,
+                "estado": estado,
+                "paso": int(paso),
+                "total_pasos": int(total_pasos),
+                "pct": pct,
+                "paso_texto": paso_texto,
+                "precision_pct": precision_pct,
+                "score_general": score_general,
+                "tg_mediana": tg_mediana,
+                "error": error,
+                "orden": orden,
+                "iniciado_ts": iniciado_ts,
+            }
+
+    def obtener_progreso_calibracion(self) -> dict[str, Any]:
+        """Devuelve el progreso en vivo de los tests de precisión en Fase 4 y su tiempo restante."""
+        ahora = time.monotonic()
+        with self._lock_calibracion:
+            crudos = sorted(
+                (dict(v) for v in self._calibracion_trabajos.values()),
+                key=lambda x: x.get("orden", 0),
+            )
+            lote_inicio = self._calibracion_lote_inicio_ts
+            dur_ok = list(self._calibracion_duraciones_ok)
+
+        trabajos = [
+            {
+                "modelo_id": t["modelo_id"],
+                "nombre": t.get("nombre") or t["modelo_id"],
+                "estado": t["estado"],
+                "paso": t["paso"],
+                "total_pasos": t["total_pasos"],
+                "pct": t["pct"],
+                "paso_texto": t["paso_texto"],
+                "precision_pct": t.get("precision_pct"),
+                "score_general": t.get("score_general"),
+                "tg_mediana": t.get("tg_mediana"),
+                "error": t.get("error"),
+            }
+            for t in crudos
+        ]
+        activa = any(t["estado"] in ("probando", "en_cola") for t in trabajos)
+        actual_raw = next((t for t in crudos if t["estado"] == "probando"), None)
+        if actual_raw is None:
+            actual_raw = next((t for t in crudos if t["estado"] == "en_cola"), None)
+
+        en_cola = sum(1 for t in trabajos if t["estado"] == "en_cola")
+        pendientes = sum(1 for t in trabajos if t["estado"] in ("probando", "en_cola"))
+        completados = sum(1 for t in trabajos if t["estado"] == "ok")
+        errores = sum(1 for t in trabajos if t["estado"] == "error")
+        total_modelos = len(trabajos)
+
+        pasos_totales = sum(max(1, t["total_pasos"]) for t in trabajos)
+        pasos_hechos = sum(
+            max(1, t["total_pasos"]) if t["estado"] in ("ok", "error") else max(0, t["paso"] - 1)
+            for t in trabajos
+        )
+        pct_global = round(min(100.0, (pasos_hechos / pasos_totales) * 100.0), 1) if pasos_totales > 0 else 0.0
+
+        dur_media_modelo = sum(dur_ok) / len(dur_ok) if dur_ok else 48.0
+        eta_actual_s: Optional[float] = None
+        if actual_raw and actual_raw["estado"] == "probando":
+            ini = actual_raw.get("iniciado_ts")
+            paso_act = max(1, int(actual_raw.get("paso") or 1))
+            tot_p = max(1, int(actual_raw.get("total_pasos") or 4))
+            elapsed_act = max(0.0, ahora - float(ini)) if ini else 0.0
+            if paso_act > 1 and elapsed_act >= 1.0:
+                sec_por_paso = elapsed_act / (paso_act - 1)
+                eta_actual_s = round(max(1.0, (tot_p - (paso_act - 1)) * sec_por_paso), 1)
+            else:
+                eta_actual_s = round(max(2.0, dur_media_modelo - elapsed_act), 1)
+        elif actual_raw:
+            eta_actual_s = round(dur_media_modelo, 1)
+
+        if not activa:
+            eta_total_s: Optional[float] = 0.0 if trabajos else None
+        else:
+            eta_total_s = round((eta_actual_s or dur_media_modelo) + (en_cola * dur_media_modelo), 1)
+
+        actual_pub = next((t for t in trabajos if t["modelo_id"] == actual_raw["modelo_id"]), None) if actual_raw else None
+        transcurrido_s = round(max(0.0, ahora - float(lote_inicio)), 1) if lote_inicio else 0.0
+
+        return {
+            "activa": activa,
+            "trabajos": trabajos,
+            "resumen": {
+                "actual": actual_pub,
+                "en_cola": en_cola,
+                "pendientes": pendientes,
+                "completados": completados,
+                "errores": errores,
+                "total_modelos": total_modelos,
+                "pct_global": pct_global,
+                "eta_actual_s": eta_actual_s,
+                "eta_total_s": eta_total_s,
+                "transcurrido_s": transcurrido_s,
+            },
+        }
+
+    def calibrar_precision_modelo_activo(
+        self, modelo_id: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Ejecuta una calibración rápida de precisión (JSON, código AST y factual) y la persiste."""
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        if not target_id:
+            raise ValueError("No hay ningún modelo activo para calibrar.")
+
+        mod_def = CatalogoModelos.obtener_modelo(target_id)
+        nombre_mod = mod_def.nombre_legible if mod_def else target_id
+        self._consola(f"Iniciando tests de precisión para '{target_id}'...", "TESTS")
+        self._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="probando",
+            paso=1,
+            total_pasos=4,
+            paso_texto="Arrancando motor llama-server...",
+            reiniciar_si_inactivo=True,
+        )
+
+        try:
+            if self.modelo_activo_id != target_id or not self.cliente.esta_disponible():
+                self.iniciar_motor(target_id)
+
+            from guarida_manager.tuning.bateria import BateriaEstresLlama
+            from guarida_manager.tuning.perfiles import PerfilBateria
+            from guarida_manager.tuning.scoring import EvaluadorScoring
+
+            perfil = PerfilBateria(
+                nombre="calibracion_rapida_web",
+                descripcion="Calibración rápida de precisión (JSON, código AST y fidelidad factual)",
+                repeticiones_min=1,
+                repeticiones_max=1,
+                calentamientos_descartados=0,
+                enfriamiento_segundos=0.0,
+                timeout_por_peticion_s=45.0,
+            )
+            bateria = BateriaEstresLlama(cliente=self.cliente, perfil=perfil)
+            ejecuciones: list[dict[str, Any]] = []
+            self._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 2, 4, "Test 1/3: Formato JSON estructurado..."
+            )
+            self._consola(f"[{target_id}] Escenario 1/3: Formato JSON estructurado...", "TESTS")
+            ejecuciones.extend(bateria.ejecutar_escenario_calidad())
+            self._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Código Python (AST)..."
+            )
+            self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
+            ejecuciones.extend(bateria.ejecutar_escenario_edicion_codigo())
+            self._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 4, 4, "Test 3/3: Fidelidad factual..."
+            )
+            self._consola(f"[{target_id}] Escenario 3/3: Fidelidad factual...", "TESTS")
+            ejecuciones.extend(bateria.ejecutar_escenario_precision_factual())
+
+            resumen = EvaluadorScoring.extraer_metricas_resumen(ejecuciones)
+            precision_pct = round(float(resumen.get("precision_pct", 0.0)), 1)
+            desglose = dict(resumen.get("precision_desglose") or {})
+
+            tg_mediana = float(
+                (resumen.get("tg_stats") or {}).get("mediana")
+                or resumen.get("tg_mediana")
+                or 0.0
+            )
+            ttft_ms = float(
+                (resumen.get("ttft_stats") or {}).get("mediana")
+                or resumen.get("ttft_ms")
+                or 1000.0
+            )
+            vel_norm = min(100.0, (tg_mediana / 30.0) * 100.0)
+            lat_norm = max(0.0, min(100.0, 100.0 - ((ttft_ms - 300.0) / 40.0)))
+            score_general = round((precision_pct * 0.65) + (vel_norm * 0.25) + (lat_norm * 0.10), 1)
+            desglose_json = json.dumps(desglose, ensure_ascii=False)
+        except Exception as exc:
+            msg_err = self._traducir_error_modelo(exc)
+            self._actualizar_progreso_calibracion(
+                target_id,
+                nombre_mod,
+                "error",
+                0,
+                4,
+                msg_err,
+                error=msg_err,
+            )
+            raise
+
+        hw = self._obtener_hw()
+        tg_val = round(tg_mediana, 2)
+        necesita_afinado = False
+        with self.cache.sesion() as conn:
+            cur = conn.execute(
+                """
+                UPDATE configuraciones_optimas
+                SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                    tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                WHERE modelo_id = ? AND hash_hardware = ?;
+                """,
+                (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id, hw.hash_hardware),
+            )
+            if cur.rowcount == 0:
+                cur = conn.execute(
+                    """
+                    UPDATE configuraciones_optimas
+                    SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                        tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                    WHERE modelo_id = ?;
+                    """,
+                    (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id),
+                )
+            necesita_afinado = cur.rowcount == 0
+
+        if necesita_afinado:
+            try:
+                menu_actions.afinar_modelo_automatico(self.cache, target_id, forzar=False)
+            except Exception:
+                pass
+
+        with self.cache.sesion() as conn:
+            if necesita_afinado:
+                conn.execute(
+                    """
+                    UPDATE configuraciones_optimas
+                    SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                        tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                    WHERE modelo_id = ? AND hash_hardware = ?;
+                    """,
+                    (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id, hw.hash_hardware),
+                )
+
+            # Registrar también en bench_sesiones / bench_configs para que Fase 5 (Informes) tenga datos reales
+            try:
+                from datetime import datetime, timezone
+
+                ahora_iso = datetime.now(timezone.utc).isoformat()
+                ses_id = f"cal_{uuid.uuid4().hex[:8]}"
+                cfg_id = f"{ses_id}_cfg"
+                conn.execute(
+                    "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                    (target_id, "local", f"{target_id}.gguf", "", "descargado"),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO bench_sesiones (
+                        id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                        version_build, hash_perfil_barrido, hash_perfil_bateria,
+                        objetivo, estado, inicio, fin
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        ses_id, target_id, "calibracion_web", hw.hash_hardware, "llama-server",
+                        "b12823", "web_rapida", "web_rapida",
+                        "precision", "completada", ahora_iso, ahora_iso,
+                    ),
+                )
+                args_cfg = json.dumps({"n_gpu_layers": 33, "ctx_size": 8192, "kv_cache_tipo": "f16", "spec_type": "ngram-simple"})
+                conn.execute(
+                    """
+                    INSERT INTO bench_configs (
+                        id, sesion_id, hash_config, args_json, etapa, estado,
+                        ram_pico_mb, vram_pico_mb, score, precision_pct
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (cfg_id, ses_id, uuid.uuid4().hex[:12], args_cfg, "fase4_precision", "ok", 0.0, 0.0, score_general, precision_pct),
+                )
+                for ej in ejecuciones:
+                    conn.execute(
+                        """
+                        INSERT INTO bench_ejecuciones (
+                            config_id, escenario, rep, es_calentamiento,
+                            prompt_n, predicted_n, pp_tok_s, tg_tok_s,
+                            ttft_ms, latencia_total_ms, exito, calidad_pct
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            cfg_id,
+                            str(ej.get("escenario") or "calidad"),
+                            int(ej.get("rep") or 1),
+                            int(ej.get("es_calentamiento") or 0),
+                            int(ej.get("prompt_n") or 0),
+                            int(ej.get("predicted_n") or 0),
+                            float(ej.get("pp_tok_s") or 0.0),
+                            float(ej.get("tg_tok_s") or 0.0),
+                            float(ej.get("ttft_ms") or 0.0),
+                            float(ej.get("latencia_total_ms") or 0.0),
+                            int(ej.get("exito", 1)),
+                            float(ej.get("calidad_pct") or precision_pct),
+                        ),
+                    )
+            except Exception:
+                pass
+
+        self._precision_desglose_cache[target_id] = desglose
+        self._catalogo_cache = None
+        if hasattr(self.cliente, "borrar_slot"):
+            try:
+                self.cliente.borrar_slot(0)
+            except Exception:
+                pass
+
+        self._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="ok",
+            paso=4,
+            total_pasos=4,
+            paso_texto="Completado",
+            precision_pct=precision_pct,
+            score_general=score_general,
+            tg_mediana=round(tg_mediana, 2),
+        )
+        self._consola(
+            f"Calibración '{target_id}' lista: Precisión {precision_pct:.1f}% · "
+            f"Score {score_general:.1f}/100 · Velocidad {tg_mediana:.1f} tok/s",
+            "TESTS",
+        )
+        return {
+            "ok": True,
+            "modelo_id": target_id,
+            "precision_pct": precision_pct,
+            "score_general": score_general,
+            "desglose": desglose,
+            "tg_mediana": round(tg_mediana, 2),
+        }
+
+    def calibrar_precision_lote(
+        self,
+        modelos_ids: Optional[list[str]] = None,
+        en_segundo_plano: bool = True,
+    ) -> dict[str, Any]:
+        """Ejecuta los tests de precisión en lote con progreso vivo y tolerancia a fallos individuales."""
+        if modelos_ids is not None:
+            objetivo = [str(m) for m in modelos_ids if str(m).strip()]
+        else:
+            locales = menu_actions.obtener_modelos_locales(self.cache)
+            objetivo = [
+                m["id"]
+                for m in locales
+                if (CatalogoModelos.obtener_modelo(m["id"]) is None)
+                or (CatalogoModelos.obtener_modelo(m["id"]).categoria != "embedding")
+            ]
+
+        objetivo = list(dict.fromkeys(objetivo))
+        if not objetivo:
+            return {"ok": True, "iniciado": False, "modelos": []}
+
+        for idx, mid in enumerate(objetivo):
+            mod_def = CatalogoModelos.obtener_modelo(mid)
+            self._actualizar_progreso_calibracion(
+                modelo_id=mid,
+                nombre=mod_def.nombre_legible if mod_def else mid,
+                estado="en_cola",
+                paso=0,
+                total_pasos=4,
+                paso_texto="En cola...",
+                reiniciar_si_inactivo=(idx == 0),
+            )
+
+        self._consola(
+            f"Encolando {len(objetivo)} modelo(s) para tests de precisión Fase 4: {', '.join(objetivo)}",
+            "TESTS",
+        )
+
+        def _lote() -> list[dict[str, Any]]:
+            resultados: list[dict[str, Any]] = []
+            for mid in objetivo:
+                try:
+                    resultados.append(self.calibrar_precision_modelo_activo(modelo_id=mid))
+                except Exception as exc:
+                    self._consola(
+                        f"Modelo '{mid}' omitido por error en test: {self._traducir_error_modelo(exc)}",
+                        "ERROR",
+                    )
+            return resultados
+
+        if en_segundo_plano:
+            threading.Thread(target=_lote, daemon=True).start()
+            return {"ok": True, "iniciado": True, "modelos": objetivo}
+        res_sync = _lote()
+        return {"ok": True, "iniciado": False, "modelos": objetivo, "resultados": res_sync}
+
+    def _actualizar_ganadores_embedding(self) -> dict[str, Any]:
+        """Calcula y persiste los embeddings ganadores (global, idioma y código AST)."""
+        locales = {
+            m["id"]
+            for m in menu_actions.obtener_modelos_locales(self.cache)
+            if (CatalogoModelos.obtener_modelo(m["id"]) is not None and CatalogoModelos.obtener_modelo(m["id"]).categoria == "embedding")
+            or any(tok in m["id"].lower() for tok in ("embed", "bge-", "minilm"))
+        }
+        if not locales:
+            locales = {
+                mid
+                for mid, mod in CatalogoModelos.MODELOS.items()
+                if mod.categoria == "embedding"
+            }
+
+        candidatos: list[dict[str, Any]] = []
+        with self.cache.sesion() as conn:
+            filas = conn.execute(
+                """
+                SELECT modelo_id, tok_s_medido, precision_pct, score_general, precision_desglose_json
+                FROM configuraciones_optimas
+                WHERE precision_desglose_json IS NOT NULL;
+                """
+            ).fetchall()
+
+        vistos: dict[str, dict[str, Any]] = {}
+        for f in filas:
+            mid = str(f["modelo_id"])
+            if mid not in locales:
+                continue
+            try:
+                desg = json.loads(f["precision_desglose_json"] or "{}")
+            except Exception:
+                desg = {}
+            if desg.get("tipo") != "embedding":
+                continue
+            mod_def = CatalogoModelos.obtener_modelo(mid)
+            entry = {
+                "modelo_id": mid,
+                "nombre": mod_def.nombre_legible if mod_def else mid,
+                "score_general": float(f["score_general"] or 0.0),
+                "precision_pct": float(f["precision_pct"] or 0.0),
+                "idioma_pct": float(desg.get("idioma_pct") or 0.0),
+                "codigo_pct": float(desg.get("codigo_pct") or 0.0),
+                "top1_pct": float(desg.get("top1_pct") or 0.0),
+                "recall3_pct": float(desg.get("recall3_pct") or 0.0),
+                "mrr_pct": float(desg.get("mrr_pct") or 0.0),
+                "emb_por_s": float(desg.get("emb_por_s") or f["tok_s_medido"] or 0.0),
+            }
+            prev = vistos.get(mid)
+            if prev is None or entry["score_general"] > prev["score_general"]:
+                vistos[mid] = entry
+
+        candidatos = list(vistos.values())
+        if not candidatos:
+            res = {"global": None, "idioma": None, "codigo": None, "total_evaluados": 0}
+            self.cache.guardar_preferencia("emb_ganadores", res)
+            return res
+
+        g_global = max(candidatos, key=lambda x: (x["score_general"], x["mrr_pct"]))
+        g_idioma = max(candidatos, key=lambda x: (x["idioma_pct"], x["score_general"]))
+        g_codigo = max(candidatos, key=lambda x: (x["codigo_pct"], x["score_general"]))
+
+        self.motor_emb_id = g_global["modelo_id"]
+        res = {
+            "global": g_global,
+            "idioma": g_idioma,
+            "codigo": g_codigo,
+            "total_evaluados": len(candidatos),
+        }
+        self.cache.guardar_preferencia("emb_ganadores", res)
+        return res
+
+    def obtener_ganadores_embedding(self) -> dict[str, Any]:
+        """Devuelve los ganadores de embeddings almacenados en preferencias."""
+        val = self.cache.obtener_preferencia("emb_ganadores", None)
+        if isinstance(val, dict):
+            return val
+        return {"global": None, "idioma": None, "codigo": None, "total_evaluados": 0}
+
+    def calibrar_embedding(self, modelo_id: str) -> dict[str, Any]:
+        """Evalúa un motor de embeddings (Top-1, Recall@3, MRR, idioma, código y velocidad) y actualiza ganadores."""
+        target_id = str(modelo_id or "").strip()
+        if not target_id:
+            raise ValueError("Se requiere 'modelo_id' del embedding.")
+
+        mod_def = CatalogoModelos.obtener_modelo(target_id)
+        nombre_mod = mod_def.nombre_legible if mod_def else target_id
+        self._consola(f"Iniciando tests RAG de embedding para '{target_id}'...", "TESTS")
+        self._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="probando",
+            paso=1,
+            total_pasos=3,
+            paso_texto="Arrancando llama-server --embedding...",
+            reiniciar_si_inactivo=True,
+        )
+
+        try:
+            if self.modelo_activo_id != target_id or not self.cliente.esta_disponible():
+                self.iniciar_motor(target_id)
+
+            from guarida_manager.tuning.bateria import BateriaEstresLlama
+
+            loc_cfg = self.obtener_config_idioma_normativa()
+            self._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 2, 3, "Vectorizando corpus (Idioma + Código AST)..."
+            )
+            bateria = BateriaEstresLlama(cliente=self.cliente)
+            res_emb = bateria.ejecutar_escenario_embedding_rag(idioma=loc_cfg["idioma"])
+            self._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 3, 3, "Calculando Top-1, Recall@3, MRR y ganador..."
+            )
+        except Exception as exc:
+            msg_err = self._traducir_error_modelo(exc)
+            self._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "error", 0, 3, msg_err, error=msg_err
+            )
+            raise
+
+        precision_pct = float(res_emb["precision_pct"])
+        score_general = float(res_emb["score_general"])
+        emb_por_s = float(res_emb["emb_por_s"])
+        desglose = {
+            "tipo": "embedding",
+            "top1_pct": res_emb["top1_pct"],
+            "recall3_pct": res_emb["recall3_pct"],
+            "mrr_pct": res_emb["mrr_pct"],
+            "idioma_pct": res_emb["idioma_pct"],
+            "codigo_pct": res_emb["codigo_pct"],
+            "margen_coseno": res_emb["margen_coseno"],
+            "emb_por_s": emb_por_s,
+            "latencia_ms": res_emb["latencia_ms"],
+            "dimensiones": res_emb["dimensiones"],
+            "muestras": res_emb["muestras"],
+        }
+        desglose_json = json.dumps(desglose, ensure_ascii=False)
+
+        hw = self._obtener_hw()
+        necesita_afinado = False
+        with self.cache.sesion() as conn:
+            cur = conn.execute(
+                """
+                UPDATE configuraciones_optimas
+                SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                    tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                WHERE modelo_id = ? AND hash_hardware = ?;
+                """,
+                (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id, hw.hash_hardware),
+            )
+            if cur.rowcount == 0:
+                cur = conn.execute(
+                    """
+                    UPDATE configuraciones_optimas
+                    SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                        tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                    WHERE modelo_id = ?;
+                    """,
+                    (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id),
+                )
+            necesita_afinado = cur.rowcount == 0
+
+        if necesita_afinado:
+            try:
+                menu_actions.afinar_modelo_automatico(self.cache, target_id, forzar=False)
+            except Exception:
+                pass
+
+        with self.cache.sesion() as conn:
+            if necesita_afinado:
+                conn.execute(
+                    """
+                    UPDATE configuraciones_optimas
+                    SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                        tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                    WHERE modelo_id = ? AND hash_hardware = ?;
+                    """,
+                    (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id, hw.hash_hardware),
+                )
+
+            try:
+                from datetime import datetime, timezone
+
+                ahora_iso = datetime.now(timezone.utc).isoformat()
+                ses_id = f"emb_{uuid.uuid4().hex[:8]}"
+                cfg_id = f"{ses_id}_cfg"
+                conn.execute(
+                    "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                    (target_id, "local", f"{target_id}.gguf", "", "descargado"),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO bench_sesiones (
+                        id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                        version_build, hash_perfil_barrido, hash_perfil_bateria,
+                        objetivo, estado, inicio, fin
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        ses_id, target_id, "embedding_rag_web", hw.hash_hardware, "llama-server",
+                        "b12823", "web_embedding", "web_embedding",
+                        "embedding", "completada", ahora_iso, ahora_iso,
+                    ),
+                )
+                args_cfg = json.dumps({"embedding": True, "ctx_size": 2048, "batch_size": 512})
+                conn.execute(
+                    """
+                    INSERT INTO bench_configs (
+                        id, sesion_id, hash_config, args_json, etapa, estado,
+                        ram_pico_mb, vram_pico_mb, score, precision_pct
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (cfg_id, ses_id, uuid.uuid4().hex[:12], args_cfg, "fase4_embedding", "ok", 0.0, 0.0, score_general, precision_pct),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO bench_ejecuciones (
+                        config_id, escenario, rep, es_calentamiento,
+                        prompt_n, predicted_n, pp_tok_s, tg_tok_s,
+                        ttft_ms, latencia_total_ms, exito, calidad_pct
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        cfg_id, "embedding", 1, 0,
+                        int(res_emb["muestras"]), int(res_emb["dimensiones"]),
+                        emb_por_s, emb_por_s,
+                        float(res_emb["latencia_ms"]), float(res_emb["latencia_ms"]),
+                        1, precision_pct,
+                    ),
+                )
+            except Exception:
+                pass
+
+        self._precision_desglose_cache[target_id] = desglose
+        self._catalogo_cache = None
+        ganadores = self._actualizar_ganadores_embedding()
+
+        self._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="ok",
+            paso=3,
+            total_pasos=3,
+            paso_texto="Completado",
+            precision_pct=precision_pct,
+            score_general=score_general,
+            tg_mediana=emb_por_s,
+        )
+        self._consola(
+            f"Embedding '{target_id}' listo: Top-1 {res_emb['top1_pct']:.0f}% · "
+            f"Recall@3 {res_emb['recall3_pct']:.0f}% · MRR {res_emb['mrr_pct']:.0f}% · "
+            f"Score {score_general:.1f}/100 · {emb_por_s:.1f} frag/s",
+            "TESTS",
+        )
+        return {
+            "ok": True,
+            "modelo_id": target_id,
+            "precision_pct": precision_pct,
+            "score_general": score_general,
+            "desglose": desglose,
+            "emb_por_s": emb_por_s,
+            "ganadores": ganadores,
+        }
+
+    def calibrar_embeddings_lote(
+        self,
+        modelos_ids: Optional[list[str]] = None,
+        en_segundo_plano: bool = True,
+    ) -> dict[str, Any]:
+        """Ejecuta los tests RAG de todos los embeddings en disco con progreso vivo."""
+        if modelos_ids is not None:
+            objetivo = [str(m) for m in modelos_ids if str(m).strip()]
+        else:
+            locales = menu_actions.obtener_modelos_locales(self.cache)
+            objetivo = [
+                m["id"]
+                for m in locales
+                if (CatalogoModelos.obtener_modelo(m["id"]) is not None and CatalogoModelos.obtener_modelo(m["id"]).categoria == "embedding")
+                or any(tok in m["id"].lower() for tok in ("embed", "bge-", "minilm"))
+            ]
+
+        objetivo = list(dict.fromkeys(objetivo))
+        if not objetivo:
+            return {"ok": True, "iniciado": False, "modelos": []}
+
+        for idx, mid in enumerate(objetivo):
+            mod_def = CatalogoModelos.obtener_modelo(mid)
+            self._actualizar_progreso_calibracion(
+                modelo_id=mid,
+                nombre=mod_def.nombre_legible if mod_def else mid,
+                estado="en_cola",
+                paso=0,
+                total_pasos=3,
+                paso_texto="En cola...",
+                reiniciar_si_inactivo=(idx == 0),
+            )
+
+        self._consola(
+            f"Encolando {len(objetivo)} embedding(s) para tests RAG Fase 4: {', '.join(objetivo)}",
+            "TESTS",
+        )
+
+        def _lote() -> list[dict[str, Any]]:
+            resultados: list[dict[str, Any]] = []
+            for mid in objetivo:
+                try:
+                    resultados.append(self.calibrar_embedding(modelo_id=mid))
+                except Exception as exc:
+                    self._consola(
+                        f"Embedding '{mid}' omitido por error en test: {self._traducir_error_modelo(exc)}",
+                        "ERROR",
+                    )
+            return resultados
+
+        if en_segundo_plano:
+            threading.Thread(target=_lote, daemon=True).start()
+            return {"ok": True, "iniciado": True, "modelos": objetivo}
+        res_sync = _lote()
+        return {
+            "ok": True,
+            "iniciado": False,
+            "modelos": objetivo,
+            "resultados": res_sync,
+            "ganadores": self.obtener_ganadores_embedding(),
+        }
+
+    def obtener_ajuste_fino(self) -> dict[str, Any]:
+        """Devuelve temperatura, prompt madre y preferencias del flujo con aviso si difieren de la base calibrada."""
+        try:
+            temp_raw = self.cache.obtener_preferencia("ajuste_temperatura", TEMPERATURA_BASE_CALIBRADA)
+            temperatura = max(0.0, min(1.5, float(temp_raw)))
+        except Exception:
+            temperatura = TEMPERATURA_BASE_CALIBRADA
+        loc_cfg = self.obtener_config_idioma_normativa()
+        prompt_base = (
+            "Eres un asistente de inteligencia artificial preciso y técnico que corre 100% en local "
+            f"dentro del entorno bunkerizado GuarIdA. {loc_cfg['prompt_idioma']}"
+        )
+        prompt_raw = self.cache.obtener_preferencia("ajuste_prompt_madre", None)
+        prompt_madre = str(prompt_raw).strip() if prompt_raw else prompt_base
+        objetivo_uso = str(self.cache.obtener_preferencia("objetivo_uso", "equilibrado") or "equilibrado")
+        pre_sel = self.cache.obtener_preferencia("modelos_preseleccionados", [])
+        if not isinstance(pre_sel, list):
+            pre_sel = []
+
+        modificado_manual = (
+            abs(temperatura - TEMPERATURA_BASE_CALIBRADA) > 0.01
+            or (bool(prompt_raw) and prompt_madre != PROMPT_MADRE_DEFECTO and prompt_madre != prompt_base)
+        )
+        aviso = (
+            "Has modificado la temperatura o el prompt madre manualmente; la precisión real en chat puede variar respecto a la calibrada en Fase 4."
+            if modificado_manual
+            else ""
+        )
+        return {
+            "temperatura": round(temperatura, 2),
+            "prompt_madre": prompt_madre,
+            "temperatura_base": TEMPERATURA_BASE_CALIBRADA,
+            "prompt_madre_base": PROMPT_MADRE_DEFECTO,
+            "objetivo_uso": objetivo_uso,
+            "modelos_preseleccionados": pre_sel,
+            "modificado_manual": modificado_manual,
+            "aviso_precision": aviso,
+        }
+
+    def guardar_ajuste_fino(
+        self,
+        temperatura: Optional[float] = None,
+        prompt_madre: Optional[str] = None,
+        objetivo_uso: Optional[str] = None,
+        modelos_preseleccionados: Optional[list[str]] = None,
+        restaurar_defecto: bool = False,
+    ) -> dict[str, Any]:
+        """Persiste ajustes finos manuales o restaura la base calibrada."""
+        if restaurar_defecto:
+            self.cache.guardar_preferencia("ajuste_temperatura", TEMPERATURA_BASE_CALIBRADA)
+            self.cache.guardar_preferencia("ajuste_prompt_madre", PROMPT_MADRE_DEFECTO)
+            self._consola("Ajuste fino restaurado a valores base calibrados.", "CONFIG")
+        else:
+            if temperatura is not None:
+                temp_val = max(0.0, min(1.5, float(temperatura)))
+                self.cache.guardar_preferencia("ajuste_temperatura", round(temp_val, 2))
+                self._consola(f"Temperatura del modelo ajustada a {round(temp_val, 2)}.", "CONFIG")
+            if prompt_madre is not None:
+                pm_val = str(prompt_madre).strip() or PROMPT_MADRE_DEFECTO
+                self.cache.guardar_preferencia("ajuste_prompt_madre", pm_val)
+                self._consola("Prompt madre actualizado manualmente.", "CONFIG")
+        if objetivo_uso is not None:
+            obj_clean = str(objetivo_uso).strip() or "equilibrado"
+            self.cache.guardar_preferencia("objetivo_uso", obj_clean)
+            self._consola(f"Objetivo de uso actualizado a '{obj_clean}'.", "CONFIG")
+        if modelos_preseleccionados is not None:
+            lista_sel = [str(m) for m in modelos_preseleccionados if str(m).strip()]
+            self.cache.guardar_preferencia("modelos_preseleccionados", lista_sel)
+            resumen_sel = ", ".join(lista_sel) if lista_sel else "ninguno"
+            self._consola(
+                f"Selección Fase 2 guardada ({len(lista_sel)} modelo(s)): {resumen_sel}",
+                "CONFIG",
+            )
+        return self.obtener_ajuste_fino()
+
+    def obtener_recomendaciones_por_hardware(
+        self, objetivo: str = "equilibrado"
+    ) -> dict[str, Any]:
+        """Clasifica modelos en Por debajo, Recomendado y Por encima con Qwen3, sin censura, idioma y cumplimiento."""
+        hw = self._obtener_hw()
+        loc_cfg = self.obtener_config_idioma_normativa()
+        region_str = loc_cfg["region_normativa"]
+        tokens_lang = [t.lower() for t in loc_cfg["tokens_lang"]]
+        locales = {m["id"] for m in menu_actions.obtener_modelos_locales(self.cache)}
+        vram_util = (
+            float(hw.gtt_disponible_gb)
+            if hw.tiene_aceleracion_gpu and hw.gtt_disponible_gb > 0
+            else float(hw.ram_total_gb) * 0.5
+        )
+        techo_recomendado_gb = min(max(3.5, vram_util * 0.65), 7.5)
+        obj = (objetivo or "equilibrado").strip().lower()
+
+        por_debajo: list[dict[str, Any]] = []
+        recomendado: list[dict[str, Any]] = []
+        por_encima: list[dict[str, Any]] = []
+        todos_items: list[dict[str, Any]] = []
+        embeddings_conformes: list[dict[str, Any]] = []
+
+        for mod in CatalogoModelos.MODELOS.values():
+            ev = ComparadorModelosHardware.evaluar_modelo_completo(
+                mod.id, mod.tamano_gb, hw, self.cache
+            )
+            cump = self._evaluar_cumplimiento_modelo(mod, region_str)
+            idiomas_low = (mod.idiomas_destacados or "").lower()
+            soporta_idioma = any(tok in idiomas_low for tok in tokens_lang)
+
+            item = {
+                "id": mod.id,
+                "nombre_legible": mod.nombre_legible,
+                "categoria": mod.categoria,
+                "tamano_gb": mod.tamano_gb,
+                "cuantizacion": mod.cuantizacion,
+                "idiomas_destacados": mod.idiomas_destacados,
+                "soporta_idioma": soporta_idioma,
+                "es_sin_censura": bool(mod.es_sin_censura),
+                "cumplimiento": cump,
+                "descripcion": mod.descripcion,
+                "tok_s_estimado": ev.tok_s_estimado,
+                "estrategia_vram": ev.estrategia_vram,
+                "vram_requerida_4k_gb": ev.vram_requerida_4k_gb,
+                "en_disco": mod.id in locales,
+            }
+
+            if mod.categoria == "embedding":
+                if cump["estado"] == EstadoCumplimiento.CONFORME.value:
+                    embeddings_conformes.append(item)
+                continue
+
+            prioridad = 0.0
+            if soporta_idioma:
+                prioridad += 2.0
+            if obj == "codigo" and mod.categoria == "coder":
+                prioridad += 2.0
+            elif obj in ("chat", "documentos") and mod.categoria == "chat":
+                prioridad += 2.0
+            elif obj == "equilibrado" and mod.categoria in ("chat", "coder"):
+                prioridad += 1.5
+            if "qwen3" in mod.id.lower():
+                prioridad += 1.5
+            item["_prio"] = prioridad
+            todos_items.append(item)
+
+            if ev.estrategia_vram in ("OFFLOAD_PARCIAL", "CPU_PURO") or ev.vram_requerida_4k_gb > vram_util or mod.tamano_gb > techo_recomendado_gb:
+                por_encima.append(item)
+            elif mod.tamano_gb <= 2.1 and ev.estrategia_vram == "GPU_COMPLETO":
+                por_debajo.append(item)
+            else:
+                recomendado.append(item)
+
+        def _ordenar(lista: list[dict[str, Any]], desc_tam: bool = False, limite: int = 5) -> list[dict[str, Any]]:
+            lista.sort(
+                key=lambda x: (-x["_prio"], -x["tamano_gb"] if desc_tam else x["tamano_gb"], -x["tok_s_estimado"])
+            )
+            return lista[:limite]
+
+        res_debajo = _ordenar(por_debajo, desc_tam=True, limite=4)
+        res_rec = _ordenar(recomendado, desc_tam=False, limite=5)
+        res_encima = _ordenar(por_encima, desc_tam=False, limite=4)
+
+        # Garantizar al menos 1 Qwen3 destacado en Recomendado si encaja en el equipo
+        if not any("qwen3" in x["id"].lower() for x in res_rec):
+            qwen3_cands = [x for x in todos_items if "qwen3" in x["id"].lower() and x["tamano_gb"] <= techo_recomendado_gb]
+            if qwen3_cands:
+                qwen3_cands.sort(key=lambda x: x["tamano_gb"])
+                res_rec.insert(0, qwen3_cands[0])
+
+        # Garantizar al menos 1 modelo sin censura visible en Recomendado/Por debajo
+        sin_censura_all = [x for x in todos_items if x["es_sin_censura"]]
+        if sin_censura_all and not any(x["es_sin_censura"] for x in (res_debajo + res_rec + res_encima)):
+            res_rec.append(sin_censura_all[0])
+
+        for grupo in (res_debajo, res_rec, res_encima):
+            for x in grupo:
+                x.pop("_prio", None)
+
+        return {
+            "objetivo": obj,
+            "idioma": loc_cfg["idioma"],
+            "region_normativa": region_str,
+            "normativa_descripcion": loc_cfg["normativa_descripcion"],
+            "vram_util_gb": round(vram_util, 1),
+            "hardware_resumen": f"{hw.nombre_gpu_principal} ({hw.tipo_gpu_principal}) · {hw.ram_total_gb:.0f} GB RAM · {vram_util:.1f} GB VRAM/GTT",
+            "por_debajo": res_debajo,
+            "recomendado": res_rec,
+            "por_encima": res_encima,
+            "sin_censura_disponibles": [x["id"] for x in sin_censura_all],
+            "modelo_coordinador_ligero": {
+                "id": "qwen2.5-0.5b-chat-q4",
+                "nombre": "Qwen2.5 0.5B (Coordinador Ultraligero)",
+                "rol": "Comunicación rápida con el usuario y enrutamiento a modelos especialistas (Chat, Coder, Visión/OCR, Audio, Imagen).",
+            },
+            "embeddings_conformes": embeddings_conformes,
+        }
+
+    def archivar_modelo_descartado(
+        self, modelo_id: str, motivo: str = ""
+    ) -> dict[str, Any]:
+        """Guarda métricas/configuración en SQLite y elimina el .gguf del disco para liberar espacio."""
+        mid = str(modelo_id or "").strip()
+        if not mid:
+            raise ValueError("Se requiere 'modelo_id'.")
+
+        if self.modelo_activo_id == mid:
+            self.detener_motor()
+
+        locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
+        mb_liberados = 0.0
+        ruta_loc = ""
+        if mid in locales:
+            ruta_loc = str(locales[mid].get("ruta_local") or "")
+            mb_liberados = float(locales[mid].get("tamano_mb") or 0.0)
+            if not self.cache.obtener_modelo(mid):
+                from guarida_manager.cache import ModeloRegistro
+
+                def_m = CatalogoModelos.obtener_modelo(mid)
+                self.cache.guardar_modelo(
+                    ModeloRegistro(
+                        id=mid,
+                        repo_hf=def_m.repo_hf if def_m else "local",
+                        filename=def_m.filename if def_m else Path(ruta_loc).name,
+                        ruta_local=ruta_loc,
+                        estado="descargado",
+                        motivo_descarte=motivo or None,
+                    )
+                )
+
+        if motivo and self.cache.obtener_modelo(mid):
+            with self.cache.sesion() as conn:
+                conn.execute("UPDATE modelos SET motivo_descarte = ? WHERE id = ?;", (motivo, mid))
+
+        ok = DescargadorModelos(gestor_cache=self.cache).archivar_modelo_sin_archivo(mid)
+        if not ok and ruta_loc:
+            p = Path(ruta_loc)
+            if p.is_file():
+                try:
+                    p.unlink()
+                    ok = True
+                except OSError:
+                    pass
+
+        self._invalidar_caches_modelos()
+        self._consola(
+            f"Modelo '{mid}' archivado en SQLite ({round(mb_liberados, 1)} MB liberados del disco).",
+            "LIMPIEZA",
+        )
+        return {
+            "ok": bool(ok),
+            "modelo_id": mid,
+            "mb_liberados": round(mb_liberados, 1),
+            "estado": "archivado_sin_archivo",
+        }
+
+    def seleccionar_ruta_nativa(self, modo: str = "folder") -> dict[str, Any]:
+        """Abre el explorador nativo de Windows (carpeta o archivos) sin ventana de consola."""
+        modo_norm = (modo or "folder").strip().lower()
+        if modo_norm not in ("folder", "files"):
+            raise ValueError("Modo inválido; usa 'folder' o 'files'.")
+        if os.name != "nt":
+            raise RuntimeError("El selector gráfico nativo solo está disponible en Windows.")
+
+        self._consola(
+            f"Abriendo selector nativo de {'archivos' if modo_norm == 'files' else 'carpeta'}...",
+            "SISTEMA",
+        )
+        if modo_norm == "folder":
+            ps_script = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false; "
+                "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "$d.Description = 'Selecciona la carpeta de tu proyecto o documentos'; "
+                "$d.ShowNewFolderButton = $true; "
+                "if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }; "
+                "$f.Dispose()"
+            )
+        else:
+            ps_script = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                "$d.Title = 'Selecciona uno o varios archivos para tu proyecto'; "
+                "$d.Multiselect = $true; "
+                "$d.Filter = 'Documentos y Código|*.py;*.js;*.ts;*.md;*.txt;*.pdf;*.docx;*.json;*.yaml;*.yml;*.sql;*.html;*.css|Todos los archivos|*.*'; "
+                "if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileNames | ForEach-Object { Write-Output $_ } }; "
+                "$f.Dispose()"
+            )
+
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            creationflags=creationflags,
+        )
+        lineas = [l.strip() for l in (proc.stdout or "").splitlines() if l.strip()]
+        if not lineas:
+            self._consola("Selección de ruta cancelada por el usuario.", "SISTEMA")
+            return {"ok": False, "cancelado": True}
+
+        if modo_norm == "folder":
+            ruta = lineas[0]
+            self._consola(f"Carpeta seleccionada: {ruta}", "SISTEMA")
+            return {
+                "ok": True,
+                "modo": "folder",
+                "ruta": ruta,
+                "nombre_sugerido": Path(ruta).name or "Proyecto",
+            }
+
+        archivos_validos = [Path(p) for p in lineas if Path(p).is_file()]
+        if not archivos_validos:
+            return {"ok": False, "cancelado": True}
+
+        base_name = archivos_validos[0].stem if len(archivos_validos) == 1 else f"Archivos_{len(archivos_validos)}"
+        slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in base_name)[:32] or "coleccion"
+        dest_dir = DIRECTORIO_RAIZ_GUARIDA / "colecciones" / f"{slug}_{uuid.uuid4().hex[:6]}"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        copiados: list[str] = []
+        for src in archivos_validos:
+            dst = dest_dir / src.name
+            shutil.copy2(src, dst)
+            copiados.append(src.name)
+
+        return {
+            "ok": True,
+            "modo": "files",
+            "ruta": str(dest_dir),
+            "archivos": copiados,
+            "nombre_sugerido": archivos_validos[0].stem if len(archivos_validos) == 1 else f"Colección ({len(copiados)} archivos)",
+        }
+
+    def obtener_libro_fases(self) -> dict[str, Any]:
+        """Devuelve el estado del libro secuencial de 10 fases con bloqueos y resúmenes reales."""
+        hw = self._obtener_hw()
+        persistido = self.cache.obtener_estado_fases()
+        ajuste = self.obtener_ajuste_fino()
+        locales = [
+            m for m in menu_actions.obtener_modelos_locales(self.cache)
+            if CatalogoModelos.obtener_modelo(m["id"]) is None
+            or CatalogoModelos.obtener_modelo(m["id"]).categoria != "embedding"
+        ]
+        llama_ok = bool(GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server"))
+        calibrados = []
+        for m in locales:
+            opt = self.cache.obtener_configuracion_optima(m["id"], hw.hash_hardware)
+            if opt and opt.get("precision_pct") is not None:
+                calibrados.append(m["id"])
+
+        definiciones = [
+            (1, "Detección de hardware", "Identifica CPU, RAM y memoria gráfica del equipo.", True, "", f"{hw.nombre_gpu_principal} · {hw.ram_total_gb:.0f} GB RAM"),
+            (2, "Recomendaciones", "Elige objetivo y modelos por debajo, justo o por encima del equipo.", True, "", f"Objetivo: {ajuste['objetivo_uso']}"),
+            (3, "Descargas", "Instala llama-server y descarga los modelos seleccionados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{len(locales)} modelo(s) en disco"),
+            (4, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (JSON, código y datos).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
+            (5, "Informes", "Revisa gráficos de rendimiento, Pareto y exporta el informe.", True, "", "Comparativa lista"),
+            (6, "Descartes y Limpieza", "Archiva modelos descartados en SQLite y libera espacio en disco.", len(locales) >= 1, "Debes conservar al menos 1 modelo en disco.", f"{len(locales)} activo(s) en disco"),
+            (7, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"Privacidad: {self.proyectos.sanitizador.modo}"),
+            (8, "Chat con Repositorio", "Chatea en local con selector integrado y tus carpetas/archivos.", True, "", f"{len(self.proyectos.listar_proyectos())} proyecto(s)"),
+            (9, "Agentes y Utilidades", "Memoria declarativa inmutable, roles y permisos fuera del modelo.", True, "", "Roles y memoria activos"),
+            (10, "Entorno IDE", "Explora el grafo AST, dependencias y estructura del código.", True, "", "Grafo AST listo"),
+        ]
+
+        max_contigua = 0
+        for num, _, _, _, _, _ in definiciones:
+            if persistido.get(num, {}).get("completada"):
+                max_contigua = num
+            else:
+                break
+        fase_actual = min(10, max_contigua + 1)
+
+        fases_out: list[dict[str, Any]] = []
+        for num, titulo, desc, req_ok, motivo_bloq, resumen_vivo in definiciones:
+            reg = persistido.get(num, {})
+            comp = bool(reg.get("completada"))
+            desbloqueada = num <= fase_actual
+            fases_out.append(
+                {
+                    "num": num,
+                    "titulo": titulo,
+                    "descripcion": desc,
+                    "completada": comp,
+                    "desbloqueada": desbloqueada,
+                    "es_actual": num == fase_actual,
+                    "requisitos_ok": bool(req_ok),
+                    "motivo_bloqueo": "" if req_ok else motivo_bloq,
+                    "resumen": reg.get("resumen") or (resumen_vivo if comp or num <= fase_actual else ""),
+                    "resumen_vivo": resumen_vivo,
+                    "datos": reg.get("datos") or {},
+                }
+            )
+
+        return {
+            "fases": fases_out,
+            "fase_actual": fase_actual,
+            "completadas_count": sum(1 for f in fases_out if f["completada"]),
+            "total_fases": 10,
+        }
+
+    def completar_fase_libro(
+        self,
+        fase_num: int,
+        resumen: Optional[str] = None,
+        datos: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Marca una fase del libro como completada validando orden secuencial y requisitos."""
+        num = int(fase_num)
+        if num < 1 or num > 10:
+            raise ValueError("Número de fase inválido (debe estar entre 1 y 10).")
+
+        estado = self.obtener_libro_fases()
+        if num > 1:
+            prev = estado["fases"][num - 2]
+            if not prev["completada"]:
+                raise ValueError(f"Debes completar primero la Fase {num - 1} ({prev['titulo']}) antes de avanzar.")
+
+        actual = estado["fases"][num - 1]
+        if not actual["requisitos_ok"]:
+            raise ValueError(actual["motivo_bloqueo"] or f"Faltan requisitos para completar la Fase {num}.")
+
+        resumen_final = (resumen or "").strip() or actual["resumen_vivo"] or f"Fase {num} completada"
+        self.cache.guardar_estado_fase(num, True, resumen=resumen_final, datos=datos or {})
+        self._consola(f"Fase {num} completada ({actual['titulo']}) · {resumen_final}", "FASE")
+        return self.obtener_libro_fases()
 
     def listar_herramientas_bunker(self) -> list[dict[str, Any]]:
         """Devuelve el estado de todas las herramientas del búnker (llama-server, git, ripgrep, cloudflared)."""
@@ -388,42 +1935,570 @@ class ControladorWebGuarida:
         hid = str(herramienta_id or "").strip()
         if not hid:
             raise ValueError("Se requiere 'herramienta_id'.")
+
+        def _make_cb(tool_name: str, disp_name: str):
+            ultimo_pct = [-15.0]
+
+            def _cb(msg: str, pct: float) -> None:
+                p = round(float(pct or 0.0), 1)
+                desc_mb, tot_mb = self._extraer_mb_progreso(msg)
+                self._registrar_trabajo_descarga(
+                    job_id=tool_name,
+                    nombre=disp_name,
+                    tipo="herramienta",
+                    estado="descargando",
+                    pct=p,
+                    mensaje=str(msg or ""),
+                    tamano_total_mb=tot_mb,
+                    descargado_mb=desc_mb,
+                )
+                if p - ultimo_pct[0] >= 15.0 or p >= 100.0:
+                    ultimo_pct[0] = p
+                    self._consola(f"Herramienta [{tool_name}] {p:.0f}% · {msg}", "DESCARGA")
+
+            return _cb
+
         if hid == "all":
+            self._consola("Comprobando y descargando herramientas del búnker...", "DESCARGA")
+            faltantes = [est for est in GestorHerramientasBunker.verificar_todas_herramientas() if not est.instalada]
+            for idx, est in enumerate(faltantes):
+                self._registrar_trabajo_descarga(
+                    job_id=est.id,
+                    nombre=est.nombre,
+                    tipo="herramienta",
+                    estado="en_cola",
+                    pct=0.0,
+                    mensaje="En cola...",
+                    reiniciar_si_inactivo=(idx == 0),
+                )
             descargadas: list[str] = []
-            for est in GestorHerramientasBunker.verificar_todas_herramientas():
-                if not est.instalada:
-                    GestorHerramientasBunker.descargar_y_desplegar(est.id)
+            for est in faltantes:
+                self._consola(f"Descargando herramienta '{est.id}'...", "DESCARGA")
+                self._registrar_trabajo_descarga(
+                    job_id=est.id,
+                    nombre=est.nombre,
+                    tipo="herramienta",
+                    estado="descargando",
+                    pct=0.0,
+                    mensaje="Conectando...",
+                )
+                try:
+                    ruta_t = GestorHerramientasBunker.descargar_y_desplegar(
+                        est.id,
+                        callback_progreso=_make_cb(est.id, est.nombre),
+                        gestor_cache=self.cache,
+                    )
+                    self._registrar_trabajo_descarga(
+                        job_id=est.id,
+                        nombre=est.nombre,
+                        tipo="herramienta",
+                        estado="ok",
+                        pct=100.0,
+                        mensaje="Lista en búnker",
+                    )
+                    self._consola(f"Herramienta '{est.id}' lista en {ruta_t}", "DESCARGA")
                     descargadas.append(est.id)
+                except Exception as exc:
+                    self._registrar_trabajo_descarga(
+                        job_id=est.id,
+                        nombre=est.nombre,
+                        tipo="herramienta",
+                        estado="error",
+                        pct=0.0,
+                        mensaje=str(exc),
+                    )
+                    raise
             return {
                 "ok": True,
                 "herramienta_id": "all",
                 "descargadas": descargadas,
                 "herramientas": self.listar_herramientas_bunker(),
             }
-        ruta = GestorHerramientasBunker.descargar_y_desplegar(hid)
+        herr_def = GestorHerramientasBunker.HERRAMIENTAS.get(hid)
+        disp_h = herr_def.nombre if herr_def else hid
+        self._consola(f"Descargando herramienta '{hid}'...", "DESCARGA")
+        self._registrar_trabajo_descarga(
+            job_id=hid,
+            nombre=disp_h,
+            tipo="herramienta",
+            estado="descargando",
+            pct=0.0,
+            mensaje="Conectando...",
+            reiniciar_si_inactivo=True,
+        )
+        try:
+            ruta = GestorHerramientasBunker.descargar_y_desplegar(
+                hid,
+                callback_progreso=_make_cb(hid, disp_h),
+                gestor_cache=self.cache,
+            )
+            self._registrar_trabajo_descarga(
+                job_id=hid,
+                nombre=disp_h,
+                tipo="herramienta",
+                estado="ok",
+                pct=100.0,
+                mensaje="Lista en búnker",
+            )
+            self._consola(f"Herramienta '{hid}' lista en {ruta}", "DESCARGA")
+            return {
+                "ok": True,
+                "herramienta_id": hid,
+                "ruta_local": str(ruta),
+                "herramientas": self.listar_herramientas_bunker(),
+            }
+        except Exception as exc:
+            self._registrar_trabajo_descarga(
+                job_id=hid,
+                nombre=disp_h,
+                tipo="herramienta",
+                estado="error",
+                pct=0.0,
+                mensaje=str(exc),
+            )
+            raise
+
+    @staticmethod
+    def _extraer_mb_progreso(msg: str) -> tuple[Optional[float], Optional[float]]:
+        """Extrae (descargado_mb, total_mb) de mensajes tipo '120.5/2500.0 MB'."""
+        texto = str(msg or "")
+        m_pair = re.search(r"(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*MB", texto, re.IGNORECASE)
+        if m_pair:
+            return round(float(m_pair.group(1)), 1), round(float(m_pair.group(2)), 1)
+        m_one = re.search(r"(\d+(?:\.\d+)?)\s*MB", texto, re.IGNORECASE)
+        if m_one:
+            return round(float(m_one.group(1)), 1), None
+        return None, None
+
+    def _registrar_trabajo_descarga(
+        self,
+        job_id: str,
+        nombre: str,
+        tipo: str,
+        estado: str,
+        pct: float,
+        mensaje: str,
+        tamano_total_mb: Optional[float] = None,
+        descargado_mb: Optional[float] = None,
+        reiniciar_si_inactivo: bool = False,
+    ) -> None:
+        ahora = time.monotonic()
+        with self._lock_descargas:
+            if reiniciar_si_inactivo:
+                hay_activos = any(
+                    t.get("estado") in ("descargando", "en_cola")
+                    for t in self._descargas_activas.values()
+                )
+                if not hay_activos:
+                    self._descargas_activas.clear()
+                    self._lote_descarga_inicio_ts = ahora
+
+            if self._lote_descarga_inicio_ts is None:
+                self._lote_descarga_inicio_ts = ahora
+
+            prev = self._descargas_activas.get(job_id)
+            if prev:
+                orden = prev.get("orden", 0)
+                iniciado_ts = prev.get("iniciado_ts")
+            else:
+                self._orden_descarga += 1
+                orden = self._orden_descarga
+                iniciado_ts = None
+
+            if estado == "descargando" and iniciado_ts is None:
+                iniciado_ts = ahora
+            elif estado == "descargando" and prev and prev.get("estado") == "en_cola":
+                iniciado_ts = ahora
+
+            total_mb = float(tamano_total_mb or 0.0)
+            if total_mb <= 0.0 and prev:
+                total_mb = float(prev.get("tamano_total_mb") or 0.0)
+            if total_mb <= 0.0 and tipo == "modelo":
+                mod_def = CatalogoModelos.obtener_modelo(job_id)
+                if mod_def and mod_def.tamano_gb > 0:
+                    total_mb = round(float(mod_def.tamano_gb) * 1024.0, 1)
+
+            pct_limpio = round(max(0.0, min(100.0, float(pct or 0.0))), 1)
+            if estado == "ok":
+                pct_limpio = 100.0
+                desc_mb = round(total_mb, 1) if total_mb > 0 else float(prev.get("descargado_mb") or 0.0 if prev else 0.0)
+            elif descargado_mb is not None:
+                desc_mb = round(float(descargado_mb), 1)
+            elif total_mb > 0 and pct_limpio > 0:
+                desc_mb = round(total_mb * (pct_limpio / 100.0), 1)
+            else:
+                desc_mb = float(prev.get("descargado_mb") or 0.0) if prev else 0.0
+
+            vel_mb_s = float(prev.get("velocidad_mb_s") or 0.0) if prev else 0.0
+            if estado == "descargando" and iniciado_ts is not None and desc_mb > 0:
+                elapsed = max(0.0, ahora - float(iniciado_ts))
+                if elapsed >= 0.3:
+                    vel_mb_s = round(desc_mb / elapsed, 2)
+
+            eta_s: Optional[float] = None
+            if estado == "ok":
+                eta_s = 0.0
+            elif estado == "descargando" and total_mb > desc_mb and vel_mb_s > 0.01:
+                eta_s = round((total_mb - desc_mb) / vel_mb_s, 1)
+
+            self._descargas_activas[job_id] = {
+                "modelo_id": job_id,
+                "nombre": nombre or job_id,
+                "tipo": tipo,
+                "estado": estado,
+                "pct": pct_limpio,
+                "mensaje": str(mensaje or ""),
+                "descargado_mb": desc_mb,
+                "tamano_total_mb": round(total_mb, 1),
+                "velocidad_mb_s": vel_mb_s,
+                "eta_segundos": eta_s,
+                "orden": orden,
+                "iniciado_ts": iniciado_ts,
+            }
+
+    def obtener_progreso_descargas(self) -> dict[str, Any]:
+        """Devuelve el progreso en vivo de las descargas de modelos/herramientas y su ETA."""
+        with self._lock_descargas:
+            crudos = sorted(
+                (dict(v) for v in self._descargas_activas.values()),
+                key=lambda x: x.get("orden", 0),
+            )
+            lote_inicio = self._lote_descarga_inicio_ts
+
+        trabajos = [
+            {
+                "modelo_id": t["modelo_id"],
+                "nombre": t.get("nombre") or t["modelo_id"],
+                "tipo": t.get("tipo") or "modelo",
+                "estado": t["estado"],
+                "pct": t["pct"],
+                "mensaje": t["mensaje"],
+                "descargado_mb": round(float(t.get("descargado_mb") or 0.0), 1),
+                "tamano_total_mb": round(float(t.get("tamano_total_mb") or 0.0), 1),
+                "velocidad_mb_s": round(float(t.get("velocidad_mb_s") or 0.0), 2),
+                "eta_segundos": t.get("eta_segundos"),
+            }
+            for t in crudos
+        ]
+        activas = any(t["estado"] in ("descargando", "en_cola") for t in trabajos)
+        actual = next((t for t in trabajos if t["estado"] == "descargando"), None)
+        if actual is None:
+            actual = next((t for t in trabajos if t["estado"] == "en_cola"), None)
+
+        en_cola = sum(1 for t in trabajos if t["estado"] == "en_cola")
+        pendientes = sum(1 for t in trabajos if t["estado"] in ("descargando", "en_cola"))
+        completadas = sum(1 for t in trabajos if t["estado"] == "ok")
+        errores = sum(1 for t in trabajos if t["estado"] == "error")
+        descargado_total_mb = round(sum(t["descargado_mb"] for t in trabajos), 1)
+        total_mb = round(sum(t["tamano_total_mb"] for t in trabajos), 1)
+
+        if total_mb > 0:
+            pct_global = round(min(100.0, (descargado_total_mb / total_mb) * 100.0), 1)
+        elif trabajos:
+            pct_global = round(sum(t["pct"] for t in trabajos) / len(trabajos), 1)
+        else:
+            pct_global = 0.0
+
+        vel_ref = float(actual["velocidad_mb_s"]) if actual else 0.0
+        if vel_ref <= 0.01 and lote_inicio is not None and descargado_total_mb > 0:
+            elapsed_lote = max(0.0, time.monotonic() - float(lote_inicio))
+            if elapsed_lote >= 0.3:
+                vel_ref = round(descargado_total_mb / elapsed_lote, 2)
+
+        eta_actual_s = actual["eta_segundos"] if actual else None
+        if not activas:
+            eta_total_s: Optional[float] = 0.0 if trabajos else None
+        elif total_mb > descargado_total_mb and vel_ref > 0.01:
+            eta_total_s = round((total_mb - descargado_total_mb) / vel_ref, 1)
+        else:
+            eta_total_s = None
+
         return {
-            "ok": True,
-            "herramienta_id": hid,
-            "ruta_local": str(ruta),
-            "herramientas": self.listar_herramientas_bunker(),
+            "activas": activas,
+            "trabajos": trabajos,
+            "resumen": {
+                "actual": actual,
+                "en_cola": en_cola,
+                "pendientes": pendientes,
+                "completadas": completadas,
+                "errores": errores,
+                "total_trabajos": len(trabajos),
+                "descargado_mb": descargado_total_mb,
+                "total_mb": total_mb,
+                "pct_global": pct_global,
+                "velocidad_mb_s": round(vel_ref, 2),
+                "eta_actual_s": eta_actual_s,
+                "eta_total_s": eta_total_s,
+            },
         }
 
-    def descargar_modelo(self, modelo_id: str) -> dict[str, Any]:
-        """Descarga un modelo del catálogo y calcula su afinamiento inicial."""
+    def _ejecutar_descarga_modelo_sync(self, modelo_id: str) -> dict[str, Any]:
+        loc_cfg = self.obtener_config_idioma_normativa()
+        reg_s = loc_cfg["region_normativa"]
+        if reg_s == "GLOBAL":
+            region_enum = RegionNormativa.GLOBAL
+        elif reg_s == "UK":
+            region_enum = RegionNormativa.UK
+        else:
+            region_enum = RegionNormativa.ES_EU
+        ultimo_pct_log = [-10.0]
+        mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+        nombre_mod = mod_def.nombre_legible if mod_def else modelo_id
+
+        with self._lock_descargas:
+            if modelo_id in self._descargas_en_ejecucion:
+                self._consola(
+                    f"Descarga de '{modelo_id}' ya está en curso; omitiendo duplicado.",
+                    "DESCARGA",
+                )
+                return {"ok": True, "modelo_id": modelo_id, "duplicada": True}
+            self._descargas_en_ejecucion.add(modelo_id)
+
+        def _cb(msg: str, pct: float) -> None:
+            p = round(float(pct or 0.0), 1)
+            desc_mb, tot_mb = self._extraer_mb_progreso(msg)
+            self._registrar_trabajo_descarga(
+                job_id=modelo_id,
+                nombre=nombre_mod,
+                tipo="modelo",
+                estado="descargando",
+                pct=p,
+                mensaje=str(msg or ""),
+                tamano_total_mb=tot_mb,
+                descargado_mb=desc_mb,
+            )
+            if p - ultimo_pct_log[0] >= 10.0 or p >= 100.0:
+                ultimo_pct_log[0] = p
+                self._consola(f"Descarga [{modelo_id}] {p:.0f}% · {msg}", "DESCARGA")
+
+        self._consola(f"Iniciando descarga de '{modelo_id}' ({region_enum.value})...", "DESCARGA")
+        self._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=nombre_mod,
+            tipo="modelo",
+            estado="descargando",
+            pct=0.0,
+            mensaje="Conectando...",
+            reiniciar_si_inactivo=True,
+        )
+        try:
+            ruta = DescargadorModelos(gestor_cache=self.cache).descargar_modelo(
+                modelo_id,
+                region=region_enum,
+                callback_progreso=_cb,
+                permitir_inseguro=True,
+            )
+            self._consola(f"Calculando parámetros óptimos para '{modelo_id}'...", "TESTS")
+            reg = menu_actions.afinar_modelo_automatico(
+                self.cache, modelo_id, ruta_local=ruta, forzar=False
+            )
+            self._invalidar_caches_modelos()
+            self._registrar_trabajo_descarga(
+                job_id=modelo_id,
+                nombre=nombre_mod,
+                tipo="modelo",
+                estado="ok",
+                pct=100.0,
+                mensaje="Completado en disco",
+            )
+            self._consola(f"Modelo '{modelo_id}' descargado y listo en {ruta}", "DESCARGA")
+            return {
+                "ok": True,
+                "modelo_id": modelo_id,
+                "ruta_local": str(ruta),
+                "afinamiento": asdict(reg),
+            }
+        except Exception as exc:
+            self._registrar_trabajo_descarga(
+                job_id=modelo_id,
+                nombre=nombre_mod,
+                tipo="modelo",
+                estado="error",
+                pct=0.0,
+                mensaje=str(exc),
+            )
+            self._consola(f"Error descargando '{modelo_id}': {exc}", "ERROR")
+            raise
+        finally:
+            with self._lock_descargas:
+                self._descargas_en_ejecucion.discard(modelo_id)
+
+    def descargar_modelo(self, modelo_id: str, en_segundo_plano: bool = False) -> dict[str, Any]:
+        """Descarga un modelo del catálogo (síncrono o en segundo plano con progreso vivo)."""
         if not modelo_id:
             raise ValueError("Se requiere 'modelo_id'.")
-        ruta = DescargadorModelos(gestor_cache=self.cache).descargar_modelo(
-            modelo_id, permitir_inseguro=True
-        )
-        reg = menu_actions.afinar_modelo_automatico(
-            self.cache, modelo_id, ruta_local=ruta, forzar=False
-        )
-        self._invalidar_caches_modelos()
+        if en_segundo_plano:
+            with self._lock_descargas:
+                prev = self._descargas_activas.get(modelo_id)
+                if (
+                    modelo_id in self._descargas_en_ejecucion
+                    or (prev and prev.get("estado") in ("descargando", "en_cola"))
+                ):
+                    return {"ok": True, "iniciado": True, "modelo_id": modelo_id, "duplicada": True}
+            mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+            self._registrar_trabajo_descarga(
+                job_id=modelo_id,
+                nombre=mod_def.nombre_legible if mod_def else modelo_id,
+                tipo="modelo",
+                estado="en_cola",
+                pct=0.0,
+                mensaje="En cola...",
+                reiniciar_si_inactivo=True,
+            )
+
+            def _worker() -> None:
+                try:
+                    self._ejecutar_descarga_modelo_sync(modelo_id)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_worker, daemon=True).start()
+            return {"ok": True, "iniciado": True, "modelo_id": modelo_id}
+        return self._ejecutar_descarga_modelo_sync(modelo_id)
+
+    def descargar_embeddings_conformes(self, en_segundo_plano: bool = False) -> dict[str, Any]:
+        """Descarga todos los modelos de embeddings conformes con la normativa de la región activa."""
+        loc_cfg = self.obtener_config_idioma_normativa()
+        region_str = loc_cfg["region_normativa"]
+        conformes = [
+            mod.id
+            for mod in CatalogoModelos.MODELOS.values()
+            if mod.categoria == "embedding"
+            and self._evaluar_cumplimiento_modelo(mod, region_str)["estado"] == EstadoCumplimiento.CONFORME.value
+        ]
+
+        def _lote() -> list[str]:
+            ok_ids: list[str] = []
+            for mid in conformes:
+                try:
+                    self._ejecutar_descarga_modelo_sync(mid)
+                    ok_ids.append(mid)
+                except Exception:
+                    pass
+            return ok_ids
+
+        if en_segundo_plano:
+            with self._lock_descargas:
+                ya_activos = {
+                    mid
+                    for mid, job in self._descargas_activas.items()
+                    if job.get("estado") in ("descargando", "en_cola")
+                } | set(self._descargas_en_ejecucion)
+            conformes = [mid for mid in conformes if mid not in ya_activos]
+            if not conformes:
+                return {
+                    "ok": True,
+                    "iniciado": False,
+                    "region": region_str,
+                    "modelos": [],
+                }
+            self._consola(
+                f"Encolando {len(conformes)} embedding(s) conformes ({region_str}): {', '.join(conformes)}",
+                "DESCARGA",
+            )
+            for idx, mid in enumerate(conformes):
+                mod_def = CatalogoModelos.obtener_modelo(mid)
+                self._registrar_trabajo_descarga(
+                    job_id=mid,
+                    nombre=mod_def.nombre_legible if mod_def else mid,
+                    tipo="modelo",
+                    estado="en_cola",
+                    pct=0.0,
+                    mensaje="En cola...",
+                    reiniciar_si_inactivo=(idx == 0),
+                )
+            threading.Thread(target=_lote, daemon=True).start()
+            return {
+                "ok": True,
+                "iniciado": True,
+                "region": region_str,
+                "modelos": conformes,
+            }
+        descargados = _lote()
         return {
             "ok": True,
-            "modelo_id": modelo_id,
-            "ruta_local": str(ruta),
-            "afinamiento": asdict(reg),
+            "iniciado": False,
+            "region": region_str,
+            "modelos": descargados,
+        }
+
+    def descargar_modelos_seleccionados(
+        self,
+        modelos_ids: Optional[list[str]] = None,
+        en_segundo_plano: bool = False,
+    ) -> dict[str, Any]:
+        """Descarga únicamente los modelos seleccionados que aún no están en disco."""
+        if modelos_ids is not None:
+            objetivo = [str(m) for m in modelos_ids if str(m) in CatalogoModelos.MODELOS]
+        else:
+            af = self.obtener_ajuste_fino()
+            objetivo = [
+                str(m)
+                for m in (af.get("modelos_preseleccionados") or [])
+                if str(m) in CatalogoModelos.MODELOS
+            ]
+
+        locales_ids = {m["id"] for m in menu_actions.obtener_modelos_locales(self.cache)}
+        with self._lock_descargas:
+            ya_activos = {
+                mid
+                for mid, job in self._descargas_activas.items()
+                if job.get("estado") in ("descargando", "en_cola")
+            } | set(self._descargas_en_ejecucion)
+        pendientes = [
+            mid
+            for mid in dict.fromkeys(objetivo)
+            if mid not in locales_ids and mid not in ya_activos
+        ]
+
+        if not pendientes:
+            self._consola("Todos los modelos seleccionados ya están en disco.", "DESCARGA")
+            return {
+                "ok": True,
+                "iniciado": False,
+                "modelos": [],
+                "omitidos_en_disco": [mid for mid in dict.fromkeys(objetivo) if mid in locales_ids],
+                "mensaje": "Todos los modelos seleccionados ya están en disco.",
+            }
+
+        self._consola(
+            f"Encolando {len(pendientes)} modelo(s) seleccionado(s) para descarga: {', '.join(pendientes)}",
+            "DESCARGA",
+        )
+
+        def _lote() -> list[str]:
+            ok_ids: list[str] = []
+            for mid in pendientes:
+                try:
+                    self._ejecutar_descarga_modelo_sync(mid)
+                    ok_ids.append(mid)
+                except Exception:
+                    pass
+            return ok_ids
+
+        if en_segundo_plano:
+            for idx, mid in enumerate(pendientes):
+                mod_def = CatalogoModelos.obtener_modelo(mid)
+                self._registrar_trabajo_descarga(
+                    job_id=mid,
+                    nombre=mod_def.nombre_legible if mod_def else mid,
+                    tipo="modelo",
+                    estado="en_cola",
+                    pct=0.0,
+                    mensaje="En cola...",
+                    reiniciar_si_inactivo=(idx == 0),
+                )
+            threading.Thread(target=_lote, daemon=True).start()
+            return {
+                "ok": True,
+                "iniciado": True,
+                "modelos": pendientes,
+            }
+        descargados = _lote()
+        return {
+            "ok": True,
+            "iniciado": False,
+            "modelos": descargados,
         }
 
     def iniciar_motor(
@@ -436,8 +2511,10 @@ class ControladorWebGuarida:
             raise ValueError("Se requiere 'modelo_id'.")
 
         with self._lock_motor:
+            self._consola(f"Preparando motor de inferencia para '{modelo_id}'...", "MOTOR")
             locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
             if modelo_id not in locales:
+                self._consola(f"Modelo '{modelo_id}' no está en disco; descargando...", "DESCARGA")
                 DescargadorModelos(gestor_cache=self.cache).descargar_modelo(
                     modelo_id, permitir_inseguro=True
                 )
@@ -480,6 +2557,11 @@ class ControladorWebGuarida:
 
                 menu_actions.afinar_modelo_automatico(self.cache, modelo_id, ruta_m)
                 clave_api = secrets.token_urlsafe(32)
+                mod_cat = CatalogoModelos.obtener_modelo(modelo_id)
+                es_embedding = bool(
+                    (mod_cat and mod_cat.categoria == "embedding")
+                    or any(tok in modelo_id.lower() for tok in ("embed", "bge-", "minilm"))
+                )
                 cfg = LlamaServerConfig.desde_afinamiento(
                     modelo_path=ruta_m,
                     modelo_id=modelo_id,
@@ -487,6 +2569,29 @@ class ControladorWebGuarida:
                     gestor_cache=self.cache,
                     api_key=clave_api,
                 )
+                if es_embedding:
+                    cfg = LlamaServerConfig(
+                        modelo_path=ruta_m,
+                        binario_path=binario,
+                        host=cfg.host,
+                        port=cfg.port,
+                        n_gpu_layers=cfg.n_gpu_layers,
+                        ctx_size=2048,
+                        batch_size=512,
+                        ubatch_size=512,
+                        embedding=True,
+                        api_key=clave_api,
+                        cache_reuse=None,
+                        spec_type=None,
+                    )
+                else:
+                    hw_info = self._obtener_hw()
+                    if hasattr(cfg, "aplicar_optimizaciones_seguras"):
+                        cfg.aplicar_optimizaciones_seguras(
+                            getattr(hw_info, "nucleos_logicos", None),
+                            ram_libre_gb=getattr(hw_info, "ram_libre_gb", None),
+                            desactivar_razonamiento_rapido=True,
+                        )
                 host_cfg = cfg.host if isinstance(getattr(cfg, "host", None), str) else "127.0.0.1"
                 port_cfg = (
                     cfg.port
@@ -502,12 +2607,17 @@ class ControladorWebGuarida:
 
                 ruta_log_srv = DIRECTORIO_LOGS / "llama-server.log"
                 offset_log = _tamano_archivo_seguro(ruta_log_srv)
+                self._consola(
+                    f"Arrancando llama-server ({host_cfg}:{port_cfg}) · GPU layers={cfg.n_gpu_layers} · ctx={cfg.ctx_size} · KV={cfg.kv_cache_type}",
+                    "MOTOR",
+                )
                 self.gestor_server.iniciar_servidor(cfg, ruta_log=ruta_log_srv)
                 arranco_ok = _esperar_servidor_chat(self.gestor_server, self.cliente)
 
                 if not arranco_ok:
                     detalle_intento = _leer_log_desde(ruta_log_srv, offset_log)
                     if _es_error_bind_puerto(detalle_intento):
+                        self._consola(f"Puerto {port_cfg} ocupado; reintentando en puerto alternativo...", "MOTOR")
                         self.gestor_server.detener_servidor()
                         time.sleep(0.3)
                         port_cfg = asegurar_puerto_disponible(
@@ -524,6 +2634,10 @@ class ControladorWebGuarida:
                     and not isinstance(cfg.n_gpu_layers, bool)
                     and cfg.n_gpu_layers > 0
                 ):
+                    self._consola(
+                        f"Fallo en modo GPU para '{modelo_id}'; cambiando a modo seguro CPU (ctx=2048)...",
+                        "MOTOR",
+                    )
                     self.gestor_server.detener_servidor()
                     time.sleep(0.5)
                     port_cfg = asegurar_puerto_disponible(host_cfg, port_cfg)
@@ -546,6 +2660,10 @@ class ControladorWebGuarida:
                     )
                     code = self.gestor_server.proceso.poll() if self.gestor_server.proceso else "Timeout"
                     self.gestor_server.detener_servidor()
+                    self._consola(
+                        f"No se pudo iniciar llama-server para '{modelo_id}' (código {code}).",
+                        "ERROR",
+                    )
                     raise RuntimeError(
                         f"No se pudo iniciar llama-server para '{modelo_id}' (código {code}). {detalle_err}"
                     )
@@ -554,12 +2672,16 @@ class ControladorWebGuarida:
             if motor_emb_id:
                 self.motor_emb_id = motor_emb_id
             self._invalidar_caches_modelos()
+            self._consola(f"Motor listo y escuchando para '{modelo_id}'.", "MOTOR")
 
         return self.obtener_estado_sistema()["servidor"]
 
     def detener_motor(self) -> dict[str, Any]:
         """Detiene el servidor de inferencia activo."""
         with self._lock_motor:
+            prev_mod = self.modelo_activo_id
+            if prev_mod or self.gestor_server.esta_activo():
+                self._consola(f"Deteniendo motor local ({prev_mod or 'llama-server'})...", "MOTOR")
             if hasattr(self.cliente, "liberar_memoria"):
                 try:
                     self.cliente.liberar_memoria()
@@ -597,8 +2719,14 @@ class ControladorWebGuarida:
         if not ruta_p.is_dir():
             raise ValueError(f"La ruta no existe o no es una carpeta válida: {ruta_limpia}")
         reg = self.proyectos.crear_proyecto(nombre_limpio, ruta_p, descripcion)
+        self._consola(f"Indexando proyecto '{nombre_limpio}' ({ruta_p})...", "RAG")
         resumen = self.proyectos.escanear_e_indexar_proyecto(
             reg.id, modelo_emb_id=self.motor_emb_id
+        )
+        self._consola(
+            f"Proyecto '{nombre_limpio}' indexado: {resumen.get('archivos_procesados', 0)} archivo(s), "
+            f"{resumen.get('fragmentos_totales', resumen.get('chunks', 0))} fragmentos.",
+            "RAG",
         )
         return {"proyecto": asdict(reg), "indexacion": resumen}
 
@@ -606,14 +2734,22 @@ class ControladorWebGuarida:
         """Reindexa un proyecto existente de forma incremental."""
         if not proyecto_id:
             raise ValueError("Se requiere 'proyecto_id'.")
-        return self.proyectos.escanear_e_indexar_proyecto(
+        self._consola(f"Reindexando proyecto '{proyecto_id}' (AST + RAG)...", "RAG")
+        resumen = self.proyectos.escanear_e_indexar_proyecto(
             proyecto_id, modelo_emb_id=self.motor_emb_id
         )
+        self._consola(
+            f"Reindexación completada para '{proyecto_id}': {resumen.get('archivos_procesados', 0)} archivo(s).",
+            "RAG",
+        )
+        return resumen
 
     def eliminar_proyecto(self, proyecto_id: str) -> bool:
         if not proyecto_id:
             raise ValueError("Se requiere 'proyecto_id'.")
-        return self.proyectos.eliminar_proyecto(proyecto_id)
+        ok = self.proyectos.eliminar_proyecto(proyecto_id)
+        self._consola(f"Proyecto '{proyecto_id}' eliminado.", "RAG")
+        return ok
 
     def obtener_archivos_y_grafo_proyecto(
         self,
@@ -732,10 +2868,12 @@ class ControladorWebGuarida:
             sesion_id=sesion_id or None,
             origen_tipo="web",
         )
+        self._consola(f"Memoria declarativa guardada: {sujeto} {predicado} {objeto}", "MEMORIA")
         return {"id": hecho_id, "sujeto": sujeto, "predicado": predicado, "objeto": objeto}
 
     def configurar_privacidad(self, modo: str) -> dict[str, Any]:
         self.proyectos.configurar_modo_privacidad(modo)
+        self._consola(f"Modo de privacidad actualizado a '{self.proyectos.sanitizador.modo}'.", "PRIVACIDAD")
         return {
             "modo": self.proyectos.sanitizador.modo,
             "eventos_hmac": len(self.proyectos.sanitizador.historial_auditoria),
@@ -984,16 +3122,23 @@ class ControladorWebGuarida:
                 {"id": hid, "sujeto": subj, "predicado": pred, "objeto": obj}
             )
 
-        prompt_sistema = (
-            "Eres un asistente de inteligencia artificial preciso y técnico que corre 100% en local "
-            "dentro del entorno bunkerizado GuarIdA. Responde en perfecto español de forma concisa y útil."
-        )
+        ajuste_fino = self.obtener_ajuste_fino()
+        prompt_sistema = ajuste_fino["prompt_madre"]
         historial_previo = self.proyectos.obtener_historial_sesion(sesion_id_activa)
 
         fuentes_turno: list[dict[str, Any]] = []
         datos_rag_turno: Optional[dict[str, Any]] = None
         prompt_usuario_final = msg
-        ctx_srv = 4096
+        try:
+            est_srv = self.gestor_server.obtener_estado() or {}
+        except Exception:
+            est_srv = {}
+        ctx_srv, ctx_nativo_modelo = self._obtener_info_contexto_modelo(est_srv)
+        tokens_proyecto_total = 0
+        tokens_archivos_consultados = 0
+        tokens_ahorrados_ast = 0
+        tokens_ahorrados_dedup_kv = 0
+        tokens_ctx_enviado = 0
         max_tokens_turno = 1024
         estado_cache = self._estados_cache_sesion.setdefault(
             sesion_id_activa, EstadoCacheSesion(session_id=sesion_id_activa)
@@ -1009,6 +3154,7 @@ class ControladorWebGuarida:
                 )
 
             docs_idx = self.cache.listar_documentos_proyecto(proy_activo["id"])
+            tokens_proyecto_total = sum(int(d.get("n_tokens_est") or 0) for d in docs_idx)
             if docs_idx:
                 prompt_sistema += (
                     f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}'.\n"
@@ -1031,12 +3177,6 @@ class ControladorWebGuarida:
             tokens_hist_est = sum(
                 estimar_tokens_rapido(m.get("contenido", "")) for m in historial_previo
             )
-            try:
-                est_srv = self.gestor_server.obtener_estado()
-                if est_srv.get("ctx_size"):
-                    ctx_srv = int(est_srv["ctx_size"])
-            except Exception:
-                pass
             decision_rag = self._controlador_contexto.evaluar_presupuesto(
                 consulta_rag,
                 ctx_disponible_tokens=ctx_srv,
@@ -1071,6 +3211,7 @@ class ControladorWebGuarida:
 
             t_ctx_0 = time.perf_counter()
             tokens_ctx = 0
+            tokens_ctx_antes_kv = estimar_tokens_rapido(ctx_doc) if ctx_doc else 0
             if ctx_doc:
                 ctx_doc, _omitidos_kv = estado_cache.filtrar_rag_ya_en_kv(ctx_doc)
             if ctx_doc:
@@ -1078,12 +3219,26 @@ class ControladorWebGuarida:
                     f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
                 )
                 tokens_ctx = estimar_tokens_rapido(ctx_doc)
+            tokens_ctx_enviado = tokens_ctx
+            tokens_ahorrados_dedup_kv = max(0, tokens_ctx_antes_kv - tokens_ctx)
             t_ctx_1 = time.perf_counter()
 
             n_fragmentos = len(self.proyectos._chunks_texto.get(proy_activo["id"], []))
             ficheros_consultados = list(
                 dict.fromkeys(f.get("archivo", "") for f in fuentes_turno if f.get("archivo"))
             )
+            ficheros_set = set(ficheros_consultados)
+            tokens_archivos_consultados = sum(
+                int(d.get("n_tokens_est") or 0)
+                for d in docs_idx
+                if d.get("ruta_relativa") in ficheros_set
+            )
+            if tokens_archivos_consultados > tokens_ctx_antes_kv:
+                tokens_ahorrados_ast = tokens_archivos_consultados - tokens_ctx_antes_kv
+            elif docs_idx and tokens_proyecto_total > tokens_ctx_antes_kv:
+                tokens_ahorrados_ast = tokens_proyecto_total - tokens_ctx_antes_kv
+            else:
+                tokens_ahorrados_ast = 0
             datos_rag_turno = {
                 "tiempo_busqueda_ms": (t_busq_1 - t_busq_0) * 1000.0,
                 "fragmentos_evaluados": n_fragmentos,
@@ -1129,6 +3284,13 @@ class ControladorWebGuarida:
             "tokens_msg": estimar_tokens_rapido(msg),
             "prompt_usuario_final": prompt_usuario_final,
             "ctx_srv": ctx_srv,
+            "ctx_nativo_modelo": ctx_nativo_modelo,
+            "modelo_activo_id": self.modelo_activo_id or modelo_id,
+            "tokens_proyecto_total": tokens_proyecto_total,
+            "tokens_archivos_consultados": tokens_archivos_consultados,
+            "tokens_ahorrados_ast": tokens_ahorrados_ast,
+            "tokens_ahorrados_dedup_kv": tokens_ahorrados_dedup_kv,
+            "tokens_ctx_enviado": tokens_ctx_enviado,
             "estado_cache": estado_cache,
             "fuentes_turno": fuentes_turno,
             "datos_rag_turno": datos_rag_turno,
@@ -1142,6 +3304,7 @@ class ControladorWebGuarida:
         contenido_asistente: str,
         resp: dict[str, Any],
         tiempo_total_s: float,
+        ttft_s: Optional[float] = None,
     ) -> dict[str, Any]:
         """Calcula métricas, registra en BD/KV-cache y persiste el slot en disco si procede."""
         metricas = calcular_metricas_interaccion(
@@ -1152,6 +3315,51 @@ class ControladorWebGuarida:
             contenido_salida=contenido_asistente,
             metricas_rag=prep["datos_rag_turno"],
         )
+        enviado = int(metricas.get("tokens_enviados_realmente") or 0)
+        salida = int(metricas.get("tokens_generados") or 0)
+        reutilizado_kv = min(enviado, max(0, int(metricas.get("tokens_cache_kv") or 0)))
+        ahorrado_ast = max(0, int(prep.get("tokens_ahorrados_ast") or 0))
+        ahorrado_dedup_kv = max(0, int(prep.get("tokens_ahorrados_dedup_kv") or 0))
+        ahorrado_total = ahorrado_ast + ahorrado_dedup_kv + reutilizado_kv
+        sin_ahorro = enviado + ahorrado_ast + ahorrado_dedup_kv
+        ahorro_pct = round((ahorrado_total / sin_ahorro) * 100.0, 1) if sin_ahorro > 0 else 0.0
+
+        ctx_real = max(1, int(prep.get("ctx_srv") or 4096))
+        ocupado = enviado + salida
+        uso_pct = round(min(100.0, (ocupado / ctx_real) * 100.0), 1)
+        libre = max(0, ctx_real - ocupado)
+
+        ttft_eff = ttft_s
+        if ttft_eff is None and metricas.get("prompt_ms"):
+            try:
+                ttft_eff = float(metricas["prompt_ms"]) / 1000.0
+            except (TypeError, ValueError):
+                ttft_eff = None
+
+        metricas["ttft_s"] = round(ttft_eff, 2) if ttft_eff is not None else None
+        metricas["modelo_id"] = prep.get("modelo_activo_id")
+        metricas["precision"] = self._obtener_precision_modelo_activo(
+            prep.get("modelo_activo_id"), prep["fuentes_turno"]
+        )
+        metricas["contexto"] = {
+            "enviado_tokens": enviado,
+            "salida_tokens": salida,
+            "mensaje_tokens": int(metricas.get("tokens_mensaje") or 0),
+            "rag_tokens": int(prep.get("tokens_ctx_enviado") or 0),
+            "ahorrado_tokens": ahorrado_total,
+            "ahorro_pct": ahorro_pct,
+            "ahorrado_ast_tokens": ahorrado_ast,
+            "ahorrado_dedup_kv_tokens": ahorrado_dedup_kv,
+            "reutilizado_kv_tokens": reutilizado_kv,
+            "sin_ahorro_tokens": sin_ahorro,
+            "proyecto_total_tokens": int(prep.get("tokens_proyecto_total") or 0),
+            "archivos_consultados_tokens": int(prep.get("tokens_archivos_consultados") or 0),
+            "ventana_real_modelo_tokens": ctx_real,
+            "ctx_nativo_modelo_tokens": prep.get("ctx_nativo_modelo"),
+            "ocupado_tokens": ocupado,
+            "libre_tokens": libre,
+            "uso_pct": uso_pct,
+        }
         estado_cache = prep["estado_cache"]
         estado_cache.registrar_telemetria_turno(
             prompt_tokens=metricas.get("tokens_enviados_realmente", 0),
@@ -1185,6 +3393,13 @@ class ControladorWebGuarida:
             except Exception:
                 pass
 
+        self._consola(
+            f"Respuesta lista ({metricas.get('tokens_generados', 0)} tok · "
+            f"{metricas.get('tg_tok_s', 0):.1f} tok/s · {metricas.get('latencia_s', 0):.2f}s · "
+            f"enviado={metricas.get('tokens_enviados_realmente', 0)} tok · "
+            f"ahorrado={metricas.get('tokens_ahorrados_real', 0)} tok)",
+            "CHAT",
+        )
         return {
             "sesion_id": sesion_id_activa,
             "respuesta": contenido_asistente,
@@ -1216,9 +3431,15 @@ class ControladorWebGuarida:
             return prep["comando_resultado"]
 
         t_inicio = time.perf_counter()
+        temp_turno = float(self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        self._consola(
+            f"Consultando modelo '{self.modelo_activo_id or 'local'}' "
+            f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
+            "CHAT",
+        )
         resp = self.cliente.completar_chat(
             mensajes=prep["mensajes_envio"],
-            temperatura=0.2,
+            temperatura=temp_turno,
             max_tokens=prep["max_tokens"],
             timeout=300.0,
             id_slot=0,
@@ -1252,15 +3473,22 @@ class ControladorWebGuarida:
             return
 
         t_inicio = time.perf_counter()
+        temp_turno = float(self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        self._consola(
+            f"Consultando en streaming '{self.modelo_activo_id or 'local'}' "
+            f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
+            "CHAT",
+        )
         resp: dict[str, Any] = {}
         contenido_asistente = ""
         emitio_delta = False
+        ttft_s: Optional[float] = None
 
         if hasattr(self.cliente, "completar_chat_stream"):
             try:
                 for ev in self.cliente.completar_chat_stream(
                     mensajes=prep["mensajes_envio"],
-                    temperatura=0.2,
+                    temperatura=temp_turno,
                     max_tokens=prep["max_tokens"],
                     timeout=300.0,
                     id_slot=0,
@@ -1269,6 +3497,8 @@ class ControladorWebGuarida:
                     if ev.get("tipo") == "delta":
                         frag = str(ev.get("texto") or "")
                         if frag:
+                            if ttft_s is None:
+                                ttft_s = time.perf_counter() - t_inicio
                             emitio_delta = True
                             yield {"tipo": "delta", "texto": frag}
                     elif ev.get("tipo") == "fin":
@@ -1281,7 +3511,7 @@ class ControladorWebGuarida:
         if not resp and not emitio_delta:
             resp = self.cliente.completar_chat(
                 mensajes=prep["mensajes_envio"],
-                temperatura=0.2,
+                temperatura=temp_turno,
                 max_tokens=prep["max_tokens"],
                 timeout=300.0,
                 id_slot=0,
@@ -1292,11 +3522,177 @@ class ControladorWebGuarida:
                 elecciones[0].get("message", {}).get("content", "") if elecciones else ""
             )
             if contenido_asistente:
+                if ttft_s is None:
+                    ttft_s = time.perf_counter() - t_inicio
                 yield {"tipo": "delta", "texto": contenido_asistente}
 
         tiempo_total_s = time.perf_counter() - t_inicio
-        payload = self._finalizar_turno_chat(prep, contenido_asistente, resp, tiempo_total_s)
+        payload = self._finalizar_turno_chat(
+            prep, contenido_asistente, resp, tiempo_total_s, ttft_s=ttft_s
+        )
         yield {"tipo": "fin", "payload": payload}
+
+    def obtener_analitica_laboratorio(
+        self,
+        modelo_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Devuelve métricas globales de afinamiento, precisión, frentes de Pareto y contexto del búnker."""
+        from guarida_manager.tuning.informes import GeneradorInformesTuning
+
+        hw = self._obtener_hw()
+        gen = GeneradorInformesTuning(gestor_cache=self.cache)
+        analitica = gen.obtener_analitica_global(
+            modelo_id=modelo_id or None,
+            sesion_id=sesion_id or None,
+            hw=hw,
+        )
+
+        total_proy = len(self.listar_proyectos())
+        total_docs = 0
+        total_nodos = 0
+        with self.cache.sesion_proyectos() as conn:
+            try:
+                total_docs = int(conn.execute("SELECT COUNT(*) FROM documentos_proyecto;").fetchone()[0])
+                total_nodos = int(conn.execute("SELECT COUNT(*) FROM nodos_ast;").fetchone()[0])
+            except Exception:
+                pass
+        hechos_activos = len(self.proyectos.obtener_hechos_activos())
+
+        analitica["estado_bunker"] = {
+            "cpu": getattr(hw, "modelo_cpu", "") or getattr(hw, "cpu_nombre", "CPU local"),
+            "ram_gb": round(float(getattr(hw, "ram_total_gb", 0.0) or 0.0), 1),
+            "gpu": getattr(hw, "nombre_gpu_principal", "") or getattr(hw, "tipo_gpu_principal", "Integrada / CPU"),
+            "gtt_gb": round(float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0), 1),
+            "proyectos": total_proy,
+            "documentos": total_docs,
+            "nodos_ast": total_nodos,
+            "hechos_memoria": hechos_activos,
+            "modelo_activo": self.modelo_activo_id,
+            "servidor_activo": bool(self.gestor_server.esta_activo() or _cliente_disponible(self.cliente)),
+        }
+
+        comp_bd = analitica.get("comparativa_ast")
+        if comp_bd:
+            analitica["comparativa_ast_efectiva"] = {**comp_bd, "origen": "medido_equipo"}
+        else:
+            analitica["comparativa_ast_efectiva"] = {
+                "prompt_tokens_baseline": 8285,
+                "prompt_tokens_arbol": 4444,
+                "ahorro_tokens_pct": 46.4,
+                "latencia_baseline_ms": 126260.0,
+                "latencia_arbol_ms": 79850.0,
+                "speedup_x": 1.58,
+                "cache_hit_baseline_pct": 26.9,
+                "cache_hit_arbol_pct": 54.1,
+                "calidad_baseline_pct": 82.0,
+                "calidad_arbol_pct": 94.0,
+                "origen": "referencia_adr0015",
+            }
+        return analitica
+
+    def generar_html_informe_sesion(self, sesion_id: Optional[str] = None) -> str:
+        """Genera el informe HTML autocontenido (imprimible a PDF) para la sesión indicada o la última."""
+        from guarida_manager.tuning.informes import GeneradorInformesTuning
+
+        sid = sesion_id or None
+        if not sid:
+            with self.cache.sesion() as conn:
+                fila = conn.execute("SELECT id FROM bench_sesiones ORDER BY inicio DESC LIMIT 1;").fetchone()
+                if fila:
+                    sid = str(fila["id"])
+        gen = GeneradorInformesTuning(gestor_cache=self.cache)
+        return gen.generar_html_informe_visual(sid or "", hw=self._obtener_hw())
+
+    def ejecutar_demo_ast(self, proyecto_id: Optional[str] = None) -> dict[str, Any]:
+        """Ejecuta una comparativa AST en vivo (si hay motor) o simulación determinista offline."""
+        from guarida_manager.arbol_nodos import ArbolNodosCodigo
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.perfiles import PerfilBateria
+
+        if _cliente_disponible(self.cliente):
+            perfil_demo = PerfilBateria(
+                nombre="demo",
+                descripcion="Demo interactiva AST",
+                repeticiones_min=1,
+                repeticiones_max=1,
+                calentamientos_descartados=0,
+                enfriamiento_segundos=0.0,
+            )
+            res = BateriaEstresLlama(self.cliente, perfil=perfil_demo).ejecutar_escenario_arbol_nodos()
+            if res and isinstance(res[0].get("comparativa"), dict):
+                return {
+                    **res[0]["comparativa"],
+                    "origen": "demo_en_vivo",
+                }
+
+        codigo_muestra = (
+            "class MonitorIntegridadArchivos:\n"
+            "    def __init__(self, raiz: str):\n"
+            "        self.raiz = raiz\n\n"
+            "    def escanear(self, ext: str = '.gguf') -> list:\n"
+            "        return [self.raiz]\n\n"
+            "class GestorBovedaCriptografica:\n"
+            "    def derivar_clave_maestra(self, passphrase: str, salt_hex: str) -> bytes:\n"
+            "        '''Aplica SHAKE-256 para derivar clave simetrica de 256 bits.'''\n"
+            "        import hashlib\n"
+            "        return hashlib.shake_256(passphrase.encode() + bytes.fromhex(salt_hex)).digest(32)\n\n"
+            "    def sellar_boveda(self, payload: bytes) -> dict:\n"
+            "        return {'estado': 'sellado', 'longitud': len(payload)}\n"
+        )
+        archivo_nombre = "boveda.py"
+        consulta = "¿Qué función hash utiliza derivar_clave_maestra y cuántos bytes genera?"
+
+        if proyecto_id:
+            docs = self.cache.listar_documentos_proyecto(proyecto_id)
+            py_doc = next((d for d in docs if str(d.get("ruta_relativa", "")).endswith(".py")), None)
+            if py_doc:
+                ruta_p = Path(py_doc["ruta_absoluta"])
+                if ruta_p.is_file():
+                    try:
+                        codigo_muestra = ruta_p.read_text(encoding="utf-8", errors="replace")[:12000]
+                        archivo_nombre = str(py_doc["ruta_relativa"])
+                    except Exception:
+                        pass
+
+        arbol = ArbolNodosCodigo()
+        arbol.construir_desde_codigo_python(codigo_muestra, ruta_archivo=archivo_nombre)
+        tokens_completo = max(1, estimar_tokens_rapido(codigo_muestra))
+
+        vocab = ["derivar", "clave", "maestra", "shake", "256", "hash", "digest", "bytes", "def", "class"]
+        def _vec(txt: str) -> list[float]:
+            low = txt.lower()
+            v = [float(low.count(w)) for w in vocab]
+            if sum(v) == 0.0:
+                v[0] = 0.01
+            return v
+
+        arbol.indexar_embeddings(_vec)
+        nodos_rec = arbol.buscar_nodos_relevantes(_vec(consulta), top_k=1, consulta_texto=consulta)
+        if nodos_rec:
+            nodo_sel = nodos_rec[0][0]
+            msg = arbol.generar_mensaje_inter_modelo(consulta, nodos_rec)
+            ctx_ast = str(msg.payload.get("contexto_sintactico") or nodo_sel.firma)
+            tokens_ast = max(1, estimar_tokens_rapido(ctx_ast))
+            nodo_id = nodo_sel.id_nodo
+        else:
+            tokens_ast = max(1, tokens_completo // 3)
+            nodo_id = f"{archivo_nombre}::raiz"
+
+        ahorro = max(0.0, round(((tokens_completo - tokens_ast) / tokens_completo) * 100.0, 1))
+        ratio_x = round(tokens_completo / max(1, tokens_ast), 2)
+        return {
+            "prompt_tokens_baseline": tokens_completo,
+            "prompt_tokens_arbol": tokens_ast,
+            "ahorro_tokens_pct": ahorro,
+            "ratio_compresion_x": ratio_x,
+            "nodos_totales": len(arbol.nodos),
+            "nodo_recuperado": nodo_id,
+            "archivo_analizado": archivo_nombre,
+            "calidad_baseline_pct": 82.0,
+            "calidad_arbol_pct": 94.0,
+            "origen": "simulacion_ast_offline",
+        }
 
 
 class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
@@ -1499,10 +3895,29 @@ document.getElementById('f').addEventListener('submit', async (e) => {
 
             if ruta == "/api/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_sistema())
+            elif ruta == "/api/phases":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_libro_fases())
+            elif ruta == "/api/settings/fine-tuning":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_ajuste_fino())
+            elif ruta == "/api/settings/locale":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_config_idioma_normativa())
+            elif ruta == "/api/downloads/progress":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_progreso_descargas())
+            elif ruta == "/api/calibration/progress":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_progreso_calibracion())
+            elif ruta == "/api/models/recommendations":
+                obj = (qs.get("objetivo") or ["equilibrado"])[0]
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_recomendaciones_por_hardware(objetivo=obj))
             elif ruta == "/api/tunnel/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.estado_tunel_remoto())
             elif ruta == "/api/models":
-                self._enviar_json(HTTPStatus.OK, {"modelos": ctrl.listar_catalogo_modelos()})
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {
+                        "modelos": ctrl.listar_catalogo_modelos(),
+                        "emb_ganadores": ctrl.obtener_ganadores_embedding(),
+                    },
+                )
             elif ruta == "/api/tools":
                 self._enviar_json(HTTPStatus.OK, {"herramientas": ctrl.listar_herramientas_bunker()})
             elif ruta == "/api/projects":
@@ -1530,6 +3945,17 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     HTTPStatus.OK,
                     {"hechos": ctrl.obtener_memoria(proyecto_id=pid, sesion_id=sid, incluir_superseded=inc)},
                 )
+            elif ruta == "/api/analytics/overview":
+                mid = (qs.get("modelo_id") or [None])[0]
+                sid = (qs.get("sesion_id") or [None])[0]
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    ctrl.obtener_analitica_laboratorio(modelo_id=mid, sesion_id=sid),
+                )
+            elif ruta == "/api/analytics/report":
+                sid = (qs.get("sesion_id") or [None])[0]
+                html_doc = ctrl.generar_html_informe_sesion(sesion_id=sid)
+                self._enviar_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html_doc.encode("utf-8"))
             else:
                 self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:
@@ -1583,8 +4009,88 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/models/tune":
                 res = ctrl.afinar_modelos(modelo_id=body.get("modelo_id"))
                 self._enviar_json(HTTPStatus.OK, {"afinados": res})
+            elif ruta == "/api/models/calibrate-precision":
+                if (
+                    bool(body.get("async"))
+                    or bool(body.get("todos"))
+                    or isinstance(body.get("modelos"), list)
+                ):
+                    raw_mods = body.get("modelos")
+                    mods_list = [str(m) for m in raw_mods] if isinstance(raw_mods, list) else None
+                    res = ctrl.calibrar_precision_lote(
+                        modelos_ids=mods_list,
+                        en_segundo_plano=bool(body.get("async", True)),
+                    )
+                else:
+                    res = ctrl.calibrar_precision_modelo_activo(modelo_id=body.get("modelo_id"))
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/embeddings/calibrate":
+                if (
+                    bool(body.get("async"))
+                    or bool(body.get("todos"))
+                    or isinstance(body.get("modelos"), list)
+                ):
+                    raw_mods = body.get("modelos")
+                    mods_list = [str(m) for m in raw_mods] if isinstance(raw_mods, list) else None
+                    res = ctrl.calibrar_embeddings_lote(
+                        modelos_ids=mods_list,
+                        en_segundo_plano=bool(body.get("async", True)),
+                    )
+                else:
+                    res = ctrl.calibrar_embedding(modelo_id=str(body.get("modelo_id") or ""))
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/models/archive":
+                res = ctrl.archivar_modelo_descartado(
+                    modelo_id=str(body.get("modelo_id") or ""),
+                    motivo=str(body.get("motivo") or ""),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/phases/complete":
+                res = ctrl.completar_fase_libro(
+                    fase_num=int(body.get("fase_num") or 0),
+                    resumen=body.get("resumen"),
+                    datos=body.get("datos"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/settings/fine-tuning":
+                res = ctrl.guardar_ajuste_fino(
+                    temperatura=body.get("temperatura"),
+                    prompt_madre=body.get("prompt_madre"),
+                    objetivo_uso=body.get("objetivo_uso"),
+                    modelos_preseleccionados=body.get("modelos_preseleccionados"),
+                    restaurar_defecto=bool(body.get("restaurar_defecto")),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/fs/pick":
+                res = ctrl.seleccionar_ruta_nativa(modo=str(body.get("modo") or "folder"))
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/download":
-                res = ctrl.descargar_modelo(str(body.get("modelo_id") or ""))
+                res = ctrl.descargar_modelo(
+                    str(body.get("modelo_id") or ""),
+                    en_segundo_plano=bool(body.get("async")),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/models/download-compliant-embeddings":
+                res = ctrl.descargar_embeddings_conformes(
+                    en_segundo_plano=bool(body.get("async"))
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/models/download-selected":
+                raw_ids = body.get("modelos")
+                ids_list = [str(x) for x in raw_ids] if isinstance(raw_ids, list) else None
+                res = ctrl.descargar_modelos_seleccionados(
+                    modelos_ids=ids_list,
+                    en_segundo_plano=bool(body.get("async")),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/settings/locale":
+                res = ctrl.guardar_config_idioma_normativa(
+                    idioma=body.get("idioma"),
+                    region_normativa=body.get("region_normativa"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/hardware/redetect":
+                res = ctrl.redetectar_hardware()
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/tools/download":
                 res = ctrl.descargar_herramienta_bunker(str(body.get("herramienta_id") or ""))
@@ -1626,6 +4132,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/privacy":
                 res = ctrl.configurar_privacidad(str(body.get("modo") or ""))
                 self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/analytics/demo-ast":
+                res = ctrl.ejecutar_demo_ast(proyecto_id=body.get("proyecto_id"))
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/chat":
                 res = ctrl.procesar_turno_chat(
                     mensaje=str(body.get("mensaje") or ""),
@@ -1664,6 +4173,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
+            ctrl._consola(f"Error en POST {ruta}: {exc}", "ERROR")
             logger.error(f"Error en POST {ruta}: {exc}", exc_info=True)
             self._enviar_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
         finally:
@@ -1696,6 +4206,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
+            ctrl._consola(f"Error en DELETE {ruta}: {exc}", "ERROR")
             logger.error(f"Error en DELETE {ruta}: {exc}", exc_info=True)
             self._enviar_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
 
@@ -1754,6 +4265,32 @@ def asegurar_servidor_web_en_segundo_plano(
         return f"http://{host}:{puerto_real}"
 
 
+def _registrar_resumen_arranque(ctrl: ControladorWebGuarida) -> None:
+    """Ejecuta el mantenimiento inicial y muestra hardware, idioma, normativa y modelos sanos."""
+    try:
+        ctrl.ejecutar_mantenimiento_inicio()
+    except Exception:
+        pass
+    try:
+        est = ctrl.obtener_estado_sistema()
+        hw = est.get("hardware") or {}
+        loc = ctrl.obtener_config_idioma_normativa()
+        locales = menu_actions.obtener_modelos_locales(ctrl.cache)
+        ctrl._consola(
+            f"Equipo: {hw.get('nombre_gpu_principal', 'CPU')} · "
+            f"{hw.get('ram_total_gb', 0):.1f} GB RAM · "
+            f"{hw.get('gtt_disponible_gb', 0):.1f} GB VRAM/GTT",
+            "SISTEMA",
+        )
+        ctrl._consola(
+            f"Idioma: {loc.get('nombre_idioma')} · Normativa: {loc.get('region_normativa')} · "
+            f"Modelos en disco: {len(locales)}",
+            "SISTEMA",
+        )
+    except Exception:
+        pass
+
+
 def ejecutar_web_hasta_cierre(
     host: str = "127.0.0.1",
     port: int = 8080,
@@ -1778,28 +4315,28 @@ def ejecutar_web_hasta_cierre(
             url = f"http://{host}:{int(srv.server_address[1])}"
 
     srv.controlador.reiniciar_monitor_cierre()
-    print(f"\n[OK] Interfaz Web Autoalojada activa en: {url}", flush=True)
-    print("     GuarIdA permanecerá en segundo plano hasta que cierres la web.", flush=True)
+    logger.info(f"Interfaz Web Autoalojada activa en: {url} (cierre automático al cerrar navegador)")
+    if sys.stdout:
+        print("=" * 75, flush=True)
+        print("  GUARIDA // CONSOLA EN VIVO & INTERFAZ WEB", flush=True)
+        print("=" * 75, flush=True)
+        print(f"  URL local soberana:  {url}", flush=True)
+        print("  Estado:              100% offline / loopback local", flush=True)
+        print("  Cierre mutuo:        Cerrar la web cierra esta consola (y viceversa)", flush=True)
+        print("=" * 75, flush=True)
+    _registrar_resumen_arranque(srv.controlador)
 
     if abrir_navegador:
         webbrowser.open(url)
-
-    if minimizar_consola and os.name == "nt":
-        try:
-            import ctypes
-
-            hwnd = ctypes.windll.kernel32.GetConsoleWindow()
-            if hwnd:
-                ctypes.windll.user32.ShowWindow(hwnd, 6)
-        except Exception:
-            pass
 
     try:
         while not srv.controlador.debe_finalizar_por_cierre_web():
             time.sleep(0.4)
     except KeyboardInterrupt:
-        pass
+        if sys.stdout:
+            print("\n[GuarIdA] Cierre solicitado desde consola. Deteniendo motor y servidor...", flush=True)
     finally:
+        srv.controlador._consola("Cerrando túnel, motor local y servidor web...", "SISTEMA")
         try:
             srv.controlador.detener_tunel_remoto()
         except Exception:
@@ -1864,6 +4401,7 @@ def iniciar_servidor_web(
             print(f"  [AVISO] No se pudo abrir el túnel remoto: {exc}", flush=True)
     print("  Detener servidor:    Ctrl+C", flush=True)
     print("=" * 75, flush=True)
+    _registrar_resumen_arranque(ctrl)
 
     if abrir_navegador:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()

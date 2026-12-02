@@ -8,13 +8,91 @@
     projects: [],
     sessions: [],
     memory: [],
+    book: null,
+    currentPhase: 1,
+    locale: null,
+    fineTuning: null,
+    recommendations: null,
+    selectedRecModels: new Set(),
+    downloadJobs: {},
+    downloadSummary: null,
+    dlPollTimer: null,
+    calibrationJobs: {},
+    calPollTimer: null,
+    embWinners: null,
+    autoAdvancePhase3: false,
     activeProjectId: null,
     activeSessionId: null,
-    catalogFilter: "all",
     downloadsModelFilter: "all",
     sending: false,
     astData: { nodos_ast: [], relaciones_ast: [], expansion: [] },
   };
+
+  const I18N = {
+    es: {
+      p1_title: "Detección real de tu hardware",
+      p1_sub: "GuarIdA analiza tu procesador, memoria RAM, gráfica (VRAM/GTT) y disco disponible para adaptar toda la IA a tu equipo real.",
+      btn_redetect: "Redetectar hardware",
+      locale_title: "Idioma y Normativa IA",
+      locale_sub: "Cambia el idioma de la interfaz y de las respuestas del modelo, prioriza modelos compatibles y fija el marco legal aplicable.",
+      locale_lang_lbl: "Idioma de trabajo",
+      locale_reg_lbl: "Normativa legal de cumplimiento",
+    },
+    en: {
+      p1_title: "Real Hardware Detection",
+      p1_sub: "GuarIdA inspects your CPU, RAM, GPU (VRAM/GTT) and free disk to adapt local AI to your actual hardware.",
+      btn_redetect: "Redetect hardware",
+      locale_title: "Language & AI Regulation",
+      locale_sub: "Changes interface & model reply language, prioritizes compatible models, and sets the legal compliance region.",
+      locale_lang_lbl: "Working language",
+      locale_reg_lbl: "Compliance regulation",
+    },
+    fr: {
+      p1_title: "Détection réelle du matériel",
+      p1_sub: "GuarIdA analyse votre processeur, RAM, GPU (VRAM/GTT) et disque pour adapter l'IA locale.",
+      btn_redetect: "Redétecter le matériel",
+      locale_title: "Langue et Réglementation IA",
+      locale_sub: "Change la langue de l'interface et des réponses, et définit le cadre légal applicable.",
+      locale_lang_lbl: "Langue de travail",
+      locale_reg_lbl: "Réglementation applicable",
+    },
+    de: {
+      p1_title: "Echte Hardware-Erkennung",
+      p1_sub: "GuarIdA analysiert CPU, RAM, GPU (VRAM/GTT) und Speicherplatz für lokale KI.",
+      btn_redetect: "Hardware neu erkennen",
+      locale_title: "Sprache & KI-Regulierung",
+      locale_sub: "Ändert Oberflächen- und Modellsprache sowie den geltenden Rechtsrahmen.",
+      locale_lang_lbl: "Arbeitssprache",
+      locale_reg_lbl: "Rechtsrahmen",
+    },
+    pt: {
+      p1_title: "Deteção real de hardware",
+      p1_sub: "O GuarIdA analisa CPU, RAM, GPU (VRAM/GTT) e disco disponível para adaptar a IA local.",
+      btn_redetect: "Redetetar hardware",
+      locale_title: "Idioma e Normativa de IA",
+      locale_sub: "Altera o idioma da interface e das respostas do modelo e define o quadro legal aplicável.",
+      locale_lang_lbl: "Idioma de trabalho",
+      locale_reg_lbl: "Normativa legal",
+    },
+    sv: {
+      p1_title: "Verklig hårdvarudetektering",
+      p1_sub: "GuarIdA analyserar processor, RAM, grafikkort (VRAM/GTT) och ledigt diskutrymme för lokal AI.",
+      btn_redetect: "Detektera hårdvara igen",
+      locale_title: "Språk och AI-reglering",
+      locale_sub: "Ändrar gränssnittets och modellens språk samt gällande rättslig ram.",
+      locale_lang_lbl: "Arbetsspråk",
+      locale_reg_lbl: "Tillämplig reglering",
+    },
+  };
+
+  function applyLocaleUI(langCode) {
+    const base = String(langCode || "es").split("-")[0];
+    const dict = I18N[base] || I18N.es;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const k = el.getAttribute("data-i18n");
+      if (dict[k]) el.textContent = dict[k];
+    });
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -29,13 +107,12 @@
 
   function showToast(msg, tipo = "info") {
     const cont = $("toast-container");
+    if (!cont) return;
     const el = document.createElement("div");
     el.className = `toast toast-${tipo}`;
     el.textContent = msg;
     cont.appendChild(el);
-    setTimeout(() => {
-      el.remove();
-    }, 4200);
+    setTimeout(() => el.remove(), 4200);
   }
 
   async function api(path, options = {}) {
@@ -49,6 +126,10 @@
       throw new Error(data.error || `Error HTTP ${resp.status}`);
     }
     return data;
+  }
+
+  function fmtInt(n) {
+    return Number(n || 0).toLocaleString("es-ES");
   }
 
   function renderMarkdown(text) {
@@ -99,6 +180,226 @@
     return out.join("");
   }
 
+  // --- Libro Secuencial de 10 Fases ---
+
+  async function loadBook(autoJumpToCurrent = false) {
+    const data = await api("/api/phases");
+    state.book = data;
+    if (autoJumpToCurrent) {
+      state.currentPhase = data.fase_actual || 1;
+    }
+    renderBookRail();
+    openPhase(state.currentPhase, true);
+  }
+
+  function renderBookRail() {
+    if (!state.book) return;
+    const fases = state.book.fases || [];
+    $("book-progress-count").textContent = `${state.book.completadas_count || 0}/${state.book.total_fases || 10}`;
+
+    const segs = $("topbar-progress-segments");
+    if (segs) {
+      segs.innerHTML = fases
+        .map((f) => {
+          const cls = f.completada ? "done" : f.num === state.currentPhase ? "current" : "";
+          return `<span class="progress-seg ${cls}" title="Fase ${f.num}: ${esc(f.titulo)}"></span>`;
+        })
+        .join("");
+    }
+
+    const list = $("book-phases-list");
+    if (!list) return;
+    list.innerHTML = fases
+      .map((f) => {
+        const clsList = ["book-phase-item"];
+        if (f.completada) clsList.push("done");
+        else if (f.desbloqueada) clsList.push("current");
+        else clsList.push("locked");
+        if (f.num === state.currentPhase) clsList.push("active");
+
+        const icon = f.completada ? "&#10003;" : f.desbloqueada ? String(f.num) : "&#128274;";
+        const sub = f.completada ? f.resumen : f.desbloqueada ? (f.resumen_vivo || "Pendiente") : "Bloqueada";
+        return `
+          <button type="button" class="${clsList.join(" ")}" data-phase-nav="${f.num}">
+            <span class="book-phase-top">
+              <span class="book-phase-icon">${icon}</span>
+              <span>${f.num}. ${esc(f.titulo)}</span>
+            </span>
+            <span class="book-phase-sub">${esc(sub)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    list.querySelectorAll("[data-phase-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const num = Number(btn.getAttribute("data-phase-nav"));
+        openPhase(num, false);
+      });
+    });
+
+    const curObj = fases.find((f) => f.num === state.currentPhase);
+    if (curObj && $("topbar-phase-pill")) {
+      $("topbar-phase-pill").textContent = `Fase ${curObj.num} de 10 · ${curObj.titulo}`;
+    }
+
+    // Actualizar botones de completar fase con requisitos
+    fases.forEach((f) => {
+      const nextBtn = document.querySelector(`[data-complete-phase="${f.num}"]`);
+      if (!nextBtn) return;
+      if (f.num === 3) {
+        const pendingSel = getPendingSelectedModels();
+        if (pendingSel.length > 0) {
+          nextBtn.disabled = false;
+          nextBtn.textContent = `Descargar seleccionados (${pendingSel.length}) y pasar a Fase 4 →`;
+          nextBtn.title = "Descargará automáticamente los modelos que seleccionaste en la Fase 2.";
+          return;
+        }
+        nextBtn.textContent = "Completar Fase 3 y pasar a Afinamiento →";
+      }
+      nextBtn.disabled = !f.requisitos_ok;
+      nextBtn.title = f.requisitos_ok ? "" : f.motivo_bloqueo || "Faltan requisitos";
+    });
+  }
+
+  function getPendingSelectedModels() {
+    if (!state.selectedRecModels.size) return [];
+    const enDisco = new Set(state.models.filter((m) => m.en_disco).map((m) => m.id));
+    return Array.from(state.selectedRecModels).filter((id) => !enDisco.has(id));
+  }
+
+  function openPhase(num, silent = false) {
+    const fases = state.book?.fases || [];
+    const target = fases.find((f) => f.num === num);
+    if (target && !target.desbloqueada) {
+      if (!silent) {
+        showToast(
+          `Esta página aún está cerrada. Completa primero la Fase ${state.book?.fase_actual || num - 1}.`,
+          "info"
+        );
+      }
+      return;
+    }
+
+    state.currentPhase = num;
+    document.querySelectorAll(".phase-page").forEach((el) => {
+      el.classList.toggle("active", Number(el.getAttribute("data-phase")) === num);
+    });
+    renderBookRail();
+
+    if (num === 2) loadRecommendations();
+    if (num === 3) {
+      loadTools();
+      loadCatalog();
+    }
+    if (num === 4) {
+      loadCatalog();
+      loadFineTuning();
+    }
+    if (num === 5) window.GuaridaAnalytics?.load();
+    if (num === 6) loadCatalog();
+    if (num === 9) loadMemory();
+    if (num === 10 && state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId);
+  }
+
+  async function completePhase(num) {
+    try {
+      if (num === 2) {
+        if (state.selectedRecModels.size === 0) {
+          const recFirst = state.recommendations?.recomendado?.[0]?.id;
+          if (recFirst) state.selectedRecModels.add(recFirst);
+        }
+        const savedFt = await api("/api/settings/fine-tuning", {
+          method: "POST",
+          body: JSON.stringify({ modelos_preseleccionados: [...state.selectedRecModels] }),
+        });
+        state.fineTuning = savedFt;
+
+        const data = await api("/api/phases/complete", {
+          method: "POST",
+          body: JSON.stringify({ fase_num: 2 }),
+        });
+        state.book = data;
+        state.currentPhase = 3;
+        state.downloadsModelFilter = state.selectedRecModels.size > 0 ? "selected" : "all";
+        document.querySelectorAll("#downloads-model-filters .filter-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-filter") === state.downloadsModelFilter);
+        });
+        renderBookRail();
+        openPhase(3, true);
+        await Promise.all([loadTools(), loadCatalog()]);
+        const pendingSel = getPendingSelectedModels();
+        if (pendingSel.length > 0) {
+          state.autoAdvancePhase3 = false;
+          showToast(
+            `Descargando ${pendingSel.length} modelo(s) seleccionado(s) en Fase 2...`,
+            "info"
+          );
+          await api("/api/models/download-selected", {
+            method: "POST",
+            body: JSON.stringify({ modelos: pendingSel, async: true }),
+          });
+          startDownloadPolling();
+        } else {
+          showToast("Fase 2 completada. Pasando a la Fase 3.", "ok");
+        }
+        return;
+      }
+
+      if (num === 3) {
+        const llamaTool = state.tools.find((t) => t.id === "llama-server");
+        if (llamaTool && !llamaTool.instalada) {
+          showToast("Instalando motor local llama-server antes de continuar...", "info");
+          const toolRes = await api("/api/tools/download", {
+            method: "POST",
+            body: JSON.stringify({ herramienta_id: "llama-server" }),
+          });
+          state.tools = toolRes.herramientas || [];
+          renderPhase3Tools();
+          await loadBook(false);
+        }
+        const pendingSel = getPendingSelectedModels();
+        if (pendingSel.length > 0) {
+          state.autoAdvancePhase3 = true;
+          state.downloadsModelFilter = "selected";
+          document.querySelectorAll("#downloads-model-filters .filter-btn").forEach((b) => {
+            b.classList.toggle("active", b.getAttribute("data-filter") === "selected");
+          });
+          renderPhase3Models();
+          showToast(
+            `Descargando ${pendingSel.length} modelo(s) seleccionado(s) para pasar a Fase 4...`,
+            "info"
+          );
+          await api("/api/models/download-selected", {
+            method: "POST",
+            body: JSON.stringify({ modelos: pendingSel, async: true }),
+          });
+          startDownloadPolling();
+          return;
+        }
+      }
+
+      const data = await api("/api/phases/complete", {
+        method: "POST",
+        body: JSON.stringify({ fase_num: num }),
+      });
+      state.book = data;
+      const nextPhase = Math.min(10, num + 1);
+      state.currentPhase = nextPhase;
+      renderBookRail();
+      openPhase(nextPhase, true);
+      if (num < 10) {
+        showToast(`Fase ${num} completada. Pasando a la Fase ${nextPhase}.`, "ok");
+      } else {
+        showToast("Libro de GuarIdA completado al 100%.", "ok");
+      }
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  // --- Estado del Sistema y Hardware (Fase 1 + Inspector opcional) ---
+
   function updateStatusUI(status) {
     state.status = status;
     const hw = status.hardware || {};
@@ -107,30 +408,29 @@
     const tier = status.tier || {};
     const priv = status.privacidad || {};
 
-    $("mini-cpu").innerHTML = `CPU <strong>${(tel.cpu_pct ?? 0).toFixed(0)}%</strong>`;
-    $("mini-ram").innerHTML = `RAM <strong>${(tel.ram_usada_gb ?? 0).toFixed(1)}/${(tel.ram_total_gb ?? 0).toFixed(0)}G</strong>`;
-    $("mini-vram").innerHTML = `VRAM <strong>${(tel.vram_usada_gb ?? 0).toFixed(1)}/${(tel.vram_total_gb ?? 0).toFixed(0)}G</strong>`;
-    $("mini-temp").innerHTML = `TEMP <strong>${tel.temperatura_c != null ? tel.temperatura_c.toFixed(0) + "°C" : "--"}</strong>`;
-    $("privacy-mode-label").textContent = priv.modo || "estandar";
+    if ($("privacy-mode-label")) {
+      $("privacy-mode-label").textContent = priv.modo || "estandar";
+    }
 
     const activo = Boolean(srv.activo || srv.disponible_http);
     const pill = $("server-status-pill");
     const inspBadge = $("inspector-srv-badge");
-    if (activo) {
-      pill.className = "pill pill-active";
-      pill.innerHTML = `<span class="dot dot-emerald"></span> ACTIVO${srv.port ? " :" + esc(srv.port) : ""}`;
-      inspBadge.className = "badge badge-emerald";
-      inspBadge.textContent = "ACTIVO";
-      $("btn-stop-engine").disabled = false;
-    } else {
-      pill.className = "pill pill-muted";
-      pill.innerHTML = `<span class="dot dot-muted"></span> DETENIDO`;
-      inspBadge.className = "badge badge-muted";
-      inspBadge.textContent = "DETENIDO";
-      $("btn-stop-engine").disabled = true;
+    const modNombre = srv.modelo_activo_id || (srv.modelo ? srv.modelo.split(/[\\/]/).pop() : "");
+    if (pill) {
+      if (activo) {
+        pill.className = "pill pill-active";
+        pill.innerHTML = `<span class="dot dot-emerald"></span> ${esc(modNombre || "MOTOR ACTIVO")}`;
+      } else {
+        pill.className = "pill pill-muted";
+        pill.innerHTML = `<span class="dot dot-muted"></span> MOTOR EN ESPERA`;
+      }
+    }
+    if (inspBadge) {
+      inspBadge.className = activo ? "badge badge-emerald" : "badge badge-muted";
+      inspBadge.textContent = activo ? "ACTIVO" : "DETENIDO";
     }
 
-    $("srv-model").textContent = srv.modelo_activo_id || (srv.modelo ? srv.modelo.split(/[\\/]/).pop() : "--");
+    $("srv-model").textContent = modNombre || "--";
     $("srv-endpoint").textContent = srv.base_url || "--";
     $("srv-pid").textContent = srv.pid ? `${srv.pid} (${srv.uptime_segundos || 0}s)` : "--";
     $("srv-ngl-ctx").textContent =
@@ -157,264 +457,1265 @@
     $("hw-gpu-name").textContent = `${hw.nombre_gpu_principal || "CPU"} (${hw.tipo_gpu_principal || "CPU"})`;
     $("hw-hash").textContent = `SHA: ${(hw.hash_hardware || "").slice(0, 16)}...`;
 
+    renderPhase1Hardware(hw, tel, tier);
+
     const pairSel = $("pair-select");
-    const prevVal = pairSel.value;
-    const parejas = status.parejas_recomendadas || [];
-    pairSel.innerHTML = parejas
-      .map((p) => {
-        const tag = p.descargado_gen ? "[Disco]" : "[Catálogo]";
-        const vel = p.tok_s ? `${Number(p.tok_s).toFixed(1)} t/s` : "";
-        return `<option value="${esc(p.modelo_gen_id)}" data-emb="${esc(p.modelo_emb_id || "bge-m3-q4")}">${esc(p.modelo_gen_id)} + ${esc(p.modelo_emb_id)} · ${vel} ${tag}</option>`;
-      })
-      .join("");
-    if (prevVal && [...pairSel.options].some((o) => o.value === prevVal)) {
-      pairSel.value = prevVal;
-    } else if (srv.modelo_activo_id && [...pairSel.options].some((o) => o.value === srv.modelo_activo_id)) {
-      pairSel.value = srv.modelo_activo_id;
+    if (pairSel) {
+      const prevVal = pairSel.value;
+      const parejas = status.parejas_recomendadas || [];
+      const nextOptionsHtml = parejas
+        .map((p) => {
+          const tag = p.descargado_gen ? "Listo" : "Descargar al enviar";
+          const vel = p.tok_s ? `~${Number(p.tok_s).toFixed(0)} tok/s` : "";
+          return `<option value="${esc(p.modelo_gen_id)}" data-emb="${esc(p.modelo_emb_id || "bge-m3-q4")}">${esc(p.modelo_gen_id)} · ${vel} (${tag})</option>`;
+        })
+        .join("");
+      if (pairSel.dataset.optionsHtml !== nextOptionsHtml) {
+        pairSel.innerHTML = nextOptionsHtml;
+        pairSel.dataset.optionsHtml = nextOptionsHtml;
+        if (prevVal && [...pairSel.options].some((o) => o.value === prevVal)) {
+          pairSel.value = prevVal;
+        } else if (srv.modelo_activo_id && [...pairSel.options].some((o) => o.value === srv.modelo_activo_id)) {
+          pairSel.value = srv.modelo_activo_id;
+        }
+      }
+      pairSel.title = pairSel.selectedOptions[0]?.textContent || "";
     }
 
-    const activeModel = srv.modelo_activo_id || pairSel.value || tier.chat || "Auto";
-    $("composer-model-tag").textContent = `Modelo: ${activeModel}`;
+    if ($("hero-tier-badges")) {
+      $("hero-tier-badges").innerHTML = [
+        `<span class="badge badge-indigo">Nivel: ${esc((tier.tier || "local").toUpperCase())}</span>`,
+        `<span class="badge badge-cyan">${esc(hw.nombre_gpu_principal || "CPU")}</span>`,
+        `<span class="badge badge-emerald">${(hw.ram_total_gb ?? 0).toFixed(0)} GB RAM</span>`,
+      ].join("");
+    }
+  }
 
-    $("hero-tier-badges").innerHTML = [
-      `<span class="badge badge-indigo">Tier: ${esc((tier.tier || "local").toUpperCase())}</span>`,
-      `<span class="badge badge-cyan">${esc(hw.nombre_gpu_principal || "CPU")}</span>`,
-      `<span class="badge badge-emerald">${(hw.ram_total_gb ?? 0).toFixed(1)} GB RAM</span>`,
-    ].join("");
-
-    $("tier-summary-card").innerHTML = `
-      <div><strong>${esc((tier.tier || "").toUpperCase())}</strong></div>
-      <div class="muted-text">${esc(tier.descripcion || "")}</div>
+  function renderPhase1Hardware(hw, tel, tier) {
+    const cards = $("phase1-hw-cards");
+    const tierBox = $("phase1-tier-box");
+    if (!cards || !tierBox) return;
+    cards.innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-lbl">Procesador (CPU)</div>
+        <div class="kpi-val">${esc(hw.nucleos_logicos || tel.nucleos_cpu || "--")} hilos</div>
+        <div class="kpi-sub">${esc(hw.nombre_cpu || hw.arquitectura || "Local")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-lbl">Memoria RAM</div>
+        <div class="kpi-val">${(hw.ram_total_gb ?? tel.ram_total_gb ?? 0).toFixed(1)} GB</div>
+        <div class="kpi-sub">Uso actual: ${(tel.ram_usada_gb ?? 0).toFixed(1)} GB</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-lbl">Gráfica (VRAM / GTT)</div>
+        <div class="kpi-val">${hw.tiene_aceleracion_gpu ? `${(hw.gtt_disponible_gb ?? 0).toFixed(1)} GB` : "Solo CPU"}</div>
+        <div class="kpi-sub">${esc(hw.nombre_gpu_principal || "Sin GPU")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-lbl">Disco libre</div>
+        <div class="kpi-val">${(tel.disco_libre_gb ?? 0).toFixed(1)} GB</div>
+        <div class="kpi-sub">Huella: ${esc((hw.hash_hardware || "").slice(0, 12))}</div>
+      </div>
     `;
-
-    $("sidebar-pairs-list").innerHTML = parejas
-      .map(
-        (p, idx) => `
-        <div class="list-card" data-pair-gen="${esc(p.modelo_gen_id)}" data-pair-emb="${esc(p.modelo_emb_id)}">
-          <div class="list-card-top">
-            <span>${idx === 0 ? "★ " : ""}${esc(p.modelo_gen_id)}</span>
-            <span class="badge ${p.descargado_gen ? "badge-emerald" : "badge-muted"}">${p.descargado_gen ? "Disco" : "Catálogo"}</span>
-          </div>
-          <div class="list-card-sub">AST: ${esc(p.modelo_emb_id)} · ${Number(p.tok_s || 0).toFixed(1)} t/s · ${esc(p.clasificacion_rendimiento || "")}</div>
+    tierBox.innerHTML = `
+      <div class="row-between">
+        <div>
+          <strong>Perfil detectado: ${esc((tier.tier || "local").toUpperCase())}</strong>
+          <p class="muted-text">${esc(tier.descripcion || "Hardware listo para inferencia 100% local.")}</p>
         </div>
-      `
-      )
+        <span class="badge badge-emerald">Hardware verificado</span>
+      </div>
+    `;
+  }
+
+  async function refreshStatus() {
+    const st = await api("/api/status");
+    updateStatusUI(st);
+    return st;
+  }
+
+  async function loadLocaleConfig() {
+    const cfg = await api("/api/settings/locale");
+    state.locale = cfg;
+    if ($("locale-lang-select")) $("locale-lang-select").value = cfg.idioma || "es";
+    if ($("locale-region-select")) $("locale-region-select").value = cfg.region_normativa || "ES_EU";
+    if ($("locale-norm-badge")) $("locale-norm-badge").textContent = cfg.region_normativa || "ES_EU";
+    if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion || "";
+    applyLocaleUI(cfg.idioma || "es");
+    return cfg;
+  }
+
+  function renderCompliancePill(cump) {
+    if (!cump) return "";
+    if (cump.es_sin_censura) {
+      return `<span class="compliance-pill comp-unc" title="${esc(cump.resumen_legal || "")}">Sin censura · I+D Privado</span>`;
+    }
+    if (cump.estado === "CONFORME") {
+      const regLabel =
+        cump.region === "UK"
+          ? "UK"
+          : cump.region === "GLOBAL"
+            ? "EE.UU./Global"
+            : "EU AI Act";
+      return `<span class="compliance-pill comp-ok" title="${esc(cump.resumen_legal || "")}">&#10003; Conforme ${esc(regLabel)}</span>`;
+    }
+    return `<span class="compliance-pill comp-warn" title="${esc(cump.resumen_legal || "")}">&#9888; Revisión (${esc(cump.licencia || "?")})</span>`;
+  }
+
+  // --- Fase 2: Recomendaciones por hardware ---
+
+  async function loadRecommendations(objetivo = null) {
+    const obj = objetivo || state.fineTuning?.objetivo_uso || "equilibrado";
+    const data = await api(`/api/models/recommendations?objetivo=${encodeURIComponent(obj)}`);
+    state.recommendations = data;
+    if (Array.isArray(state.fineTuning?.modelos_preseleccionados)) {
+      state.selectedRecModels = new Set(state.fineTuning.modelos_preseleccionados);
+    }
+
+    $("phase2-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-goal") === obj);
+    });
+
+    if ($("phase2-hw-banner")) {
+      $("phase2-hw-banner").innerHTML = `<strong>Tu equipo:</strong> ${esc(data.hardware_resumen || "")} · <strong>Normativa:</strong> ${esc(data.normativa_descripcion || "")}`;
+    }
+
+    const cols = [
+      { key: "por_debajo", title: "1. Por debajo del límite", sub: "Muy ligeros y veloces", cls: "" },
+      { key: "recomendado", title: "2. Recomendado para tu PC", sub: "Equilibrio calidad/velocidad (incluye Qwen3 y sin censura)", cls: "rec-col-ideal" },
+      { key: "por_encima", title: "3. Por encima del límite", sub: "Para probar el techo de tu hardware", cls: "" },
+    ];
+
+    const cont = $("phase2-rec-columns");
+    if (!cont) return;
+    cont.innerHTML = cols
+      .map((col) => {
+        const items = data[col.key] || [];
+        const cardsHtml = items.length
+          ? items
+              .map((m) => {
+                const checked = state.selectedRecModels.has(m.id) ? "checked" : "";
+                const langBadge = m.soporta_idioma ? `<span class="badge badge-cyan">Tu idioma</span>` : "";
+                const compPill = renderCompliancePill(m.cumplimiento);
+                return `
+                  <label class="rec-card">
+                    <div class="rec-card-head">
+                      <strong>${esc(m.nombre_legible)}</strong>
+                      <input type="checkbox" class="chk-rec-model" data-model="${esc(m.id)}" ${checked} />
+                    </div>
+                    <div class="dl-card-meta">${compPill}${langBadge}<span class="badge">${esc(m.categoria)}</span></div>
+                    <div class="muted-text">${Number(m.tamano_gb).toFixed(1)} GB · ~${Number(m.tok_s_estimado).toFixed(0)} tok/s · ${m.en_disco ? "En disco" : "Para descargar"}</div>
+                    <div class="muted-text">${esc(m.descripcion || "")}</div>
+                  </label>
+                `;
+              })
+              .join("")
+          : `<div class="muted-text">No hay modelos en este tramo para tu memoria.</div>`;
+        return `
+          <div class="rec-col ${col.cls}">
+            <div>
+              <h3>${col.title}</h3>
+              <p class="muted-text">${col.sub}</p>
+            </div>
+            ${cardsHtml}
+          </div>
+        `;
+      })
       .join("");
 
-    $("sidebar-pairs-list").querySelectorAll("[data-pair-gen]").forEach((el) => {
-      el.addEventListener("click", () => {
-        pairSel.value = el.getAttribute("data-pair-gen");
-        startSelectedEngine();
+    const archBox = $("phase2-arch-box");
+    if (archBox) {
+      const coord = data.modelo_coordinador_ligero || {};
+      const embCount = (data.embeddings_conformes || []).length;
+      archBox.innerHTML = `
+        <div class="row-between">
+          <div>
+            <strong>Arquitectura Multi-Modelo del Búnker</strong>
+            <p class="muted-text">Coordinador ultraligero (<code>${esc(coord.id || "qwen2.5-0.5b-chat-q4")}</code>) para chat inmediato y enrutamiento hacia especialistas (Chat, Código, Visión/OCR y ${embCount} motor(es) de Embeddings conformes con ${esc(data.region_normativa || "ES_EU")}).</p>
+          </div>
+          <span class="badge badge-indigo">Coordinador + Especialistas</span>
+        </div>
+      `;
+    }
+
+    if ($("phase2-selection-note")) {
+      $("phase2-selection-note").textContent = state.selectedRecModels.size
+        ? `${state.selectedRecModels.size} modelo(s) marcado(s) para Fase 3.`
+        : "Marca los modelos que quieras probar o continúa con los recomendados.";
+    }
+
+    cont.querySelectorAll(".chk-rec-model").forEach((chk) => {
+      chk.addEventListener("change", async () => {
+        const mid = chk.getAttribute("data-model");
+        if (chk.checked) state.selectedRecModels.add(mid);
+        else state.selectedRecModels.delete(mid);
+        const saved = await api("/api/settings/fine-tuning", {
+          method: "POST",
+          body: JSON.stringify({ modelos_preseleccionados: [...state.selectedRecModels] }),
+        });
+        state.fineTuning = saved;
+        if ($("phase2-selection-note")) {
+          $("phase2-selection-note").textContent = `${state.selectedRecModels.size} modelo(s) marcado(s) para Fase 3.`;
+        }
+        renderPhase3Models();
+        renderBookRail();
       });
     });
   }
 
-  async function refreshStatus() {
-    try {
-      const data = await api("/api/status");
-      updateStatusUI(data);
-    } catch (err) {
-      console.error(err);
+  // --- Fase 3, 4 y 6: Herramientas, Embeddings, Modelos, Tests y Descartes ---
+
+  async function loadTools() {
+    const data = await api("/api/tools");
+    state.tools = data.herramientas || [];
+    renderPhase3Tools();
+  }
+
+  function renderPhase3Tools() {
+    const grid = $("phase3-tools-grid");
+    if (!grid) return;
+    grid.innerHTML = state.tools
+      .map((t) => {
+        const badge = t.instalada
+          ? `<span class="badge badge-emerald">Instalada</span>`
+          : `<span class="badge ${t.es_critica ? "badge-amber" : "badge-muted"}">${t.es_critica ? "Requerida" : "Opcional"}</span>`;
+        const btn = t.instalada
+          ? `<span class="muted-text">${esc(t.version || "Lista en búnker")}</span>`
+          : `<button class="btn btn-primary btn-xs btn-dl-tool" data-tool="${esc(t.id)}" type="button">Descargar</button>`;
+        return `
+          <div class="dl-card">
+            <div class="dl-card-head">
+              <strong>${esc(t.nombre)}</strong>
+              ${badge}
+            </div>
+            <div class="muted-text">${esc(t.descripcion || "")}</div>
+            <div class="row-between">
+              <span class="muted-text">${t.es_critica ? "Crítica" : "Recomendada"}</span>
+              ${btn}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    grid.querySelectorAll(".btn-dl-tool").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const tid = btn.getAttribute("data-tool");
+        btn.disabled = true;
+        showToast(`Descargando '${tid}'...`, "info");
+        startDownloadPolling();
+        try {
+          const res = await api("/api/tools/download", {
+            method: "POST",
+            body: JSON.stringify({ herramienta_id: tid }),
+          });
+          state.tools = res.herramientas || [];
+          renderPhase3Tools();
+          await loadBook(false);
+          showToast(`Herramienta '${tid}' lista`, "ok");
+        } catch (err) {
+          showToast(err.message, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function loadCatalog() {
+    const data = await api("/api/models");
+    state.models = data.modelos || [];
+    state.embWinners = data.emb_ganadores || null;
+    renderPhase3Embeddings();
+    renderPhase3Models();
+    renderPhase4TestsGrid();
+    renderPhase4EmbeddingsGrid();
+    renderPhase6ArchiveTable();
+  }
+
+  function formatSizeMb(mb) {
+    const val = Number(mb || 0);
+    if (!Number.isFinite(val) || val <= 0) return "--";
+    if (val >= 1024) return `${(val / 1024).toFixed(2)} GB`;
+    return `${val.toFixed(1)} MB`;
+  }
+
+  function formatEta(sec) {
+    if (sec == null || !Number.isFinite(Number(sec))) return "calculando...";
+    const s = Math.max(0, Math.round(Number(sec)));
+    if (s < 1) return "< 1s";
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const remS = s % 60;
+    if (m < 60) return `${m}m ${remS}s`;
+    const h = Math.floor(m / 60);
+    const remM = m % 60;
+    return `${h}h ${remM}m`;
+  }
+
+  function renderDownloadBanner(progressData) {
+    const banner = $("global-download-banner");
+    if (!banner) return;
+    if (!progressData || !progressData.activas) {
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+      return;
+    }
+
+    const res = progressData.resumen || {};
+    const actual = res.actual;
+    const trabajos = progressData.trabajos || [];
+    const posActual = Math.min(res.total_trabajos || trabajos.length, (res.completadas || 0) + 1);
+
+    const actualPct = actual ? Number(actual.pct || 0) : 0;
+    const actualSizeTxt = actual && actual.tamano_total_mb > 0
+      ? `${formatSizeMb(actual.descargado_mb)} / ${formatSizeMb(actual.tamano_total_mb)}`
+      : actual && actual.descargado_mb > 0
+        ? `${formatSizeMb(actual.descargado_mb)}`
+        : "Preparando...";
+    const velTxt = actual && actual.velocidad_mb_s > 0
+      ? `${Number(actual.velocidad_mb_s).toFixed(1)} MB/s`
+      : "-- MB/s";
+    const etaActualTxt = actual ? formatEta(actual.eta_segundos) : "calculando...";
+
+    const globalPct = Number(res.pct_global || 0);
+    const totalSizeTxt = res.total_mb > 0
+      ? `${formatSizeMb(res.descargado_mb)} / ${formatSizeMb(res.total_mb)}`
+      : `${res.completadas || 0}/${res.total_trabajos || trabajos.length} descargas`;
+    const pendientesTxt = res.pendientes === 1
+      ? "Queda 1 descarga"
+      : `Quedan ${res.pendientes || 0} descargas`;
+    const etaTotalTxt = formatEta(res.eta_total_s);
+
+    const chipsHtml = trabajos
+      .map((t) => {
+        if (t.estado === "ok") {
+          return `<span class="dl-queue-chip is-done">✓ ${esc(t.nombre || t.modelo_id)}</span>`;
+        }
+        if (t.estado === "descargando") {
+          return `<span class="dl-queue-chip is-active">⬇ ${esc(t.nombre || t.modelo_id)} (${Number(t.pct || 0).toFixed(0)}%)</span>`;
+        }
+        if (t.estado === "error") {
+          return `<span class="dl-queue-chip is-error">✗ ${esc(t.nombre || t.modelo_id)}</span>`;
+        }
+        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)}</span>`;
+      })
+      .join("");
+
+    banner.innerHTML = `
+      <div class="dl-live-grid">
+        <div class="dl-live-col">
+          <div class="dl-live-head">
+            <strong>Descarga actual (${posActual}/${res.total_trabajos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
+            <span class="badge badge-indigo">${actualPct.toFixed(0)}%</span>
+          </div>
+          <div class="dl-progress-track dl-progress-track-lg">
+            <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(3, actualPct))}%"></div>
+          </div>
+          <div class="dl-live-stats">
+            <span>${esc(actualSizeTxt)} · ${esc(velTxt)}</span>
+            <span class="dl-live-eta">Restante: ${esc(etaActualTxt)}</span>
+          </div>
+          <div class="muted-text">${esc(actual?.mensaje || "Conectando...")}</div>
+        </div>
+        <div class="dl-live-col">
+          <div class="dl-live-head">
+            <strong>Cola total · ${esc(pendientesTxt)}</strong>
+            <span class="badge badge-cyan">${globalPct.toFixed(0)}%</span>
+          </div>
+          <div class="dl-progress-track dl-progress-track-lg">
+            <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(3, globalPct))}%"></div>
+          </div>
+          <div class="dl-live-stats">
+            <span>${esc(totalSizeTxt)} · ${res.completadas || 0}/${res.total_trabajos || 0} completadas</span>
+            <span class="dl-live-eta">Total restante: ${esc(etaTotalTxt)}</span>
+          </div>
+          <div class="muted-text">${res.en_cola ? `${res.en_cola} esperando en cola` : "Última descarga en curso"}</div>
+        </div>
+      </div>
+      <div class="dl-live-queue">${chipsHtml}</div>
+    `;
+    banner.classList.remove("hidden");
+  }
+
+  function renderDownloadCard(m) {
+    const job = state.downloadJobs[m.id];
+    const downloading = job && job.estado === "descargando";
+    const queued = job && job.estado === "en_cola";
+    const busy = downloading || queued;
+    const star = state.selectedRecModels.has(m.id) ? "★ " : "";
+    const compPill = renderCompliancePill(m.cumplimiento);
+    const estadoBadge = m.en_disco
+      ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>`
+      : downloading
+        ? `<span class="badge badge-indigo">Descargando ${Number(job.pct || 0).toFixed(0)}%</span>`
+        : queued
+          ? `<span class="badge badge-cyan">En cola</span>`
+          : `<span class="badge badge-muted">Pendiente</span>`;
+    const detailLine = downloading
+      ? [
+          job.tamano_total_mb > 0
+            ? `${formatSizeMb(job.descargado_mb)} / ${formatSizeMb(job.tamano_total_mb)}`
+            : null,
+          job.velocidad_mb_s > 0 ? `${Number(job.velocidad_mb_s).toFixed(1)} MB/s` : null,
+          `Quedan ~${formatEta(job.eta_segundos)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+    const progressHtml = downloading
+      ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(3, job.pct || 0))}%"></div></div>
+         <div class="muted-text">${esc(detailLine || job.mensaje || "Descargando...")}</div>`
+      : queued
+        ? `<div class="muted-text">En cola esperando su turno...</div>`
+        : job && job.estado === "error"
+          ? `<div class="muted-text" style="color:#fda4af;">Error: ${esc(job.mensaje || "")}</div>`
+          : "";
+    const btn = m.en_disco
+      ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button" ${busy ? "disabled" : ""}>Verificar</button>`
+      : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button" ${busy ? "disabled" : ""}>${downloading ? "Descargando..." : queued ? "En cola..." : "Descargar"}</button>`;
+    return `
+      <div class="dl-card">
+        <div class="dl-card-head">
+          <div>
+            <strong>${star}${esc(m.nombre_legible)}</strong>
+            <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB</div>
+          </div>
+          ${estadoBadge}
+        </div>
+        <div class="dl-card-meta">${compPill}<span class="badge">${esc(m.categoria || "general")}</span></div>
+        ${progressHtml}
+        <div class="row-between">
+          <span class="muted-text">${esc(m.idiomas_destacados || "")}</span>
+          ${btn}
+        </div>
+      </div>
+    `;
+  }
+
+  function wireDownloadCardButtons(container) {
+    container.querySelectorAll(".btn-dl-model-tab").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando descarga de '${mid}'...`, "info");
+        try {
+          await api("/api/models/download", {
+            method: "POST",
+            body: JSON.stringify({ modelo_id: mid, async: true }),
+          });
+          startDownloadPolling();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  function renderPhase3Embeddings() {
+    const grid = $("phase3-embeddings-grid");
+    if (!grid) return;
+    const embs = state.models.filter((m) => m.categoria === "embedding");
+    grid.innerHTML = embs.map(renderDownloadCard).join("");
+    wireDownloadCardButtons(grid);
+  }
+
+  function renderPhase3Models() {
+    const grid = $("phase3-models-grid");
+    if (!grid) return;
+    const f = state.downloadsModelFilter;
+    const filtrados = state.models.filter((m) => {
+      if (m.categoria === "embedding") return false;
+      if (f === "all") return true;
+      if (f === "selected") return state.selectedRecModels.has(m.id);
+      if (f === "local") return m.en_disco;
+      return m.categoria === f;
+    });
+    filtrados.sort((a, b) => {
+      const aSel = state.selectedRecModels.has(a.id) ? 0 : 1;
+      const bSel = state.selectedRecModels.has(b.id) ? 0 : 1;
+      return aSel - bSel;
+    });
+    grid.innerHTML = filtrados.length
+      ? filtrados.map(renderDownloadCard).join("")
+      : `<div class="muted-text">No hay modelos en este filtro.</div>`;
+    wireDownloadCardButtons(grid);
+
+    const dlSelBtn = $("btn-download-selected-models");
+    if (dlSelBtn) {
+      const pendingSel = getPendingSelectedModels();
+      dlSelBtn.disabled = pendingSel.length === 0;
+      dlSelBtn.textContent = pendingSel.length
+        ? `Descargar seleccionados ★ (${pendingSel.length})`
+        : "Seleccionados ya en disco ✓";
     }
   }
+
+  function startDownloadPolling() {
+    if (state.dlPollTimer) return;
+    const tick = async () => {
+      try {
+        const data = await api("/api/downloads/progress");
+        const map = {};
+        for (const t of data.trabajos || []) {
+          map[t.modelo_id] = t;
+        }
+        state.downloadJobs = map;
+        state.downloadSummary = data.resumen || null;
+        renderDownloadBanner(data);
+        renderPhase3Embeddings();
+        renderPhase3Models();
+        if (!data.activas) {
+          clearInterval(state.dlPollTimer);
+          state.dlPollTimer = null;
+          renderDownloadBanner(null);
+          await Promise.all([loadCatalog(), loadBook(false), refreshStatus()]);
+          if (state.autoAdvancePhase3) {
+            state.autoAdvancePhase3 = false;
+            const errores = (data.trabajos || []).filter((t) => t.estado === "error");
+            if (errores.length) {
+              showToast(
+                `Error descargando '${errores[0].modelo_id}': ${errores[0].mensaje || "fallo de red"}`,
+                "err"
+              );
+            } else {
+              await completePhase(3);
+            }
+            return;
+          }
+          showToast("Descarga finalizada", "ok");
+        }
+      } catch (_) {}
+    };
+    tick();
+    state.dlPollTimer = setInterval(tick, 1500);
+  }
+
+  function renderCalibrationBanner(calData) {
+    const banner = $("phase4-calibration-banner");
+    if (!banner) return;
+    const trabajos = calData?.trabajos || [];
+    const res = calData?.resumen || {};
+    const hayErrores = !calData?.activa && (res.errores || 0) > 0;
+
+    if (!calData || (!calData.activa && !hayErrores)) {
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+      return;
+    }
+
+    const actual = res.actual;
+    const posActual = Math.min(res.total_modelos || trabajos.length, (res.completados || 0) + (res.errores || 0) + 1);
+    const actualPct = actual ? Number(actual.pct || 0) : 0;
+    const globalPct = Number(res.pct_global || 0);
+    const quedanTxt =
+      res.pendientes === 1 ? "Queda 1 modelo" : `Quedan ${res.pendientes || 0} modelos`;
+
+    const chipsHtml = trabajos
+      .map((t) => {
+        if (t.estado === "ok") {
+          const vel = t.tg_mediana ? ` · ${Number(t.tg_mediana).toFixed(1)} tok/s` : "";
+          return `<span class="dl-queue-chip is-done">✓ ${esc(t.nombre || t.modelo_id)} (${Number(t.precision_pct ?? 0).toFixed(0)}%${vel})</span>`;
+        }
+        if (t.estado === "probando") {
+          return `<span class="dl-queue-chip is-active">⚙ ${esc(t.nombre || t.modelo_id)} (${t.paso}/${t.total_pasos})</span>`;
+        }
+        if (t.estado === "error") {
+          return `<span class="dl-queue-chip is-error" title="${esc(t.error || "")}">✗ ${esc(t.nombre || t.modelo_id)} (error)</span>`;
+        }
+        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)}</span>`;
+      })
+      .join("");
+
+    if (!calData.activa && hayErrores) {
+      const erroresList = trabajos
+        .filter((t) => t.estado === "error")
+        .map((t) => `<li><strong>${esc(t.nombre || t.modelo_id)}:</strong> ${esc(t.error || "Error")}</li>`)
+        .join("");
+      banner.innerHTML = `
+        <div class="row-between">
+          <strong>Tests finalizados con ${res.errores} aviso(s) y ${res.completados} modelo(s) calibrado(s)</strong>
+          <button id="btn-close-cal-banner" class="btn btn-ghost btn-xs" type="button">Ocultar</button>
+        </div>
+        <ul style="margin:4px 0 6px 18px;font-size:12px;color:#fda4af;">${erroresList}</ul>
+        <div class="dl-live-queue">${chipsHtml}</div>
+      `;
+      banner.classList.remove("hidden");
+      $("btn-close-cal-banner")?.addEventListener("click", () => {
+        banner.classList.add("hidden");
+      });
+      return;
+    }
+
+    banner.innerHTML = `
+      <div class="dl-live-grid">
+        <div class="dl-live-col">
+          <div class="dl-live-head">
+            <strong>Test actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
+            <span class="badge badge-indigo">Paso ${actual?.paso || 0}/${actual?.total_pasos || 4}</span>
+          </div>
+          <div class="dl-progress-track dl-progress-track-lg">
+            <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(5, actualPct))}%"></div>
+          </div>
+          <div class="dl-live-stats">
+            <span>${esc(actual?.paso_texto || "Preparando...")}</span>
+            <span class="dl-live-eta">Restante modelo: ${esc(formatEta(res.eta_actual_s))}</span>
+          </div>
+        </div>
+        <div class="dl-live-col">
+          <div class="dl-live-head">
+            <strong>Progreso Fase 4 · ${esc(quedanTxt)}</strong>
+            <span class="badge badge-cyan">${globalPct.toFixed(0)}%</span>
+          </div>
+          <div class="dl-progress-track dl-progress-track-lg">
+            <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(4, globalPct))}%"></div>
+          </div>
+          <div class="dl-live-stats">
+            <span>${res.completados || 0} completado(s) · ${res.errores || 0} error(es)</span>
+            <span class="dl-live-eta">Total restante: ${esc(formatEta(res.eta_total_s))}</span>
+          </div>
+          <div class="muted-text">Transcurrido: ${esc(formatEta(res.transcurrido_s))}</div>
+        </div>
+      </div>
+      <div class="dl-live-queue">${chipsHtml}</div>
+    `;
+    banner.classList.remove("hidden");
+  }
+
+  function startCalibrationPolling() {
+    if (state.calPollTimer) return;
+    const allBtn = $("btn-calibrate-all-phase4");
+    const embBtn = $("btn-calibrate-embeddings-phase4");
+    if (allBtn) allBtn.disabled = true;
+    if (embBtn) embBtn.disabled = true;
+
+    const tick = async () => {
+      try {
+        const data = await api("/api/calibration/progress");
+        const map = {};
+        for (const t of data.trabajos || []) {
+          map[t.modelo_id] = t;
+        }
+        state.calibrationJobs = map;
+        renderCalibrationBanner(data);
+        renderPhase4TestsGrid();
+        renderPhase4EmbeddingsGrid();
+
+        if (!data.activa) {
+          clearInterval(state.calPollTimer);
+          state.calPollTimer = null;
+          if (allBtn) allBtn.disabled = false;
+          if (embBtn) embBtn.disabled = false;
+          await Promise.all([loadCatalog(), loadBook(false), refreshStatus()]);
+          const res = data.resumen || {};
+          if ((res.errores || 0) > 0) {
+            showToast(
+              `Tests terminados: ${res.completados || 0} OK, ${res.errores} con error (revisa el aviso).`,
+              "info"
+            );
+          } else {
+            showToast("Tests de precisión completados", "ok");
+          }
+        }
+      } catch (_) {}
+    };
+
+    tick();
+    state.calPollTimer = setInterval(tick, 1200);
+  }
+
+  function renderPhase4TestsGrid() {
+    const grid = $("phase4-models-grid");
+    if (!grid) return;
+    const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
+    if (!locales.length) {
+      grid.innerHTML = `<div class="card analytics-card"><p class="muted-text">No hay modelos generativos en disco. Vuelve a la Fase 3 para descargar uno.</p></div>`;
+      return;
+    }
+
+    grid.innerHTML = locales
+      .map((m) => {
+        const af = m.afinamiento || {};
+        const job = state.calibrationJobs[m.id];
+        const testing = job && job.estado === "probando";
+        const queued = job && job.estado === "en_cola";
+        const errMsg = job && job.estado === "error" ? job.error : null;
+        const prec = af.precision_pct;
+        const scoreGen = af.score_general;
+        const desg = af.precision_desglose || {};
+        const precBadge = testing
+          ? `<span class="badge badge-indigo">Probando ${job.paso}/${job.total_pasos}</span>`
+          : queued
+            ? `<span class="badge badge-cyan">En cola</span>`
+            : errMsg
+              ? `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>`
+              : prec != null
+                ? `<span class="badge ${prec >= 90 ? "badge-emerald" : prec >= 70 ? "badge-amber" : "badge-muted"}">Precisión: ${Number(prec).toFixed(1)}%</span>`
+                : `<span class="badge badge-muted">Sin tests aún</span>`;
+        const liveProgress = testing
+          ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(8, job.pct || 0))}%"></div></div>
+             <div class="muted-text">${esc(job.paso_texto || "Ejecutando tests...")}</div>`
+          : errMsg
+            ? `<div class="muted-text" style="color:#fda4af;">${esc(errMsg)}</div>`
+            : "";
+        return `
+          <div class="card phase4-card">
+            <div class="row-between">
+              <div>
+                <strong>${esc(m.nombre_legible)}</strong>
+                <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(1)} GB</div>
+              </div>
+              ${precBadge}
+            </div>
+            ${liveProgress}
+            <div class="phase4-scores">
+              <div>Formato JSON: <strong>${desg.json_pct != null ? `${desg.json_pct}%` : "--"}</strong></div>
+              <div>Código AST: <strong>${desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--"}</strong></div>
+              <div>Fidelidad datos: <strong>${desg.factual_pct != null ? `${desg.factual_pct}%` : "--"}</strong></div>
+              <div>Score General: <strong>${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
+            </div>
+            <div class="muted-text">Configuración: ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · ${af.tok_s_medido ? `${Number(af.tok_s_medido).toFixed(1)} tok/s` : "sin medir"}</div>
+            <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
+              ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : prec != null ? "Repetir Tests de Precisión" : "Ejecutar Tests y Medir Precisión"}
+            </button>
+          </div>
+        `;
+      })
+      .join("");
+
+    grid.querySelectorAll(".btn-phase4-calibrate").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando tests de '${mid}'...`, "info");
+        try {
+          await api("/api/models/calibrate-precision", {
+            method: "POST",
+            body: JSON.stringify({ modelos: [mid], async: true }),
+          });
+          startCalibrationPolling();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  function renderPhase4EmbeddingsGrid() {
+    const grid = $("phase4-embeddings-grid");
+    const winBox = $("phase4-emb-winner");
+    if (!grid) return;
+
+    const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding");
+    const winners = state.embWinners || {};
+    const globalWinId = winners.global?.modelo_id || null;
+    const langWinId = winners.idioma?.modelo_id || null;
+    const codeWinId = winners.codigo?.modelo_id || null;
+
+    if (winBox) {
+      if (winners.global) {
+        const g = winners.global;
+        const l = winners.idioma;
+        const c = winners.codigo;
+        winBox.innerHTML =
+          `<strong>★ Ganador global RAG:</strong> <code>${esc(g.modelo_id)}</code> (Score ${Number(g.score_general || 0).toFixed(1)}/100)` +
+          (l ? ` · <strong>Mejor Idioma:</strong> <code>${esc(l.modelo_id)}</code> (${Number(l.idioma_pct || 0).toFixed(0)}%)` : "") +
+          (c ? ` · <strong>Mejor Código/AST:</strong> <code>${esc(c.modelo_id)}</code> (${Number(c.codigo_pct || 0).toFixed(0)}%)` : "");
+        winBox.classList.remove("hidden");
+      } else {
+        winBox.classList.add("hidden");
+        winBox.innerHTML = "";
+      }
+    }
+
+    if (!embs.length) {
+      grid.innerHTML = `<div class="muted-text">No hay motores de embeddings en disco. Descárgalos en la Fase 3 para probarlos.</div>`;
+      return;
+    }
+
+    grid.innerHTML = embs
+      .map((m) => {
+        const af = m.afinamiento || {};
+        const desg = af.precision_desglose || {};
+        const job = state.calibrationJobs[m.id];
+        const testing = job && job.estado === "probando";
+        const queued = job && job.estado === "en_cola";
+        const errMsg = job && job.estado === "error" ? job.error : null;
+        const hasScores = desg.tipo === "embedding";
+        const scoreGen = af.score_general;
+        const isGlobal = globalWinId && m.id === globalWinId;
+        const isLang = langWinId && m.id === langWinId && !isGlobal;
+        const isCode = codeWinId && m.id === codeWinId && !isGlobal;
+
+        const statusBadge = testing
+          ? `<span class="badge badge-indigo">Probando ${job.paso}/${job.total_pasos}</span>`
+          : queued
+            ? `<span class="badge badge-cyan">En cola</span>`
+            : errMsg
+              ? `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>`
+              : isGlobal
+                ? `<span class="badge badge-emerald">★ Ganador RAG</span>`
+                : isLang
+                  ? `<span class="badge badge-cyan">Mejor Idioma</span>`
+                  : isCode
+                    ? `<span class="badge badge-indigo">Mejor Código</span>`
+                    : hasScores
+                      ? `<span class="badge badge-muted">Evaluado</span>`
+                      : `<span class="badge badge-muted">Sin tests aún</span>`;
+
+        const liveProgress = testing
+          ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(8, job.pct || 0))}%"></div></div>
+             <div class="muted-text">${esc(job.paso_texto || "Evaluando...")}</div>`
+          : errMsg
+            ? `<div class="muted-text" style="color:#fda4af;">${esc(errMsg)}</div>`
+            : "";
+
+        return `
+          <div class="card phase4-card">
+            <div class="row-between">
+              <div>
+                <strong>${esc(m.nombre_legible)}</strong>
+                <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB</div>
+              </div>
+              ${statusBadge}
+            </div>
+            ${liveProgress}
+            <div class="phase4-scores">
+              <div>Top-1: <strong>${hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--"}</strong></div>
+              <div>Recall@3: <strong>${hasScores && desg.recall3_pct != null ? `${desg.recall3_pct}%` : "--"}</strong></div>
+              <div>MRR: <strong>${hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--"}</strong></div>
+              <div>Score General: <strong>${hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
+            </div>
+            <div class="muted-text">Idioma: ${hasScores ? `${desg.idioma_pct ?? "--"}%` : "--"} · Código AST: ${hasScores ? `${desg.codigo_pct ?? "--"}%` : "--"} · ${hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s` : "sin medir"}${hasScores && desg.dimensiones ? ` · ${desg.dimensiones}d` : ""}</div>
+            <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
+              ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : hasScores ? "Repetir Tests de Embedding" : "Ejecutar Tests de Embedding"}
+            </button>
+          </div>
+        `;
+      })
+      .join("");
+
+    grid.querySelectorAll(".btn-phase4-calibrate-emb").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando tests RAG de '${mid}'...`, "info");
+        try {
+          await api("/api/embeddings/calibrate", {
+            method: "POST",
+            body: JSON.stringify({ modelos: [mid], async: true }),
+          });
+          startCalibrationPolling();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  function renderPhase6ArchiveTable() {
+    const tbody = $("phase6-models-tbody");
+    if (!tbody) return;
+    const candidatos = state.models.filter((m) => m.en_disco || m.afinamiento);
+    if (!candidatos.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="muted-text">No hay modelos descargados o afinados todavía.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = candidatos
+      .map((m) => {
+        const af = m.afinamiento || {};
+        const precTxt = af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--";
+        const scoreTxt = af.score_general != null ? `${Number(af.score_general).toFixed(1)}/100` : "--";
+        const estado = m.en_disco
+          ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>`
+          : `<span class="badge badge-indigo">Archivado en SQLite</span>`;
+        const accion = m.en_disco
+          ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}">Descartar y liberar disco</button>`
+          : `<span class="muted-text">Datos conservados</span>`;
+        return `
+          <tr>
+            <td><strong>${esc(m.nombre_legible)}</strong><div class="muted-text">${esc(m.id)}</div></td>
+            <td>Prec: <strong>${precTxt}</strong> · Score: <strong>${scoreTxt}</strong></td>
+            <td>${Number(m.tamano_gb).toFixed(2)} GB</td>
+            <td>${estado}</td>
+            <td>${accion}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.querySelectorAll(".btn-archive-model").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        try {
+          const res = await api("/api/models/archive", {
+            method: "POST",
+            body: JSON.stringify({ modelo_id: mid, motivo: "Descartado desde Fase 6" }),
+          });
+          showToast(
+            `'${mid}' archivado en SQLite (${res.mb_liberados || 0} MB liberados del disco)`,
+            "ok"
+          );
+          await Promise.all([loadCatalog(), loadBook(false), refreshStatus()]);
+        } catch (err) {
+          showToast(err.message, "err");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // --- Ajuste fino manual y aviso de precisión ---
+
+  async function loadFineTuning() {
+    const data = await api("/api/settings/fine-tuning");
+    state.fineTuning = data;
+    if (Array.isArray(data.modelos_preseleccionados)) {
+      state.selectedRecModels = new Set(data.modelos_preseleccionados);
+      renderPhase3Models();
+      renderBookRail();
+    }
+    if ($("ft-temp")) {
+      $("ft-temp").value = String(data.temperatura ?? 0.2);
+      $("ft-temp-label").textContent = Number(data.temperatura ?? 0.2).toFixed(2);
+    }
+    if ($("ft-prompt-madre")) {
+      $("ft-prompt-madre").value = data.prompt_madre || "";
+    }
+    updateFineTuneWarningUI(data);
+    return data;
+  }
+
+  function updateFineTuneWarningUI(data) {
+    const mod = Boolean(data?.modificado_manual);
+    const banner = $("finetune-warn-banner");
+    const txt = $("finetune-warn-text");
+    if (banner && txt) {
+      banner.classList.toggle("hidden", !mod);
+      txt.textContent = data?.aviso_precision || "";
+    }
+    const chip = $("composer-finetune-warn");
+    if (chip) {
+      chip.classList.toggle("hidden", !mod);
+      chip.title = data?.aviso_precision || "";
+    }
+  }
+
+  // --- Métricas del Chat ---
+
+  function renderMetricsBar(metricas) {
+    if (!metricas) return "";
+
+    const prec = metricas.precision || {};
+    let precPill = "";
+    if (prec.modelo_pct != null) {
+      const pVal = Number(prec.modelo_pct);
+      const pCls = pVal >= 90 ? "prec-high" : pVal >= 70 ? "prec-mid" : "prec-low";
+      const desg = prec.desglose || {};
+      const desgParts = [];
+      if (desg.json_pct != null) desgParts.push(`JSON: ${desg.json_pct}%`);
+      if (desg.codigo_pct != null) desgParts.push(`Código: ${desg.codigo_pct}%`);
+      if (desg.factual_pct != null) desgParts.push(`Datos: ${desg.factual_pct}%`);
+      const desgTxt = desgParts.length ? ` (${desgParts.join(" · ")})` : "";
+      const scoreTxt = prec.score_general != null ? ` · Score General: ${Number(prec.score_general).toFixed(1)}/100` : "";
+      const warnIcon = prec.ajuste_fino_modificado ? ` <span class="badge badge-amber" title="${esc(prec.aviso_precision || "Ajuste fino modificado")}">!</span>` : "";
+      precPill = `<span class="metric-item metric-pill ${pCls}" title="Precisión verificada en Fase 4${esc(desgTxt)}${esc(scoreTxt)}.">Precisión: <strong>${pVal.toFixed(1)}%</strong>${warnIcon}</span>`;
+    } else {
+      const mIdPrec = prec.modelo_id || metricas.modelo_id || "";
+      precPill = `<button type="button" class="metric-item metric-pill metric-pill-action btn-calibrate-precision" data-model="${esc(mIdPrec)}" title="Ejecuta 3 pruebas rápidas (JSON, código Python y datos) para medir la precisión real de este modelo.">Precisión: <strong>Sin calibrar</strong> <span class="metric-cta">Medir ahora</span></button>`;
+    }
+
+    const row1 = [precPill];
+    if ((prec.fuentes_citadas || 0) > 0) {
+      const relTxt = prec.top_relevancia_rag != null ? ` (máx. relevancia ${Number(prec.top_relevancia_rag).toFixed(2)})` : "";
+      row1.push(
+        `<span class="metric-item metric-pill metric-pill-info" title="Fragmentos de tus documentos verificados y citados en esta respuesta${esc(relTxt)}.">Fuentes citadas: <strong>${fmtInt(prec.fuentes_citadas)}</strong></span>`
+      );
+    }
+
+    const velEsc = Number(metricas.velocidad_generacion_tok_s ?? 0);
+    const palPorSeg = Math.max(0, velEsc * 0.75);
+    row1.push(
+      `<span class="metric-item" title="Velocidad a la que la IA escribe la respuesta (~0,75 palabras por token).">Escritura: <strong>${velEsc.toFixed(1)} tok/s</strong> <span class="metric-sub">(~${palPorSeg.toFixed(1)} pal/s)</span></span>`
+    );
+
+    if (metricas.velocidad_prompt_tok_s != null && Number(metricas.velocidad_prompt_tok_s) > 0) {
+      row1.push(
+        `<span class="metric-item" title="Velocidad a la que la IA leyó tu pregunta y el contexto antes de responder.">Lectura: <strong>${Number(metricas.velocidad_prompt_tok_s).toFixed(0)} tok/s</strong></span>`
+      );
+    }
+
+    const ttftHtml =
+      metricas.ttft_s != null
+        ? ` <span class="metric-sub">(1ª palabra: ${Number(metricas.ttft_s).toFixed(2)}s)</span>`
+        : "";
+    row1.push(
+      `<span class="metric-item" title="Tiempo total hasta completar la respuesta.">Tiempo: <strong>${Number(metricas.tiempo_total_s ?? 0).toFixed(2)}s</strong>${ttftHtml}</span>`
+    );
+
+    if (metricas.rag) {
+      row1.push(
+        `<span class="metric-item" title="Tiempo que tardó GuarIdA en localizar fragmentos relevantes en tus archivos.">Búsqueda docs: <strong>${Number(metricas.rag.tiempo_busqueda_ms ?? 0).toFixed(1)} ms</strong></span>`
+      );
+    }
+
+    const ctx = metricas.contexto || {};
+    const enviado = Number(ctx.enviado_tokens ?? metricas.tokens_enviados_realmente ?? 0);
+    const salida = Number(ctx.salida_tokens ?? metricas.tokens_generados ?? 0);
+    const ahorrado = Number(ctx.ahorrado_tokens ?? 0);
+    const ahorroPct = Number(ctx.ahorro_pct ?? 0);
+    const ventanaReal = Number(ctx.ventana_real_modelo_tokens ?? 4096);
+    const ocupado = Number(ctx.ocupado_tokens ?? (enviado + salida));
+    const libre = Number(ctx.libre_tokens ?? Math.max(0, ventanaReal - ocupado));
+    const usoPct = Number(ctx.uso_pct ?? Math.min(100, (ocupado / Math.max(1, ventanaReal)) * 100));
+
+    const enviadoTip = `Tokens enviados al modelo en este turno (pregunta: ${fmtInt(ctx.mensaje_tokens ?? metricas.tokens_mensaje ?? 0)} + docs: ${fmtInt(ctx.rag_tokens ?? 0)} + historial/sistema) y tokens escritos.`;
+    const ahorroTip = `Sin optimización habrías procesado ${fmtInt(ctx.sin_ahorro_tokens ?? enviado)} tokens. AST/docs: ${fmtInt(ctx.ahorrado_ast_tokens ?? 0)} tok · Dedup: ${fmtInt(ctx.ahorrado_dedup_kv_tokens ?? 0)} tok · Caché KV: ${fmtInt(ctx.reutilizado_kv_tokens ?? 0)} tok.`;
+    const nativoTxt = ctx.ctx_nativo_modelo_tokens
+      ? `. Límite máximo nativo del modelo: ${fmtInt(ctx.ctx_nativo_modelo_tokens)} tokens`
+      : "";
+    const realTip = `Memoria real activa del modelo: ${fmtInt(ventanaReal)} tokens (ocupados: ${fmtInt(ocupado)}, libres: ${fmtInt(libre)})${nativoTxt}.`;
+
+    let ahorroPill = "";
+    if (ahorrado > 0) {
+      const origenAhorro =
+        (ctx.ahorrado_ast_tokens || 0) > 0 && (ctx.reutilizado_kv_tokens || 0) > 0
+          ? "AST + caché KV"
+          : (ctx.ahorrado_ast_tokens || 0) > 0 || (ctx.ahorrado_dedup_kv_tokens || 0) > 0
+            ? "recorte AST"
+            : "caché KV";
+      ahorroPill = `<span class="metric-item metric-pill metric-pill-save" title="${esc(ahorroTip)}">Ahorrado: <strong>${fmtInt(ahorrado)} tok (-${ahorroPct.toFixed(1)}%)</strong> <span class="metric-sub">(${origenAhorro})</span></span>`;
+    } else if (!metricas.rag) {
+      ahorroPill = `<span class="metric-item metric-pill metric-pill-muted" title="En el 1er turno sin proyecto no hay caché previa ni archivos que recortar.">Ahorrado: <strong>0 tok</strong> <span class="metric-sub">(1er turno sin proyecto)</span></span>`;
+    } else {
+      ahorroPill = `<span class="metric-item metric-pill metric-pill-muted" title="${esc(ahorroTip)}">Ahorrado: <strong>0 tok (0%)</strong></span>`;
+    }
+
+    const barCls = usoPct >= 90 ? "ctx-high" : usoPct >= 70 ? "ctx-warn" : "ctx-ok";
+    const ctxRealItem = `
+      <span class="metric-item metric-ctx-real" title="${esc(realTip)}">
+        Contexto real del modelo: <strong>${fmtInt(ocupado)} / ${fmtInt(ventanaReal)} tok</strong>
+        <span class="metric-sub">(${usoPct.toFixed(1)}% usado)</span>
+        <span class="ctx-usage-track" aria-hidden="true">
+          <span class="ctx-usage-fill ${barCls}" style="width:${Math.min(100, Math.max(0, usoPct)).toFixed(1)}%"></span>
+        </span>
+      </span>
+    `;
+
+    return `
+      <div class="msg-metrics-bar">
+        <div class="msg-metrics-row">${row1.join("")}</div>
+        <div class="msg-metrics-row msg-metrics-row-ctx">
+          <span class="metric-item" title="${esc(enviadoTip)}">Contexto enviado: <strong>${fmtInt(enviado)} tok</strong> <span class="metric-sub">(+ ${fmtInt(salida)} respuesta)</span></span>
+          ${ahorroPill}
+          ${ctxRealItem}
+        </div>
+      </div>
+    `;
+  }
+
+  // --- Proyectos, Sesiones, Memoria y Chat ---
 
   async function loadProjects() {
     const data = await api("/api/projects");
     state.projects = data.proyectos || [];
+    if (!state.activeProjectId && state.projects.length) {
+      state.activeProjectId = state.projects[0].id;
+    }
+    renderProjects();
+    if (state.activeProjectId) {
+      await loadProjectFilesAndAst(state.activeProjectId);
+    }
+  }
+
+  function renderProjects() {
     const list = $("projects-list");
+    if (!list) return;
     if (!state.projects.length) {
-      list.innerHTML = `<div class="muted-text">No hay proyectos registrados. Pulsa + para añadir una carpeta.</div>`;
-    } else {
-      list.innerHTML = state.projects
-        .map(
-          (p) => `
-          <div class="list-card ${p.id === state.activeProjectId ? "active" : ""}" data-project-id="${esc(p.id)}">
-            <div class="list-card-top">
-              <span>${esc(p.nombre)}</span>
-              <span class="badge badge-cyan">${p.documentos_count || 0} docs</span>
-            </div>
-            <div class="list-card-sub">${esc(p.ruta_directorio)}</div>
-          </div>
-        `
-        )
-        .join("");
-      list.querySelectorAll("[data-project-id]").forEach((el) => {
-        el.addEventListener("click", () => selectProject(el.getAttribute("data-project-id")));
-      });
+      list.innerHTML = `<div class="muted-text">Pulsa <strong>+ Carpeta</strong> o <strong>+ Archivos</strong> para añadir contexto.</div>`;
+      $("active-context-badge").textContent = "Sin proyecto activo";
+      $("composer-project-tag").textContent = "RAG: Inactivo";
+      return;
     }
 
-    if (!state.activeProjectId && state.projects.length) {
-      await selectProject(state.projects[0].id);
-    } else if (state.activeProjectId) {
-      await loadProjectFilesAndAst(state.activeProjectId);
+    list.innerHTML = state.projects
+      .map((p) => {
+        const active = p.id === state.activeProjectId ? "active" : "";
+        return `
+          <div class="list-card ${active}" data-project-id="${esc(p.id)}">
+            <div class="list-card-top">
+              <span>${esc(p.nombre)}</span>
+              <span class="badge badge-indigo">${p.documentos_count ?? 0} docs</span>
+            </div>
+            <div class="list-card-sub" title="${esc(p.ruta_directorio)}">${esc(p.ruta_directorio)}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    list.querySelectorAll("[data-project-id]").forEach((el) => {
+      el.addEventListener("click", () => selectProject(el.getAttribute("data-project-id")));
+    });
+
+    const activo = state.projects.find((p) => p.id === state.activeProjectId);
+    if (activo) {
+      $("active-context-badge").textContent = `Proyecto: ${activo.nombre}`;
+      $("composer-project-tag").textContent = `RAG: ${activo.nombre}`;
     }
   }
 
   async function selectProject(projectId) {
     state.activeProjectId = projectId;
-    const proj = state.projects.find((p) => p.id === projectId);
-    $("active-context-badge").textContent = proj ? `Proyecto: ${proj.nombre}` : "Sin proyecto activo";
-    $("composer-project-tag").textContent = proj ? `RAG: ${proj.nombre}` : "RAG: Inactivo";
-    $("projects-list").querySelectorAll("[data-project-id]").forEach((el) => {
-      el.classList.toggle("active", el.getAttribute("data-project-id") === projectId);
-    });
-    await Promise.all([
-      loadProjectFilesAndAst(projectId),
-      loadSessions(),
-      loadMemory(),
-    ]);
+    renderProjects();
+    await Promise.all([loadProjectFilesAndAst(projectId), loadSessions(), loadMemory()]);
   }
 
   async function loadProjectFilesAndAst(projectId, semilla = "") {
-    if (!projectId) {
-      $("project-files-list").innerHTML = `<div class="muted-text">Selecciona un proyecto para ver archivos.</div>`;
-      return;
-    }
     const qs = new URLSearchParams({ proyecto_id: projectId });
     if (semilla) qs.set("semilla", semilla);
     const data = await api(`/api/projects/files?${qs.toString()}`);
-    const docs = data.documentos || [];
-    $("project-files-list").innerHTML = docs.length
-      ? docs
-          .map(
-            (d) => `
-            <div class="file-row" title="${esc(d.ruta_relativa)}">
-              <span class="file-name">${esc(d.ruta_relativa)}</span>
-              <span class="badge">${esc(d.tipo_documento)} · ${d.nodos_ast_count}</span>
-            </div>
-          `
-          )
-          .join("")
-      : `<div class="muted-text">Sin documentos indexados aún.</div>`;
-
     state.astData = data;
-    renderAstView();
-  }
 
-  function renderAstView() {
-    const nodos = state.astData.nodos_ast || [];
-    const rels = state.astData.relaciones_ast || [];
-    const exp = state.astData.expansion || [];
+    const archivos = data.documentos || [];
+    if ($("project-files-list")) {
+      $("project-files-list").innerHTML = archivos.length
+        ? archivos
+            .map(
+              (d) => `
+                <div class="file-row" title="${esc(d.ruta_relativa)}">
+                  <span class="file-name">${esc(d.ruta_relativa)}</span>
+                  <span class="badge badge-muted">${d.nodos_ast_count || 0} AST</span>
+                </div>
+              `
+            )
+            .join("")
+        : `<div class="muted-text">Sin archivos indexados.</div>`;
+    }
 
-    $("ast-nodes-count").textContent = String(nodos.length);
-    $("ast-edges-count").textContent = String(exp.length || rels.length);
+    const nodos = data.nodos_ast || [];
+    const exp = data.expansion || [];
+    const rels = data.relaciones_ast || [];
+    if ($("ast-nodes-count")) $("ast-nodes-count").textContent = String(nodos.length);
+    if ($("ast-edges-count")) $("ast-edges-count").textContent = String(exp.length || rels.length);
 
-    $("ast-nodes-container").innerHTML = nodos.length
-      ? nodos
-          .map(
-            (n) => `
-            <div class="list-card" data-ast-seed="${esc(n.id_nodo)}">
-              <div class="list-card-top">
-                <span>${esc(n.nombre)}</span>
-                <span class="badge badge-indigo">${esc(n.tipo)}</span>
-              </div>
-              <div class="list-card-sub">${esc(n.ruta_archivo)}:${n.linea_inicio}-${n.linea_fin} · ${esc(n.id_nodo)}</div>
-            </div>
-          `
-          )
-          .join("")
-      : `<div class="muted-text">No hay nodos AST indexados para este proyecto.</div>`;
+    if ($("ast-nodes-container")) {
+      $("ast-nodes-container").innerHTML = nodos.length
+        ? nodos
+            .slice(0, 120)
+            .map(
+              (n) => `
+                <div class="list-card" data-seed-node="${esc(n.id_nodo)}">
+                  <div class="list-card-top">
+                    <span>${esc(n.nombre)}</span>
+                    <span class="badge badge-cyan">${esc(n.tipo)}</span>
+                  </div>
+                  <div class="list-card-sub">${esc(n.ruta_archivo)}:${n.linea_inicio}-${n.linea_fin}</div>
+                </div>
+              `
+            )
+            .join("")
+        : `<div class="muted-text">No hay nodos AST en este proyecto.</div>`;
 
-    $("ast-nodes-container").querySelectorAll("[data-ast-seed]").forEach((el) => {
-      el.addEventListener("click", () => {
-        const seed = el.getAttribute("data-ast-seed");
-        $("ast-seed-input").value = seed;
-        if (state.activeProjectId) {
-          loadProjectFilesAndAst(state.activeProjectId, seed);
-        }
+      $("ast-nodes-container").querySelectorAll("[data-seed-node]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const id = el.getAttribute("data-seed-node");
+          $("ast-seed-input").value = id;
+          loadProjectFilesAndAst(projectId, id);
+        });
       });
-    });
+    }
 
-    if (exp.length) {
-      $("ast-expansion-container").innerHTML = exp
-        .map(
-          (e) => `
-          <div class="list-card">
-            <div class="list-card-top">
-              <span>${esc(e.nombre)}</span>
-              <span class="badge badge-cyan">Salto ${e.profundidad} · ${esc(e.relaciones || "")}</span>
-            </div>
-            <div class="list-card-sub">${esc(e.ruta_archivo)}:${e.linea_inicio}-${e.linea_fin}</div>
-          </div>
-        `
-        )
-        .join("");
-    } else if (rels.length) {
-      $("ast-expansion-container").innerHTML = rels
-        .map(
-          (r) => `
-          <div class="file-row">
-            <span class="file-name">${esc(r.origen_id)} &rarr; ${esc(r.destino_id)}</span>
-            <span class="badge badge-indigo">${esc(r.tipo_relacion)}</span>
-          </div>
-        `
-        )
-        .join("");
-    } else {
-      $("ast-expansion-container").innerHTML = `<div class="muted-text">Pulsa en un nodo AST o introduce una semilla para expandir dependencias multihop.</div>`;
+    const listaRel = exp.length ? exp : rels;
+    if ($("ast-expansion-container")) {
+      $("ast-expansion-container").innerHTML = listaRel.length
+        ? listaRel
+            .slice(0, 120)
+            .map((r) => {
+              if (r.profundidad != null) {
+                return `
+                  <div class="list-card">
+                    <div class="list-card-top">
+                      <span>${esc(r.nombre)}</span>
+                      <span class="badge badge-indigo">Hop ${r.profundidad}</span>
+                    </div>
+                    <div class="list-card-sub">${esc(r.relaciones || "")} · ${esc(r.ruta_archivo)}:${r.linea_inicio}</div>
+                  </div>
+                `;
+              }
+              return `
+                <div class="list-card">
+                  <div class="list-card-top">
+                    <span>${esc(r.origen_id)}</span>
+                    <span class="badge badge-muted">${esc(r.tipo_relacion)}</span>
+                  </div>
+                  <div class="list-card-sub">&rarr; ${esc(r.destino_id)}</div>
+                </div>
+              `;
+            })
+            .join("")
+        : `<div class="muted-text">Selecciona un nodo AST o introduce un símbolo semilla.</div>`;
     }
   }
 
   async function loadSessions() {
-    const qs = state.activeProjectId ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}` : "";
+    const qs = state.activeProjectId
+      ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}`
+      : "";
     const data = await api(`/api/sessions${qs}`);
     state.sessions = data.sesiones || [];
-    const cont = $("sessions-list");
-    cont.innerHTML = state.sessions.length
+
+    const list = $("sessions-list");
+    if (!list) return;
+    list.innerHTML = state.sessions.length
       ? state.sessions
-          .map(
-            (s) => `
-            <div class="list-card ${s.id === state.activeSessionId ? "active" : ""}" data-session-id="${esc(s.id)}">
-              <div class="list-card-top">
-                <span>${esc(s.titulo)}</span>
-                <button class="icon-btn btn-del-session" data-del-session="${esc(s.id)}" title="Eliminar sesión" type="button">×</button>
+          .map((s) => {
+            const act = s.id === state.activeSessionId ? "active" : "";
+            return `
+              <div class="list-card ${act}" data-session-id="${esc(s.id)}">
+                <div class="list-card-top">
+                  <span>${esc(s.titulo || "Sesión " + s.id)}</span>
+                  <span class="badge">${esc(s.modelo_id || "local")}</span>
+                </div>
+                <div class="list-card-sub">ID ${esc(s.id)}</div>
               </div>
-              <div class="list-card-sub">${esc(s.modelo_id)} · ${esc((s.fecha_actualizacion || "").slice(0, 16))}</div>
-            </div>
-          `
-          )
+            `;
+          })
           .join("")
-      : `<div class="muted-text">Sin sesiones guardadas todavía.</div>`;
+      : `<div class="muted-text">Pulsa <strong>+ Nuevo chat</strong> o envía un mensaje.</div>`;
 
-    cont.querySelectorAll("[data-session-id]").forEach((el) => {
-      el.addEventListener("click", (ev) => {
-        if (ev.target.closest("[data-del-session]")) return;
-        openSession(el.getAttribute("data-session-id"));
-      });
-    });
-
-    cont.querySelectorAll("[data-del-session]").forEach((btn) => {
-      btn.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
-        const sid = btn.getAttribute("data-del-session");
-        await api(`/api/sessions?sesion_id=${encodeURIComponent(sid)}`, { method: "DELETE" });
-        if (state.activeSessionId === sid) {
-          state.activeSessionId = null;
-          renderChatHistory([]);
-        }
-        await loadSessions();
-        showToast("Sesión eliminada", "info");
-      });
+    list.querySelectorAll("[data-session-id]").forEach((el) => {
+      el.addEventListener("click", () => openSession(el.getAttribute("data-session-id")));
     });
   }
 
-  async function openSession(sesionId) {
-    state.activeSessionId = sesionId;
-    $("active-session-pill").textContent = `Sesión: ${sesionId}`;
-    const data = await api(`/api/sessions/messages?sesion_id=${encodeURIComponent(sesionId)}`);
-    renderChatHistory(data.mensajes || []);
-    await loadSessions();
+  async function openSession(sessionId) {
+    state.activeSessionId = sessionId;
+    $("active-session-pill").textContent = `Sesión: ${sessionId}`;
+    const data = await api(`/api/sessions/messages?sesion_id=${encodeURIComponent(sessionId)}`);
+    const msgs = data.mensajes || [];
+    $("chat-messages").innerHTML = "";
+    if (msgs.length) {
+      $("chat-hero").classList.add("hidden");
+      for (const m of msgs) {
+        appendChatMessage(m.rol, m.contenido, m.fuentes || [], null);
+      }
+    } else {
+      $("chat-hero").classList.remove("hidden");
+    }
+    renderSessionsHighlight();
     await loadMemory();
   }
 
-  function renderChatHistory(mensajes) {
-    const cont = $("chat-messages");
-    cont.innerHTML = "";
-    $("chat-hero").classList.toggle("hidden", mensajes.length > 0);
-    for (const m of mensajes) {
-      appendChatMessage(m.rol, m.contenido, m.fuentes || [], null);
-    }
-    scrollChatBottom();
+  function renderSessionsHighlight() {
+    document.querySelectorAll("[data-session-id]").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-session-id") === state.activeSessionId);
+    });
   }
 
   function appendChatMessage(role, content, fuentes = [], metricas = null) {
@@ -433,37 +1734,23 @@
           return `
             <div class="source-item">
               <span>${esc(f.archivo || "")}:${esc(f.lineas || "")} ${nom ? "(" + esc(nom) + ")" : ""}</span>
-              <span class="badge badge-cyan">Score ${score}</span>
+              <span class="badge badge-cyan">Relevancia ${score}</span>
             </div>
           `;
         })
         .join("");
       fuentesHtml = `
         <details class="sources-details">
-          <summary>Fuentes citadas RAG (${fuentes.length})</summary>
+          <summary>Fuentes verificadas (${fuentes.length})</summary>
           ${items}
         </details>
       `;
     }
 
-    let metricsHtml = "";
-    if (metricas) {
-      const items = [
-        `<span>Prompt: <strong>${metricas.tokens_enviados_realmente ?? 0}</strong> tok</span>`,
-        `<span>Salida: <strong>${metricas.tokens_generados ?? 0}</strong> tok</span>`,
-        `<span>TG: <strong>${Number(metricas.velocidad_generacion_tok_s ?? 0).toFixed(2)} tok/s</strong></span>`,
-        `<span>Latencia: <strong>${Number(metricas.tiempo_total_s ?? 0).toFixed(2)}s</strong></span>`,
-      ];
-      if (metricas.rag) {
-        items.push(`<span>RAG: <strong>${Number(metricas.rag.tiempo_busqueda_ms ?? 0).toFixed(1)} ms</strong></span>`);
-      }
-      metricsHtml = `<div class="msg-metrics-bar">${items.join("")}</div>`;
-    }
+    const metricsHtml = metricas ? renderMetricsBar(metricas) : "";
 
     card.innerHTML = `
-      <div class="msg-header">
-        <span>${label}</span>
-      </div>
+      <div class="msg-header"><span>${label}</span></div>
       <div class="msg-body">${renderMarkdown(content)}</div>
       ${fuentesHtml}
       ${metricsHtml}
@@ -475,6 +1762,47 @@
         navigator.clipboard?.writeText(pre.textContent || "");
         btn.textContent = "Copiado";
         setTimeout(() => { btn.textContent = "Copiar"; }, 1400);
+      });
+    });
+
+    card.querySelectorAll(".btn-calibrate-precision").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model") || "";
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `Precisión: <strong>Midiendo...</strong>`;
+        showToast("Ejecutando 3 pruebas rápidas de precisión (JSON, código y datos)...", "info");
+        try {
+          const res = await api("/api/models/calibrate-precision", {
+            method: "POST",
+            body: JSON.stringify({ modelo_id: mid || null }),
+          });
+          const pVal = Number(res.precision_pct ?? 0);
+          const pCls = pVal >= 90 ? "prec-high" : pVal >= 70 ? "prec-mid" : "prec-low";
+          const desg = res.desglose || {};
+          const desgParts = [];
+          if (desg.json_pct != null) desgParts.push(`JSON: ${desg.json_pct}%`);
+          if (desg.codigo_pct != null) desgParts.push(`Código: ${desg.codigo_pct}%`);
+          if (desg.factual_pct != null) desgParts.push(`Datos: ${desg.factual_pct}%`);
+          const desgTxt = desgParts.length ? ` (${desgParts.join(" · ")})` : "";
+          const tipCal = `Precisión verificada en pruebas reales${desgTxt}.`;
+
+          $("chat-messages").querySelectorAll(".btn-calibrate-precision").forEach((b) => {
+            if (!mid || b.getAttribute("data-model") === mid) {
+              const span = document.createElement("span");
+              span.className = `metric-item metric-pill ${pCls}`;
+              span.title = tipCal;
+              span.innerHTML = `Precisión: <strong>${pVal.toFixed(1)}%</strong>`;
+              b.replaceWith(span);
+            }
+          });
+          showToast(`Precisión medida para '${res.modelo_id}': ${pVal.toFixed(1)}%`, "ok");
+          loadCatalog();
+        } catch (err) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+          showToast(err.message || "Error al calibrar precisión", "err");
+        }
       });
     });
 
@@ -492,18 +1820,16 @@
     $("rag-score").textContent = rag.top_score != null ? Number(rag.top_score).toFixed(2) : "--";
     $("rag-tokens").textContent = String(rag.tokens_contexto ?? 0);
     const files = rag.ficheros_consultados || [];
-    $("rag-files-chips").innerHTML = files
-      .map((f) => `<span class="badge">${esc(f)}</span>`)
-      .join("");
+    $("rag-files-chips").innerHTML = files.map((f) => `<span class="badge">${esc(f)}</span>`).join("");
   }
 
   function scrollChatBottom() {
     const sc = $("chat-scroll");
-    sc.scrollTop = sc.scrollHeight;
+    if (sc) sc.scrollTop = sc.scrollHeight;
   }
 
   async function loadMemory() {
-    const inc = $("chk-show-superseded").checked;
+    const inc = $("chk-show-superseded")?.checked;
     const qs = new URLSearchParams();
     if (state.activeProjectId) qs.set("proyecto_id", state.activeProjectId);
     if (state.activeSessionId) qs.set("sesion_id", state.activeSessionId);
@@ -514,266 +1840,43 @@
     const activos = state.memory.filter((h) => h.estado !== "superseded");
     $("mem-count-badge").textContent = String(activos.length);
 
-    $("sidebar-memory-list").innerHTML = state.memory.length
-      ? state.memory
-          .map((h) => {
-            const sup = h.estado === "superseded";
-            return `
-              <div class="list-card">
-                <div class="list-card-top">
-                  <span>#${h.id} ${esc(h.sujeto)}</span>
-                  <span class="badge ${sup ? "badge-amber" : "badge-emerald"}">${sup ? "SUPERSEDED" : "ACTIVO"}</span>
+    if ($("sidebar-memory-list")) {
+      $("sidebar-memory-list").innerHTML = state.memory.length
+        ? state.memory
+            .map((h) => {
+              const sup = h.estado === "superseded";
+              return `
+                <div class="list-card">
+                  <div class="list-card-top">
+                    <span>#${h.id} ${esc(h.sujeto)}</span>
+                    <span class="badge ${sup ? "badge-amber" : "badge-emerald"}">${sup ? "SUPERSEDED" : "ACTIVO"}</span>
+                  </div>
+                  <div class="list-card-sub">${esc(h.predicado)} &rarr; ${esc(h.objeto)}</div>
                 </div>
-                <div class="list-card-sub">${esc(h.predicado)} &rarr; ${esc(h.objeto)}</div>
-              </div>
-            `;
-          })
-          .join("")
-      : `<div class="muted-text">Sin hechos registrados.</div>`;
+              `;
+            })
+            .join("")
+        : `<div class="muted-text">No hay hechos guardados aún.</div>`;
+    }
 
     $("inspector-memory-list").innerHTML = activos.length
-      ? activos
-          .map(
-            (h) => `<div class="mem-pill">${esc(h.sujeto)} | ${esc(h.predicado)} | ${esc(h.objeto)}</div>`
-          )
-          .join("")
-      : `<div class="muted-text">Ningún hecho activo en contexto.</div>`;
-  }
-
-  async function loadCatalog() {
-    const data = await api("/api/models");
-    state.models = data.modelos || [];
-    renderCatalogTable();
-    renderDownloadsModelsTable();
-  }
-
-  async function loadTools() {
-    try {
-      const data = await api("/api/tools");
-      state.tools = data.herramientas || [];
-      renderToolsTable();
-      updateMissingToolsBanner();
-    } catch (err) {
-      showToast(`Error cargando herramientas: ${err.message}`, "err");
-    }
-  }
-
-  function updateMissingToolsBanner() {
-    const faltaCritica = state.tools.some((t) => t.es_critica && !t.instalada);
-    $("missing-tools-banner")?.classList.toggle("hidden", !faltaCritica);
-    $("rail-downloads-badge")?.classList.toggle("hidden", !faltaCritica);
-    $("tab-downloads-badge")?.classList.toggle("hidden", !faltaCritica);
-  }
-
-  function renderToolsTable() {
-    const tbody = $("tools-tbody");
-    if (!tbody) return;
-    tbody.innerHTML = state.tools
-      .map((t) => {
-        const prioBadge = t.es_critica
-          ? `<span class="badge badge-cyan">Esencial</span>`
-          : `<span class="badge badge-muted">Opcional</span>`;
-        const estadoBadge = t.instalada
-          ? `<span class="badge badge-emerald">Instalado</span>`
-          : `<span class="badge badge-muted">No instalado</span>`;
-        const verRuta = t.instalada
-          ? `<div>${esc(t.version || "Disponible")}</div><div class="muted-text"><code>${esc(t.ruta || "")}</code></div>`
-          : `<div class="muted-text">${esc(t.descripcion)}</div>`;
-        const accionBtn = t.instalada
-          ? `<button class="btn btn-ghost btn-xs btn-dl-tool" data-tool="${esc(t.id)}" type="button">Reinstalar</button>`
-          : `<button class="btn btn-primary btn-xs btn-dl-tool" data-tool="${esc(t.id)}" type="button">Descargar</button>`;
-        return `
-          <tr>
-            <td><strong>${esc(t.nombre)}</strong><div class="muted-text">${esc(t.id)}</div></td>
-            <td>${prioBadge}</td>
-            <td>${verRuta}</td>
-            <td>${estadoBadge}</td>
-            <td>${accionBtn}</td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    tbody.querySelectorAll(".btn-dl-tool").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const tid = btn.getAttribute("data-tool");
-        btn.disabled = true;
-        showToast(`Descargando '${tid}'...`, "info");
-        try {
-          const res = await api("/api/tools/download", {
-            method: "POST",
-            body: JSON.stringify({ herramienta_id: tid }),
-          });
-          state.tools = res.herramientas || [];
-          renderToolsTable();
-          updateMissingToolsBanner();
-          showToast(`Herramienta '${tid}' lista`, "ok");
-        } catch (err) {
-          showToast(err.message, "err");
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
-  }
-
-  function renderDownloadsModelsTable() {
-    const tbody = $("downloads-models-tbody");
-    if (!tbody) return;
-    const f = state.downloadsModelFilter;
-    const filtrados = state.models.filter((m) => {
-      if (f === "all") return true;
-      if (f === "pending") return !m.en_disco;
-      if (f === "local") return m.en_disco;
-      return m.categoria === f;
-    });
-
-    tbody.innerHTML = filtrados
-      .map((m) => {
-        const estadoBadge = m.en_disco
-          ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>`
-          : `<span class="badge badge-muted">Pendiente</span>`;
-        const dlBtn = m.en_disco
-          ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Verificar</button>`
-          : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Descargar</button>`;
-        return `
-          <tr>
-            <td><strong>${esc(m.id)}</strong><div class="muted-text">${esc(m.nombre_legible)}</div></td>
-            <td><span class="badge">${esc(m.categoria || "general")}</span></td>
-            <td>${Number(m.tamano_gb).toFixed(2)} GB</td>
-            <td>${estadoBadge}</td>
-            <td>${dlBtn}</td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    tbody.querySelectorAll(".btn-dl-model-tab").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Descargando modelo '${mid}'...`, "info");
-        try {
-          await api("/api/models/download", { method: "POST", body: JSON.stringify({ modelo_id: mid }) });
-          showToast(`Modelo '${mid}' listo en disco`, "ok");
-          await Promise.all([loadCatalog(), refreshStatus()]);
-        } catch (err) {
-          showToast(err.message, "err");
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
-  }
-
-  function renderCatalogTable() {
-    const f = state.catalogFilter;
-    const filtrados = state.models.filter((m) => {
-      if (f === "all") return true;
-      if (f === "local") return m.en_disco;
-      return m.categoria === f;
-    });
-
-    $("catalog-tbody").innerHTML = filtrados
-      .map((m) => {
-        const velPrefix = m.es_medido_real ? "" : "~";
-        const afin = m.afinamiento
-          ? `ngl=${m.afinamiento.n_gpu_layers}, c=${m.afinamiento.ctx_size}, ${m.afinamiento.kv_cache_tipo}`
-          : "Sin afinar";
-        const estadoBadge = m.en_disco
-          ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>`
-          : `<span class="badge badge-muted">Catálogo</span>`;
-        const dlBtn = m.en_disco
-          ? ""
-          : `<button class="btn btn-outline btn-xs btn-dl-model" data-model="${esc(m.id)}" type="button">Descargar</button>`;
-        return `
-          <tr>
-            <td>
-              <strong>${esc(m.id)}</strong>
-              <div class="muted-text">${esc(m.nombre_legible)}</div>
-            </td>
-            <td><span class="badge">${esc((m.formato || "gguf").toUpperCase())}</span></td>
-            <td>${Number(m.tamano_gb).toFixed(2)} GB</td>
-            <td>${velPrefix}${Number(m.tok_s_estimado).toFixed(1)} t/s<div class="muted-text">${esc(m.clasificacion_chat)}</div></td>
-            <td><span class="badge badge-cyan">${esc(m.estrategia_vram)}</span></td>
-            <td><code>${esc(afin)}</code></td>
-            <td>${estadoBadge}</td>
-            <td>
-              <div class="panel-actions">
-                <button class="btn btn-ghost btn-xs btn-tune-model" data-model="${esc(m.id)}" type="button">Afinar</button>
-                ${dlBtn}
-                <button class="btn btn-primary btn-xs btn-load-model" data-model="${esc(m.id)}" type="button">Cargar</button>
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    $("catalog-tbody").querySelectorAll(".btn-tune-model").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        try {
-          await api("/api/models/tune", { method: "POST", body: JSON.stringify({ modelo_id: mid }) });
-          showToast(`Modelo '${mid}' afinado en SQLite`, "ok");
-          await loadCatalog();
-        } catch (err) {
-          showToast(err.message, "err");
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
-
-    $("catalog-tbody").querySelectorAll(".btn-dl-model").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Descargando '${mid}'...`, "info");
-        try {
-          await api("/api/models/download", { method: "POST", body: JSON.stringify({ modelo_id: mid }) });
-          showToast(`Modelo '${mid}' listo en disco`, "ok");
-          await Promise.all([loadCatalog(), refreshStatus()]);
-        } catch (err) {
-          showToast(err.message, "err");
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
-
-    $("catalog-tbody").querySelectorAll(".btn-load-model").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        await startEngine(mid);
-      });
-    });
+      ? activos.slice(0, 12).map((h) => `<div class="mem-pill">${esc(h.sujeto)} · ${esc(h.predicado)} &rarr; ${esc(h.objeto)}</div>`).join("")
+      : `<div class="muted-text">Sin hechos activos.</div>`;
   }
 
   async function startEngine(modeloId, motorEmbId = null) {
     if (!modeloId) return;
-    $("btn-start-engine").disabled = true;
-    showToast(`Iniciando motor para '${modeloId}'...`, "info");
+    showToast(`Activando modelo '${modeloId}'...`, "info");
     try {
       await api("/api/server/start", {
         method: "POST",
         body: JSON.stringify({ modelo_id: modeloId, motor_emb_id: motorEmbId }),
       });
-      showToast(`Motor activo con '${modeloId}'`, "ok");
+      showToast(`Modelo '${modeloId}' listo`, "ok");
       await Promise.all([refreshStatus(), loadCatalog()]);
     } catch (err) {
       showToast(err.message, "err");
-    } finally {
-      $("btn-start-engine").disabled = false;
     }
-  }
-
-  function startSelectedEngine() {
-    const sel = $("pair-select");
-    const opt = sel.selectedOptions[0];
-    const emb = opt ? opt.getAttribute("data-emb") : null;
-    startEngine(sel.value, emb);
   }
 
   async function sendChatMessage(text) {
@@ -787,14 +1890,14 @@
     appendChatMessage("user", msg, [], null);
 
     const sel = $("pair-select");
-    const opt = sel.selectedOptions[0];
+    const opt = sel?.selectedOptions?.[0];
     const embId = opt ? opt.getAttribute("data-emb") : null;
 
     const payloadChat = {
       mensaje: msg,
       sesion_id: state.activeSessionId,
       proyecto_id: state.activeProjectId,
-      modelo_id: sel.value || null,
+      modelo_id: sel?.value || null,
       motor_emb_id: embId,
     };
 
@@ -805,17 +1908,11 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payloadChat),
       });
-      const ct = (respStream.headers.get("content-type") || "").toLowerCase();
 
-      if (respStream.ok && ct.includes("text/event-stream") && respStream.body && respStream.body.getReader) {
-        $("chat-hero").classList.add("hidden");
-        const cont = $("chat-messages");
-        const cardLive = document.createElement("article");
-        cardLive.className = "msg-card msg-assistant";
-        cardLive.innerHTML = `<div class="msg-meta"><span>ASISTENTE GUARIDA</span></div><div class="msg-body"></div>`;
+      const ct = respStream.headers.get("content-type") || "";
+      if (respStream.ok && ct.includes("text/event-stream") && respStream.body) {
+        const cardLive = appendChatMessage("assistant", "...", [], null);
         const bodyLive = cardLive.querySelector(".msg-body");
-        cont.appendChild(cardLive);
-
         const reader = respStream.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
@@ -828,31 +1925,27 @@
           const partes = buffer.split("\n\n");
           buffer = partes.pop() || "";
           for (const bloque of partes) {
-            const linea = bloque.trim();
-            if (!linea.startsWith("data:")) continue;
-            const raw = linea.slice(5).trim();
-            if (!raw) continue;
-            let ev;
+            const linea = bloque.split("\n").find((l) => l.startsWith("data:"));
+            if (!linea) continue;
+            let ev = null;
             try {
-              ev = JSON.parse(raw);
+              ev = JSON.parse(linea.slice(5).trim());
             } catch (_) {
               continue;
             }
-            if (ev.tipo === "delta" && ev.texto) {
-              acum += ev.texto;
-              bodyLive.textContent = acum;
-              cont.scrollTop = cont.scrollHeight;
+            if (ev.tipo === "delta") {
+              acum += ev.texto || "";
+              bodyLive.innerHTML = renderMarkdown(acum);
+              scrollChatBottom();
+            } else if (ev.tipo === "fin") {
+              res = ev.payload;
             } else if (ev.tipo === "error") {
               throw new Error(ev.error || "Error en streaming");
-            } else if (ev.tipo === "fin") {
-              res = ev.payload || {};
             }
           }
         }
         cardLive.remove();
-        if (!res) {
-          res = { respuesta: acum, fuentes: [], metricas: null };
-        }
+        if (!res) res = { respuesta: acum, fuentes: [], metricas: null };
       } else {
         res = await api("/api/chat", {
           method: "POST",
@@ -866,9 +1959,7 @@
       }
 
       appendChatMessage("assistant", res.respuesta || "", res.fuentes || [], res.metricas || null);
-      if (res.metricas && res.metricas.rag) {
-        updateRagInspector(res.metricas.rag);
-      }
+      if (res.metricas && res.metricas.rag) updateRagInspector(res.metricas.rag);
       if (res.hechos_detectados && res.hechos_detectados.length) {
         showToast(`${res.hechos_detectados.length} hecho(s) guardado(s) en memoria`, "ok");
       }
@@ -880,7 +1971,7 @@
     } catch (err) {
       const msgErr =
         err && /failed to fetch/i.test(String(err.message || ""))
-          ? "Sin conexión con el servidor web de GuarIdA. Comprueba que Iniciar_Web.bat sigue abierto y recarga la página."
+          ? "Sin conexión con el servidor web de GuarIdA. Recarga la página."
           : err.message;
       appendChatMessage("assistant", `**[Error de inferencia]:** ${msgErr}`, [], null);
       showToast(msgErr, "err");
@@ -891,88 +1982,265 @@
     }
   }
 
-  function wireNavigation() {
-    document.querySelectorAll(".rail-btn[data-rail]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.getAttribute("data-rail");
-        document.querySelectorAll(".rail-btn[data-rail]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        if (target === "downloads") {
-          switchWorkspaceTab("downloads");
-          return;
-        }
-        document.querySelectorAll(".sidebar-view").forEach((v) => v.classList.remove("active"));
-        $(`sidebar-${target}`)?.classList.add("active");
-        if (target === "models") {
-          switchWorkspaceTab("catalog");
-        } else if (target === "sessions") {
-          switchWorkspaceTab("chat");
-        }
+  async function pickNativePath(modo) {
+    try {
+      const res = await api("/api/fs/pick", {
+        method: "POST",
+        body: JSON.stringify({ modo }),
       });
-    });
+      if (res.cancelado || !res.ok) return;
 
-    document.querySelectorAll(".tab-btn[data-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => switchWorkspaceTab(btn.getAttribute("data-tab")));
-    });
-
-    $("btn-toggle-inspector").addEventListener("click", () => {
-      $("inspector-panel").classList.toggle("hidden");
-      $("btn-toggle-inspector").classList.toggle("active");
-    });
-
-    $("btn-open-models-tab")?.addEventListener("click", () => switchWorkspaceTab("catalog"));
-    $("btn-go-downloads")?.addEventListener("click", () => switchWorkspaceTab("downloads"));
-  }
-
-  function switchWorkspaceTab(tab) {
-    document.querySelectorAll(".tab-btn[data-tab]").forEach((b) => {
-      const isAct = b.getAttribute("data-tab") === tab;
-      b.classList.toggle("active", isAct);
-      b.setAttribute("aria-selected", String(isAct));
-    });
-    document.querySelectorAll(".workspace-view").forEach((v) => v.classList.remove("active"));
-    $(`view-${tab}`).classList.add("active");
-    if (tab === "catalog") loadCatalog();
-    if (tab === "downloads") {
-      loadTools();
-      loadCatalog();
+      const created = await api("/api/projects", {
+        method: "POST",
+        body: JSON.stringify({
+          nombre: res.nombre_sugerido || "Proyecto",
+          ruta_directorio: res.ruta,
+          descripcion: modo === "files" ? `Archivos: ${(res.archivos || []).join(", ")}` : "",
+        }),
+      });
+      showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");
+      await loadProjects();
+      await selectProject(created.proyecto.id);
+    } catch (err) {
+      showToast(err.message, "err");
     }
-    if (tab === "ast" && state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId);
   }
 
   function wireActions() {
-    $("btn-start-engine").addEventListener("click", startSelectedEngine);
-    $("btn-stop-engine").addEventListener("click", async () => {
+    document.querySelectorAll("[data-complete-phase]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        completePhase(Number(btn.getAttribute("data-complete-phase")));
+      });
+    });
+    document.querySelectorAll("[data-go-phase]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        openPhase(Number(btn.getAttribute("data-go-phase")), false);
+      });
+    });
+
+    $("btn-toggle-inspector")?.addEventListener("click", () => {
+      $("inspector-panel")?.classList.toggle("hidden");
+      $("btn-toggle-inspector").classList.toggle("active");
+    });
+
+    $("btn-refresh-hw")?.addEventListener("click", async () => {
+      const btn = $("btn-refresh-hw");
+      btn.disabled = true;
       try {
-        await api("/api/server/stop", { method: "POST", body: "{}" });
-        showToast("Servidor llama-server detenido", "info");
-        await refreshStatus();
+        const st = await api("/api/hardware/redetect", { method: "POST", body: "{}" });
+        updateStatusUI(st);
+        await Promise.all([loadBook(false), loadCatalog()]);
+        showToast("Hardware redetectado correctamente", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("locale-lang-select")?.addEventListener("change", async (ev) => {
+      try {
+        const cfg = await api("/api/settings/locale", {
+          method: "POST",
+          body: JSON.stringify({ idioma: ev.currentTarget.value }),
+        });
+        state.locale = cfg;
+        if ($("locale-region-select")) $("locale-region-select").value = cfg.region_normativa;
+        if ($("locale-norm-badge")) $("locale-norm-badge").textContent = cfg.region_normativa;
+        if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion;
+        applyLocaleUI(cfg.idioma);
+        await Promise.all([loadFineTuning(), loadCatalog()]);
+        showToast(`Idioma actualizado: ${cfg.nombre_idioma}`, "ok");
       } catch (err) {
         showToast(err.message, "err");
       }
     });
 
-    $("btn-privacy-toggle").addEventListener("click", async () => {
+    $("locale-region-select")?.addEventListener("change", async (ev) => {
+      try {
+        const cfg = await api("/api/settings/locale", {
+          method: "POST",
+          body: JSON.stringify({ region_normativa: ev.currentTarget.value }),
+        });
+        state.locale = cfg;
+        if ($("locale-norm-badge")) $("locale-norm-badge").textContent = cfg.region_normativa;
+        if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion;
+        await loadCatalog();
+        showToast(`Normativa actualizada: ${cfg.region_normativa}`, "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+
+    $("btn-download-selected-models")?.addEventListener("click", async () => {
+      const btn = $("btn-download-selected-models");
+      const pendingSel = getPendingSelectedModels();
+      if (!pendingSel.length) {
+        showToast("Todos tus modelos seleccionados ya están en disco.", "ok");
+        return;
+      }
+      btn.disabled = true;
+      showToast(`Descargando ${pendingSel.length} modelo(s) seleccionado(s)...`, "info");
+      try {
+        await api("/api/models/download-selected", {
+          method: "POST",
+          body: JSON.stringify({ modelos: pendingSel, async: true }),
+        });
+        startDownloadPolling();
+      } catch (err) {
+        showToast(err.message, "err");
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-download-all-embeddings")?.addEventListener("click", async () => {
+      const btn = $("btn-download-all-embeddings");
+      btn.disabled = true;
+      showToast("Descargando todos los embeddings conformes...", "info");
+      try {
+        await api("/api/models/download-compliant-embeddings", {
+          method: "POST",
+          body: JSON.stringify({ async: true }),
+        });
+        startDownloadPolling();
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("phase2-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const obj = btn.getAttribute("data-goal");
+        await api("/api/settings/fine-tuning", {
+          method: "POST",
+          body: JSON.stringify({ objetivo_uso: obj }),
+        });
+        await loadFineTuning();
+        await loadRecommendations(obj);
+      });
+    });
+
+    $("btn-calibrate-all-phase4")?.addEventListener("click", async () => {
+      const btn = $("btn-calibrate-all-phase4");
+      const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
+      if (!locales.length) {
+        showToast("No hay modelos descargados para probar.", "info");
+        return;
+      }
+      btn.disabled = true;
+      showToast(`Iniciando tests de ${locales.length} modelo(s)...`, "info");
+      try {
+        await api("/api/models/calibrate-precision", {
+          method: "POST",
+          body: JSON.stringify({ todos: true, async: true }),
+        });
+        startCalibrationPolling();
+      } catch (err) {
+        showToast(err.message, "err");
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-calibrate-embeddings-phase4")?.addEventListener("click", async () => {
+      const btn = $("btn-calibrate-embeddings-phase4");
+      const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding");
+      if (!embs.length) {
+        showToast("No hay motores de embeddings descargados para probar.", "info");
+        return;
+      }
+      btn.disabled = true;
+      showToast(`Iniciando tests RAG de ${embs.length} embedding(s)...`, "info");
+      try {
+        await api("/api/embeddings/calibrate", {
+          method: "POST",
+          body: JSON.stringify({ todos: true, async: true }),
+        });
+        startCalibrationPolling();
+      } catch (err) {
+        showToast(err.message, "err");
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-tune-all-main")?.addEventListener("click", async () => {
+      showToast("Ajustando parámetros hardware...", "info");
+      try {
+        const res = await api("/api/models/tune", { method: "POST", body: "{}" });
+        showToast(`${(res.afinados || []).length} modelo(s) ajustado(s)`, "ok");
+        await Promise.all([loadCatalog(), refreshStatus()]);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+
+    $("ft-temp")?.addEventListener("input", (ev) => {
+      $("ft-temp-label").textContent = Number(ev.target.value).toFixed(2);
+    });
+    $("form-fine-tuning")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      try {
+        const res = await api("/api/settings/fine-tuning", {
+          method: "POST",
+          body: JSON.stringify({
+            temperatura: Number($("ft-temp").value),
+            prompt_madre: $("ft-prompt-madre").value,
+          }),
+        });
+        state.fineTuning = res;
+        updateFineTuneWarningUI(res);
+        showToast("Ajuste fino guardado", res.modificado_manual ? "info" : "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+    $("btn-reset-finetune")?.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/settings/fine-tuning", {
+          method: "POST",
+          body: JSON.stringify({ restaurar_defecto: true }),
+        });
+        state.fineTuning = res;
+        await loadFineTuning();
+        showToast("Valores calibrados restaurados", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+
+    $("btn-go-tune-models")?.addEventListener("click", () => openPhase(4, false));
+
+    $("pair-select")?.addEventListener("change", (ev) => {
+      const sel = ev.currentTarget;
+      sel.title = sel.selectedOptions[0]?.textContent || "";
+      const opt = sel.selectedOptions[0];
+      const emb = opt ? opt.getAttribute("data-emb") : null;
+      startEngine(sel.value, emb);
+    });
+
+    $("btn-privacy-toggle")?.addEventListener("click", async () => {
       const current = $("privacy-mode-label").textContent.trim();
       const nextMode = current === "rgpd_estricto" ? "estandar" : "rgpd_estricto";
       try {
         await api("/api/privacy", { method: "POST", body: JSON.stringify({ modo: nextMode }) });
         showToast(`Privacidad cambiada a '${nextMode}'`, "ok");
-        await refreshStatus();
+        await Promise.all([refreshStatus(), loadBook(false)]);
       } catch (err) {
         showToast(err.message, "err");
       }
     });
 
-    $("btn-toggle-new-project").addEventListener("click", () => {
+    $("btn-pick-folder")?.addEventListener("click", () => pickNativePath("folder"));
+    $("btn-pick-files")?.addEventListener("click", () => pickNativePath("files"));
+    $("btn-toggle-new-project")?.addEventListener("click", () => {
       $("form-new-project").classList.toggle("hidden");
     });
-    $("btn-cancel-new-project").addEventListener("click", () => {
+    $("btn-cancel-new-project")?.addEventListener("click", () => {
       $("form-new-project").classList.add("hidden");
     });
-    $("btn-refresh-projects").addEventListener("click", loadProjects);
 
-    $("form-new-project").addEventListener("submit", async (ev) => {
+    $("form-new-project")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       try {
         const res = await api("/api/projects", {
@@ -993,7 +2261,7 @@
       }
     });
 
-    $("btn-reindex-active").addEventListener("click", async () => {
+    $("btn-reindex-active")?.addEventListener("click", async () => {
       if (!state.activeProjectId) return;
       showToast("Reindexando proyecto...", "info");
       try {
@@ -1009,24 +2277,24 @@
       }
     });
 
-    $("btn-new-session").addEventListener("click", async () => {
+    $("btn-new-session")?.addEventListener("click", async () => {
       try {
         const res = await api("/api/sessions", {
           method: "POST",
           body: JSON.stringify({
             proyecto_id: state.activeProjectId,
-            modelo_id: $("pair-select").value || null,
+            modelo_id: $("pair-select")?.value || null,
           }),
         });
         await openSession(res.sesion.id);
-        switchWorkspaceTab("chat");
+        await loadSessions();
       } catch (err) {
         showToast(err.message, "err");
       }
     });
 
-    $("chk-show-superseded").addEventListener("change", loadMemory);
-    $("form-new-fact").addEventListener("submit", async (ev) => {
+    $("chk-show-superseded")?.addEventListener("change", loadMemory);
+    $("form-new-fact")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       try {
         await api("/api/memory", {
@@ -1047,32 +2315,10 @@
       }
     });
 
-    $("btn-expand-ast").addEventListener("click", () => {
+    $("btn-expand-ast")?.addEventListener("click", () => {
       if (state.activeProjectId) {
         loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
       }
-    });
-
-    const tuneAll = async () => {
-      showToast("Auto-afinando modelos locales...", "info");
-      try {
-        const res = await api("/api/models/tune", { method: "POST", body: "{}" });
-        showToast(`${(res.afinados || []).length} modelo(s) afinado(s)`, "ok");
-        await Promise.all([loadCatalog(), refreshStatus()]);
-      } catch (err) {
-        showToast(err.message, "err");
-      }
-    };
-    $("btn-tune-all-side").addEventListener("click", tuneAll);
-    $("btn-tune-all-main").addEventListener("click", tuneAll);
-
-    $("catalog-filters").querySelectorAll(".filter-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        $("catalog-filters").querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.catalogFilter = btn.getAttribute("data-filter");
-        renderCatalogTable();
-      });
     });
 
     $("downloads-model-filters")?.querySelectorAll(".filter-btn").forEach((btn) => {
@@ -1080,7 +2326,7 @@
         $("downloads-model-filters").querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.downloadsModelFilter = btn.getAttribute("data-filter");
-        renderDownloadsModelsTable();
+        renderPhase3Models();
       });
     });
 
@@ -1088,16 +2334,17 @@
     $("btn-download-all-tools")?.addEventListener("click", async () => {
       const btn = $("btn-download-all-tools");
       btn.disabled = true;
-      showToast("Descargando herramientas faltantes del búnker...", "info");
+      showToast("Descargando herramientas faltantes...", "info");
+      startDownloadPolling();
       try {
         const res = await api("/api/tools/download", {
           method: "POST",
           body: JSON.stringify({ herramienta_id: "all" }),
         });
         state.tools = res.herramientas || [];
-        renderToolsTable();
-        updateMissingToolsBanner();
-        showToast("Herramientas del búnker actualizadas", "ok");
+        renderPhase3Tools();
+        await loadBook(false);
+        showToast("Herramientas actualizadas", "ok");
       } catch (err) {
         showToast(err.message, "err");
       } finally {
@@ -1106,21 +2353,17 @@
     });
 
     document.querySelectorAll(".chip-btn[data-prompt]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        sendChatMessage(btn.getAttribute("data-prompt"));
-      });
+      btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
     });
-
     document.querySelectorAll(".cmd-chip[data-insert]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const txt = btn.getAttribute("data-insert");
         const input = $("chat-input");
-        input.value = txt;
+        input.value = btn.getAttribute("data-insert");
         input.focus();
       });
     });
 
-    $("chat-form").addEventListener("submit", (ev) => {
+    $("chat-form")?.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const input = $("chat-input");
       const val = input.value;
@@ -1128,8 +2371,7 @@
       input.value = "";
       sendChatMessage(val);
     });
-
-    $("chat-input").addEventListener("keydown", (ev) => {
+    $("chat-input")?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && !ev.shiftKey) {
         ev.preventDefault();
         $("chat-form").requestSubmit();
@@ -1162,9 +2404,7 @@
         method: "POST",
         body: JSON.stringify({ motivo: "manual" }),
       });
-    } catch (_) {
-      // Ignorar si el servidor ya inició apagado
-    }
+    } catch (_) {}
     document.body.innerHTML = `
       <div style="display:grid;place-items:center;height:100vh;background:#090b10;color:#eef2ff;font-family:system-ui,sans-serif;text-align:center;padding:24px;">
         <div>
@@ -1182,56 +2422,82 @@
     if (!btn || !lbl) return;
     try {
       const st = await api("/api/tunnel/status");
-      if (st.activo) {
-        lbl.textContent = "ON";
-        btn.title = `Activo: ${st.url_publica} (Código: ${st.token_acceso})`;
-      } else {
-        lbl.textContent = "OFF";
-        btn.title = "Abrir túnel HTTPS gratuito (cloudflared)";
-      }
-    } catch (_) {
-      lbl.textContent = "OFF";
-    }
+      lbl.textContent = st.activo ? "ON" : "OFF";
+      btn.title = st.activo ? `Túnel activo: ${st.url_publica}` : "Abrir o cerrar túnel HTTPS (cloudflared)";
+    } catch (_) {}
   }
 
-  async function toggleTunnelRemoto() {
+  async function toggleTunnel() {
     const btn = $("btn-tunnel-toggle");
     const lbl = $("tunnel-status-label");
-    if (!btn || !lbl) return;
     btn.disabled = true;
     try {
-      const actual = await api("/api/tunnel/status");
-      if (actual.activo) {
-        await api("/api/tunnel/stop", { method: "POST", body: JSON.stringify({}) });
-        await refreshTunnelStatus();
+      const st = await api("/api/tunnel/status");
+      if (st.activo) {
+        await api("/api/tunnel/stop", { method: "POST", body: "{}" });
+        lbl.textContent = "OFF";
+        showToast("Acceso remoto cerrado.", "info");
       } else {
-        lbl.textContent = "...";
-        const res = await api("/api/tunnel/start", { method: "POST", body: JSON.stringify({}) });
-        await refreshTunnelStatus();
-        if (res.url_con_token) {
-          navigator.clipboard?.writeText(res.url_con_token).catch(() => {});
-          window.prompt(
-            `Túnel HTTPS activo (copiado al portapapeles).\nCódigo: ${res.token_acceso}`,
-            res.url_con_token
-          );
-        }
+        showToast("Abriendo túnel HTTPS cifrado...", "info");
+        const info = await api("/api/tunnel/start", { method: "POST", body: "{}" });
+        lbl.textContent = "ON";
+        appendChatMessage(
+          "assistant",
+          `Acceso remoto activo.\n- **Enlace:** ${info.url_publica}\n- **Código de acceso:** \`${info.token_acceso}\``,
+          [],
+          null
+        );
+        showToast("Túnel HTTPS abierto.", "ok");
       }
     } catch (err) {
-      window.alert(`No se pudo cambiar el túnel remoto: ${err.message || err}`);
-      await refreshTunnelStatus();
+      showToast(err.message, "err");
     } finally {
       btn.disabled = false;
     }
   }
 
   async function init() {
-    wireNavigation();
     wireActions();
-    $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnelRemoto);
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
+    $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     window.addEventListener("pagehide", () => enviarBeaconCierre("tab_closed"));
     window.addEventListener("beforeunload", () => enviarBeaconCierre("tab_closed"));
-    await Promise.all([refreshStatus(), refreshTunnelStatus(), loadProjects(), loadSessions(), loadMemory(), loadCatalog(), loadTools()]);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshStatus();
+    });
+
+    await Promise.all([
+      refreshStatus(),
+      loadLocaleConfig(),
+      loadFineTuning(),
+      loadBook(true),
+      refreshTunnelStatus(),
+      loadProjects(),
+      loadSessions(),
+      loadMemory(),
+      loadCatalog(),
+      loadTools(),
+    ]);
+    const mant = state.status?.mantenimiento;
+    if (mant) {
+      const nLim = (mant.eliminados || []).length + (mant.part_eliminados || []).length;
+      if (nLim > 0) {
+        const mb = Number(mant.mb_liberados_total || 0);
+        const espTxt = mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
+        showToast(
+          `Mantenimiento automático: se limpiaron ${nLim} archivo(s) dañado(s)/incompleto(s) (${espTxt} liberados). Puedes volver a descargarlos en Fase 3.`,
+          "info"
+        );
+      }
+    }
+    try {
+      const prog = await api("/api/downloads/progress");
+      if (prog.activas) startDownloadPolling();
+    } catch (_) {}
+    try {
+      const calProg = await api("/api/calibration/progress");
+      if (calProg.activa) startCalibrationPolling();
+    } catch (_) {}
     setInterval(refreshStatus, 3000);
   }
 

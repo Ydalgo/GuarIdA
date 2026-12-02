@@ -5,7 +5,8 @@ from typing import Optional
 
 class RegionNormativa(str, Enum):
     ES_EU = "ES_EU"      # España y Unión Europea (Reglamento de Inteligencia Artificial - EU AI Act)
-    GLOBAL = "GLOBAL"    # Ámbito internacional sin requisitos específicos de la UE
+    UK = "UK"            # Reino Unido (Marco Pro-Innovación IA DSIT + UK GDPR)
+    GLOBAL = "GLOBAL"    # Ámbito EE.UU. / internacional sin requisitos específicos de la UE
 
 
 class EstadoCumplimiento(str, Enum):
@@ -91,6 +92,24 @@ class GestorCumplimientoNormativo:
                 normativa_aplicable="Términos estándar de licencia internacional",
                 detalles_transparencia="No requerida bajo directivas regionales específicas",
                 detalles_copyright="Regido por la legislación de la jurisdicción local",
+                licencia=licencia or "No especificada",
+                permite_descarga=True,
+            )
+
+        if region == RegionNormativa.UK:
+            es_abierta_uk = licencia_norm in cls.LICENCIAS_PERMISIVAS_AUDITABLES
+            return EvaluacionCumplimiento(
+                region=region,
+                estado=EstadoCumplimiento.CONFORME if es_abierta_uk else EstadoCumplimiento.REQUIERE_REVISION,
+                es_apto_para_uso=True,
+                resumen_legal=(
+                    "Conforme con principios de transparencia y responsabilidad del marco IA de Reino Unido."
+                    if es_abierta_uk
+                    else "Licencia no estándar; revisar condiciones de uso comercial bajo el marco de Reino Unido."
+                ),
+                normativa_aplicable="Marco Pro-Innovación IA del Reino Unido (DSIT) y UK GDPR",
+                detalles_transparencia="Licencia abierta auditable" if es_abierta_uk else "Licencia comercial o personalizada",
+                detalles_copyright="Regido por UK Copyright, Designs and Patents Act",
                 licencia=licencia or "No especificada",
                 permite_descarga=True,
             )

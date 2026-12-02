@@ -465,6 +465,123 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
         self.assertEqual(GestorPerfilesTuning.obtener_perfil_bateria("rapido").nombre, "rapida")
         self.assertEqual(GestorPerfilesTuning.obtener_perfil_bateria("exhaustivo").nombre, "exhaustiva")
 
+    def test_precision_graduada_factual_y_scoring_sin_dilucion(self):
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.perfiles import PerfilBateria
+
+        perfil = PerfilBateria(
+            nombre="test_prec",
+            descripcion="Test precisión",
+            repeticiones_min=1,
+            repeticiones_max=1,
+            calentamientos_descartados=0,
+            enfriamiento_segundos=0.0,
+        )
+        cli = MagicMock()
+        # 1. JSON parcial (solo {"estado": "ok"} -> 55%)
+        cli.completar_chat.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": '{"estado": "ok"}'}}],
+            "timings": {"prompt_n": 20, "predicted_n": 8, "prompt_per_second": 40.0, "predicted_per_second": 10.0},
+        }
+        bat = BateriaEstresLlama(cli, perfil)
+        res_json = bat.ejecutar_escenario_calidad()
+        self.assertEqual(res_json[0]["calidad_pct"], 55.0)
+        self.assertTrue(res_json[0]["puerta_calidad_ok"])
+
+        # 2. Edición de código segura con tipos y ZeroDivisionError -> 100%
+        cli.completar_texto.return_value = {
+            "content": "```python\ndef dividir(a: float, b: float) -> float:\n    if b == 0:\n        raise ZeroDivisionError('b=0')\n    return a / b\n```",
+            "timings": {"prompt_n": 30, "predicted_n": 25, "prompt_per_second": 50.0, "predicted_per_second": 12.0},
+        }
+        res_cod = bat.ejecutar_escenario_edicion_codigo()
+        self.assertEqual(res_cod[0]["calidad_pct"], 100.0)
+        self.assertTrue(res_cod[0]["puerta_calidad_ok"])
+
+        # 3. Factual: acierto total (100%) vs alucinación (75%)
+        cli.completar_chat.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": '{"puerto": 8443, "algoritmo": "BLAKE3", "reintentos": 5, "region_nube": "NO_CONSTA"}'}}],
+            "timings": {"prompt_n": 64, "predicted_n": 24, "prompt_per_second": 50.0, "predicted_per_second": 12.0},
+        }
+        res_fact_ok = bat.ejecutar_escenario_precision_factual()
+        self.assertEqual(res_fact_ok[0]["calidad_pct"], 100.0)
+
+        cli.completar_chat.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": '{"puerto": 8443, "algoritmo": "BLAKE3", "reintentos": 5, "region_nube": "us-east-1"}'}}],
+            "timings": {"prompt_n": 64, "predicted_n": 24, "prompt_per_second": 50.0, "predicted_per_second": 12.0},
+        }
+        res_fact_aluc = bat.ejecutar_escenario_precision_factual()
+        self.assertEqual(res_fact_aluc[0]["calidad_pct"], 75.0)
+        self.assertFalse(res_fact_aluc[0]["criterios_precision"]["sin_alucinacion"])
+
+        # 4. Scoring sin diluir con escenarios pp/tg (100%)
+        res_fact_ok[0]["ttft_ms"] = 200.0
+        res_fact_aluc[0]["ttft_ms"] = 200.0
+        ejecs_alta = [
+            {"escenario": "pp_512", "es_calentamiento": False, "exito": 1, "pp_tok_s": 50.0, "tg_tok_s": 0.0, "ttft_ms": 500.0, "calidad_pct": 100.0},
+            {"escenario": "tg_64", "es_calentamiento": False, "exito": 1, "pp_tok_s": 0.0, "tg_tok_s": 10.0, "ttft_ms": 200.0, "calidad_pct": 100.0},
+            res_fact_ok[0],
+        ]
+        ejecs_baja = [
+            {"escenario": "pp_512", "es_calentamiento": False, "exito": 1, "pp_tok_s": 50.0, "tg_tok_s": 0.0, "ttft_ms": 500.0, "calidad_pct": 100.0},
+            {"escenario": "tg_64", "es_calentamiento": False, "exito": 1, "pp_tok_s": 0.0, "tg_tok_s": 10.0, "ttft_ms": 200.0, "calidad_pct": 100.0},
+            res_fact_aluc[0],
+        ]
+        m_alta = EvaluadorScoring.extraer_metricas_resumen(ejecs_alta)
+        m_baja = EvaluadorScoring.extraer_metricas_resumen(ejecs_baja)
+        self.assertEqual(m_alta["precision_pct"], 100.0)
+        self.assertEqual(m_baja["precision_pct"], 75.0)
+        self.assertGreater(
+            EvaluadorScoring.calcular_score(ejecs_alta, 2048, 4096, "precision"),
+            EvaluadorScoring.calcular_score(ejecs_baja, 2048, 4096, "precision"),
+        )
+
+    def test_pareto_generico_y_analitica_global_con_svg(self):
+        from guarida_manager.tuning.informes import GeneradorInformesTuning
+
+        items = [
+            {"id": "a", "estado": "ok", "precision_pct": 98.0, "tg_mediana": 12.0},
+            {"id": "b", "estado": "ok", "precision_pct": 90.0, "tg_mediana": 10.0},  # dominada
+            {"id": "c", "estado": "ok", "precision_pct": 85.0, "tg_mediana": 16.0},
+        ]
+        frente = EvaluadorScoring.calcular_frente_pareto_generico(
+            items, "precision_pct", "tg_mediana", minimizar_x=False, maximizar_y=True
+        )
+        ids = {x["id"] for x in frente}
+        self.assertEqual(ids, {"a", "c"})
+
+        with tempfile.TemporaryDirectory() as td:
+            cache = GestorCache(Path(td) / "analitica.db")
+            with cache.sesion() as conn:
+                conn.execute(
+                    "INSERT INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                    ("qwen3-4b", "local", "qwen3.gguf", "qwen3.gguf", "disponible"),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO bench_sesiones (
+                        id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                        version_build, hash_perfil_barrido, hash_perfil_bateria,
+                        objetivo, estado, inicio
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    ("ses_ana_1", "qwen3-4b", "sm", "hw", "sb", "b12823", "hb", "hbat", "equilibrado", "completada", "2026-11-29"),
+                )
+                conn.execute(
+                    "INSERT INTO bench_configs (id, sesion_id, hash_config, args_json, etapa, estado, ram_pico_mb, vram_pico_mb, score, precision_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    ("cfg_ana_1", "ses_ana_1", "h1", json.dumps({"n_gpu_layers": 99, "ctx_size": 4096, "kv_cache_tipo": "f16"}), "etapa_5_spec", "ok", 3200.0, 0.0, 7.25, 96.0),
+                )
+                conn.execute(
+                    "INSERT INTO bench_ejecuciones (config_id, escenario, rep, es_calentamiento, prompt_n, predicted_n, pp_tok_s, tg_tok_s, ttft_ms, latencia_total_ms, exito, calidad_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    ("cfg_ana_1", "precision_factual", 1, 0, 64, 32, 43.0, 9.9, 2850.0, 4500.0, 1, 96.0),
+                )
+            gen = GeneradorInformesTuning(gestor_cache=cache, dir_salida=Path(td))
+            global_data = gen.obtener_analitica_global()
+            self.assertEqual(len(global_data["configs"]), 1)
+            self.assertEqual(global_data["configs"][0]["precision_pct"], 96.0)
+            html_doc = gen.generar_html_informe_visual("ses_ana_1")
+            self.assertIn("<svg", html_doc)
+            self.assertIn("96.0%", html_doc)
+
 
 if __name__ == "__main__":
     unittest.main()

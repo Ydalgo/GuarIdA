@@ -427,6 +427,7 @@ class BuscadorAfinamientoEtapas:
                         threads=res.args.get("threads", 4),
                         ubatch_size=res.args.get("ubatch_size", 512),
                         flash_attn=1 if res.args.get("flash_attn") else 0,
+                        precision_pct=metricas.get("precision_pct"),
                     )
                     self.cache.guardar_configuracion_optima(opt_provisional)
                 except Exception:
@@ -440,7 +441,22 @@ class BuscadorAfinamientoEtapas:
 
     def _guardar_config_en_bd(self, sesion_id: str, res: ResultadoIntentoConfig) -> None:
         """Persiste el resultado del intento y sus repeticiones en SQLite."""
+        _claves_detalles = (
+            "comparativa",
+            "puerta_calidad_ok",
+            "ratio_think",
+            "think_tokens_est",
+            "think_sin_cerrar",
+            "cache_hit_ratio",
+            "tokens_cache_kv",
+            "tiempo_hasta_acierto_ms",
+            "criterios_precision",
+            "embeddings_por_s",
+            "dimensiones_vector",
+        )
         try:
+            metricas_cfg = EvaluadorScoring.extraer_metricas_resumen(res.ejecuciones_crudo)
+            precision_cfg = float(metricas_cfg.get("precision_pct", 100.0) or 100.0)
             with self.cache.sesion() as conn:
                 config_id = f"{sesion_id[:8]}_{res.hash_config[:12]}"
                 conn.execute(
@@ -448,12 +464,13 @@ class BuscadorAfinamientoEtapas:
                     INSERT INTO bench_configs (
                         id, sesion_id, hash_config, args_json, etapa, estado,
                         error_resumen, mem_modelo_mb, mem_kv_mb, mem_compute_mb,
-                        ram_pico_mb, vram_pico_mb, gtt_pico_mb, score
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ram_pico_mb, vram_pico_mb, gtt_pico_mb, score, precision_pct
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         estado = excluded.estado,
                         error_resumen = excluded.error_resumen,
-                        score = excluded.score;
+                        score = excluded.score,
+                        precision_pct = excluded.precision_pct;
                     """,
                     (
                         config_id,
@@ -470,17 +487,20 @@ class BuscadorAfinamientoEtapas:
                         res.metricas_memoria.vram_pico_mb,
                         res.metricas_memoria.gtt_pico_mb,
                         res.score,
+                        precision_cfg,
                     ),
                 )
 
                 for ejec in res.ejecuciones_crudo:
+                    detalles = {k: ejec[k] for k in _claves_detalles if k in ejec and ejec[k] is not None}
+                    detalles_str = json.dumps(detalles, ensure_ascii=False, default=str) if detalles else None
                     conn.execute(
                         """
                         INSERT INTO bench_ejecuciones (
                             config_id, escenario, rep, es_calentamiento, prompt_n,
                             predicted_n, pp_tok_s, tg_tok_s, ttft_ms, latencia_total_ms,
-                            exito, calidad_pct
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            exito, calidad_pct, detalles_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                         """,
                         (
                             config_id,
@@ -495,6 +515,7 @@ class BuscadorAfinamientoEtapas:
                             ejec.get("latencia_total_ms", 0.0),
                             ejec.get("exito", 1),
                             ejec.get("calidad_pct", 100.0),
+                            detalles_str,
                         ),
                     )
         except Exception as e:
@@ -1022,6 +1043,7 @@ class BuscadorAfinamientoEtapas:
                 ubatch_size=args.get("ubatch_size", ub_opt),
                 flash_attn=1 if args.get("flash_attn") else 0,
                 extra_args_json=json.dumps(extra_meta, ensure_ascii=False),
+                precision_pct=metricas.get("precision_pct"),
             )
             self.cache.guardar_configuracion_optima(opt_reg)
 

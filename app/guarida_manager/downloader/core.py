@@ -135,6 +135,12 @@ class DescargadorSeguro:
                                     log(f"Descargando {ruta_destino.name}: {descargado / (1024**2):.1f} MB", 0.0)
                                     ultimo_tiempo_log = ahora
 
+                    if tamano_total and descargado < tamano_total:
+                        raise IOError(
+                            f"Descarga incompleta de {ruta_destino.name}: "
+                            f"{descargado / (1024**2):.1f}/{tamano_total / (1024**2):.1f} MB recibidos"
+                        )
+
                 # Verificación criptográfica SHA-256
                 if sha256_esperado:
                     log(f"Verificando integridad criptográfica SHA-256 de {ruta_destino.name}...", 99.0)

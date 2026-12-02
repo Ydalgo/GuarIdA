@@ -3,7 +3,7 @@
 import argparse
 from typing import Optional
 
-from guarida_manager.web.server import iniciar_servidor_web
+from guarida_manager.web.server import ejecutar_web_hasta_cierre, iniciar_servidor_web
 
 
 def main(argv: Optional[list[str]] = None) -> None:
@@ -23,13 +23,26 @@ def main(argv: Optional[list[str]] = None) -> None:
         action="store_true",
         help="Abrir túnel HTTPS público (cloudflared) con código de acceso",
     )
-    args = parser.parse_args(argv)
-    iniciar_servidor_web(
-        host=args.host,
-        port=args.port,
-        abrir_navegador=not args.no_browser,
-        remoto=args.remoto,
+    parser.add_argument(
+        "--auto-close",
+        action="store_true",
+        help="Cerrar automáticamente GuarIdA al cerrar la pestaña del navegador",
     )
+    args = parser.parse_args(argv)
+    if args.auto_close and not args.remoto:
+        ejecutar_web_hasta_cierre(
+            host=args.host,
+            port=args.port,
+            abrir_navegador=not args.no_browser,
+            minimizar_consola=False,
+        )
+    else:
+        iniciar_servidor_web(
+            host=args.host,
+            port=args.port,
+            abrir_navegador=not args.no_browser,
+            remoto=args.remoto,
+        )
 
 
 if __name__ == "__main__":

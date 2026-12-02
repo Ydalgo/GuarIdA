@@ -1,0 +1,93 @@
+# FICHA DE DOCUMENTACIÓN TÉCNICA Y TRAZABILIDAD DE DECISIONES
+
+> **Regla Fundamental:** Todo documento debe explicar siempre qué es, por qué existe, qué alternativas hubo, qué se eligió, cómo funciona realmente, qué algoritmos usa, con qué tecnología está hecho, qué riesgos tiene, qué pruebas pasa y cómo evolucionó.
+
+## 1. Identificación del componente
+
+- **Nombre:** Estrategia de Pruebas, Cobertura Unitaria y Benchmarks Reproducibles
+- **Identificador:** TST-ESTRATEGIA-GLOBAL
+- **Versión:** 1.1
+- **Fecha de creación:** 2026-11-01
+- **Última modificación:** 2026-12-02
+- **Estado:** Implementado
+- **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
+- **Responsable:** Equipo GuarIdA
+
+## 2. Problema y necesidad
+
+**¿Qué problema queremos resolver?**
+
+GuarIdA coordina subprocesos nativos (`llama-server`), archivos GGUF de varios gigabytes, SQLite segregado, cifrado PQC-ready, RAG híbrido y una SPA web de 10 fases. Sin una suite automatizada offline con dobles de prueba deterministas, cualquier cambio en flags, SQLite o endpoints HTTP podría introducir regresiones silenciosas.
+
+**Objetivo principal:**
+
+Garantizar validación rápida, determinista y 100 % offline de todos los módulos usando exclusivamente `unittest` de la biblioteca estándar sobre `.\runtime\python\python.exe`.
+
+## 3. Análisis de alternativas y decisiones
+
+- **Alternativas:** `pytest` como dependencia obligatoria o pruebas únicamente manuales con modelos GGUF de varios GB.
+- **Solución elegida:** `unittest` nativo (`discover -s tests -v`) con mocks/dobles HTTP locales para `llama-server` y archivos sintéticos GGUF/ZIP, complementado con benchmarks reales (`herramientas/bench_adr0015.py` y `docs/estudio_inferencia/`).
+
+## 4. Funcionamiento interno
+
+**Comando oficial de ejecución (Windows portable):**
+
+```powershell
+.\runtime\python\python.exe -m unittest discover -s tests -v
+```
+
+*(Nota técnica: en Windows con Python embebido debe usarse `-m unittest discover -s tests ...`, evitando pasar rutas con `/` directamente como módulo).*
+
+**Suites principales en `tests/`:**
+
+- `test_downloader.py`: integridad GGUF estricta, truncamientos, mantenimiento automático, descargas y catálogo.
+- `test_tuning.py`: descubrimiento de capacidades, búsqueda por etapas, scoring generativo y benchmark RAG de embeddings.
+- `test_web.py`: libro de 10 fases, logs categorizados, banner global de descargas, calibración, embeddings, RAG, memoria, chat SSE y túnel.
+- `test_cache.py` / `test_core.py`: segregación SQLite, migraciones, telemetría rotativa y memoria inmutable `superseded`.
+- `test_proyectos.py` / `test_arbol_nodos.py` / `test_bateria_arbol.py` / `test_indice_hibrido.py`: AST, BPE, seguridad de escaneo, RAG híbrido, VLM y servidor MCP.
+- `test_chat.py` / `test_comparator.py` / `test_engine.py` / `test_hardware.py` / `test_security.py` / `test_roles.py`.
+
+## 5. Algoritmos y lógica de decisión
+
+No aplica algoritmo de negocio propio; se validan determinísticamente los algoritmos del sistema mediante aserciones exactas sobre salidas esperadas, esquemas SQLite, códigos HTTP y métricas simuladas.
+
+## 6. Elección tecnológica
+
+Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.client`).
+
+## 7. Seguridad, rendimiento y mantenimiento
+
+- **Seguridad:** Las pruebas nunca descargan binarios reales de red ni exponen credenciales reales; operan sobre directorios temporales aislados (`tempfile.TemporaryDirectory`).
+- **Deuda técnica conocida (3 fallos/errores preexistentes detectados en la suite global el 2026-12-02):**
+  1. `test_engine.py::test_desde_afinamiento_con_cache_optima` (`TypeError: '>=' not supported between instances of 'MagicMock' and 'float'` en `server.py:204` al comparar `ram_libre_gb`).
+  2. `test_engine.py::test_construir_comando_optimizaciones_avanzadas` (el test antiguo aserta `--lookup-cache`, sustituido por `--spec-type ngram-mod` en `b12823` según `ADR-014`).
+  3. `test_indice_hibrido.py::test_indice_vectorial_y_mmap` (`AssertionError: False is not true` en `len(res) > 0`).
+
+## 8. Integración y pruebas
+
+**Resultado exacto de ejecución completa (`2026-12-02`):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -v`
+- Total ejecutado: **`213 tests` en `68.432s`**
+- Resultado global: **`210 OK`**, `2 failures`, `1 error` (los 3 listados en la Sección 7).
+- Suites críticas recientes verificadas al 100 %:
+  - `test_downloader.py`: **`9/9 OK`** (`1.202s`)
+  - `test_tuning.py`: **`22/22 OK`** (`3.221s`)
+  - `test_web.py`: **`20/20 OK`** (`24.320s`)
+
+**Pendiente de verificar:**
+
+- Corregir los 2 tests heredados en `tests/test_engine.py` y el caso en `tests/test_indice_hibrido.py`.
+- Validación manual end-to-end contra `llama-server b12823` real tras cambios de UI/embeddings.
+
+## 9. Historial de cambios y evolución
+
+| Versión | Fecha | Cambio realizado | Motivo | Impacto |
+| :--- | :--- | :--- | :--- | :--- |
+| 1.0 | 2026-11-01 | Suite `unittest` base | Validación Fase 1–3 | Cobertura modular offline |
+| 1.1 | 2026-12-02 | Ficha oficial + auditoría completa de 213 tests | Gobernanza documental | Trazabilidad real de cobertura |
+
+## 10. Referencias y trazabilidad
+
+- **Decisiones relacionadas:** `ADR-007`, `ADR-011`, `ADR-014`, `ADR-015`, `ADR-018`
+- **Módulos relacionados:** Todos los módulos en `docs/MODULOS/`

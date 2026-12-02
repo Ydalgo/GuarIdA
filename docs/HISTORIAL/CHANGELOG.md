@@ -1,0 +1,33 @@
+# Historial de Cambios y Evolucion (CHANGELOG) — GuarIdA
+
+> Registro cronologico de hitos arquitectonicos, mejoras funcionales, correcciones y decisiones documentadas.
+
+---
+
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-02
+
+### Documentacion y Gobernanza
+- Establecida la gobernanza obligatoria en [`AGENTS.md`](../../AGENTS.md) y plantillas oficiales en [`docs/PLANTILLAS/`](../PLANTILLAS/README.md).
+- Estructurada la documentacion en espanol ASCII compatible con GitHub (`DECISIONES/`, `MODULOS/`, `ALGORITMOS/`, `PRUEBAS/`, `IDEAS/`, `HISTORIAL/`, `ARQUITECTURA.md`, `README.md`), migrando los ADRs `0001..0017` al formato completo de 10 secciones y creando `ADR-018`.
+- Anadido `ADR-017` sobre adopcion selectiva de conceptos de `llm.asm` y coordinador exclusivo CPU.
+
+### Anadido / Mejorado
+- **Libro web de 10 fases sincronizado:** Sincronizacion de modelos seleccionados entre Fase 2 y Fase 3 con cola asincrona multi-descarga.
+- **Banner global de descargas:** Indicador persistente con progreso, velocidad (`MB/s`), ETA del archivo actual y ETA total de cola.
+- **Consola en vivo categorizada:** Logs con etiquetas `[SISTEMA]`, `[HARDWARE]`, `[CONFIG]`, `[FASE]`, `[DESCARGA]`, `[MOTOR]`, `[TESTS]`, `[RAG]`, `[MEMORIA]`, `[PRIVACIDAD]`, `[LIMPIEZA]`, `[TUNEL]`, `[CHAT]`, `[ERROR]`, `[MANTENIMIENTO]`.
+- **Calibracion Fase 4 con progreso y persistencia real:** Calculo de ETA en tiempo real y guardado exacto de `tok_s_medido` y `exito` en `configuraciones_optimas`.
+- **Integridad GGUF estricta y mantenimiento automatico al arranque:** Validacion estructural completa de cabecera, metadatos KV y offsets/tamanos de tensores GGML (`validar_integridad_gguf_estricta`) mas limpieza automatica de `.part` y GGUF truncados al iniciar GuarIdA.
+- **Tests automaticos de Embeddings RAG (Fase 4):** Evaluacion multilingue (`es`/`en`/`sv`) y de codigo/AST con metricas `Top-1`, `Recall@3`, `MRR`, margen coseno, velocidad (`emb/s`) y ganadores Global, Idioma y Codigo.
+
+### Corregido
+- Proteccion contra descargas truncadas en `DescargadorSeguro` verificando `Content-Length` real vs bytes recibidos y bloqueo de descargas duplicadas concurrentes.
+
+---
+
+## Hitos Historicos Anteriores (ADRs 0001-0016)
+
+- **Fase 14-16 (N0/N1, Contexto Adaptativo y Afinamiento Universal):** Estudio empirico de inferencia ([`estudio_inferencia/`](../estudio_inferencia/README.md)), optimizaciones N0/N1 de `llama-server`, planificador de contexto adaptativo, cola de prioridad y destilador de memoria.
+- **Fase 8-12 (Capacidades MAYA, AST, BPE, RAG y Vision):** Inspeccion GGUF, cache KV y telemetria (`ADR-008`), arbol de nodos AST y compresion BPE (`ADR-009`), RAG hibrido BM25 + vectorial y proyectos (`ADR-010`, `ADR-011`), grafo AST persistente en `proyecto_grafo.db` y soporte VLM (`ADR-012`).
+- **Fase 1-7 (Base, Hardware, Seguridad Bunker, Multi-Rol y Tuning):** Arquitectura base (`ADR-001`), verificacion empirica VRAM (`ADR-002`), seguridad offline y gobernanza postcuantica (`ADR-003`), multi-rol (`ADR-004`), persistencia y bunker (`ADR-005`), motor `llama.cpp` (`ADR-006`) y bateria de estres reproducible (`ADR-007`).
+
+[Volver al indice principal de documentacion](../README.md)

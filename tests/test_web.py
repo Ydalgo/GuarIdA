@@ -97,11 +97,19 @@ class TestServidorWebGuarida(unittest.TestCase):
         code_css, css, _ = self._get("/styles.css")
         self.assertEqual(code_css, 200)
         self.assertIn("--bg-canvas: #090b10", css)
+        self.assertIn("color-scheme: dark", css)
+        self.assertIn("select option", css)
 
         code_js, js, _ = self._get("/app.js")
         self.assertEqual(code_js, 200)
         self.assertIn("/api/status", js)
         self.assertIn("/api/chat", js)
+        self.assertIn("Contexto enviado", js)
+        self.assertIn("Contexto real del modelo", js)
+        self.assertIn("Escritura:", js)
+        self.assertIn("/api/models/calibrate-precision", js)
+        self.assertIn("Medir ahora", js)
+        self.assertNotIn("TG: <strong>", js)
 
     def test_estado_sistema_y_catalogo_modelos(self):
         code_st, raw_st, _ = self._get("/api/status")
@@ -204,6 +212,55 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertTrue(any(f["archivo"] == "modulo.py" for f in res_rag["fuentes"]))
         self.assertGreater(res_rag["redacciones_privacidad"], 0)
         self.assertAlmostEqual(res_rag["metricas"]["velocidad_generacion_tok_s"], 41.2, places=1)
+
+        prec = res_rag["metricas"]["precision"]
+        self.assertEqual(prec["modelo_id"], "qwen2.5-3b-chat-q4")
+        self.assertFalse(prec["calibrada"])
+        self.assertGreaterEqual(prec["fuentes_citadas"], 1)
+
+        ctx_m = res_rag["metricas"]["contexto"]
+        self.assertGreater(ctx_m["enviado_tokens"], 0)
+        self.assertGreater(ctx_m["salida_tokens"], 0)
+        self.assertEqual(ctx_m["ventana_real_modelo_tokens"], 4096)
+        self.assertGreaterEqual(ctx_m["ahorrado_tokens"], 0)
+        self.assertGreaterEqual(ctx_m["ahorro_pct"], 0.0)
+        self.assertGreater(ctx_m["uso_pct"], 0.0)
+        self.assertGreaterEqual(ctx_m["libre_tokens"], 0)
+
+        # Con precisión calibrada en configuraciones_optimas debe reflejarse en métricas
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, ModeloRegistro
+
+        self.cache.guardar_modelo(
+            ModeloRegistro(
+                id="qwen2.5-3b-chat-q4",
+                repo_hf="Qwen/test",
+                filename="qwen2.5-3b-chat-q4.gguf",
+                ruta_local="/fake/qwen2.5-3b-chat-q4.gguf",
+                estado="descargado",
+            )
+        )
+        hw_hash = self.ctrl._obtener_hw().hash_hardware
+        self.cache.guardar_configuracion_optima(
+            ConfiguracionOptimaRegistro(
+                modelo_id="qwen2.5-3b-chat-q4",
+                hash_hardware=hw_hash,
+                n_gpu_layers=33,
+                ctx_size=4096,
+                batch_size=512,
+                kv_cache_tipo="q8_0",
+                tok_s_medido=38.0,
+                gtt_pico_mb=3200.0,
+                fecha_afinamiento="2026-11-29T00:00:00Z",
+                precision_pct=93.5,
+            )
+        )
+        code_cal, res_cal = self._post(
+            "/api/chat",
+            {"mensaje": "Resume modulo.py", "proyecto_id": pid, "sesion_id": sid},
+        )
+        self.assertEqual(code_cal, 200)
+        self.assertTrue(res_cal["metricas"]["precision"]["calibrada"])
+        self.assertAlmostEqual(res_cal["metricas"]["precision"]["modelo_pct"], 93.5, places=1)
 
         # Verificar T6+T17 en la llamada web al motor
         self.mock_cli.tokenizar.assert_not_called()
@@ -344,6 +401,577 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertEqual([e["texto"] for e in eventos if e["tipo"] == "delta"], ["Respuesta ", "en vivo"])
         self.assertEqual(eventos[-1]["tipo"], "fin")
         self.assertEqual(eventos[-1]["payload"]["respuesta"], "Respuesta en vivo")
+
+    def test_analytics_endpoints_y_estaticos(self):
+        # 1. Estático analytics.js y pestaña Laboratorio en index.html
+        code_ajs, ajs, hdrs = self._get("/analytics.js")
+        self.assertEqual(code_ajs, 200)
+        self.assertIn("application/javascript", hdrs.get("Content-Type", ""))
+        self.assertIn("GuaridaAnalytics", ajs)
+
+        _, idx_html, _ = self._get("/")
+        self.assertIn("view-analytics", idx_html)
+        self.assertIn("Laboratorio &amp; Guía", idx_html)
+
+        # 2. Insertar sesión y config de prueba en SQLite
+        with self.cache.sesion() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                ("qwen2.5-3b-chat-q4", "local", "qwen.gguf", "qwen.gguf", "disponible"),
+            )
+            conn.execute(
+                """
+                INSERT INTO bench_sesiones (
+                    id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                    version_build, hash_perfil_barrido, hash_perfil_bateria,
+                    objetivo, estado, inicio
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                ("ses_web_1", "qwen2.5-3b-chat-q4", "sm", "hw", "sb", "b12823", "hb", "hbat", "equilibrado", "completada", "2026-11-29"),
+            )
+            conn.execute(
+                "INSERT INTO bench_configs (id, sesion_id, hash_config, args_json, etapa, estado, ram_pico_mb, vram_pico_mb, score, precision_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                ("cfg_web_1", "ses_web_1", "h1", json.dumps({"n_gpu_layers": 33, "ctx_size": 4096, "kv_cache_tipo": "f16", "spec_type": "ngram-simple"}), "etapa_5_spec", "ok", 3072.0, 0.0, 8.15, 95.0),
+            )
+            conn.execute(
+                "INSERT INTO bench_ejecuciones (config_id, escenario, rep, es_calentamiento, prompt_n, predicted_n, pp_tok_s, tg_tok_s, ttft_ms, latencia_total_ms, exito, calidad_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                ("cfg_web_1", "precision_factual", 1, 0, 64, 32, 85.0, 14.5, 1900.0, 3200.0, 1, 95.0),
+            )
+
+        # 3. GET /api/analytics/overview
+        code_ov, raw_ov, _ = self._get("/api/analytics/overview")
+        self.assertEqual(code_ov, 200)
+        ov = json.loads(raw_ov)
+        self.assertEqual(len(ov["configs"]), 1)
+        self.assertEqual(ov["configs"][0]["precision_pct"], 95.0)
+        self.assertIn("filtros_disponibles", ov)
+        self.assertIn("comparativa_ast_efectiva", ov)
+
+        # 4. GET /api/analytics/report
+        code_rep, rep_html, hdrs_rep = self._get("/api/analytics/report?sesion_id=ses_web_1")
+        self.assertEqual(code_rep, 200)
+        self.assertIn("text/html", hdrs_rep.get("Content-Type", ""))
+        self.assertIn("<svg", rep_html)
+        self.assertIn("Precisión", rep_html)
+
+        # 5. POST /api/analytics/demo-ast (forzando modo offline determinista)
+        self.ctrl.cliente.esta_disponible.return_value = False
+        code_demo, res_demo = self._post("/api/analytics/demo-ast", {})
+        self.assertEqual(code_demo, 200)
+        self.assertEqual(res_demo["origen"], "simulacion_ast_offline")
+        self.assertGreater(res_demo["ahorro_tokens_pct"], 0.0)
+
+    def test_calibracion_rapida_precision_endpoint(self):
+        from unittest.mock import patch
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, ModeloRegistro
+
+        self.cache.guardar_modelo(
+            ModeloRegistro(
+                id="qwen2.5-3b-chat-q4",
+                repo_hf="Qwen/test",
+                filename="qwen2.5-3b-chat-q4.gguf",
+                ruta_local="/fake/qwen2.5-3b-chat-q4.gguf",
+                estado="descargado",
+            )
+        )
+        hw_hash = self.ctrl._obtener_hw().hash_hardware
+        self.cache.guardar_configuracion_optima(
+            ConfiguracionOptimaRegistro(
+                modelo_id="qwen2.5-3b-chat-q4",
+                hash_hardware=hw_hash,
+                n_gpu_layers=33,
+                ctx_size=8192,
+                batch_size=512,
+                kv_cache_tipo="f16",
+                tok_s_medido=38.0,
+                gtt_pico_mb=2000.0,
+                fecha_afinamiento="2026-11-29T00:00:00Z",
+                precision_pct=None,
+            )
+        )
+
+        with patch("guarida_manager.tuning.bateria.BateriaEstresLlama") as mock_bat_cls:
+            inst = mock_bat_cls.return_value
+            inst.ejecutar_escenario_calidad.return_value = [
+                {"escenario": "calidad_json", "es_calentamiento": 0, "exito": 1, "calidad_pct": 100.0, "tg_tok_s": 12.0, "pp_tok_s": 100.0, "ttft_ms": 200.0}
+            ]
+            inst.ejecutar_escenario_edicion_codigo.return_value = [
+                {"escenario": "edicion_codigo", "es_calentamiento": 0, "exito": 1, "calidad_pct": 90.0, "tg_tok_s": 12.0, "pp_tok_s": 100.0, "ttft_ms": 200.0}
+            ]
+            inst.ejecutar_escenario_precision_factual.return_value = [
+                {"escenario": "precision_factual", "es_calentamiento": 0, "exito": 1, "calidad_pct": 85.0, "tg_tok_s": 12.0, "pp_tok_s": 100.0, "ttft_ms": 200.0}
+            ]
+
+            code_cal, res_cal = self._post("/api/models/calibrate-precision", {"modelo_id": "qwen2.5-3b-chat-q4"})
+
+        self.assertEqual(code_cal, 200)
+        self.assertTrue(res_cal["ok"])
+        self.assertEqual(res_cal["modelo_id"], "qwen2.5-3b-chat-q4")
+        self.assertAlmostEqual(res_cal["precision_pct"], 91.7, places=1)
+        self.assertEqual(res_cal["desglose"]["json_pct"], 100.0)
+        self.assertEqual(res_cal["desglose"]["codigo_pct"], 90.0)
+        self.assertEqual(res_cal["desglose"]["factual_pct"], 85.0)
+        opt_act = self.cache.obtener_configuracion_optima(
+            "qwen2.5-3b-chat-q4", self.ctrl._obtener_hw().hash_hardware
+        )
+        self.assertIsNotNone(opt_act)
+        self.assertAlmostEqual(opt_act["tok_s_medido"], 12.0, places=1)
+
+        code_chat, res_chat = self._post("/api/chat", {"mensaje": "Hola"})
+        self.assertEqual(code_chat, 200)
+        self.assertTrue(res_chat["metricas"]["precision"]["calibrada"])
+        self.assertAlmostEqual(res_chat["metricas"]["precision"]["modelo_pct"], 91.7, places=1)
+        self.assertEqual(res_chat["metricas"]["precision"]["desglose"]["json_pct"], 100.0)
+
+    def test_libro_10_fases_bloqueo_secuencial(self):
+        import urllib.error
+
+        code_ph, raw_ph, _ = self._get("/api/phases")
+        self.assertEqual(code_ph, 200)
+        ph = json.loads(raw_ph)
+        self.assertEqual(ph["total_fases"], 10)
+        self.assertEqual(ph["fase_actual"], 1)
+        self.assertTrue(ph["fases"][0]["desbloqueada"])
+        self.assertFalse(ph["fases"][1]["desbloqueada"])
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx_err:
+            self._post("/api/phases/complete", {"fase_num": 2})
+        self.assertEqual(ctx_err.exception.code, 400)
+
+        code_c1, res_c1 = self._post("/api/phases/complete", {"fase_num": 1, "resumen": "Hardware OK"})
+        self.assertEqual(code_c1, 200)
+        self.assertEqual(res_c1["fase_actual"], 2)
+        self.assertTrue(res_c1["fases"][0]["completada"])
+        self.assertEqual(res_c1["fases"][0]["resumen"], "Hardware OK")
+        self.assertTrue(res_c1["fases"][1]["desbloqueada"])
+
+    def test_ajuste_fino_y_aviso_precision(self):
+        code_g, raw_g, _ = self._get("/api/settings/fine-tuning")
+        self.assertEqual(code_g, 200)
+        ft = json.loads(raw_g)
+        self.assertFalse(ft["modificado_manual"])
+
+        code_s, res_s = self._post("/api/settings/fine-tuning", {"temperatura": 0.8})
+        self.assertEqual(code_s, 200)
+        self.assertTrue(res_s["modificado_manual"])
+        self.assertIn("temperatura", res_s["aviso_precision"].lower())
+
+        code_c, res_c = self._post("/api/chat", {"mensaje": "Prueba ajuste fino"})
+        self.assertEqual(code_c, 200)
+        self.assertTrue(res_c["metricas"]["precision"]["ajuste_fino_modificado"])
+
+        code_r, res_r = self._post("/api/settings/fine-tuning", {"restaurar_defecto": True})
+        self.assertEqual(code_r, 200)
+        self.assertFalse(res_r["modificado_manual"])
+
+    def test_recomendaciones_hardware_y_archivo_descarte(self):
+        from unittest.mock import patch
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, ModeloRegistro
+
+        code_rec, raw_rec, _ = self._get("/api/models/recommendations?objetivo=codigo")
+        self.assertEqual(code_rec, 200)
+        rec = json.loads(raw_rec)
+        self.assertIn("por_debajo", rec)
+        self.assertIn("recomendado", rec)
+        self.assertIn("por_encima", rec)
+
+        dummy_gguf = self.base_path / "dummy-discard.gguf"
+        dummy_gguf.write_bytes(b"GGUF" + b"\x00" * 1024)
+        self.cache.guardar_modelo(
+            ModeloRegistro(
+                id="dummy-discard",
+                repo_hf="local/test",
+                filename="dummy-discard.gguf",
+                ruta_local=str(dummy_gguf),
+                estado="descargado",
+            )
+        )
+        hw_hash = self.ctrl._obtener_hw().hash_hardware
+        self.cache.guardar_configuracion_optima(
+            ConfiguracionOptimaRegistro(
+                modelo_id="dummy-discard",
+                hash_hardware=hw_hash,
+                n_gpu_layers=33,
+                ctx_size=4096,
+                batch_size=512,
+                kv_cache_tipo="f16",
+                tok_s_medido=25.0,
+                gtt_pico_mb=1500.0,
+                fecha_afinamiento="2026-11-29T00:00:00Z",
+                precision_pct=88.5,
+            )
+        )
+
+        with patch("guarida_manager.menu_actions.obtener_modelos_locales", return_value=[{"id": "dummy-discard", "ruta_local": str(dummy_gguf), "tamano_mb": 1.0}]):
+            code_arc, res_arc = self._post("/api/models/archive", {"modelo_id": "dummy-discard", "motivo": "No usado"})
+
+        self.assertEqual(code_arc, 200)
+        self.assertTrue(res_arc["ok"])
+        self.assertEqual(res_arc["estado"], "archivado_sin_archivo")
+        self.assertFalse(dummy_gguf.exists())
+        mod_db = self.cache.obtener_modelo("dummy-discard")
+        self.assertEqual(mod_db["estado"], "archivado_sin_archivo")
+        opt_db = self.cache.obtener_configuracion_optima("dummy-discard", hw_hash)
+        self.assertIsNotNone(opt_db)
+        self.assertAlmostEqual(opt_db["precision_pct"], 88.5, places=1)
+
+    def test_idioma_normativa_y_redeteccion_hardware(self):
+        code_l, raw_l, _ = self._get("/api/settings/locale")
+        self.assertEqual(code_l, 200)
+        loc = json.loads(raw_l)
+        self.assertEqual(loc["idioma"], "es")
+        self.assertEqual(loc["region_normativa"], "ES_EU")
+
+        code_s, res_s = self._post("/api/settings/locale", {"idioma": "en-us"})
+        self.assertEqual(code_s, 200)
+        self.assertEqual(res_s["idioma"], "en-us")
+        self.assertEqual(res_s["region_normativa"], "GLOBAL")
+
+        code_sv, res_sv = self._post("/api/settings/locale", {"idioma": "sv"})
+        self.assertEqual(code_sv, 200)
+        self.assertEqual(res_sv["idioma"], "sv")
+        self.assertEqual(res_sv["region_normativa"], "ES_EU")
+
+        code_esus, res_esus = self._post("/api/settings/locale", {"idioma": "es-us"})
+        self.assertEqual(code_esus, 200)
+        self.assertEqual(res_esus["region_normativa"], "GLOBAL")
+
+        code_uk, res_uk = self._post("/api/settings/locale", {"idioma": "en-gb"})
+        self.assertEqual(code_uk, 200)
+        self.assertEqual(res_uk["region_normativa"], "UK")
+
+        code_hw, res_hw = self._post("/api/hardware/redetect", {})
+        self.assertEqual(code_hw, 200)
+        self.assertIn("hardware", res_hw)
+        self.assertIn("telemetria", res_hw)
+
+    def test_recomendaciones_incluyen_qwen3_sin_censura_y_cumplimiento(self):
+        code_rec, raw_rec, _ = self._get("/api/models/recommendations?objetivo=equilibrado")
+        self.assertEqual(code_rec, 200)
+        rec = json.loads(raw_rec)
+        todos = rec["por_debajo"] + rec["recomendado"] + rec["por_encima"]
+        self.assertGreater(len(todos), 0)
+        self.assertTrue(all("cumplimiento" in m for m in todos))
+        self.assertTrue(any("qwen3" in m["id"].lower() for m in todos))
+        self.assertTrue(any(m["es_sin_censura"] for m in todos))
+        self.assertGreater(len(rec.get("embeddings_conformes") or []), 0)
+        self.assertIn("modelo_coordinador_ligero", rec)
+
+    def test_descarga_embeddings_conformes_y_progreso(self):
+        from unittest.mock import patch
+
+        dummy_path = self.base_path / "emb.gguf"
+        dummy_path.write_bytes(b"GGUF" + b"\x00" * 64)
+
+        with patch("guarida_manager.downloader.models.DescargadorModelos.descargar_modelo", return_value=dummy_path):
+            code_emb, res_emb = self._post("/api/models/download-compliant-embeddings", {"async": False})
+
+        self.assertEqual(code_emb, 200)
+        self.assertTrue(res_emb["ok"])
+        self.assertIn("bge-m3-q4", res_emb["modelos"])
+        self.assertIn("jina-embeddings-v2-code-q4", res_emb["modelos"])
+
+        code_pr, raw_pr, _ = self._get("/api/downloads/progress")
+        self.assertEqual(code_pr, 200)
+        pr = json.loads(raw_pr)
+        self.assertFalse(pr["activas"])
+        self.assertGreater(len(pr["trabajos"]), 0)
+
+    def test_descarga_solo_modelos_seleccionados(self):
+        import threading
+        import time
+        from unittest.mock import patch
+
+        code_ft, _ = self._post(
+            "/api/settings/fine-tuning",
+            {"modelos_preseleccionados": ["qwen2.5-3b-chat-q4", "qwen3-4b-q4"]},
+        )
+        self.assertEqual(code_ft, 200)
+
+        descargados: list[str] = []
+
+        def fake_sync(modelo_id: str) -> dict:
+            descargados.append(modelo_id)
+            return {"ok": True, "modelo_id": modelo_id}
+
+        with (
+            patch(
+                "guarida_manager.web.server.menu_actions.obtener_modelos_locales",
+                return_value=[{"id": "qwen2.5-3b-chat-q4"}],
+            ),
+            patch.object(self.ctrl, "_ejecutar_descarga_modelo_sync", side_effect=fake_sync),
+        ):
+            code_dl, res_dl = self._post("/api/models/download-selected", {"async": False})
+            self.assertEqual(code_dl, 200)
+            self.assertTrue(res_dl["ok"])
+            self.assertEqual(res_dl["modelos"], ["qwen3-4b-q4"])
+            self.assertEqual(descargados, ["qwen3-4b-q4"])
+
+            code_skip, res_skip = self._post(
+                "/api/models/download-selected",
+                {"modelos": ["qwen2.5-3b-chat-q4"], "async": False},
+            )
+            self.assertEqual(code_skip, 200)
+            self.assertEqual(res_skip["modelos"], [])
+            self.assertEqual(res_skip["omitidos_en_disco"], ["qwen2.5-3b-chat-q4"])
+            self.assertEqual(descargados, ["qwen3-4b-q4"])
+
+        # Verificar cola asíncrona pre-registrada para evitar carrera con /api/downloads/progress
+        gate = threading.Event()
+        async_done: list[str] = []
+
+        def fake_sync_gated(modelo_id: str) -> dict:
+            gate.wait(timeout=5.0)
+            async_done.append(modelo_id)
+            with self.ctrl._lock_descargas:
+                self.ctrl._descargas_activas[modelo_id] = {
+                    "modelo_id": modelo_id,
+                    "estado": "ok",
+                    "pct": 100.0,
+                    "mensaje": "Completado en disco",
+                }
+            return {"ok": True, "modelo_id": modelo_id}
+
+        with (
+            patch(
+                "guarida_manager.web.server.menu_actions.obtener_modelos_locales",
+                return_value=[],
+            ),
+            patch.object(self.ctrl, "_ejecutar_descarga_modelo_sync", side_effect=fake_sync_gated),
+        ):
+            code_async, res_async = self._post(
+                "/api/models/download-selected",
+                {"modelos": ["qwen3-4b-q4", "qwen2.5-coder-7b-q4"], "async": True},
+            )
+            self.assertEqual(code_async, 200)
+            self.assertTrue(res_async["iniciado"])
+
+            code_pr, raw_pr, _ = self._get("/api/downloads/progress")
+            self.assertEqual(code_pr, 200)
+            pr = json.loads(raw_pr)
+            self.assertTrue(pr["activas"])
+            ids_cola = {t["modelo_id"] for t in pr["trabajos"]}
+            self.assertIn("qwen3-4b-q4", ids_cola)
+            self.assertIn("qwen2.5-coder-7b-q4", ids_cola)
+
+            gate.set()
+            for _ in range(30):
+                _, raw_pr2, _ = self._get("/api/downloads/progress")
+                if not json.loads(raw_pr2)["activas"]:
+                    break
+                time.sleep(0.05)
+
+            self.assertEqual(async_done, ["qwen3-4b-q4", "qwen2.5-coder-7b-q4"])
+
+    def test_consola_transparente_registra_acciones(self):
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.ctrl._consola("Prueba directa de consola", "SISTEMA")
+            self._post("/api/phases/complete", {"fase_num": 1})
+            self._post(
+                "/api/settings/fine-tuning",
+                {"modelos_preseleccionados": ["qwen3-4b-q4"]},
+            )
+            self._post("/api/privacy", {"modo": "rgpd_estricto"})
+
+        salida = buf.getvalue()
+        self.assertIn("[GuarIdA][SISTEMA] Prueba directa de consola", salida)
+        self.assertIn("[GuarIdA][FASE] Fase 1 completada", salida)
+        self.assertIn("[GuarIdA][CONFIG] Selección Fase 2 guardada", salida)
+        self.assertIn("[GuarIdA][PRIVACIDAD] Modo de privacidad actualizado a 'rgpd_estricto'", salida)
+
+    def test_progreso_descargas_incluye_eta_y_resumen_cola(self):
+        import time
+
+        with self.ctrl._lock_descargas:
+            self.ctrl._descargas_activas.clear()
+            self.ctrl._lote_descarga_inicio_ts = time.monotonic() - 10.0
+
+        self.ctrl._registrar_trabajo_descarga(
+            job_id="qwen3-4b-q4",
+            nombre="Qwen3 4B",
+            tipo="modelo",
+            estado="en_cola",
+            pct=0.0,
+            mensaje="En cola...",
+            tamano_total_mb=1024.0,
+            reiniciar_si_inactivo=True,
+        )
+        self.ctrl._registrar_trabajo_descarga(
+            job_id="qwen2.5-coder-7b-q4",
+            nombre="Qwen2.5 Coder 7B",
+            tipo="modelo",
+            estado="en_cola",
+            pct=0.0,
+            mensaje="En cola...",
+            tamano_total_mb=2048.0,
+        )
+        # Simular inicio hace 10s (ya en estado 'descargando') y 512/1024 MB descargados
+        self.ctrl._registrar_trabajo_descarga(
+            job_id="qwen3-4b-q4",
+            nombre="Qwen3 4B",
+            tipo="modelo",
+            estado="descargando",
+            pct=1.0,
+            mensaje="Conectando...",
+            tamano_total_mb=1024.0,
+        )
+        with self.ctrl._lock_descargas:
+            self.ctrl._descargas_activas["qwen3-4b-q4"]["iniciado_ts"] = time.monotonic() - 10.0
+        self.ctrl._registrar_trabajo_descarga(
+            job_id="qwen3-4b-q4",
+            nombre="Qwen3 4B",
+            tipo="modelo",
+            estado="descargando",
+            pct=50.0,
+            mensaje="Descargando qwen3-4b-q4.gguf: 512.0/1024.0 MB",
+            tamano_total_mb=1024.0,
+            descargado_mb=512.0,
+        )
+
+        code_pr, raw_pr, _ = self._get("/api/downloads/progress")
+        self.assertEqual(code_pr, 200)
+        pr = json.loads(raw_pr)
+        self.assertTrue(pr["activas"])
+        res = pr["resumen"]
+        self.assertEqual(res["total_trabajos"], 2)
+        self.assertEqual(res["en_cola"], 1)
+        self.assertEqual(res["pendientes"], 2)
+        self.assertEqual(res["completadas"], 0)
+        self.assertEqual(res["actual"]["modelo_id"], "qwen3-4b-q4")
+        self.assertAlmostEqual(res["descargado_mb"], 512.0, places=1)
+        self.assertAlmostEqual(res["total_mb"], 3072.0, places=1)
+        self.assertGreater(res["velocidad_mb_s"], 10.0)
+        self.assertIsNotNone(res["eta_actual_s"])
+        self.assertIsNotNone(res["eta_total_s"])
+        self.assertGreater(res["eta_total_s"], res["eta_actual_s"])
+
+    def test_calibracion_lote_progreso_eta_y_resiliencia(self):
+        from unittest.mock import patch
+
+        def fake_iniciar(modelo_id: str, motor_emb_id=None):
+            if modelo_id == "mod_corrupto":
+                raise RuntimeError(
+                    "error loading model: tensor 'blk.12.attn_output.weight' data is not within the file bounds, model is corrupted or incomplete"
+                )
+            self.ctrl.modelo_activo_id = modelo_id
+            return {"activo": True, "modelo_id": modelo_id}
+
+        with (
+            patch.object(self.ctrl, "iniciar_motor", side_effect=fake_iniciar),
+            patch.object(self.ctrl.cliente, "esta_disponible", return_value=False),
+            patch("guarida_manager.tuning.bateria.BateriaEstresLlama") as mock_bat_cls,
+        ):
+            inst = mock_bat_cls.return_value
+            inst.ejecutar_escenario_calidad.return_value = [
+                {"escenario": "calidad_json", "es_calentamiento": 0, "exito": 1, "calidad_pct": 100.0, "tg_tok_s": 14.5, "pp_tok_s": 100.0, "ttft_ms": 200.0}
+            ]
+            inst.ejecutar_escenario_edicion_codigo.return_value = [
+                {"escenario": "edicion_codigo", "es_calentamiento": 0, "exito": 1, "calidad_pct": 90.0, "tg_tok_s": 14.5, "pp_tok_s": 100.0, "ttft_ms": 200.0}
+            ]
+            inst.ejecutar_escenario_precision_factual.return_value = [
+                {"escenario": "precision_factual", "es_calentamiento": 0, "exito": 1, "calidad_pct": 85.0, "tg_tok_s": 14.5, "pp_tok_s": 100.0, "ttft_ms": 200.0}
+            ]
+            code, res_lote = self._post(
+                "/api/models/calibrate-precision",
+                {"modelos": ["qwen2.5-3b-chat-q4", "mod_corrupto"], "async": False},
+            )
+            self.assertEqual(code, 200)
+            self.assertTrue(res_lote["ok"])
+            self.assertEqual(len(res_lote["resultados"]), 1)
+            self.assertGreater(res_lote["resultados"][0]["tg_mediana"], 0.0)
+
+        code_p, raw_p, _ = self._get("/api/calibration/progress")
+        self.assertEqual(code_p, 200)
+        prog = json.loads(raw_p)
+        self.assertFalse(prog["activa"])
+        res = prog["resumen"]
+        self.assertEqual(res["total_modelos"], 2)
+        self.assertEqual(res["completados"], 1)
+        self.assertEqual(res["errores"], 1)
+        self.assertEqual(res["pct_global"], 100.0)
+        err_job = next(t for t in prog["trabajos"] if t["modelo_id"] == "mod_corrupto")
+        self.assertIn("incompleto o dañado", err_job["error"])
+
+    def test_mantenimiento_inicio_expone_resumen_en_status(self):
+        dir_m = self.base_path / "models_mant"
+        dir_m.mkdir()
+        (dir_m / "corrupto.gguf").write_bytes(b"NO_ES_GGUF")
+        (dir_m / "huerfano.gguf.part").write_bytes(b"1234")
+
+        res = self.ctrl.ejecutar_mantenimiento_inicio(directorio_modelos=dir_m)
+        self.assertEqual(len(res["eliminados"]), 1)
+        self.assertEqual(len(res["part_eliminados"]), 1)
+
+        code, raw, _ = self._get("/api/status")
+        self.assertEqual(code, 200)
+        st = json.loads(raw)
+        self.assertIsNotNone(st["mantenimiento"])
+        self.assertEqual(len(st["mantenimiento"]["eliminados"]), 1)
+
+    def test_calibracion_embeddings_rag_y_ganador_automatico(self):
+        from unittest.mock import patch
+
+        locales_fake = [
+            {"id": "bge-m3-q4", "ruta_local": str(self.base_path / "bge.gguf"), "tamano_mb": 417.0},
+            {"id": "all-minilm-l6-v2-q8", "ruta_local": str(self.base_path / "mini.gguf"), "tamano_mb": 24.0},
+        ]
+
+        def fake_iniciar(modelo_id: str, motor_emb_id=None):
+            self.ctrl.modelo_activo_id = modelo_id
+            return {"activo": True, "modelo_id": modelo_id}
+
+        # Vectores deterministas por tema para que bge-m3-q4 acierte 100% y mini acierte menos
+        temas = [
+            ("rgpd", ["privacidad", "personales", "secretos", "dni"]),
+            ("sha", ["sha-256", "corrupta", "descarga", "tensores"]),
+            ("vram", ["vram", "gráfica", "gpu", "tarjeta"]),
+            ("fact", ["iva", "impuestos", "facturación", "europea"]),
+            ("retry", ["backoff", "retries", "exponential", "delay"]),
+            ("lru", ["lru", "evict", "oldest", "capacity"]),
+            ("ast", ["ast", "parse", "classes", "functions"]),
+            ("port", ["socket", "port", "available", "tcp"]),
+        ]
+
+        def fake_embed(texto: str):
+            low = texto.lower()
+            if self.ctrl.modelo_activo_id == "all-minilm-l6-v2-q8":
+                # Modelo débil: casi ortogonal uniforme (poca separación)
+                return [1.0, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]
+            vec = [0.05] * len(temas)
+            for idx, (_, kws) in enumerate(temas):
+                if any(kw in low for kw in kws):
+                    vec[idx] = 1.0
+            return vec
+
+        with (
+            patch("guarida_manager.menu_actions.obtener_modelos_locales", return_value=locales_fake),
+            patch.object(self.ctrl, "iniciar_motor", side_effect=fake_iniciar),
+            patch.object(self.ctrl.cliente, "esta_disponible", return_value=False),
+            patch.object(self.ctrl.cliente, "calcular_embedding", side_effect=fake_embed),
+        ):
+            code, res = self._post(
+                "/api/embeddings/calibrate",
+                {"modelos": ["bge-m3-q4", "all-minilm-l6-v2-q8"], "async": False},
+            )
+            self.assertEqual(code, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(res["resultados"]), 2)
+
+            bge_res = next(r for r in res["resultados"] if r["modelo_id"] == "bge-m3-q4")
+            self.assertEqual(bge_res["desglose"]["top1_pct"], 100.0)
+            self.assertEqual(bge_res["desglose"]["recall3_pct"], 100.0)
+            self.assertEqual(bge_res["desglose"]["mrr_pct"], 100.0)
+            self.assertEqual(res["ganadores"]["global"]["modelo_id"], "bge-m3-q4")
+            self.assertEqual(self.ctrl.motor_emb_id, "bge-m3-q4")
+
+            code_m, raw_m, _ = self._get("/api/models")
+            self.assertEqual(code_m, 200)
+            mods_data = json.loads(raw_m)
+            self.assertEqual(mods_data["emb_ganadores"]["global"]["modelo_id"], "bge-m3-q4")
 
 
 if __name__ == "__main__":

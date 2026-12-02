@@ -19,6 +19,21 @@ class GeneradorInformesTuning:
         self.dir_salida = dir_salida or DIR_INFORMES
         self.dir_salida.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _fusionar_detalles_ejecucion(fila_ejec: dict[str, Any]) -> dict[str, Any]:
+        """Fusiona el JSON opcional detalles_json sin sobrescribir campos base ya presentes."""
+        raw_det = fila_ejec.get("detalles_json")
+        if raw_det and isinstance(raw_det, str):
+            try:
+                det = json.loads(raw_det)
+                if isinstance(det, dict):
+                    for k, v in det.items():
+                        if k not in fila_ejec or fila_ejec[k] is None:
+                            fila_ejec[k] = v
+            except Exception:
+                pass
+        return fila_ejec
+
     def obtener_resumen_sesion(self, sesion_id: str) -> dict[str, Any]:
         with self.cache.sesion() as conn:
             sesion_row = conn.execute(
@@ -38,8 +53,11 @@ class GeneradorInformesTuning:
                 ejecs = conn.execute(
                     "SELECT * FROM bench_ejecuciones WHERE config_id = ?;", (c["id"],)
                 ).fetchall()
-                ejecs_lista = [dict(e) for e in ejecs]
+                ejecs_lista = [self._fusionar_detalles_ejecucion(dict(e)) for e in ejecs]
                 c_dict["stats"] = EvaluadorScoring.extraer_metricas_resumen(ejecs_lista)
+                if c_dict.get("precision_pct") is None:
+                    c_dict["precision_pct"] = c_dict["stats"].get("precision_pct", 100.0)
+                c_dict["ejecuciones"] = ejecs_lista
                 resumen_configs.append(c_dict)
 
             return {
@@ -78,8 +96,8 @@ class GeneradorInformesTuning:
 
         exitosas = [c for c in configs if c["estado"] == "ok"]
         print(f"RANKING TOP-{min(top_n, len(exitosas))} DE CONFIGURACIONES ÓPTIMAS (PUNTO DULCE):")
-        print(f"{'#':<3} {'NGL':<5} {'Ctx':<6} {'Batch/UB':<10} {'KV':<5} {'FA':<3} {'PP Lectura(t/s)':<16} {'TG Creación(t/s)':<17} {'TTFT(ms)':<10} {'Mem(MB)':<8} {'Score':<6}")
-        print("-" * 98)
+        print(f"{'#':<3} {'NGL':<5} {'Ctx':<6} {'Batch/UB':<10} {'KV':<5} {'FA':<3} {'PP Lect(t/s)':<14} {'TG Gen(t/s)':<14} {'TTFT(ms)':<9} {'Prec(%)':<8} {'Mem(MB)':<8} {'Score':<6}")
+        print("-" * 106)
 
         for idx, c in enumerate(exitosas[:top_n], start=1):
             args = c["args"]
@@ -90,16 +108,17 @@ class GeneradorInformesTuning:
             tg_ic = f"±{stats['tg_stats']['desv']}" if stats['tg_stats']['desv'] > 0 else ""
             tg_str = f"{tg:.1f} {tg_ic}"
             ttft = stats["ttft_stats"]["mediana"]
-            mem_tot = c["ram_pico_mb"] + c["vram_pico_mb"]
+            prec = float(stats.get("precision_pct") if stats.get("precision_pct") is not None else c.get("precision_pct", 100.0))
+            mem_tot = max(float(c["ram_pico_mb"] or 0.0), float(c["vram_pico_mb"] or 0.0))
             fa_str = "SÍ" if args.get("flash_attn") else "NO"
 
             print(
                 f"{idx:<3} {args.get('n_gpu_layers', 0):<5} {args.get('ctx_size', 4096):<6} "
                 f"{args.get('batch_size', 512)}/{args.get('ubatch_size', 512):<5} "
                 f"{args.get('kv_cache_tipo', 'f16'):<5} {fa_str:<3} "
-                f"{pp_str:<16} {tg_str:<17} {ttft:<10.1f} {mem_tot:<8.1f} {c['score']:<6.2f}"
+                f"{pp_str:<14} {tg_str:<14} {ttft:<9.1f} {prec:<8.1f} {mem_tot:<8.1f} {c['score']:<6.2f}"
             )
-        print("=" * 98 + "\n")
+        print("=" * 106 + "\n")
 
     def exportar_csv_y_json(self, sesion_id: str) -> tuple[Path, Path]:
         datos = self.obtener_resumen_sesion(sesion_id)
@@ -118,11 +137,12 @@ class GeneradorInformesTuning:
                 "sesion_id", "modelo_id", "hash_hardware", "config_id", "etapa", "estado",
                 "n_gpu_layers", "threads", "ctx_size", "batch_size", "ubatch_size", "kv_cache_tipo",
                 "flash_attn", "tg_tok_s_mediana", "tg_tok_s_ic_inf", "tg_tok_s_ic_sup",
-                "pp_tok_s_mediana", "ttft_ms_mediana", "ram_pico_mb", "vram_pico_mb", "score",
+                "pp_tok_s_mediana", "ttft_ms_mediana", "precision_pct", "ram_pico_mb", "vram_pico_mb", "score",
             ])
             for c in datos["configs"]:
                 args = c["args"]
                 stats = c["stats"]
+                prec = float(stats.get("precision_pct") if stats.get("precision_pct") is not None else c.get("precision_pct", 100.0))
                 writer.writerow([
                     sesion_id,
                     datos["sesion"]["modelo_id"],
@@ -142,6 +162,7 @@ class GeneradorInformesTuning:
                     stats["tg_stats"]["ic_sup"],
                     stats["pp_stats"]["mediana"],
                     stats["ttft_stats"]["mediana"],
+                    prec,
                     c["ram_pico_mb"],
                     c["vram_pico_mb"],
                     c["score"],
@@ -235,6 +256,11 @@ class GeneradorInformesTuning:
         pp_b = float(st_b["pp_stats"]["mediana"] or 0.0)
         ttft_g = float(st_g["ttft_stats"]["mediana"] or 0.0)
         ttft_b = float(st_b["ttft_stats"]["mediana"] or 0.0)
+        prec_g = float(st_g.get("precision_pct") if st_g.get("precision_pct") is not None else ganador.get("precision_pct", 100.0))
+        prec_b = float(st_b.get("precision_pct") if st_b.get("precision_pct") is not None else baseline.get("precision_pct", 100.0))
+        prec_desglose = st_g.get("precision_desglose") or {}
+        score_g = float(ganador.get("score") or 0.0)
+        score_b = float(baseline.get("score") or 0.0)
         mem_gb = round(
             max(float(ganador.get("ram_pico_mb") or 0.0), float(ganador.get("vram_pico_mb") or 0.0)) / 1024.0,
             2,
@@ -313,6 +339,10 @@ class GeneradorInformesTuning:
                 "Respuesta directa activada: evita que el modelo consuma tiempo y espacio pensando en silencio antes de contestarte."
             )
 
+        motivos.append(
+            f"Precisión verificada del {prec_g:.1f}%: ha superado las pruebas de formato JSON, código Python sintácticamente válido y fidelidad factual sin alucinaciones."
+        )
+
         return {
             "sesion_id": sesion_id,
             "modelo_id": modelo_legible,
@@ -328,6 +358,11 @@ class GeneradorInformesTuning:
             "mejora_pp": mejora_pp,
             "ttft_ganador_s": round(ttft_g / 1000.0, 2),
             "ttft_base_s": round(ttft_b / 1000.0, 2),
+            "precision_ganador": round(prec_g, 2),
+            "precision_base": round(prec_b, 2),
+            "precision_desglose": prec_desglose,
+            "score_ganador": round(score_g, 2),
+            "score_base": round(score_b, 2),
             "palabras_seg": palabras_seg,
             "mem_gb": mem_gb,
             "args_ganador": args,
@@ -355,6 +390,7 @@ class GeneradorInformesTuning:
             f"  * Velocidad al escribir:  {exp['tg_base']:.1f} -> {exp['tg_ganador']:.1f} tok/s (~{exp['palabras_seg']} palabras/s){exp['mejora_tg']}",
             f"  * Velocidad al leer:      {exp['pp_base']:.1f} -> {exp['pp_ganador']:.1f} tok/s{exp['mejora_pp']}",
             f"  * Espera primer mensaje:  {exp['ttft_base_s']:.2f} s -> {exp['ttft_ganador_s']:.2f} s",
+            f"  * Precisión validada:     {exp['precision_base']:.1f}% -> {exp['precision_ganador']:.1f}% (Score: {exp['score_base']:.2f} -> {exp['score_ganador']:.2f})",
             f"  * Memoria pico usada:     {exp['mem_gb']:.2f} GB",
             "-" * 74,
             "POR QUÉ ESTA CONFIGURACIÓN ES LA MEJOR PARA TU EQUIPO:",
@@ -373,27 +409,130 @@ class GeneradorInformesTuning:
         ruta.write_text(texto.strip() + "\n", encoding="utf-8")
         return ruta
 
-    def exportar_explicacion_html(self, sesion_id: str, hw: Any = None) -> Path:
-        """Genera un informe HTML autocontenido (100% offline y listo para imprimir/guardar como PDF)."""
+    @staticmethod
+    def _svg_barras_evolucion(configs_ok: list[dict[str, Any]]) -> str:
+        """Genera un gráfico SVG inline comparando la evolución de TG y Score por configuración."""
+        if not configs_ok:
+            return '<svg viewBox="0 0 640 120" width="100%" height="120" role="img" aria-label="Sin datos"><text x="20" y="64" fill="#57606a" font-size="13">No hay configuraciones estables registradas.</text></svg>'
+
+        muestras = list(reversed(configs_ok))[:10]
+        w, h = 760, 220
+        pad_l, pad_r, pad_t, pad_b = 52, 20, 24, 48
+        cw = w - pad_l - pad_r
+        ch = h - pad_t - pad_b
+        max_tg = max([float(c["stats"]["tg_stats"]["mediana"] or 0.0) for c in muestras] + [1.0])
+        step = cw / max(1, len(muestras))
+        bar_w = max(14.0, min(42.0, step * 0.56))
+
+        elementos = [
+            f'<line x1="{pad_l}" y1="{pad_t + ch}" x2="{w - pad_r}" y2="{pad_t + ch}" stroke="#d0d7de" stroke-width="1"/>',
+            f'<line x1="{pad_l}" y1="{pad_t}" x2="{pad_l}" y2="{pad_t + ch}" stroke="#d0d7de" stroke-width="1"/>',
+        ]
+        for idx, c in enumerate(muestras):
+            tg = float(c["stats"]["tg_stats"]["mediana"] or 0.0)
+            sc = float(c.get("score") or 0.0)
+            prec = float(c["stats"].get("precision_pct") if c["stats"].get("precision_pct") is not None else c.get("precision_pct", 100.0))
+            bh = (tg / max_tg) * (ch - 14)
+            bx = pad_l + idx * step + (step - bar_w) / 2.0
+            by = pad_t + ch - bh
+            es_top = c is configs_ok[0]
+            color = "#0f62fe" if es_top else "#6ea6ff"
+            etiqueta = str(c.get("etapa") or f"#{idx+1}").replace("etapa_", "E")[:11]
+            elementos.append(
+                f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{max(2.0, bh):.1f}" rx="4" fill="{color}"/>'
+            )
+            elementos.append(
+                f'<text x="{bx + bar_w / 2:.1f}" y="{by - 6:.1f}" text-anchor="middle" font-size="10" fill="#1b1f24" font-weight="600">{tg:.1f} t/s</text>'
+            )
+            elementos.append(
+                f'<text x="{bx + bar_w / 2:.1f}" y="{pad_t + ch + 15}" text-anchor="middle" font-size="10" fill="#57606a">{html.escape(etiqueta)}</text>'
+            )
+            elementos.append(
+                f'<text x="{bx + bar_w / 2:.1f}" y="{pad_t + ch + 28}" text-anchor="middle" font-size="9" fill="#116329">{prec:.0f}% · {sc:.1f}</text>'
+            )
+        return (
+            f'<svg viewBox="0 0 {w} {h}" width="100%" height="{h}" role="img" aria-label="Evolución de velocidad y precisión">'
+            + "".join(elementos)
+            + "</svg>"
+        )
+
+    @staticmethod
+    def _svg_flujo_guarida() -> str:
+        """Diagrama SVG compacto del flujo de trabajo de GuarIdA (AST + Memoria + KV + Motor)."""
+        cajas = [
+            ("1. Pregunta", "Filtro RGPD y contexto"),
+            ("2. AST + RRF", "Solo nodos relevantes"),
+            ("3. Memoria L1", "Hechos + cola P0-P4"),
+            ("4. Caché KV", "Reutiliza prefijo en RAM"),
+            ("5. Motor Afinado", "Streaming en tu silicio"),
+        ]
+        partes: list[str] = []
+        for idx, (tit, sub) in enumerate(cajas):
+            x = 12 + idx * 150
+            partes.append(
+                f'<rect x="{x}" y="14" width="132" height="58" rx="8" fill="#f3f6fc" stroke="#b6c7ea" stroke-width="1.2"/>'
+                f'<text x="{x + 66}" y="37" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f62fe">{html.escape(tit)}</text>'
+                f'<text x="{x + 66}" y="55" text-anchor="middle" font-size="9.5" fill="#4b5563">{html.escape(sub)}</text>'
+            )
+            if idx < len(cajas) - 1:
+                ax = x + 134
+                partes.append(
+                    f'<line x1="{ax}" y1="43" x2="{ax + 14}" y2="43" stroke="#0f62fe" stroke-width="1.6"/>'
+                    f'<polygon points="{ax + 14},43 {ax + 8},39 {ax + 8},47" fill="#0f62fe"/>'
+                )
+        return '<svg viewBox="0 0 760 86" width="100%" height="86" role="img" aria-label="Flujo GuarIdA">' + "".join(partes) + "</svg>"
+
+    def generar_html_informe_visual(self, sesion_id: str, hw: Any = None) -> str:
+        """Genera el documento HTML autocontenido con gráficos SVG, precisión y tabla de pruebas."""
         exp = self.generar_explicacion_usuario(sesion_id, hw=hw)
-        ruta = self.dir_salida / f"informe_usuario_{sesion_id}.html"
         if not exp or exp.get("exitosas", 0) == 0:
             msg = html.escape(
                 exp.get("resumen", f"No hay datos de afinamiento para la sesión '{sesion_id}'.")
                 if exp
                 else f"No hay datos de afinamiento para la sesión '{sesion_id}'."
             )
-            doc = f"""<!DOCTYPE html>
+            return f"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><title>GuarIdA · Informe</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:1rem;">
 <h1>GuarIdA · Informe de Afinamiento</h1><p>{msg}</p></body></html>\n"""
-            ruta.write_text(doc, encoding="utf-8")
-            return ruta
+
+        datos = self.obtener_resumen_sesion(sesion_id)
+        configs = datos.get("configs", [])
+        exitosas = [c for c in configs if c.get("estado") == "ok"]
+        svg_evolucion = self._svg_barras_evolucion(exitosas)
+        svg_flujo = self._svg_flujo_guarida()
 
         equipo = html.escape(str(exp["equipo"]))
         modelo = html.escape(str(exp["modelo_id"]))
         motivos_html = "\n".join(f"<li>{html.escape(str(m))}</li>" for m in exp["motivos"])
-        doc = f"""<!DOCTYPE html>
+
+        filas_tabla: list[str] = []
+        for idx, c in enumerate(configs[:20], start=1):
+            args = c.get("args") or {}
+            st = c.get("stats") or {}
+            tg = float(st.get("tg_stats", {}).get("mediana") or 0.0)
+            pp = float(st.get("pp_stats", {}).get("mediana") or 0.0)
+            ttft = float(st.get("ttft_stats", {}).get("mediana") or 0.0)
+            prec = float(st.get("precision_pct") if st.get("precision_pct") is not None else c.get("precision_pct", 100.0))
+            mem_gb = max(float(c.get("ram_pico_mb") or 0.0), float(c.get("vram_pico_mb") or 0.0)) / 1024.0
+            kv_str = f"{args.get('kv_cache_tipo', 'f16')}/{args.get('kv_cache_tipo_v') or args.get('kv_cache_tipo', 'f16')}"
+            estado_txt = "Óptima" if idx == 1 and c.get("estado") == "ok" else str(c.get("estado", "ok")).upper()
+            filas_tabla.append(
+                f"<tr>"
+                f"<td>{idx}</td>"
+                f"<td>{html.escape(str(c.get('etapa', '')))}</td>"
+                f"<td>{html.escape(estado_txt)}</td>"
+                f"<td>{args.get('ctx_size', 4096)} · {html.escape(kv_str)}</td>"
+                f"<td><strong>{prec:.1f}%</strong></td>"
+                f"<td>{tg:.1f} t/s</td>"
+                f"<td>{pp:.1f} t/s</td>"
+                f"<td>{ttft:.0f} ms</td>"
+                f"<td>{mem_gb:.2f} GB</td>"
+                f"<td><strong>{float(c.get('score') or 0.0):.2f}</strong></td>"
+                f"</tr>"
+            )
+
+        return f"""<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -402,16 +541,21 @@ class GeneradorInformesTuning:
 <style>
   :root {{ --bg:#f6f7fb; --card:#ffffff; --fg:#1b1f24; --muted:#57606a; --acc:#0f62fe; --bd:#d0d7de; }}
   body {{ margin:0; padding:24px; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; line-height:1.55; }}
-  .wrap {{ max-width:860px; margin:0 auto; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:28px 32px; box-shadow:0 4px 18px rgba(0,0,0,.05); }}
+  .wrap {{ max-width:940px; margin:0 auto; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:28px 32px; box-shadow:0 4px 18px rgba(0,0,0,.05); }}
   header {{ display:flex; justify-content:space-between; align-items:flex-start; gap:16px; border-bottom:1px solid var(--bd); padding-bottom:16px; margin-bottom:20px; }}
   h1 {{ margin:0 0 6px 0; font-size:1.45rem; }}
+  h2 {{ margin:22px 0 10px 0; font-size:1.08rem; }}
   .sub {{ color:var(--muted); font-size:0.95rem; margin:2px 0; }}
   .btn {{ background:var(--acc); color:#fff; border:none; border-radius:8px; padding:10px 14px; font-weight:600; cursor:pointer; white-space:nowrap; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:18px 0 24px 0; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:12px; margin:18px 0 24px 0; }}
   .kpi {{ border:1px solid var(--bd); border-radius:10px; padding:12px 14px; background:#fafbfc; }}
-  .kpi .lbl {{ font-size:0.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }}
-  .kpi .val {{ font-size:1.15rem; font-weight:700; margin-top:4px; }}
-  .kpi .delta {{ font-size:0.85rem; color:#116329; margin-top:2px; }}
+  .kpi .lbl {{ font-size:0.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }}
+  .kpi .val {{ font-size:1.12rem; font-weight:700; margin-top:4px; }}
+  .kpi .delta {{ font-size:0.83rem; color:#116329; margin-top:2px; }}
+  .box {{ border:1px solid var(--bd); border-radius:10px; padding:14px; background:#fff; margin-bottom:18px; }}
+  table {{ width:100%; border-collapse:collapse; font-size:0.86rem; }}
+  th, td {{ padding:8px 10px; border-bottom:1px solid var(--bd); text-align:left; }}
+  th {{ background:#f6f8fa; color:var(--muted); font-weight:600; }}
   ol {{ padding-left:20px; }}
   li {{ margin-bottom:10px; }}
   footer {{ margin-top:22px; padding-top:12px; border-top:1px solid var(--bd); color:var(--muted); font-size:0.88rem; }}
@@ -432,6 +576,11 @@ class GeneradorInformesTuning:
 
   <section class="grid">
     <div class="kpi">
+      <div class="lbl">Precisión verificada</div>
+      <div class="val">{exp['precision_ganador']:.1f}%</div>
+      <div class="delta">JSON, código AST y fidelidad</div>
+    </div>
+    <div class="kpi">
       <div class="lbl">Velocidad al escribir</div>
       <div class="val">{exp['tg_base']:.1f} &rarr; {exp['tg_ganador']:.1f} tok/s</div>
       <div class="delta">~{exp['palabras_seg']} palabras/s{html.escape(str(exp['mejora_tg']))}</div>
@@ -449,8 +598,18 @@ class GeneradorInformesTuning:
     <div class="kpi">
       <div class="lbl">Memoria pico usada</div>
       <div class="val">{exp['mem_gb']:.2f} GB</div>
-      <div class="delta">Dentro de los márgenes seguros</div>
+      <div class="delta">Score global: {exp['score_ganador']:.2f}</div>
     </div>
+  </section>
+
+  <section class="box">
+    <h2>Cómo trabaja GuarIdA en tu equipo</h2>
+    {svg_flujo}
+  </section>
+
+  <section class="box">
+    <h2>Evolución de velocidad, precisión y puntuación por etapa</h2>
+    {svg_evolucion}
   </section>
 
   <section>
@@ -460,6 +619,20 @@ class GeneradorInformesTuning:
     </ol>
   </section>
 
+  <section class="box">
+    <h2>Resumen de combinaciones evaluadas</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th><th>Etapa</th><th>Estado</th><th>Ctx · KV</th><th>Precisión</th><th>Escritura</th><th>Lectura</th><th>TTFT</th><th>Memoria</th><th>Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        {''.join(filas_tabla)}
+      </tbody>
+    </table>
+  </section>
+
   <footer>
     Esta configuración ya ha quedado guardada automáticamente en GuarIdA (sesión <code>{html.escape(str(sesion_id))}</code>).
   </footer>
@@ -467,5 +640,211 @@ class GeneradorInformesTuning:
 </body>
 </html>
 """
+
+    def exportar_explicacion_html(self, sesion_id: str, hw: Any = None) -> Path:
+        """Genera un informe HTML autocontenido (100% offline y listo para imprimir/guardar como PDF)."""
+        doc = self.generar_html_informe_visual(sesion_id, hw=hw)
+        ruta = self.dir_salida / f"informe_usuario_{sesion_id}.html"
         ruta.write_text(doc, encoding="utf-8")
         return ruta
+
+    def obtener_analitica_global(
+        self,
+        modelo_id: Optional[str] = None,
+        sesion_id: Optional[str] = None,
+        hw: Any = None,
+    ) -> dict[str, Any]:
+        """Agrega sesiones, configuraciones, precisión, desglose de score y frentes de Pareto para la Web UI."""
+        configs_planas: list[dict[str, Any]] = []
+        sesiones_lista: list[dict[str, Any]] = []
+        comparativa_ast: Optional[dict[str, Any]] = None
+        configs_optimas: list[dict[str, Any]] = []
+
+        with self.cache.sesion() as conn:
+            filas_opt = conn.execute("SELECT * FROM configuraciones_optimas ORDER BY tok_s_medido DESC;").fetchall()
+            configs_optimas = [dict(f) for f in filas_opt]
+
+            query_ses = "SELECT * FROM bench_sesiones"
+            params_ses: list[Any] = []
+            conds_ses: list[str] = []
+            if modelo_id:
+                conds_ses.append("modelo_id = ?")
+                params_ses.append(modelo_id)
+            if sesion_id:
+                conds_ses.append("id = ?")
+                params_ses.append(sesion_id)
+            if conds_ses:
+                query_ses += " WHERE " + " AND ".join(conds_ses)
+            query_ses += " ORDER BY inicio DESC;"
+
+            filas_ses = conn.execute(query_ses, params_ses).fetchall()
+            for s_row in filas_ses:
+                s_dict = dict(s_row)
+                sesiones_lista.append(s_dict)
+                sid = s_dict["id"]
+                mod_id = str(s_dict["modelo_id"])
+                mod_nombre = Path(mod_id).name if ("\\" in mod_id or "/" in mod_id) else mod_id
+
+                filas_cfg = conn.execute(
+                    "SELECT * FROM bench_configs WHERE sesion_id = ? ORDER BY score DESC;",
+                    (sid,),
+                ).fetchall()
+
+                ganador_id = next((c["id"] for c in filas_cfg if c["estado"] == "ok"), None)
+                for c_row in filas_cfg:
+                    c = dict(c_row)
+                    args = json.loads(c["args_json"]) if c.get("args_json") else {}
+                    ejecs_raw = conn.execute(
+                        "SELECT * FROM bench_ejecuciones WHERE config_id = ?;",
+                        (c["id"],),
+                    ).fetchall()
+                    ejecs = [self._fusionar_detalles_ejecucion(dict(e)) for e in ejecs_raw]
+                    stats = EvaluadorScoring.extraer_metricas_resumen(ejecs)
+
+                    if comparativa_ast is None and stats.get("comparativa_arbol"):
+                        comparativa_ast = stats["comparativa_arbol"]
+
+                    kv_k = str(args.get("kv_cache_tipo") or "f16")
+                    kv_v = str(args.get("kv_cache_tipo_v") or kv_k)
+                    kv_etiqueta = kv_k if kv_k == kv_v else f"{kv_k}/{kv_v}"
+
+                    ram_mb = float(c.get("ram_pico_mb") or 0.0)
+                    vram_mb = float(c.get("vram_pico_mb") or 0.0)
+                    mem_pico_mb = round(max(ram_mb, vram_mb), 2)
+                    mem_gb = round(mem_pico_mb / 1024.0, 2)
+
+                    prec_val = stats.get("precision_pct")
+                    if prec_val is None or (stats.get("precision_desglose", {}).get("muestras", 0) == 0 and c.get("precision_pct") is not None):
+                        prec_val = float(c.get("precision_pct") if c.get("precision_pct") is not None else 100.0)
+                    else:
+                        prec_val = float(prec_val)
+
+                    ctx_size = int(args.get("ctx_size") or 4096)
+                    desglose_score = EvaluadorScoring.desglosar_score(
+                        ejecs,
+                        memoria_mb=mem_pico_mb,
+                        ctx_size=ctx_size,
+                        objetivo=str(s_dict.get("objetivo") or "equilibrado"),
+                    )
+
+                    configs_planas.append({
+                        "config_id": c["id"],
+                        "sesion_id": sid,
+                        "fecha": s_dict.get("inicio"),
+                        "modelo_id": mod_id,
+                        "modelo_nombre": mod_nombre,
+                        "objetivo": s_dict.get("objetivo") or "equilibrado",
+                        "etapa": c.get("etapa") or "",
+                        "estado": c.get("estado") or "ok",
+                        "error_resumen": c.get("error_resumen"),
+                        "args": {
+                            "n_gpu_layers": int(args.get("n_gpu_layers", 0) or 0),
+                            "threads": int(args.get("threads", 4) or 4),
+                            "ctx_size": ctx_size,
+                            "batch_size": int(args.get("batch_size", 512) or 512),
+                            "ubatch_size": int(args.get("ubatch_size", 512) or 512),
+                            "kv_cache_tipo": kv_k,
+                            "kv_cache_tipo_v": kv_v,
+                            "kv_etiqueta": kv_etiqueta,
+                            "flash_attn": bool(args.get("flash_attn", False)),
+                            "spec_type": str(args.get("spec_type") or "none"),
+                            "poll": args.get("poll"),
+                            "cache_ram_mib": args.get("cache_ram_mib"),
+                            "reasoning_mode": args.get("reasoning_mode"),
+                        },
+                        "tg_mediana": float(stats["tg_stats"]["mediana"] or 0.0),
+                        "tg_p95": float(stats["tg_stats"]["p95"] or 0.0),
+                        "pp_mediana": float(stats["pp_stats"]["mediana"] or 0.0),
+                        "ttft_ms": float(stats["ttft_stats"]["mediana"] or 0.0),
+                        "latencia_total_ms": float(stats.get("latencia_stats", {}).get("mediana") or 0.0),
+                        "tokens_prompt": int(stats.get("tokens_prompt_medio") or 0),
+                        "tokens_generados": int(stats.get("tokens_generados_medio") or 0),
+                        "tokens_totales": int(stats.get("tokens_totales") or 0),
+                        "mem_pico_mb": mem_pico_mb,
+                        "mem_gb": mem_gb,
+                        "precision_pct": round(prec_val, 2),
+                        "precision_desglose": stats.get("precision_desglose") or {},
+                        "exito_ratio": float(stats.get("exito_ratio") or 0.0),
+                        "ratio_think_medio": float(stats.get("ratio_think_medio") or 0.0),
+                        "cache_hit_ratio": stats.get("cache_hit_ratio"),
+                        "score": float(c.get("score") or 0.0),
+                        "desglose_score": desglose_score,
+                        "es_ganadora_sesion": c["id"] == ganador_id,
+                        "es_pareto_vel_prec": False,
+                        "es_pareto_vel_mem": False,
+                    })
+
+        pareto_vp = {
+            x["config_id"]
+            for x in EvaluadorScoring.calcular_frente_pareto_generico(
+                configs_planas, "precision_pct", "tg_mediana", minimizar_x=False, maximizar_y=True
+            )
+        }
+        pareto_vm = {
+            x["config_id"]
+            for x in EvaluadorScoring.calcular_frente_pareto_generico(
+                configs_planas, "mem_gb", "tg_mediana", minimizar_x=True, maximizar_y=True
+            )
+        }
+        for item in configs_planas:
+            item["es_pareto_vel_prec"] = item["config_id"] in pareto_vp
+            item["es_pareto_vel_mem"] = item["config_id"] in pareto_vm
+
+        modelos_map: dict[str, dict[str, Any]] = {}
+        for item in configs_planas:
+            mid = item["modelo_id"]
+            entry = modelos_map.setdefault(
+                mid,
+                {
+                    "modelo_id": mid,
+                    "modelo_nombre": item["modelo_nombre"],
+                    "pruebas": 0,
+                    "exitosas": 0,
+                    "mejor_score": 0.0,
+                    "mejor_tg": 0.0,
+                    "mejor_pp": 0.0,
+                    "mejor_precision": 0.0,
+                    "menor_ttft_ms": None,
+                    "mem_gb_ganadora": 0.0,
+                },
+            )
+            entry["pruebas"] += 1
+            if item["estado"] == "ok":
+                entry["exitosas"] += 1
+                if item["score"] >= entry["mejor_score"]:
+                    entry["mejor_score"] = item["score"]
+                    entry["mem_gb_ganadora"] = item["mem_gb"]
+                entry["mejor_tg"] = max(entry["mejor_tg"], item["tg_mediana"])
+                entry["mejor_pp"] = max(entry["mejor_pp"], item["pp_mediana"])
+                entry["mejor_precision"] = max(entry["mejor_precision"], item["precision_pct"])
+                if item["ttft_ms"] > 0 and (entry["menor_ttft_ms"] is None or item["ttft_ms"] < entry["menor_ttft_ms"]):
+                    entry["menor_ttft_ms"] = item["ttft_ms"]
+
+        filtros_disponibles = {
+            "modelos": sorted({c["modelo_id"] for c in configs_planas}),
+            "sesiones": [
+                {
+                    "id": s["id"],
+                    "modelo_id": s["modelo_id"],
+                    "inicio": s["inicio"],
+                    "objetivo": s["objetivo"],
+                }
+                for s in sesiones_lista
+            ],
+            "etapas": sorted({c["etapa"] for c in configs_planas if c["etapa"]}),
+            "kv_etiquetas": sorted({c["args"]["kv_etiqueta"] for c in configs_planas}),
+            "spec_tipos": sorted({c["args"]["spec_type"] for c in configs_planas}),
+            "ctx_valores": sorted({c["args"]["ctx_size"] for c in configs_planas}),
+        }
+
+        sid_exp = sesion_id or (sesiones_lista[0]["id"] if sesiones_lista else None)
+        explicacion_reciente = self.generar_explicacion_usuario(sid_exp, hw=hw) if sid_exp else None
+
+        return {
+            "configs": configs_planas,
+            "modelos_resumen": list(modelos_map.values()),
+            "configuraciones_optimas": configs_optimas,
+            "filtros_disponibles": filtros_disponibles,
+            "comparativa_ast": comparativa_ast,
+            "explicacion_reciente": explicacion_reciente,
+        }

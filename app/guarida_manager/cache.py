@@ -158,6 +158,7 @@ class ConfiguracionOptimaRegistro:
     ubatch_size: Optional[int] = None
     flash_attn: Optional[int] = None
     extra_args_json: Optional[str] = None
+    precision_pct: Optional[float] = None
 
 
 class GestorCache:
@@ -374,7 +375,7 @@ class GestorCache:
                 );
                 """
             )
-            # Migración idempotente de columnas para configuraciones_optimas
+            # Migración idempotente de columnas para configuraciones_optimas y tablas de tuning
             try:
                 cols = [row[1] for row in conexion.execute("PRAGMA table_info(configuraciones_optimas);").fetchall()]
                 if "threads" not in cols:
@@ -385,6 +386,41 @@ class GestorCache:
                     conexion.execute("ALTER TABLE configuraciones_optimas ADD COLUMN flash_attn INTEGER;")
                 if "extra_args_json" not in cols:
                     conexion.execute("ALTER TABLE configuraciones_optimas ADD COLUMN extra_args_json TEXT;")
+                if "precision_pct" not in cols:
+                    conexion.execute("ALTER TABLE configuraciones_optimas ADD COLUMN precision_pct REAL;")
+                if "precision_desglose_json" not in cols:
+                    conexion.execute("ALTER TABLE configuraciones_optimas ADD COLUMN precision_desglose_json TEXT;")
+                if "score_general" not in cols:
+                    conexion.execute("ALTER TABLE configuraciones_optimas ADD COLUMN score_general REAL;")
+
+                conexion.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS estado_fases_libro (
+                        fase_num INTEGER PRIMARY KEY,
+                        completada INTEGER NOT NULL DEFAULT 0,
+                        resumen TEXT DEFAULT '',
+                        datos_json TEXT DEFAULT '{}',
+                        fecha_actualizacion TEXT NOT NULL
+                    );
+                    """
+                )
+                conexion.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS preferencias_bunker (
+                        clave TEXT PRIMARY KEY,
+                        valor TEXT NOT NULL,
+                        fecha_actualizacion TEXT NOT NULL
+                    );
+                    """
+                )
+
+                cols_bc = [row[1] for row in conexion.execute("PRAGMA table_info(bench_configs);").fetchall()]
+                if "precision_pct" not in cols_bc:
+                    conexion.execute("ALTER TABLE bench_configs ADD COLUMN precision_pct REAL DEFAULT 100.0;")
+
+                cols_be = [row[1] for row in conexion.execute("PRAGMA table_info(bench_ejecuciones);").fetchall()]
+                if "detalles_json" not in cols_be:
+                    conexion.execute("ALTER TABLE bench_ejecuciones ADD COLUMN detalles_json TEXT;")
             except Exception:
                 pass
 
@@ -789,13 +825,13 @@ class GestorCache:
                     modelo_id, hash_hardware, n_gpu_layers, ctx_size,
                     batch_size, kv_cache_tipo, tok_s_medido, gtt_pico_mb,
                     fecha_afinamiento, motivo_descarte_o_nota, es_recomendada,
-                    threads, ubatch_size, flash_attn, extra_args_json
+                    threads, ubatch_size, flash_attn, extra_args_json, precision_pct
                 )
                 VALUES (
                     :modelo_id, :hash_hardware, :n_gpu_layers, :ctx_size,
                     :batch_size, :kv_cache_tipo, :tok_s_medido, :gtt_pico_mb,
                     :fecha_afinamiento, :motivo_descarte_o_nota, :es_recomendada,
-                    :threads, :ubatch_size, :flash_attn, :extra_args_json
+                    :threads, :ubatch_size, :flash_attn, :extra_args_json, :precision_pct
                 )
                 ON CONFLICT(modelo_id, hash_hardware) DO UPDATE SET
                     n_gpu_layers = excluded.n_gpu_layers,
@@ -810,7 +846,8 @@ class GestorCache:
                     threads = excluded.threads,
                     ubatch_size = excluded.ubatch_size,
                     flash_attn = excluded.flash_attn,
-                    extra_args_json = excluded.extra_args_json;
+                    extra_args_json = excluded.extra_args_json,
+                    precision_pct = excluded.precision_pct;
                 """,
                 {
                     "modelo_id": config.modelo_id,
@@ -828,6 +865,7 @@ class GestorCache:
                     "ubatch_size": config.ubatch_size,
                     "flash_attn": config.flash_attn,
                     "extra_args_json": config.extra_args_json,
+                    "precision_pct": config.precision_pct,
                 },
             )
 
@@ -864,7 +902,7 @@ class GestorCache:
             # Fallback automático: buscar la mejor configuración probada en bench_configs
             cursor_bench = conexion.execute(
                 """
-                SELECT bc.args_json, bc.score, bc.gtt_pico_mb, bs.inicio
+                SELECT bc.args_json, bc.score, bc.gtt_pico_mb, bc.precision_pct, bs.inicio
                 FROM bench_configs bc
                 JOIN bench_sesiones bs ON bc.sesion_id = bs.id
                 WHERE bs.modelo_id = ? AND bc.estado = 'ok'
@@ -889,6 +927,7 @@ class GestorCache:
                         "flash_attn": 1 if args.get("flash_attn") else 0,
                         "tok_s_medido": 0.0,
                         "gtt_pico_mb": fb["gtt_pico_mb"] or 0.0,
+                        "precision_pct": fb["precision_pct"],
                         "motivo_descarte_o_nota": f"Mejor config de benchmark (Score: {fb['score']:.2f})",
                         "es_recomendada": True,
                         "origen_config": "bench_configs",
@@ -1575,6 +1614,91 @@ class GestorCache:
         with self.sesion_proyectos() as conexion:
             cursor = conexion.execute(sql, params)
             return [dict(fila) for fila in cursor.fetchall()]
+
+    # --- Libro de 10 Fases y Preferencias del Búnker ---
+
+    def obtener_estado_fases(self) -> dict[int, dict[str, Any]]:
+        """Devuelve el estado persistido de las fases del libro indexado por número de fase."""
+        import json
+
+        with self.sesion() as conexion:
+            filas = conexion.execute(
+                "SELECT fase_num, completada, resumen, datos_json, fecha_actualizacion FROM estado_fases_libro ORDER BY fase_num ASC;"
+            ).fetchall()
+        salida: dict[int, dict[str, Any]] = {}
+        for f in filas:
+            try:
+                datos = json.loads(f["datos_json"] or "{}")
+            except Exception:
+                datos = {}
+            salida[int(f["fase_num"])] = {
+                "fase_num": int(f["fase_num"]),
+                "completada": bool(f["completada"]),
+                "resumen": f["resumen"] or "",
+                "datos": datos if isinstance(datos, dict) else {},
+                "fecha_actualizacion": f["fecha_actualizacion"],
+            }
+        return salida
+
+    def guardar_estado_fase(
+        self,
+        fase_num: int,
+        completada: bool,
+        resumen: str = "",
+        datos: Optional[dict[str, Any]] = None,
+    ) -> None:
+        """Persiste o actualiza el estado de una fase del libro en SQLite."""
+        import json
+
+        ahora = datetime.now(timezone.utc).isoformat()
+        datos_str = json.dumps(datos or {}, ensure_ascii=False)
+        with self.sesion() as conexion:
+            conexion.execute(
+                """
+                INSERT INTO estado_fases_libro (fase_num, completada, resumen, datos_json, fecha_actualizacion)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(fase_num) DO UPDATE SET
+                    completada = excluded.completada,
+                    resumen = excluded.resumen,
+                    datos_json = excluded.datos_json,
+                    fecha_actualizacion = excluded.fecha_actualizacion;
+                """,
+                (int(fase_num), 1 if completada else 0, str(resumen or ""), datos_str, ahora),
+            )
+
+    def obtener_preferencia(self, clave: str, defecto: Any = None) -> Any:
+        """Lee una preferencia JSON persistida en `preferencias_bunker`."""
+        import json
+
+        with self.sesion() as conexion:
+            fila = conexion.execute(
+                "SELECT valor FROM preferencias_bunker WHERE clave = ?;",
+                (str(clave),),
+            ).fetchone()
+        if not fila:
+            return defecto
+        try:
+            return json.loads(fila["valor"])
+        except Exception:
+            return fila["valor"]
+
+    def guardar_preferencia(self, clave: str, valor: Any) -> None:
+        """Guarda o actualiza una preferencia JSON en `preferencias_bunker`."""
+        import json
+
+        ahora = datetime.now(timezone.utc).isoformat()
+        val_str = json.dumps(valor, ensure_ascii=False)
+        with self.sesion() as conexion:
+            conexion.execute(
+                """
+                INSERT INTO preferencias_bunker (clave, valor, fecha_actualizacion)
+                VALUES (?, ?, ?)
+                ON CONFLICT(clave) DO UPDATE SET
+                    valor = excluded.valor,
+                    fecha_actualizacion = excluded.fecha_actualizacion;
+                """,
+                (str(clave), val_str, ahora),
+            )
 
 
 if __name__ == "__main__":

@@ -26,7 +26,12 @@ if errorlevel 1 (
     )
 )
 
-"%PY_EMB%" "%RAIZ%app\main.py" --web %*
+echo %* | findstr /I /C:"--remoto" /C:"--remote" >nul
+if not errorlevel 1 (
+    "%PY_EMB%" "%RAIZ%app\main.py" --web %*
+) else (
+    "%PY_EMB%" "%RAIZ%app\main.py" --web --auto-close %*
+)
 if errorlevel 1 (
     echo.
     echo [GuarIdA] El servidor web termino con codigo de error %errorlevel%.

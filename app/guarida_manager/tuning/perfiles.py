@@ -70,7 +70,7 @@ class PerfilBateria:
     timeout_por_peticion_s: float = 90.0
     escenarios_activos: list[str] = field(
         default_factory=lambda: [
-            "pp", "tg", "ttft", "mixto", "calidad",
+            "pp", "tg", "ttft", "mixto", "calidad", "precision_factual",
             "edicion_codigo", "agente_multiturno", "embedding", "arbol_nodos",
         ]
     )
@@ -159,7 +159,7 @@ class GestorPerfilesTuning:
                 umbral_cv_pct=10.0,
                 calentamientos_descartados=0,
                 enfriamiento_segundos=0.3,
-                escenarios_activos=["pp", "tg", "calidad"],
+                escenarios_activos=["pp", "tg", "calidad", "precision_factual"],
                 pp_tokens_lista=[256],
                 tg_predict_lista=[64],
             ),

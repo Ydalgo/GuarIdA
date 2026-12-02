@@ -2,6 +2,7 @@ import hmac
 import os
 import re
 import shutil
+import struct
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -859,6 +860,262 @@ def validar_archivo_gguf(ruta: Path, tamano_minimo_gb: float = 0.0) -> tuple[boo
     return True, "OK"
 
 
+GGML_TYPE_BLOCK_INFO: dict[int, tuple[int, int]] = {
+    0: (1, 4),
+    1: (1, 2),
+    2: (32, 18),
+    3: (32, 20),
+    6: (32, 22),
+    7: (32, 24),
+    8: (32, 34),
+    9: (32, 36),
+    10: (256, 84),
+    11: (256, 110),
+    12: (256, 144),
+    13: (256, 176),
+    14: (256, 210),
+    15: (256, 292),
+    16: (256, 66),
+    17: (256, 74),
+    18: (256, 136),
+    19: (256, 104),
+    20: (32, 18),
+    21: (256, 82),
+    22: (256, 54),
+    23: (256, 110),
+    24: (1, 1),
+    25: (1, 2),
+    26: (1, 4),
+    27: (1, 8),
+    28: (1, 8),
+    29: (256, 56),
+    30: (1, 2),
+}
+_GGUF_SCALAR_SIZES: dict[int, int] = {
+    0: 1,
+    1: 1,
+    2: 2,
+    3: 2,
+    4: 4,
+    5: 4,
+    6: 4,
+    7: 1,
+    10: 8,
+    11: 8,
+    12: 8,
+}
+
+
+def _leer_exacto_gguf(f: Any, n: int) -> bytes:
+    data = f.read(n)
+    if len(data) < n:
+        raise EOFError(f"Lectura truncada (esperados {n} bytes, leídos {len(data)})")
+    return data
+
+
+def _omitir_valor_gguf(f: Any, tipo: int) -> Optional[bytes]:
+    if tipo in _GGUF_SCALAR_SIZES:
+        return _leer_exacto_gguf(f, _GGUF_SCALAR_SIZES[tipo])
+    if tipo == 8:
+        n = struct.unpack("<Q", _leer_exacto_gguf(f, 8))[0]
+        if n > 64 * 1024 * 1024:
+            raise ValueError(f"Cadena GGUF anormalmente grande ({n} bytes)")
+        f.seek(n, 1)
+        return None
+    if tipo == 9:
+        et, cnt = struct.unpack("<IQ", _leer_exacto_gguf(f, 12))
+        if cnt > 10_000_000:
+            raise ValueError(f"Array GGUF anormalmente grande ({cnt} elementos)")
+        if et in _GGUF_SCALAR_SIZES:
+            f.seek(cnt * _GGUF_SCALAR_SIZES[et], 1)
+        else:
+            for _ in range(cnt):
+                _omitir_valor_gguf(f, et)
+        return None
+    raise ValueError(f"Tipo de metadato GGUF desconocido: {tipo}")
+
+
+def validar_integridad_gguf_estricta(ruta: Path) -> tuple[bool, str]:
+    """Valida cabecera GGUF, tabla de tensores y que el archivo cubra exactamente los bytes de tensores."""
+    es_val, motivo = validar_archivo_gguf(ruta)
+    if not es_val:
+        return False, motivo
+
+    file_size = ruta.stat().st_size
+    try:
+        with open(ruta, "rb") as f:
+            magic = _leer_exacto_gguf(f, 4)
+            if magic != b"GGUF":
+                return False, "Cabecera GGUF inválida."
+            version, tensor_count, kv_count = struct.unpack("<IQQ", _leer_exacto_gguf(f, 20))
+            if version not in (2, 3):
+                return False, f"Versión GGUF no soportada ({version})."
+            if tensor_count == 0 or tensor_count > 1_000_000:
+                return False, f"Cabecera o tabla de tensores GGUF vacía/inválida ({tensor_count} tensores)."
+
+            align = 32
+            for _ in range(kv_count):
+                kl = struct.unpack("<Q", _leer_exacto_gguf(f, 8))[0]
+                if kl > 1024 * 1024:
+                    raise ValueError(f"Clave GGUF inválida ({kl} bytes)")
+                key_name = _leer_exacto_gguf(f, kl).decode("utf-8", errors="replace")
+                vt = struct.unpack("<I", _leer_exacto_gguf(f, 4))[0]
+                val_raw = _omitir_valor_gguf(f, vt)
+                if key_name == "general.alignment" and vt == 4 and val_raw:
+                    align = max(1, struct.unpack("<I", val_raw)[0])
+
+            max_end = 0
+            todos_tipos_conocidos = True
+            for _ in range(tensor_count):
+                nl = struct.unpack("<Q", _leer_exacto_gguf(f, 8))[0]
+                if nl > 65536:
+                    raise ValueError(f"Nombre de tensor GGUF inválido ({nl} bytes)")
+                f.seek(nl, 1)
+                nd = struct.unpack("<I", _leer_exacto_gguf(f, 4))[0]
+                if nd == 0 or nd > 8:
+                    raise ValueError(f"Dimensión de tensor GGUF inválida ({nd})")
+                dims = struct.unpack(f"<{nd}Q", _leer_exacto_gguf(f, 8 * nd))
+                gt, off = struct.unpack("<IQ", _leer_exacto_gguf(f, 12))
+                elems = 1
+                for d in dims:
+                    elems *= d
+                if gt in GGML_TYPE_BLOCK_INFO:
+                    be, bb = GGML_TYPE_BLOCK_INFO[gt]
+                    nbytes = ((elems + be - 1) // be) * bb
+                else:
+                    todos_tipos_conocidos = False
+                    nbytes = 0
+                end = off + nbytes
+                if end > max_end:
+                    max_end = end
+
+            data_start = ((f.tell() + align - 1) // align) * align
+            expected_size = data_start + max_end
+    except Exception as exc:
+        return False, f"Estructura GGUF dañada: {exc}"
+
+    if file_size < data_start or file_size < expected_size:
+        return (
+            False,
+            f"Archivo GGUF truncado/incompleto ({file_size / (1024**2):.1f} MB en disco vs "
+            f"{expected_size / (1024**2):.1f} MB requeridos por sus tensores).",
+        )
+
+    tolerancia_extra = max(4 * 1024 * 1024, int(expected_size * 0.01))
+    if todos_tipos_conocidos and file_size > expected_size + tolerancia_extra:
+        return (
+            False,
+            f"Archivo GGUF corrupto por datos extra (+{(file_size - expected_size) / (1024**2):.1f} MB "
+            f"respecto a sus tensores; posible descarga duplicada previa).",
+        )
+
+    return True, "OK"
+
+
+def limpiar_archivos_modelos_danados(
+    directorio_modelos: Optional[Path] = None,
+    gestor_cache: Optional[GestorCache] = None,
+    limpiar_part: bool = True,
+    callback_log: Optional[Callable[[str], None]] = None,
+) -> dict[str, Any]:
+    """Inspecciona al inicio los modelos GGUF y .part huérfanos, eliminando los truncados o corruptos."""
+    dir_m = directorio_modelos or DIRECTORIO_MODELOS
+    if not dir_m.exists() or not dir_m.is_dir():
+        return {
+            "revisados": 0,
+            "validos": 0,
+            "eliminados": [],
+            "part_eliminados": [],
+            "mb_liberados_total": 0.0,
+        }
+
+    def _log(msg: str) -> None:
+        if callback_log:
+            callback_log(msg)
+
+    part_eliminados: list[dict[str, Any]] = []
+    eliminados: list[dict[str, Any]] = []
+    total_mb = 0.0
+
+    if limpiar_part:
+        for ruta_part in sorted(dir_m.glob("*.part")):
+            if not ruta_part.is_file():
+                continue
+            mb = round(ruta_part.stat().st_size / (1024**2), 1)
+            try:
+                ruta_part.unlink()
+                total_mb += mb
+                part_eliminados.append({"archivo": ruta_part.name, "mb_liberados": mb})
+                _log(f"Temporal huérfano eliminado: {ruta_part.name} ({mb:.1f} MB)")
+            except OSError:
+                pass
+
+    por_filename = {m.filename.lower(): m.id for m in CatalogoModelos.MODELOS.values()}
+    revisados = 0
+    validos = 0
+
+    for ruta_gguf in sorted(dir_m.glob("*.gguf")):
+        if not ruta_gguf.is_file():
+            continue
+        revisados += 1
+        es_ok, motivo = validar_integridad_gguf_estricta(ruta_gguf)
+        if es_ok:
+            validos += 1
+            continue
+
+        mb = round(ruta_gguf.stat().st_size / (1024**2), 1)
+        modelo_id = por_filename.get(ruta_gguf.name.lower())
+        if not modelo_id and gestor_cache is not None:
+            try:
+                with gestor_cache.sesion() as conn:
+                    fila = conn.execute(
+                        "SELECT id FROM modelos WHERE LOWER(filename) = ? OR LOWER(ruta_local) = ? LIMIT 1;",
+                        (ruta_gguf.name.lower(), str(ruta_gguf).lower()),
+                    ).fetchone()
+                    if fila:
+                        modelo_id = str(fila["id"])
+            except Exception:
+                pass
+
+        try:
+            ruta_gguf.unlink()
+            total_mb += mb
+        except OSError:
+            continue
+
+        if gestor_cache is not None and modelo_id:
+            try:
+                with gestor_cache.sesion() as conn:
+                    conn.execute(
+                        "UPDATE modelos SET estado = 'disponible', ruta_local = '' WHERE id = ? AND estado != 'archivado_sin_archivo';",
+                        (modelo_id,),
+                    )
+                    conn.execute(
+                        "UPDATE configuraciones_optimas SET precision_pct = NULL, score_general = NULL, precision_desglose_json = NULL WHERE modelo_id = ?;",
+                        (modelo_id,),
+                    )
+            except Exception:
+                pass
+
+        eliminados.append(
+            {
+                "archivo": ruta_gguf.name,
+                "modelo_id": modelo_id,
+                "motivo": motivo,
+                "mb_liberados": mb,
+            }
+        )
+        _log(f"Modelo dañado eliminado: {ruta_gguf.name} ({mb:.1f} MB) -> {motivo}")
+
+    return {
+        "revisados": revisados,
+        "validos": validos,
+        "eliminados": eliminados,
+        "part_eliminados": part_eliminados,
+        "mb_liberados_total": round(total_mb, 1),
+    }
+
+
 class DescargadorModelos:
     """Descarga modelos GGUF con reanudación, cálculo de hash y registro inmutable en SQLite."""
 
@@ -955,6 +1212,8 @@ class DescargadorModelos:
                     raise err_primario
 
             es_val_desc, mot_desc = validar_archivo_gguf(ruta_archivo_final, modelo.tamano_gb)
+            if es_val_desc and ruta_archivo_final.stat().st_size >= 1024 * 1024:
+                es_val_desc, mot_desc = validar_integridad_gguf_estricta(ruta_archivo_final)
             if not es_val_desc:
                 try:
                     ruta_archivo_final.unlink()

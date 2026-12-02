@@ -271,23 +271,28 @@ Menú principal → `[7] Proyectos y Documentos`:
 - **Sesiones:** los chats se guardan por proyecto y se pueden reanudar.
 - **Seguridad:** no se indexan `.env*`, claves (`*.pem`, `*.key`, `id_rsa*`), `*.db`, modelos, enlaces simbólicos, rutas fuera del proyecto ni archivos > 1 MB.
 
-### 11. Decisiones de Arquitectura (ADRs)
-- [ADR 0001: Arquitectura Base y Gestor de Inferencia Local](docs/adr/0001-arquitectura-base-fase-1.md)
-- [ADR 0002: Verificación Empírica y Prueba de Estrés de Memoria GPU/GTT](docs/adr/0002-verificacion-empirica-memoria-gpu.md)
-- [ADR 0003: Aprovisionamiento Único Offline, Gobernanza Regional y Seguridad Postcuántica](docs/adr/0003-aprovisionamiento-offline-gobernanza-postcuantica.md)
-- [ADR 0004: Arquitectura Multi-Rol Especializada, Aprovisionamiento Flexible y Comparador de Cuantizaciones](docs/adr/0004-arquitectura-multi-rol-aprovisionamiento-flexible.md)
-- [ADR 0005: Persistencia de Perfiles de Afinamiento Óptimo y Ecosistema de Herramientas Portables](docs/adr/0005-persistencia-afinamiento-optimo-y-herramientas-bunker.md)
-- [ADR 0006: Motor de Inferencia Local y Control de Procesos](docs/adr/0006-motor-inferencia-local-y-control-de-procesos.md)
-- [ADR 0007: Afinamiento Empírico y Benchmarking Reproducible](docs/adr/0007-afinamiento-empirico-y-benchmarking-reproducible.md)
-- [ADR 0008: Adopción Selectiva de Capacidades Maya (Inspección GGUF, Caché y Telemetría)](docs/adr/0008-adopcion-capacidades-maya-inspeccion-gguf-cache-y-telemetria.md)
-- [ADR 0009: Árbol de Nodos AST, Compresión BPE, Búsqueda Híbrida RRF y Comparativa Cara a Cara](docs/adr/0009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md)
-- [ADR 0010: Optimizaciones Avanzadas de Inferencia, Subsistema de Proyectos y RAG de Repositorio Local](docs/adr/0010-optimizaciones-motor-proyectos-y-rag-repositorio.md)
-- [ADR 0011: Correcciones de Auditoría del RAG de Proyectos (Fase 3)](docs/adr/0011-correcciones-auditoria-rag-proyectos.md)
-- [ADR 0012: Persistencia de Grafo AST y VLM](docs/adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md)
-- [ADR 0013: Estudio de Arquitectura de Inferencia](docs/adr/0013-estudio-arquitectura-inferencia.md)
-- [ADR 0014: Optimización del Motor de Inferencia (N0 y N1)](docs/adr/0014-optimizacion-motor-inferencia-n0-n1.md)
-- [ADR 0015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)](docs/adr/0015-optimizacion-adaptativa-contexto-y-memoria.md)
-- [ADR 0016: Afinamiento Universal Empírico y Explicación para Usuario No Avanzado](docs/adr/0016-afinamiento-universal-empirico-y-explicacion-usuario.md)
+### 11. Documentación, Gobernanza y Decisiones de Arquitectura (ADRs)
+
+Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md) y queda trazado mediante las plantillas oficiales en [`docs/PLANTILLAS/`](docs/PLANTILLAS/README.md) dentro del centro documental [`docs/README.md`](docs/README.md) (`ARQUITECTURA.md`, `HISTORIAL/CHANGELOG.md`, `DECISIONES/`, `MODULOS/`, `ALGORITMOS/`, `PRUEBAS/` e `IDEAS/`):
+
+- [ADR-001: Arquitectura Base y Gestor de Inferencia Local](docs/DECISIONES/ADR-001-arquitectura-base-fase-1.md)
+- [ADR-002: Verificación Empírica y Prueba de Estrés de Memoria GPU/GTT](docs/DECISIONES/ADR-002-verificacion-empirica-memoria-gpu.md)
+- [ADR-003: Aprovisionamiento Único Offline, Gobernanza Regional y Seguridad Postcuántica](docs/DECISIONES/ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md)
+- [ADR-004: Arquitectura Multi-Rol Especializada, Aprovisionamiento Flexible y Comparador de Cuantizaciones](docs/DECISIONES/ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md)
+- [ADR-005: Persistencia de Perfiles de Afinamiento Óptimo y Ecosistema de Herramientas Portables](docs/DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md)
+- [ADR-006: Motor de Inferencia Local y Control de Procesos](docs/DECISIONES/ADR-006-motor-inferencia-local-y-control-de-procesos.md)
+- [ADR-007: Afinamiento Empírico y Benchmarking Reproducible](docs/DECISIONES/ADR-007-afinamiento-empirico-y-benchmarking-reproducible.md)
+- [ADR-008: Adopción Selectiva de Capacidades Maya (Inspección GGUF, Caché y Telemetría)](docs/DECISIONES/ADR-008-adopcion-capacidades-maya-inspeccion-gguf-cache-y-telemetria.md)
+- [ADR-009: Árbol de Nodos AST, Compresión BPE, Búsqueda Híbrida RRF y Comparativa Cara a Cara](docs/DECISIONES/ADR-009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md)
+- [ADR-010: Optimizaciones Avanzadas de Inferencia, Subsistema de Proyectos y RAG de Repositorio Local](docs/DECISIONES/ADR-010-optimizaciones-motor-proyectos-y-rag-repositorio.md)
+- [ADR-011: Correcciones de Auditoría del RAG de Proyectos (Fase 3)](docs/DECISIONES/ADR-011-correcciones-auditoria-rag-proyectos.md)
+- [ADR-012: Persistencia de Grafo AST y VLM](docs/DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md)
+- [ADR-013: Estudio de Arquitectura de Inferencia](docs/DECISIONES/ADR-013-estudio-arquitectura-inferencia.md)
+- [ADR-014: Optimización del Motor de Inferencia (N0 y N1)](docs/DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md)
+- [ADR-015: Optimización Adaptativa de Contexto y Memoria (*Context Cache Awareness*)](docs/DECISIONES/ADR-015-optimizacion-adaptativa-contexto-y-memoria.md)
+- [ADR-016: Afinamiento Universal Empírico y Explicación para Usuario No Avanzado](docs/DECISIONES/ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md)
+- [ADR-017: Adopción Selectiva de Técnicas de `llm.asm` y Coordinador CPU Ultraligero](docs/DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md)
+- [ADR-018: Libro Web de 10 Fases, Mantenimiento Automático GGUF y Tests Automáticos de Embeddings](docs/DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md)
 
 ## Licencia
 

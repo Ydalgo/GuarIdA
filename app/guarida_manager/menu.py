@@ -16,6 +16,7 @@ from guarida_manager.downloader.models import (
     CatalogoModelos,
     CestaDescarga,
     DescargadorModelos,
+    limpiar_archivos_modelos_danados,
 )
 from guarida_manager.downloader.provisioning import OrquestadorAprovisionamiento
 from guarida_manager.downloader.tools import GestorHerramientasBunker
@@ -1287,6 +1288,14 @@ def opcion_proyectos_y_documentos(gestor_cache: Optional[GestorCache] = None) ->
 def iniciar_menu(gestor_cache: Optional[GestorCache] = None) -> None:
     cache = gestor_cache or GestorCache()
     inicializar_logging()
+    try:
+        limpiar_archivos_modelos_danados(
+            gestor_cache=cache,
+            limpiar_part=True,
+            callback_log=lambda m: logger.info(f"[MANTENIMIENTO] {m}"),
+        )
+    except Exception as e_mant:
+        logger.debug(f"Mantenimiento automático omitido: {e_mant}")
 
     url_web = "http://127.0.0.1:8080"
     try:
