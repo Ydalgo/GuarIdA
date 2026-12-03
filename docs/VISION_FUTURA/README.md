@@ -13,7 +13,7 @@ GuarIdA nació con una premisa clara: **democratizar la IA local, offline y priv
 Hasta ahora, el núcleo del proyecto se ha centrado en:
 1. Detección y prueba empírica de hardware (`hardware.py`, `memory_probe.py`).
 2. Afinado reproducible de inferencia local en GGUF (`tuning/`, `engine/server.py`).
-3. Indexación AST + RAG local + memoria declarativa e ingesta visual VLM (`proyectos.py`, `arbol_nodos.py`, `chat.py`, [ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md)).
+3. Indexación AST + RAG local + memoria declarativa e ingesta visual VLM (`proyectos.py`, `arbol_nodos.py`, `chat.py`, [ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md)).
 
 Esta carpeta recoge y analiza dos líneas de evolución natural para cuando las fases operativas actuales (Fase 3, Fase 4 y Estudio de Inferencia) estén estabilizadas:
 - Que **cualquier usuario pueda adaptar y hacer aprender a sus modelos locales** (desde repositorios y conversaciones) de forma automática y ajustada a su hardware, sin limitarse solo a RAG.
@@ -36,15 +36,15 @@ Lejos de empezar de cero, buena parte de la infraestructura necesaria para esta 
 
 | Capacidad necesaria en el futuro | Pieza actual en GuarIdA | Qué aporta hoy y qué faltaría |
 |---|---|---|
-| Conocimiento exacto del hardware | [hardware.py](../../app/guarida_manager/hardware.py), [memory_probe.py](../../app/guarida_manager/memory_probe.py) | Detecta CPU, RAM, VRAM/GTT y valida límites reales con prueba de estrés. Permite decidir qué nivel de aprendizaje (`L0`–`L3`) y qué agentes caben en memoria. |
-| Perfilado empírico de rendimiento | [tuning/](../../app/guarida_manager/tuning/__init__.py) | Encuentra el *Punto Dulce* por máquina y lo guarda en SQLite (`configuraciones_optimas`). Base directa para el futuro planificador de recursos. |
+| Conocimiento exacto del hardware | [hardware.py](../../src/guarida_manager/hardware.py), [memory_probe.py](../../src/guarida_manager/memory_probe.py) | Detecta CPU, RAM, VRAM/GTT y valida límites reales con prueba de estrés. Permite decidir qué nivel de aprendizaje (`L0`–`L3`) y qué agentes caben en memoria. |
+| Perfilado empírico de rendimiento | [tuning/](../../src/guarida_manager/tuning/__init__.py) | Encuentra el *Punto Dulce* por máquina y lo guarda en SQLite (`configuraciones_optimas`). Base directa para el futuro planificador de recursos. |
 | Perfiles de hardware y motores enchufables | [02_protocolo_benchmark.md](https://github.com/Ydalgo/GuarIdA/blob/estudio/motores-inferencia/docs/estudio_inferencia/02_protocolo_benchmark.md), [Estudio de inferencia](https://github.com/Ydalgo/GuarIdA/blob/estudio/motores-inferencia/docs/estudio_inferencia/README.md) | Define Perfiles **A, B, C, D** y el nivel de adopción **N2** (motores alternativos intercambiables tras API local). |
-| Memoria declarativa inmutable | [cache.py](../../app/guarida_manager/cache.py), `sesiones_chat.db` (`hechos_proyecto`) | Ya soporta hechos con estado `activo` / `superseded` y trazabilidad de origen ([ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md)). Base del nivel `L0` de aprendizaje sin pesos. |
-| Memoria documental y grafo de conocimiento | [proyectos.py](../../app/guarida_manager/proyectos.py), [arbol_nodos.py](../../app/guarida_manager/arbol_nodos.py) | Indexación incremental por SHA-256, búsqueda híbrida y grafo AST en `proyecto_grafo.db`. Detecta exactamente qué archivos cambian. |
-| Privacidad y sanitización | [sanitizer.py](../../app/guarida_manager/security/sanitizer.py) | Delimitadores `<private>...</private>`, filtros de secretos y modo `rgpd_estricto`. Imprescindible para no contaminar datasets ni pesos. |
-| Inspección de pesos nativos | [tensors_engine.py](../../app/guarida_manager/engine/tensors_engine.py) | Ya inspecciona `.safetensors` sin cargar todos los pesos en RAM. Punto de partida para validar modelos base entrenables. |
-| Protocolo inter-agente | [roles.py](../../app/guarida_manager/roles.py) (`RolAgente`, `MensajeInterModelo`) | Define mensajes JSON tipados entre roles. Requiere generalizarse de 4 roles fijos a capacidades y referencias a artefactos. |
-| Interoperabilidad externa | [mcp/server.py](../../app/guarida_manager/mcp/server.py) | Expone memoria y grafo AST vía MCP `stdio`. Permite conectar herramientas y agentes externos de forma controlada. |
+| Memoria declarativa inmutable | [cache.py](../../src/guarida_manager/cache.py), `sesiones_chat.db` (`hechos_proyecto`) | Ya soporta hechos con estado `activo` / `superseded` y trazabilidad de origen ([ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md)). Base del nivel `L0` de aprendizaje sin pesos. |
+| Memoria documental y grafo de conocimiento | [proyectos.py](../../src/guarida_manager/proyectos.py), [arbol_nodos.py](../../src/guarida_manager/arbol_nodos.py) | Indexación incremental por SHA-256, búsqueda híbrida y grafo AST en `proyecto_grafo.db`. Detecta exactamente qué archivos cambian. |
+| Privacidad y sanitización | [sanitizer.py](../../src/guarida_manager/security/sanitizer.py) | Delimitadores `<private>...</private>`, filtros de secretos y modo `rgpd_estricto`. Imprescindible para no contaminar datasets ni pesos. |
+| Inspección de pesos nativos | [tensors_engine.py](../../src/guarida_manager/engine/tensors_engine.py) | Ya inspecciona `.safetensors` sin cargar todos los pesos en RAM. Punto de partida para validar modelos base entrenables. |
+| Protocolo inter-agente | [roles.py](../../src/guarida_manager/roles.py) (`RolAgente`, `MensajeInterModelo`) | Define mensajes JSON tipados entre roles. Requiere generalizarse de 4 roles fijos a capacidades y referencias a artefactos. |
+| Interoperabilidad externa | [mcp/server.py](../../src/guarida_manager/mcp/server.py) | Expone memoria y grafo AST vía MCP `stdio`. Permite conectar herramientas y agentes externos de forma controlada. |
 | Operación en red local | [Iniciar_Servicio.bat](../../Iniciar_Servicio.bat) | Expone el servicio en LAN (`0.0.0.0:8080`), útil a futuro para delegar entrenamientos pesados a un nodo local potente (`L3`). |
 
 ---
@@ -60,5 +60,5 @@ GuarIdA ya aprendió en su etapa previa con KoboldCpp (documentado en [README.md
 
 ### Qué SÍ conviene tener en cuenta hoy (coste casi cero)
 1. **En F5/F6 del Estudio de Inferencia:** cuando se diseñe la abstracción de motores intercambiables (nivel N2), modelarla como un registro de **capacidades** (`MotorCapacidad` / `text_gen`, `embeddings`, `vision`, `audio_stt`, etc.) en lugar de asumir que todo motor es un `llama-server` de texto.
-2. **En `MensajeInterModelo` ([roles.py](../../app/guarida_manager/roles.py)):** mantener el `payload` preparado para transportar **referencias a artefactos locales** (ruta, `mime_type`, `sha256`, etiqueta de privacidad) en lugar de incrustar binarios o textos enormes.
+2. **En `MensajeInterModelo` ([roles.py](../../src/guarida_manager/roles.py)):** mantener el `payload` preparado para transportar **referencias a artefactos locales** (ruta, `mime_type`, `sha256`, etiqueta de privacidad) en lugar de incrustar binarios o textos enormes.
 3. **En `sesiones_chat.db`:** conservar señales ligeras de calidad (si una respuesta o parche fue aceptado, corregido o rechazado por el usuario o por tests) y respetar siempre `<private>` / `rgpd_estricto` desde la captura.

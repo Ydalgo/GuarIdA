@@ -25,6 +25,7 @@
 - **Migracion `app/` -> `src/`** ([`ADR-019`](../DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)): todo el codigo fuente reside ahora en `src/`; actualizados lanzadores `.bat`/`.sh`, instaladores PowerShell, herramientas de benchmark, `release.yml` (`PYTHONPATH: src`), `servidor/Dockerfile`, `AGENTS.md`, `README.md` y fichas de `docs/`. Pendiente de alinear `binarios/` y `compilaciones/` ([`IDEA-010`](../IDEAS/PENDIENTES/IDEA-010-alinear-binarios-y-estructura-con-estandar.md)).
 
 ### Documentacion y Gobernanza
+- Integrada la rama `vision/aprendizaje-y-agentes` en [`VISION_FUTURA/`](../VISION_FUTURA/README.md) y consolidada la rama `feat/streaming-kv-slots-m3m4` sobre `main`.
 - Establecida la gobernanza obligatoria en [`AGENTS.md`](../../AGENTS.md) y plantillas oficiales en [`docs/PLANTILLAS/`](../PLANTILLAS/README.md).
 - Estructurada la documentacion en espanol ASCII compatible con GitHub (`DECISIONES/`, `MODULOS/`, `ALGORITMOS/`, `PRUEBAS/`, `IDEAS/`, `HISTORIAL/`, `ARQUITECTURA.md`, `README.md`), migrando los ADRs `0001..0017` al formato completo de 10 secciones y creando `ADR-018`.
 - Anadido `ADR-017` sobre adopcion selectiva de conceptos de `llm.asm` y coordinador exclusivo CPU.

@@ -35,7 +35,7 @@ La conversación previa con Gemini aporta una base conceptual sólida, pero tras
 2. **El entrenamiento NO sustituye a una base de datos:**
    Un adaptador LoRA no garantiza recordar literalmente un procedimiento ni citar `archivo:línea` sin alucinar. Para conocimiento exacto, código vivo o normativa cambiante, **RAG + Grafo AST (`proyecto_grafo.db`) + memoria declarativa (`hechos_proyecto`) son superiores** y cuestan una fracción mínima de cómputo.
 
-3. **Conflicto directo con Privacidad y RGPD ([ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md)):**
+3. **Conflicto directo con Privacidad y RGPD ([ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md)):**
    Un hecho guardado en `hechos_proyecto` puede marcarse como `superseded` o borrarse. **Un dato absorbido dentro de los pesos de un LoRA no se puede "desaprender" selectivamente** sin reentrenar desde cero. Por tanto, cualquier bloque `<private>...</private>`, secreto filtrado por `sanitizer.py` o dato personal bajo modo `rgpd_estricto` tiene **prohibido** entrar en datasets de entrenamiento.
 
 4. **Dos técnicas infrautilizadas en hardware doméstico que faltaban en el planteamiento inicial:**
@@ -55,7 +55,7 @@ La conversación previa con Gemini aporta una base conceptual sólida, pero tras
 | Técnica | Qué aprende bien | Qué NO debe aprender | Coste hardware | Riesgo de degradación | Reversibilidad / RGPD | Estado en GuarIdA |
 |---|---|---|---|---|---|---|
 | **RAG + Grafo AST** | Código vivo, manuales, APIs cambiantes, citas exactas | Estilo de respuesta, formato o hábitos implícitos | Muy bajo (CPU + embeddings) | Nulo (no toca pesos) | Total (borrar/reindexar) | **Implementado** (`proyectos.py`, `arbol_nodos.py`) |
-| **Memoria declarativa (`hechos_proyecto`)** | Preferencias, entorno del usuario, decisiones del proyecto | Razonamiento complejo o vocabulario extenso | Mínimo (SQLite) | Nulo | Total (`superseded` / borrado) | **Implementado** ([ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md)) |
+| **Memoria declarativa (`hechos_proyecto`)** | Preferencias, entorno del usuario, decisiones del proyecto | Razonamiento complejo o vocabulario extenso | Mínimo (SQLite) | Nulo | Total (`superseded` / borrado) | **Implementado** ([ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md)) |
 | **Memoria procedimental (*Skillbooks*)** | Flujos paso a paso (*"en Docker primero reviso network, luego DNS"*), recetas verificadas | Conocimiento enciclopédico masivo | Muy bajo | Muy bajo (inyectado en contexto bajo demanda) | Total (editar/desactivar regla) | **Propuesto (`L0`)** |
 | **QLoRA + SFT** | Estilo, formato JSON/diff, terminología de dominio, procedimientos estables | Hechos volátiles, secretos, inventario de archivos | Medio/Alto (GPU o CPU/APU lento) | Medio (olvido catastrófico si no se evalúa) | Por versión de adaptador (rollback) | **Propuesto (`L1`/`L2`)** |
 | **LoRA + DPO / ORPO** | Corregir errores recurrentes a partir de pares *(rechazada vs. corregida)* | Adquirir conocimiento nuevo desde cero | Medio (ORPO ahorra VRAM frente a DPO) | Bajo/Medio | Por versión de adaptador | **Propuesto (`L1`/`L2`)** |
@@ -126,7 +126,7 @@ Este es uno de los puntos críticos de ingeniería que conviene resolver con cla
 
 1. **Inferencia siempre en GGUF, entrenamiento temporal en Safetensors:**
    - El usuario sigue ejecutando su modelo habitual en `.gguf` (p. ej. `Q4_K_M`).
-   - Cuando se lanza un trabajo `L1`/`L2`, el *Taller de Entrenamiento* (paquete opcional descargado aparte del ejecutable portable base) necesita el equivalente en `Safetensors` (GuarIdA ya tiene [tensors_engine.py](../../app/guarida_manager/engine/tensors_engine.py) para inspeccionar estos archivos sin saturar RAM). Si el usuario lo desea, esos pesos maestros pueden residir en caché temporal y limpiarse al terminar, conservando únicamente el adaptador resultante.
+   - Cuando se lanza un trabajo `L1`/`L2`, el *Taller de Entrenamiento* (paquete opcional descargado aparte del ejecutable portable base) necesita el equivalente en `Safetensors` (GuarIdA ya tiene [tensors_engine.py](../../src/guarida_manager/engine/tensors_engine.py) para inspeccionar estos archivos sin saturar RAM). Si el usuario lo desea, esos pesos maestros pueden residir en caché temporal y limpiarse al terminar, conservando únicamente el adaptador resultante.
    - Una vez entrenado el LoRA en PEFT/Safetensors, se convierte a **LoRA `.gguf`** (mediante la utilidad estándar de `llama.cpp`, `convert_lora_to_gguf.py`).
 
 2. **Multi-LoRA sobre un único modelo base en `llama-server`:**
@@ -140,7 +140,7 @@ Este es uno de los puntos críticos de ingeniería que conviene resolver con cla
 
 ## 7. Seguridad, privacidad, aislamiento por ámbito y linaje
 
-Para mantener la coherencia con [ADR 0003](../adr/0003-aprovisionamiento-offline-gobernanza-postcuantica.md) y [ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md):
+Para mantener la coherencia con [ADR 0003](../DECISIONES/ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md) y [ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md):
 
 - **Aislamiento estricto por ámbito (`scope`):** un adaptador o *Skillbook* entrenado con un proyecto confidencial (`scope = proyecto:<id>`) **nunca** debe activarse automáticamente al abrir otro proyecto distinto ni mezclarse con el ámbito `global`.
 - **Barrera de privacidad previa al dataset:** todo texto candidato pasa antes por `sanitizer.py`. Si contiene etiquetas `<private>`, secretos o proviene de una sesión en `rgpd_estricto` con PII sensible, se excluye del entrenamiento de pesos.

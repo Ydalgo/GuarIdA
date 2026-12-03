@@ -10,8 +10,8 @@
 
 ### Por qué SÍ conviene desacoplar el núcleo del dominio "solo coder"
 En realidad, GuarIdA ya empezó a romper la etiqueta "solo programación" de forma orgánica en sus propias decisiones de arquitectura:
-- [ADR 0004](../adr/0004-arquitectura-multi-rol-aprovisionamiento-flexible.md) separó la conversación general en español (`Chat`), la programación (`Coder`), la indexación (`Embeddings`) y la auditoría sin filtros (`Sin Censura`).
-- [ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md) incorporó ingesta visual con modelos VLM (`Qwen2-VL-2B-Instruct` + `mmproj`) y un servidor MCP (`mcp/server.py`).
+- [ADR 0004](../DECISIONES/ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md) separó la conversación general en español (`Chat`), la programación (`Coder`), la indexación (`Embeddings`) y la auditoría sin filtros (`Sin Censura`).
+- [ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md) incorporó ingesta visual con modelos VLM (`Qwen2-VL-2B-Instruct` + `mmproj`) y un servidor MCP (`mcp/server.py`).
 - El subsistema de proyectos (`proyectos.py`) ya indexa Markdown y documentación general, no solo código Python.
 
 Lo que realmente diferencia a GuarIdA en el mercado no es ser "otro asistente de código", sino **su capa de soberanía sobre hardware doméstico**: detectar qué cabe en tu máquina, exprimirlo empíricamente, proteger los datos en un búnker offline y aplicar seguridad fuera del modelo. **Esa propuesta de valor es completamente agnóstica al dominio.**
@@ -64,7 +64,7 @@ flowchart TB
 
 ## 3. De `RolAgente` fijo a un Registro de Capacidades
 
-Actualmente, [roles.py](../../app/guarida_manager/roles.py) define un `Enum` cerrado (`CONVERSACIONAL`, `CODER`, `EMBEDDING_INDEXER`, `REVIEWER`) y una clase `AsignacionRoles` con cuatro atributos fijos. De hecho, cuando se añadió el modelo VLM en [ADR 0012](../adr/0012-arquitectura-persistencia-grafo-ast-y-vlm.md), ya tuvo que gestionarse fuera de `AsignacionRoles`.
+Actualmente, [roles.py](../../src/guarida_manager/roles.py) define un `Enum` cerrado (`CONVERSACIONAL`, `CODER`, `EMBEDDING_INDEXER`, `REVIEWER`) y una clase `AsignacionRoles` con cuatro atributos fijos. De hecho, cuando se añadió el modelo VLM en [ADR 0012](../DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md), ya tuvo que gestionarse fuera de `AsignacionRoles`.
 
 Para soportar una red de agentes multimodales sin modificar el código central cada vez que aparece una modalidad nueva, conviene separar dos conceptos:
 
@@ -94,7 +94,7 @@ Siguiendo la filosofía portable y ligera de GuarIdA (priorizando binarios C/C++
 | **Texto → Imagen** | `stable-diffusion.cpp` | Ecosistema `ggml`, sin PyTorch; viable con cuantización en VRAM media o APU paciente. | Perfil B alto / C / D |
 | **Vídeo (análisis/resumen)** | **Pipeline compuesto:** `ffmpeg` + `whisper.cpp` + VLM (fotogramas clave) + LLM | **Clave:** evita necesitar modelos *omni* de vídeo nativos de >24 GB VRAM; funciona en cualquier Perfil A/B. | Perfil A/B |
 | **Embeddings / Reranking** | `llama-server` / motor dedicado ligero | Ya operativo en `proyectos.py` y `indice_hibrido.py`. | Perfil A |
-| **Ejecución / Utilidades** | Subproceso local + servidor MCP ([mcp/server.py](../../app/guarida_manager/mcp/server.py)) | Determinista, auditable y confinable en el futuro sandbox de Fase 4. | Perfil A |
+| **Ejecución / Utilidades** | Subproceso local + servidor MCP ([mcp/server.py](../../src/guarida_manager/mcp/server.py)) | Determinista, auditable y confinable en el futuro sandbox de Fase 4. | Perfil A |
 
 ---
 
@@ -135,7 +135,7 @@ En ningún momento conviven `whisper.cpp`, el VLM y el LLM completo compitiendo 
 ## 5. Evolución de `MensajeInterModelo` y seguridad del arnés
 
 ### Mensajes por referencia a artefactos locales
-`MensajeInterModelo` ([roles.py](../../app/guarida_manager/roles.py)) hoy intercambia JSON de texto. En una red multimodal, pasar audio o imágenes en base64 dentro del prompt rompería la ventana de contexto.
+`MensajeInterModelo` ([roles.py](../../src/guarida_manager/roles.py)) hoy intercambia JSON de texto. En una red multimodal, pasar audio o imágenes en base64 dentro del prompt rompería la ventana de contexto.
 
 La evolución natural es que el `payload` transporte **referencias tipadas a artefactos en el espacio de trabajo del búnker**:
 - `ruta_local` (validada dentro del proyecto o directorio temporal de sesión, nunca rutas arbitrarias del sistema).
@@ -145,7 +145,7 @@ La evolución natural es que el `payload` transporte **referencias tipadas a art
 
 ### Seguridad fuera del modelo y MCP
 - **Ningún agente tiene permisos implícitos:** que un agente procese una imagen, un audio o un documento externo (riesgo de *prompt injection* indirecta en imágenes o transcripciones) **no** le da permiso para ejecutar comandos ni escribir archivos. El arnés de GuarIdA y el futuro sandbox de Fase 4 aplican una lista blanca de herramientas por agente.
-- **MCP como puente bidireccional:** igual que [mcp/server.py](../../app/guarida_manager/mcp/server.py) ya expone herramientas de GuarIdA hacia fuera, el mismo estándar permite a GuarIdA consumir herramientas locales encapsuladas en el futuro sin acoplar su código interno.
+- **MCP como puente bidireccional:** igual que [mcp/server.py](../../src/guarida_manager/mcp/server.py) ya expone herramientas de GuarIdA hacia fuera, el mismo estándar permite a GuarIdA consumir herramientas locales encapsuladas en el futuro sin acoplar su código interno.
 
 ---
 

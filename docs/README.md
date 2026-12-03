@@ -34,4 +34,5 @@
 | **Algoritmos y Heuristicas** | 8 fichas con formulas, pesos, ejemplos y casos especiales | [`ALGORITMOS/README.md`](ALGORITMOS/README.md) |
 | **Pruebas y Verificacion** | Estrategia de tests unitarios offline y resultados verificados | [`PRUEBAS/README.md`](PRUEBAS/README.md) |
 | **Ideas y Roadmap** | Registro de ideas (`PENDIENTES`, `PLANIFICADAS`, `EN_DESARROLLO`, `IMPLEMENTADAS`, `DESCARTADAS`) | [`IDEAS/README.md`](IDEAS/README.md) |
+| **Vision Futura** | Aprendizaje adaptativo local y red de agentes multimodales (rama `vision` integrada) | [`VISION_FUTURA/README.md`](VISION_FUTURA/README.md) |
 | **Estudio de Inferencia** | Analisis empirico de rendimiento `N0/N1` y benchmarks base | [`estudio_inferencia/README.md`](estudio_inferencia/README.md) |
