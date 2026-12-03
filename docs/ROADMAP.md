@@ -42,7 +42,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | [`IDEA-010`](IDEAS/IMPLEMENTADAS/IDEA-010-alinear-binarios-y-estructura-con-estandar.md) | `IMPLEMENTADAS` | Mover ejecutables de `datos/bin/` a `binarios/` y empaquetados a `compilaciones/` | **Completado (2026-12-03):** [`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md) con migracion automatica al arranque |
 | [`IDEA-002`](IDEAS/IMPLEMENTADAS/IDEA-002-ab-testing-flags-llama-bench.md) | `IMPLEMENTADAS` | Sub-etapa A/B para `--lookup-cache`, `-md` y `--ctx-shift` | **Completado (2026-12-03):** [`ADR-023`](DECISIONES/ADR-023-subetapa-ab-flags-avanzados-tuning.md) en perfil `exhaustivo` |
-| [`IDEA-003`](IDEAS/PENDIENTES/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) | `PENDIENTES` | Mediciones de inferencia en GPU dedicada NVIDIA/AMD (Perfiles C y D) | Cuando se disponga de hardware GPU dedicada para benchmark |
+| [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) | `PLANIFICADAS` | Mediciones de inferencia en GPU dedicada NVIDIA/AMD (Perfiles C y D) | Runner [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) y [`07_protocolo_perfiles_cd_gpu.md`](estudio_inferencia/07_protocolo_perfiles_cd_gpu.md) listos; solo falta ejecutar en GPU dedicada |
 | [`IDEA-004`](IDEAS/IMPLEMENTADAS/IDEA-004-indice-vectorial-hnsw-y-cuantizacion-vectores.md) | `IMPLEMENTADAS` | Escalar `IndiceVectorial` con cuantizacion `int8` | **Completado (2026-12-03):** [`ADR-024`](DECISIONES/ADR-024-cuantizacion-int8-indice-vectorial.md) (`int8` + `GIVQ1` `mmap`) |
 
 ---

@@ -7,6 +7,7 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-03
 
 ### Anadido / Mejorado
+- **Preparacion automatizada para Perfiles C/D en GPU dedicada (`IDEA-003` -> `PLANIFICADAS/`):** creado el runner [`herramientas/bench_perfiles_cd_gpu.py`](../../herramientas/bench_perfiles_cd_gpu.py) (`--plan`, `--ejecutar`, `--ingestar` con telemetria `nvidia-smi`/`rocm-smi`) y el protocolo [`07_protocolo_perfiles_cd_gpu.md`](../estudio_inferencia/07_protocolo_perfiles_cd_gpu.md), verificados en `tests/test_estructura_rutas.py`.
 - **Cuantizacion escalar `int8` en `IndiceVectorial` (`ADR-024`, `IDEA-004`):** modo `auto`/`int8`/`float32`, formato binario `GIVQ1` compatible con `mmap`, reduccion ~4x de RAM y respaldo puro Python sin NumPy (`tests/test_indice_hibrido.py`).
 - **Sub-etapa A/B para `--ctx-shift`, `--lookup-cache` y `-md` (`ADR-023`, `IDEA-002`):** deteccion en `capacidades.py`, activacion en perfil `exhaustivo` (`perfiles.py`), `evaluar_ab_flags_avanzados()` en `buscador.py` y verificacion en `tests/test_tuning.py`.
 - **Alineacion `binarios/` y `compilaciones/` (`ADR-022`, `IDEA-010`):** migracion automatica segura desde `datos/bin/` a `binarios/` al arranque en `src/guarida_manager/__init__.py`, `.gitignore` actualizado y empaquetado/CI (`crear_portable_win64.ps1`, `crear_msi_offline.ps1`, `release.yml`) redirigido a `compilaciones/`.

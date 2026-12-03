@@ -5,7 +5,7 @@
 - **Título:** Medición empírica del estudio de inferencia en GPU dedicada (Perfiles C y D)
 - **Identificador:** IDEA-003
 - **Fecha de propuesta:** 2026-11-28
-- **Estado:** Pendiente
+- **Estado:** Planificada (runner y protocolo listos)
 - **Prioridad estimada:** Media
 - **Área del sistema afectada:** Estudio de Inferencia (`docs/estudio_inferencia/`) y `tuning/`
 
@@ -31,5 +31,5 @@ Recopilar sesiones exportadas (`InformesTuning`) anonimizadas aportadas voluntar
 
 ## 7. Criterio de activación o cierre
 
-- **Condiciones para pasar a planificación:** Disponibilidad de entorno de pruebas con GPU dedicada NVIDIA CUDA o AMD ROCm/Vulkan.
-- **Referencias vinculadas:** [`ADR-014`](../../DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md)
+- **Estado de preparacion:** Disenado y automatizado en [`herramientas/bench_perfiles_cd_gpu.py`](../../../herramientas/bench_perfiles_cd_gpu.py) y [`07_protocolo_perfiles_cd_gpu.md`](../../estudio_inferencia/07_protocolo_perfiles_cd_gpu.md) (`--plan`, `--ejecutar`, `--ingestar`). Solo resta ejecutar en un entorno fisico con GPU dedicada NVIDIA CUDA (>= 8 GB VRAM) o AMD ROCm/Vulkan para cerrar la ficha.
+- **Referencias vinculadas:** [`ADR-014`](../../DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md), [`07_protocolo_perfiles_cd_gpu.md`](../../estudio_inferencia/07_protocolo_perfiles_cd_gpu.md)

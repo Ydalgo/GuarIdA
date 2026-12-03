@@ -71,6 +71,48 @@ class TestEstructuraYRutasSrc(unittest.TestCase):
         self.assertIn('"compilaciones"', ps1_msi)
         self.assertIn("compilaciones/*.zip", rel_yml)
 
+    def test_runner_perfiles_cd_gpu_idea003(self):
+        import json
+        herr_dir = str(RAIZ_PROYECTO / "herramientas")
+        if herr_dir not in sys.path:
+            sys.path.insert(0, herr_dir)
+        import bench_perfiles_cd_gpu as bcd
+
+        self.assertEqual(bcd.clasificar_perfil_gpu(0.0), "Perfil_B")
+        self.assertEqual(bcd.clasificar_perfil_gpu(12.0), "Perfil_C")
+        self.assertEqual(bcd.clasificar_perfil_gpu(24.0), "Perfil_D")
+
+        matriz_d = bcd.construir_matriz_experimentos_cd("Perfil_D", tiene_borrador=True, es_moe=True)
+        ids_d = [e["id"] for e in matriz_d]
+        self.assertIn("C1_baseline_f16", ids_d)
+        self.assertIn("D1_draft_md", ids_d)
+        self.assertIn("D2_moe_cmoe", ids_d)
+
+        md = bcd.generar_informe_markdown_cd(
+            {
+                "perfil": "Perfil_C",
+                "modelo": "qwen2.5-coder-7b-q4.gguf",
+                "hardware": {"gpu": "RTX 4070", "vram_dedicada_gb": 12.0},
+                "resultados": [
+                    {"id": "C1_baseline_f16", "estado": "ok", "flash_attn": False, "kv_cache_k": "f16", "kv_cache_v": "f16", "pp_tok_s": 500.0, "tg_tok_s": 50.0, "ttft_ms": 120.0, "vram_pico_mb": 6200.0},
+                    {"id": "C3_fa_kv_q8", "estado": "ok", "flash_attn": True, "kv_cache_k": "q8_0", "kv_cache_v": "q8_0", "pp_tok_s": 620.0, "tg_tok_s": 60.0, "ttft_ms": 95.0, "vram_pico_mb": 5400.0},
+                ],
+            }
+        )
+        self.assertIn("+20.0%", md)
+        self.assertIn("RTX 4070", md)
+
+        proc = subprocess.run(
+            [sys.executable, str(RAIZ_PROYECTO / "herramientas" / "bench_perfiles_cd_gpu.py"), "--plan"],
+            cwd=str(RAIZ_PROYECTO),
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        plan = json.loads(proc.stdout)
+        self.assertIn("experimentos", plan)
+
     def test_python_embebido_pth_apunta_a_src(self):
         pth = RAIZ_PROYECTO / "runtime" / "python" / "python312._pth"
         if not pth.is_file():
