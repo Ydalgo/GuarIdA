@@ -20,7 +20,7 @@
 | **ADR-014** | Optimizacion del Motor de Inferencia (Niveles N0 y N1) | Implementado | [`ADR-014`](ADR-014-optimizacion-motor-inferencia-n0-n1.md) |
 | **ADR-015** | Optimizacion Adaptativa de Contexto y Memoria | Implementado y Validado | [`ADR-015`](ADR-015-optimizacion-adaptativa-contexto-y-memoria.md) |
 | **ADR-016** | Afinamiento Universal Empirico y Explicacion Sencilla | Implementado y Validado | [`ADR-016`](ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md) |
-| **ADR-017** | Adopcion Selectiva de `llm.asm` y Coordinador CPU | Propuesto | [`ADR-017`](ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md) |
+| **ADR-017** | Adopcion Selectiva de `llm.asm` y Coordinador CPU | En desarrollo (Parte A OK) | [`ADR-017`](ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md) |
 | **ADR-018** | Libro Web de 10 Fases, Mantenimiento GGUF y Tests Embeddings | Implementado y Verificado | [`ADR-018`](ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) |
 | **ADR-019** | Migracion de `app/` a `src/` y Estandar de Estructura | Implementado | [`ADR-019`](ADR-019-migracion-app-a-src-y-estandar-de-estructura.md) |
 | **ADR-020** | Integracion Automatizada de OpenCode (Obligatoria) | Implementado y Verificado | [`ADR-020`](ADR-020-integracion-automatizada-opencode.md) |

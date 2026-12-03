@@ -47,11 +47,11 @@ Python estándar (`subprocess`, `urllib.request`, `json`, `secrets`) + binario n
 ## 7. Seguridad, rendimiento y mantenimiento
 
 - **Seguridad:** `api_key` nunca expuesta en `argv`; lista blanca estricta `FLAGS_PERMITIDOS_EXTRA_ARGS`.
-- **Deuda técnica conocida:** Pendiente optimización automática spin-wait `--poll 50..100` y núcleos físicos para CPU pura (`ADR-017`).
+- **Deuda técnica conocida:** Parte A de `ADR-017` (`--poll 50`, `threads=nucleos_fisicos` y `--mlock` con holgura `>= modelo + 4 GB` cuando `n_gpu_layers == 0`) ya implementada; queda pendiente el coordinador CPU ultraligero (`IDEA-001`).
 
 ## 8. Integración y pruebas
 
-Cubierto por `tests/test_engine.py`.
+Cubierto por `tests/test_engine.py` (**30/30 OK** en `1.552 s`).
 
 ## 9. Historial de cambios y evolución
 

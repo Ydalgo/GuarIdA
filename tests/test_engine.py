@@ -675,6 +675,54 @@ class TestBaseUniversalYPrecedenciaAfinador(unittest.TestCase):
             self.assertIsNotNone(cfg.slot_save_path)
             self.assertIn("--slot-save-path", cfg.construir_comando())
 
+    def test_optimizaciones_cpu_pura_adr017(self):
+        import tempfile
+
+        ayuda_cpu = "--poll N\n--threads-batch N\n--mlock\n--cache-reuse N\n"
+        with tempfile.TemporaryDirectory() as td:
+            modelo_tmp = Path(td) / "tiny.gguf"
+            modelo_tmp.write_bytes(b"GGUF" + b"\x00" * 1024)
+
+            with patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value=ayuda_cpu):
+                # Con holgura de RAM (> modelo_gb + 4.0 GB): activa poll=50, threads=nucleos_fisicos y mlock=True
+                cfg_holgada = LlamaServerConfig(
+                    modelo_path=modelo_tmp,
+                    n_gpu_layers=0,
+                ).aplicar_optimizaciones_seguras(
+                    hilos_logicos=8,
+                    ram_libre_gb=12.0,
+                    nucleos_fisicos=4,
+                )
+                self.assertEqual(cfg_holgada.poll, 50)
+                self.assertEqual(cfg_holgada.threads, 4)
+                self.assertEqual(cfg_holgada.threads_batch, 8)
+                self.assertTrue(cfg_holgada.mlock)
+
+                # Con RAM ajustada (< 4.0 GB libres): mantiene mlock=False pero conserva poll=50 y threads=4
+                cfg_justa = LlamaServerConfig(
+                    modelo_path=modelo_tmp,
+                    n_gpu_layers=0,
+                ).aplicar_optimizaciones_seguras(
+                    hilos_logicos=8,
+                    ram_libre_gb=3.0,
+                    nucleos_fisicos=4,
+                )
+                self.assertEqual(cfg_justa.poll, 50)
+                self.assertEqual(cfg_justa.threads, 4)
+                self.assertFalse(cfg_justa.mlock)
+
+                # Con GPU activa (n_gpu_layers > 0): poll=0 y sin mlock automático
+                cfg_gpu = LlamaServerConfig(
+                    modelo_path=modelo_tmp,
+                    n_gpu_layers=33,
+                ).aplicar_optimizaciones_seguras(
+                    hilos_logicos=8,
+                    ram_libre_gb=16.0,
+                    nucleos_fisicos=4,
+                )
+                self.assertEqual(cfg_gpu.poll, 0)
+                self.assertFalse(cfg_gpu.mlock)
+
 
 if __name__ == "__main__":
     unittest.main()

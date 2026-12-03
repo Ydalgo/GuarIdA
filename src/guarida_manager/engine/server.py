@@ -179,6 +179,7 @@ class LlamaServerConfig:
         modo_codigo: bool = True,
         ram_libre_gb: Optional[float] = None,
         desactivar_razonamiento_rapido: bool = False,
+        nucleos_fisicos: Optional[int] = None,
     ) -> "LlamaServerConfig":
         """Activa la Base Universal empírica solo si el binario la anuncia y no fue fijada por el afinador.
 
@@ -207,8 +208,31 @@ class LlamaServerConfig:
                 self.cache_ram_mib = 512
             else:
                 self.cache_ram_mib = 1024
-        if self.poll is None and self.n_gpu_layers > 0 and "--poll" in ayuda:
-            self.poll = 0
+        if self.poll is None and "--poll" in ayuda:
+            # GPU/Vulkan prefiere 0 para evitar contención; CPU pura usa spin-wait moderado (50) estilo llm.asm (ADR-017)
+            self.poll = 0 if self.n_gpu_layers > 0 else 50
+        if (
+            self.threads is None
+            and self.n_gpu_layers == 0
+            and isinstance(nucleos_fisicos, int)
+            and not isinstance(nucleos_fisicos, bool)
+            and nucleos_fisicos > 0
+        ):
+            self.threads = nucleos_fisicos
+        if (
+            not self.mlock
+            and self.n_gpu_layers == 0
+            and "--mlock" in ayuda
+            and isinstance(ram_libre_gb, (int, float))
+            and not isinstance(ram_libre_gb, bool)
+        ):
+            try:
+                if self.modelo_path.is_file():
+                    modelo_gb = self.modelo_path.stat().st_size / (1024**3)
+                    if float(ram_libre_gb) >= modelo_gb + 4.0:
+                        self.mlock = True
+            except OSError:
+                pass
         if self.threads_batch is None and isinstance(hilos_logicos, int) and hilos_logicos > 0 and (
             "--threads-batch" in ayuda or "-tb," in ayuda or "-tb " in ayuda
         ):
@@ -522,6 +546,7 @@ class LlamaServerConfig:
             ).aplicar_optimizaciones_seguras(
                 getattr(info_hw, "nucleos_logicos", None),
                 ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
+                nucleos_fisicos=getattr(info_hw, "nucleos_fisicos", None),
             )
 
         vram_util_gb = max(0.0, info_hw.gtt_disponible_gb - 1.5)
@@ -573,7 +598,11 @@ class LlamaServerConfig:
             api_key=api_key,
             slot_save_path=slot_dir_fb,
             extra_args=extra_fallback,
-        ).aplicar_optimizaciones_seguras(getattr(info_hw, "nucleos_logicos", None))
+        ).aplicar_optimizaciones_seguras(
+            getattr(info_hw, "nucleos_logicos", None),
+            ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
+            nucleos_fisicos=getattr(info_hw, "nucleos_fisicos", None),
+        )
 
 
 class GestorLlamaServer:

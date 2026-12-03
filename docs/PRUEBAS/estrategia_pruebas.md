@@ -69,7 +69,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 - Total ejecutado: **`221 tests` en `81.371s`**
 - Resultado global: **`221 OK` (0 fallos, 0 errores)**
 - Suites clave verificadas individualmente al 100 %:
-  - `test_engine.py`: **`29/29 OK`** (`2.833s`)
+  - `test_engine.py`: **`30/30 OK`** (`1.552s`, incluye `test_optimizaciones_cpu_pura_adr017`)
   - `test_indice_hibrido.py`: **`8/8 OK`** (`0.121s`)
   - `test_downloader.py`: **`9/9 OK`** (`1.225s`)
   - `test_tuning.py`: **`22/22 OK`** (`3.340s`)

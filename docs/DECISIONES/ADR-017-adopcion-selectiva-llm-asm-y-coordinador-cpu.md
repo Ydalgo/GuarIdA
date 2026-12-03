@@ -8,8 +8,8 @@
 - **Identificador:** ADR-017
 - **Versión:** 1.0
 - **Fecha de creación:** 2026-12-02
-- **Última modificación:** 2026-12-02
-- **Estado:** Propuesto (en backlog de desarrollo)
+- **Última modificación:** 2026-12-03
+- **Estado:** En desarrollo (Parte A implementada y verificada; Partes B/C planificadas)
 - **Ubicación en el proyecto:** `src/guarida_manager/engine/server.py`, `engine/base.py`, futuro `engine/llm_asm_client.py`
 - **Responsable:** Equipo GuarIdA
 
@@ -34,7 +34,11 @@ Adoptar selectivamente las optimizaciones de CPU pura en `llama-server` y diseñ
 
 ## 4. Funcionamiento interno
 
-Pendiente de implementación: al detectar `n_gpu_layers == 0`, `server.py` aplicará perfil CPU spin-wait y núcleos físicos; en Fase 9 de agentes, un coordinador ligero en CPU enrutará hacia especialistas GPU sin desalojar VRAM.
+- **Parte A (Implementada en `src/guarida_manager/engine/server.py`):** en `LlamaServerConfig.aplicar_optimizaciones_seguras()`, al detectar `n_gpu_layers == 0` y soporte del binario:
+  - Fija `poll = 50` (spin-wait moderado frente a `poll = 0` exclusivo de GPU).
+  - Fija `threads = nucleos_fisicos` cuando `threads` es `None` (evita contención SMT en decode CPU).
+  - Activa `mlock = True` si `ram_libre_gb >= tamano_modelo_gb + 4.0` GB.
+- **Partes B y C (Pendientes):** coordinador ligero `0.5B–0.6B Q8_0` residente en CPU en Fase 9 y referencia de techo CPU en laboratorio.
 
 ## 5. Algoritmos y lógica de decisión
 
@@ -50,13 +54,14 @@ Python estándar + `llama-server` + eventual adaptador binario ELF `llm.asm` en 
 
 ## 8. Integración y pruebas
 
-Pendiente de implementación; criterios de aceptación definidos en `IDEA-001`.
+Parte A verificada en `tests/test_engine.py::test_optimizaciones_cpu_pura_adr017` (`test_engine.py`: **30/30 OK** en `1.552 s`), comprobando `poll=50`, `threads=nucleos_fisicos` y `mlock` condicionado a `ram_libre_gb >= modelo_gb + 4.0`, manteniendo `poll=0` con GPU (`n_gpu_layers > 0`). Partes B y C pendientes (`IDEA-001`).
 
 ## 9. Historial de cambios y evolución
 
 | Versión | Fecha | Cambio realizado | Motivo | Impacto |
 | :--- | :--- | :--- | :--- | :--- |
 | 1.0 | 2026-12-02 | Creación ADR 0017 | Análisis de `alesha-pro/llm.asm` | Hoja de ruta CPU y coordinador ligero |
+| 1.1 | 2026-12-03 | Implementación Parte A en `engine/server.py` | Optimizar modo CPU puro (`-ngl 0`) | `poll=50`, núcleos físicos y `mlock` seguro |
 
 ## 10. Referencias y trazabilidad
 
