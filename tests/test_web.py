@@ -1004,6 +1004,21 @@ class TestServidorWebGuarida(unittest.TestCase):
                 cfg_json = json.loads(cfg_written.read_text(encoding="utf-8"))
                 self.assertEqual(cfg_json["model"], "guarida/qwen2.5-3b-chat-q4")
 
+    def test_coordinador_cpu_endpoints(self):
+        code_st, raw_st, _ = self._get("/api/coordinador/status")
+        self.assertEqual(code_st, 200)
+        st = json.loads(raw_st)
+        self.assertEqual(st["n_gpu_layers"], 0)
+        self.assertEqual(st["vram_especialista_libre_pct"], 100)
+
+        code_rt, res_rt = self._post(
+            "/api/coordinador/route",
+            {"consulta": "Refactoriza esta función Python con un bug"},
+        )
+        self.assertEqual(code_rt, 200)
+        self.assertEqual(res_rt["decision"]["destino"], "especialista_coder")
+        self.assertTrue(res_rt["decision"]["requiere_gpu"])
+
 
 if __name__ == "__main__":
     unittest.main()

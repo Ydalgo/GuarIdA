@@ -5,7 +5,7 @@
 - **Título:** Coordinador CPU ultraligero (`0.5B–0.6B Q8_0`) y backend opcional `llm.asm` en Linux
 - **Identificador:** IDEA-001
 - **Fecha de propuesta:** 2026-12-02
-- **Estado:** Planificada
+- **Estado:** Implementada
 - **Prioridad estimada:** Alta
 - **Área del sistema afectada:** Motor de Inferencia (`engine/server.py`, `engine/base.py`) y Fase 9 (Agentes)
 
@@ -42,5 +42,5 @@ Aplicar primero la optimización de flags CPU pura en `llama-server` (coste muy 
 
 ## 7. Criterio de activación o cierre
 
-- **Condiciones para pasar a implementación:** Al iniciar la implementación del orquestador multi-modelo de Fase 9 o al priorizar optimizaciones CPU-only.
+- **Motivo de cierre:** Implementada en `src/guarida_manager/coordinador_cpu.py`, `src/guarida_manager/engine/llm_asm_client.py`, endpoints `/api/coordinador/*` y Fase 9 (`test_coordinador_cpu.py` `3/3 OK`).
 - **Referencias vinculadas:** [`ADR-017`](../../DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md)

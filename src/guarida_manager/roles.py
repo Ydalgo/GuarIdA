@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 
 class RolAgente(str, Enum):
+    COORDINADOR = "coordinador"              # Enrutador ultraligero residente en CPU (0.5B-0.6B Q8_0)
     CONVERSACIONAL = "conversacional"        # Interfaz de usuario: español fluido, empatía técnica y resumen
     CODER = "coder"                          # Programador: generación de parches diff, análisis sintáctico y AST
     EMBEDDING_INDEXER = "embedding_indexer"  # Indexador: embeddings, búsqueda semántica y árboles de nodos

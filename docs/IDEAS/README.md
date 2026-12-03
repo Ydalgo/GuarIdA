@@ -16,7 +16,7 @@
 
 | ID | Estado | Titulo | Area | Enlace |
 | :--- | :--- | :--- | :--- | :--- |
-| **IDEA-001** | `PLANIFICADAS` | Coordinador CPU ultraligero (`0.5B-0.6B Q8_0`) y backend opcional `llm.asm` | Motor / Fase 9 | [`IDEA-001`](PLANIFICADAS/IDEA-001-coordinador-cpu-y-backend-llm-asm.md) |
+| **IDEA-001** | `IMPLEMENTADAS` | Coordinador CPU ultraligero (`0.5B-0.6B Q8_0`) y backend opcional `llm.asm` | Motor / Fase 9 | [`IDEA-001`](IMPLEMENTADAS/IDEA-001-coordinador-cpu-y-backend-llm-asm.md) |
 | **IDEA-002** | `PENDIENTES` | A/B empirico de `--lookup-cache`, `-md` y `--ctx-shift` con `llama-bench` | Tuning | [`IDEA-002`](PENDIENTES/IDEA-002-ab-testing-flags-llama-bench.md) |
 | **IDEA-003** | `PENDIENTES` | Medicion empirica en GPU dedicada (Perfiles C/D NVIDIA/AMD) | Inferencia | [`IDEA-003`](PENDIENTES/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) |
 | **IDEA-004** | `PENDIENTES` | Compresion / cuantizacion avanzada de indice vectorial (`HNSW` / `int8`) | RAG / Proyectos | [`IDEA-004`](PENDIENTES/IDEA-004-indice-vectorial-hnsw-y-cuantizacion-vectores.md) |

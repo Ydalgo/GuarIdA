@@ -42,6 +42,7 @@ from guarida_manager.chat import (
     obtener_parejas_recomendadas,
 )
 from guarida_manager.comparator import ComparadorModelosHardware
+from guarida_manager.coordinador_cpu import CoordinadorCPU
 from guarida_manager.opencode_integrator import (
     detectar_instalacion_opencode,
     sincronizar_config_opencode,
@@ -211,6 +212,7 @@ class ControladorWebGuarida:
         self._calibracion_lote_inicio_ts: Optional[float] = None
         self._calibracion_duraciones_ok: list[float] = []
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
+        self.coordinador_cpu = CoordinadorCPU()
 
     @staticmethod
     def _consola(msg: str, categoria: str = "INFO") -> None:
@@ -363,6 +365,29 @@ class ControladorWebGuarida:
             "SISTEMA",
         )
         return res
+
+    def estado_coordinador_cpu(self) -> dict[str, Any]:
+        return self.coordinador_cpu.estado(self.listar_catalogo_modelos())
+
+    def enrutar_con_coordinador_cpu(
+        self,
+        consulta: str,
+        proyecto_id: Optional[str] = None,
+        tiene_imagen: bool = False,
+    ) -> dict[str, Any]:
+        txt = str(consulta or "").strip()
+        if not txt:
+            raise ValueError("Introduce una consulta para probar el enrutamiento del Coordinador CPU.")
+        decision, msg = self.coordinador_cpu.enrutar_y_construir_mensaje(
+            consulta=txt,
+            tiene_proyecto=bool(proyecto_id),
+            tiene_imagen=bool(tiene_imagen),
+        )
+        return {
+            "decision": asdict(decision),
+            "mensaje_inter_modelo": asdict(msg),
+            "estado_coordinador": self.estado_coordinador_cpu(),
+        }
 
     def reiniciar_monitor_cierre(self) -> None:
         """Reinicia el estado de presencia del navegador para vigilar el cierre de la web."""
@@ -4015,6 +4040,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/opencode/status":
                 pid = (qs.get("proyecto_id") or [None])[0]
                 self._enviar_json(HTTPStatus.OK, ctrl.estado_opencode(proyecto_id=pid))
+            elif ruta == "/api/coordinador/status":
+                self._enviar_json(HTTPStatus.OK, ctrl.estado_coordinador_cpu())
             elif ruta == "/api/models":
                 self._enviar_json(
                     HTTPStatus.OK,
@@ -4117,6 +4144,13 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     proyecto_id=body.get("proyecto_id"),
                     modelo_id=body.get("modelo_id"),
                     version_esquema=body.get("version_esquema"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/coordinador/route":
+                res = ctrl.enrutar_con_coordinador_cpu(
+                    consulta=str(body.get("consulta") or ""),
+                    proyecto_id=body.get("proyecto_id"),
+                    tiene_imagen=bool(body.get("tiene_imagen")),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/tune":

@@ -9,8 +9,8 @@
 - **Versión:** 1.0
 - **Fecha de creación:** 2026-12-02
 - **Última modificación:** 2026-12-03
-- **Estado:** En desarrollo (Parte A implementada y verificada; Partes B/C planificadas)
-- **Ubicación en el proyecto:** `src/guarida_manager/engine/server.py`, `engine/base.py`, futuro `engine/llm_asm_client.py`
+- **Estado:** Implementado (Partes A y B implementadas; Parte C referencia opcional de laboratorio)
+- **Ubicación en el proyecto:** `src/guarida_manager/engine/server.py`, `src/guarida_manager/engine/llm_asm_client.py`, `src/guarida_manager/coordinador_cpu.py`, `src/guarida_manager/roles.py`, `src/guarida_manager/web/server.py`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad
@@ -38,7 +38,8 @@ Adoptar selectivamente las optimizaciones de CPU pura en `llama-server` y diseñ
   - Fija `poll = 50` (spin-wait moderado frente a `poll = 0` exclusivo de GPU).
   - Fija `threads = nucleos_fisicos` cuando `threads` es `None` (evita contención SMT en decode CPU).
   - Activa `mlock = True` si `ram_libre_gb >= tamano_modelo_gb + 4.0` GB.
-- **Partes B y C (Pendientes):** coordinador ligero `0.5B–0.6B Q8_0` residente en CPU en Fase 9 y referencia de techo CPU en laboratorio.
+- **Parte B (Implementada en `coordinador_cpu.py` y `engine/llm_asm_client.py`):** `CoordinadorCPU` selecciona modelos sub-1B (`qwen2.5-0.5b-chat-q4`, `qwen2.5-coder-0.5b-q4`), configura `n_gpu_layers=0` en puerto dedicado (`8084`), clasifica intención determinísticamente (`coordinador_cpu`, `especialista_coder`, `especialista_rag`, `especialista_vision`) generando `MensajeInterModelo` y `BackendLlmAsm` realiza fallback transparente a `llama-server` fuera de Linux x86-64 AVX2/FMA.
+- **Parte C (Opcional):** referencia de techo CPU en laboratorio Fase 4/5.
 
 ## 5. Algoritmos y lógica de decisión
 
@@ -66,4 +67,4 @@ Parte A verificada en `tests/test_engine.py::test_optimizaciones_cpu_pura_adr017
 ## 10. Referencias y trazabilidad
 
 - **Decisiones relacionadas:** `ADR-014`, `ADR-016`
-- **Ideas relacionadas:** `docs/IDEAS/PLANIFICADAS/IDEA-001-coordinador-cpu-y-backend-llm-asm.md`
+- **Ideas relacionadas:** [`IDEA-001`](../IDEAS/IMPLEMENTADAS/IDEA-001-coordinador-cpu-y-backend-llm-asm.md)

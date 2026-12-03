@@ -309,6 +309,7 @@
     if (num === 9) {
       loadMemory();
       refreshOpenCodeStatus();
+      refreshCoordinadorStatus();
     }
     if (num === 10) {
       renderAstProjectsSelect();
@@ -2523,6 +2524,46 @@
     }
   }
 
+  async function refreshCoordinadorStatus() {
+    const badge = $("coord-cpu-badge");
+    const info = $("coord-cpu-info");
+    if (!badge) return;
+    try {
+      const st = await api("/api/coordinador/status");
+      badge.textContent = st.disponible
+        ? `${st.modelo_coordinador_id || "llm.asm"} · CPU`
+        : "Sin modelo sub-1B en disco";
+      if (info) {
+        info.innerHTML = `Backend: <code>${esc(st.backend)}</code> · Puerto CPU: <code>${st.puerto_cpu}</code> · VRAM libre especialista: <strong>${st.vram_especialista_libre_pct}%</strong>`;
+      }
+    } catch (_) {}
+  }
+
+  async function probarEnrutamientoCoordinador() {
+    const inp = $("coord-test-input");
+    const out = $("coord-test-result");
+    const consulta = (inp?.value || "").trim();
+    if (!consulta) {
+      showToast("Escribe una consulta de prueba para enrutar.", "info");
+      return;
+    }
+    try {
+      const res = await api("/api/coordinador/route", {
+        method: "POST",
+        body: JSON.stringify({
+          consulta,
+          proyecto_id: state.activeProjectId || null,
+        }),
+      });
+      const d = res.decision || {};
+      if (out) {
+        out.innerHTML = `Destino: <strong>${esc(d.destino)}</strong> (${esc(d.rol_objetivo)}) · GPU: <strong>${d.requiere_gpu ? "Sí" : "No (CPU puro)"}</strong> — ${esc(d.motivo)}`;
+      }
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
   async function refreshOpenCodeStatus() {
     const badge = $("opencode-status-badge");
     const box = $("opencode-result-box");
@@ -2613,6 +2654,7 @@
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);
+    $("btn-coord-test")?.addEventListener("click", probarEnrutamientoCoordinador);
     $("btn-copy-tunnel")?.addEventListener("click", () => {
       const url = $("tunnel-url-text")?.textContent?.trim() || "";
       const tok = $("tunnel-token-text")?.textContent?.trim() || "";
