@@ -310,6 +310,7 @@
       loadMemory();
       refreshOpenCodeStatus();
       refreshCoordinadorStatus();
+      refreshMultiAgentStatus();
     }
     if (num === 10) {
       renderAstProjectsSelect();
@@ -2524,6 +2525,43 @@
     }
   }
 
+  async function refreshMultiAgentStatus() {
+    const badge = $("agent-orchestrator-badge");
+    if (!badge) return;
+    try {
+      const st = await api("/api/agents/status");
+      badge.textContent = st.git_disponible ? "Git Worktree Listo" : "Modo Sandbox Aislado";
+    } catch (_) {}
+  }
+
+  async function runMultiAgentCycle() {
+    const btn = $("btn-run-multiagent");
+    const out = $("agent-orchestrator-result");
+    const tarea = ($("agent-task-input")?.value || "").trim();
+    if (!tarea) {
+      showToast("Describe primero una tarea para el Orquestador Multi-Agente.", "info");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/agents/run", {
+        method: "POST",
+        body: JSON.stringify({
+          tarea,
+          proyecto_id: state.activeProjectId || null,
+        }),
+      });
+      if (out) {
+        out.innerHTML = `<strong>${esc(res.estado)}</strong> (${res.iteraciones} iter.) · Archivos: <code>${esc((res.archivos_modificados || []).join(", ") || "ninguno")}</code><br/><span>${esc(res.motivo_final || "")}</span>`;
+      }
+      showToast(`Orquestador: ${res.estado}`, res.exito ? "ok" : "err");
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function refreshCoordinadorStatus() {
     const badge = $("coord-cpu-badge");
     const info = $("coord-cpu-info");
@@ -2655,6 +2693,7 @@
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);
     $("btn-coord-test")?.addEventListener("click", probarEnrutamientoCoordinador);
+    $("btn-run-multiagent")?.addEventListener("click", runMultiAgentCycle);
     $("btn-copy-tunnel")?.addEventListener("click", () => {
       const url = $("tunnel-url-text")?.textContent?.trim() || "";
       const tok = $("tunnel-token-text")?.textContent?.trim() || "";

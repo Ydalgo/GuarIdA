@@ -5,7 +5,7 @@
 - **Título:** Orquestador multi-agente paralelo (`Coder` / `Reviewer` / `Tester`) en worktrees Git aislados
 - **Identificador:** IDEA-005
 - **Fecha de propuesta:** 2026-11-04
-- **Estado:** Pendiente
+- **Estado:** Implementada
 - **Prioridad estimada:** Alta
 - **Área del sistema afectada:** Roles (`roles.py`), Chat/Trabajo (Fase 9) y Herramientas (`git` worktree)
 
@@ -31,5 +31,5 @@ Ejecutar el bucle de forma secuencial (un solo modelo especialista activo en VRA
 
 ## 7. Criterio de activación o cierre
 
-- **Condiciones para pasar a planificación:** Consolidación de Fase 9 Web y disponibilidad del coordinador CPU (`IDEA-001`).
-- **Referencias vinculadas:** [`ADR-004`](../../DECISIONES/ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md), [`ADR-005`](../../DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md), [`ADR-017`](../../DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md)
+- **Motivo de cierre:** Implementado en `src/guarida_manager/orquestador_agentes.py` con `GestorWorktreeAislado`, `OrquestadorMultiAgente`, validación de comandos/rutas/secretos, endpoints `/api/agents/status` y `/api/agents/run`, UI en Fase 9 y tests dedicados (`test_orquestador_agentes.py` + `test_web.py`).
+- **Referencias vinculadas:** [`ADR-004`](../../DECISIONES/ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md), [`ADR-005`](../../DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md), [`ADR-017`](../../DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md), [`ADR-021`](../../DECISIONES/ADR-021-orquestador-multi-agente-worktree.md)

@@ -20,7 +20,7 @@
 | **IDEA-002** | `PENDIENTES` | A/B empirico de `--lookup-cache`, `-md` y `--ctx-shift` con `llama-bench` | Tuning | [`IDEA-002`](PENDIENTES/IDEA-002-ab-testing-flags-llama-bench.md) |
 | **IDEA-003** | `PENDIENTES` | Medicion empirica en GPU dedicada (Perfiles C/D NVIDIA/AMD) | Inferencia | [`IDEA-003`](PENDIENTES/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) |
 | **IDEA-004** | `PENDIENTES` | Compresion / cuantizacion avanzada de indice vectorial (`HNSW` / `int8`) | RAG / Proyectos | [`IDEA-004`](PENDIENTES/IDEA-004-indice-vectorial-hnsw-y-cuantizacion-vectores.md) |
-| **IDEA-005** | `PENDIENTES` | Orquestador multi-agente paralelo (`Coder` / `Reviewer` / `Tester`) en Fase 9 | Agentes / Fase 9 | [`IDEA-005`](PENDIENTES/IDEA-005-orquestador-multi-agente-fase9.md) |
+| **IDEA-005** | `IMPLEMENTADAS` | Orquestador multi-agente paralelo (`Coder` / `Reviewer` / `Tester`) en Fase 9 | Agentes / Fase 9 | [`IDEA-005`](IMPLEMENTADAS/IDEA-005-orquestador-multi-agente-fase9.md) |
 | **IDEA-006** | `IMPLEMENTADAS` | Libro web de 10 fases sincronizado con consola en vivo y banner global | Web UI | [`IDEA-006`](IMPLEMENTADAS/IDEA-006-libro-web-10-fases-y-consola-en-vivo.md) |
 | **IDEA-007** | `IMPLEMENTADAS` | Mantenimiento automatico de GGUF danados al arranque | Downloader / Inicio | [`IDEA-007`](IMPLEMENTADAS/IDEA-007-mantenimiento-automatico-gguf-al-inicio.md) |
 | **IDEA-008** | `IMPLEMENTADAS` | Tests automaticos de embeddings RAG con ganadores Global/Idioma/Codigo | Tuning / Fase 4 | [`IDEA-008`](IMPLEMENTADAS/IDEA-008-tests-automaticos-embeddings-rag.md) |

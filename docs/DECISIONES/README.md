@@ -24,5 +24,6 @@
 | **ADR-018** | Libro Web de 10 Fases, Mantenimiento GGUF y Tests Embeddings | Implementado y Verificado | [`ADR-018`](ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) |
 | **ADR-019** | Migracion de `app/` a `src/` y Estandar de Estructura | Implementado | [`ADR-019`](ADR-019-migracion-app-a-src-y-estandar-de-estructura.md) |
 | **ADR-020** | Integracion Automatizada de OpenCode (Obligatoria) | Implementado y Verificado | [`ADR-020`](ADR-020-integracion-automatizada-opencode.md) |
+| **ADR-021** | Orquestador Multi-Agente sobre Git Worktree Aislado | Implementado y Verificado | [`ADR-021`](ADR-021-orquestador-multi-agente-worktree.md) |
 
 [Volver al indice principal de documentacion](../README.md)

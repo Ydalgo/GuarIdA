@@ -1019,6 +1019,51 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertEqual(res_rt["decision"]["destino"], "especialista_coder")
         self.assertTrue(res_rt["decision"]["requiere_gpu"])
 
+    def test_multi_agent_orchestrator_endpoints(self):
+        import sys
+
+        code_st, raw_st, _ = self._get("/api/agents/status")
+        self.assertEqual(code_st, 200)
+        st = json.loads(raw_st)
+        self.assertIn("git_disponible", st)
+        self.assertIn("coordinador", st)
+
+        with tempfile.TemporaryDirectory() as tmp_repo:
+            repo = Path(tmp_repo)
+            (repo / "src").mkdir()
+            (repo / "tests").mkdir()
+            (repo / "src" / "mod.py").write_text("def ok():\n    return False\n", encoding="utf-8")
+            (repo / "tests" / "test_mod.py").write_text(
+                "import sys, unittest\nfrom pathlib import Path\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))\n"
+                "from mod import ok\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertTrue(ok())\n",
+                encoding="utf-8",
+            )
+            code_p, res_p = self._post(
+                "/api/projects",
+                {"nombre": "AgenteDemo", "ruta_directorio": str(repo)},
+            )
+            self.assertIn(code_p, (200, 201))
+            pid = res_p["proyecto"]["id"]
+
+            code_run, res_run = self._post(
+                "/api/agents/run",
+                {
+                    "proyecto_id": pid,
+                    "tarea": "Haz que ok() devuelva True",
+                    "cambios": [{"archivo": "src/mod.py", "contenido": "def ok():\n    return True\n"}],
+                    "comando_test": [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
+                },
+            )
+            self.assertEqual(code_run, 200)
+            self.assertTrue(res_run["exito"])
+            self.assertEqual(res_run["estado"], "APROBADO")
+            # Repo principal intacto
+            self.assertIn("return False", (repo / "src" / "mod.py").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-03
 
 ### Anadido / Mejorado
+- **Orquestador Multi-Agente sobre `git worktree` aislado (`ADR-021`, `IDEA-005`):** creado `orquestador_agentes.py` (bucle `Coordinador -> Coder -> Tester -> Reviewer` con validacion AST, lista blanca de comandos de test y deteccion de secretos en `diff`), endpoints `/api/agents/status` y `/api/agents/run`, panel en Fase 9 y `tests/test_orquestador_agentes.py` (`3/3 OK`).
 - **Coordinador ultraligero en CPU y `BackendLlmAsm` (`ADR-017` Parte B, `IDEA-001`):** creados `coordinador_cpu.py` y `engine/llm_asm_client.py` (con fallback transparente a `llama-server`), `RolAgente.COORDINADOR`, endpoints `/api/coordinador/status` y `/api/coordinador/route`, visor/probador en Fase 9 y `tests/test_coordinador_cpu.py` (`3/3 OK`).
 - **Optimizacion modo CPU pura (`ADR-017` Parte A):** en `src/guarida_manager/engine/server.py`, cuando `n_gpu_layers == 0`, `aplicar_optimizaciones_seguras()` fija `poll=50`, `threads=nucleos_fisicos` y activa `--mlock` si `ram_libre_gb >= tamano_modelo_gb + 4.0` GB (`test_engine.py` `30/30 OK`).
 - **Roadmap vivo ([`ROADMAP.md`](../ROADMAP.md)):** creado documento de apoyo operativo enlazado con ADRs, ideas, modulos y pruebas para seguir el proyecto de un vistazo entre sesiones.

@@ -99,7 +99,8 @@ Conclusiones de la comparativa:
 - [x] **AST, BPE, RAG Híbrido, Grafo Recursivo, Contexto Adaptativo M1–M4 y Memoria L1** (`ADR-009`–`012`, `ADR-015`).
 - [x] **Libro Web de 10 Fases, Mantenimiento GGUF al arranque y Tests Automáticos de Embeddings** (`ADR-018`).
 - [x] **Migración a `src/`, Gobernanza Documental, OpenCode (`ADR-020`) y Coordinador CPU (`ADR-017`)** (`ADR-017`, `ADR-019`, `ADR-020`).
-- [ ] **En curso / Próximo:** validación manual en vivo con `llama-server b12823` + OpenCode, y **Orquestador Multi-Agente en Fase 9** (`Coder` / `Reviewer` / `Tester` en `git worktree` aislados, [IDEA-005](docs/IDEAS/PENDIENTES/IDEA-005-orquestador-multi-agente-fase9.md)).
+- [x] **Orquestador Multi-Agente en Fase 9** (`Coder` / `Tester` / `Reviewer` en `git worktree` aislados, [ADR-021](docs/DECISIONES/ADR-021-orquestador-multi-agente-worktree.md) · [IDEA-005](docs/IDEAS/IMPLEMENTADAS/IDEA-005-orquestador-multi-agente-fase9.md)).
+- [ ] **En curso / Próximo:** validación manual en vivo con `llama-server b12823` + OpenCode + Orquestador Multi-Agente, y cierre de métricas reales en `estrategia_pruebas.md`.
 
 ## Líneas de evolución integradas
 

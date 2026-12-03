@@ -43,6 +43,7 @@ from guarida_manager.chat import (
 )
 from guarida_manager.comparator import ComparadorModelosHardware
 from guarida_manager.coordinador_cpu import CoordinadorCPU
+from guarida_manager.orquestador_agentes import OrquestadorMultiAgente, resolver_git_ejecutable
 from guarida_manager.opencode_integrator import (
     detectar_instalacion_opencode,
     sincronizar_config_opencode,
@@ -213,6 +214,7 @@ class ControladorWebGuarida:
         self._calibracion_duraciones_ok: list[float] = []
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
+        self.orquestador_agentes = OrquestadorMultiAgente(coordinador=self.coordinador_cpu)
 
     @staticmethod
     def _consola(msg: str, categoria: str = "INFO") -> None:
@@ -388,6 +390,67 @@ class ControladorWebGuarida:
             "mensaje_inter_modelo": asdict(msg),
             "estado_coordinador": self.estado_coordinador_cpu(),
         }
+
+    def estado_orquestador_agentes(self) -> dict[str, Any]:
+        ruta_git = resolver_git_ejecutable()
+        return {
+            "git_disponible": bool(ruta_git),
+            "ruta_git": ruta_git,
+            "coordinador": self.estado_coordinador_cpu(),
+            "proyectos_disponibles": len(self.listar_proyectos()),
+        }
+
+    def ejecutar_orquestador_agentes(
+        self,
+        tarea: str,
+        proyecto_id: Optional[str] = None,
+        cambios_propuestos: Optional[list[dict[str, str]]] = None,
+        comando_test: Optional[list[str]] = None,
+        max_iteraciones: int = 2,
+    ) -> dict[str, Any]:
+        proys = self.listar_proyectos()
+        proy = None
+        if proyecto_id:
+            proy = next((p for p in proys if str(p.get("id")) == str(proyecto_id)), None)
+        elif proys:
+            proy = proys[0]
+        if not proy:
+            raise ValueError("Indexa o selecciona primero un proyecto en Fase 8 para ejecutar el Orquestador Multi-Agente.")
+
+        raiz_repo = Path(str(proy["ruta_directorio"]))
+        self._consola(f"Iniciando ciclo Multi-Agente en worktree aislado sobre '{proy['nombre']}'...", "MOTOR")
+
+        def _generar_parche(desc_tarea: str, iteracion: int, feedback: Optional[str]) -> list[dict[str, str]]:
+            if isinstance(cambios_propuestos, list) and cambios_propuestos:
+                return cambios_propuestos
+            if not self.modelo_activo_id:
+                raise ValueError("Activa un modelo Coder/Chat en Fase 8 o envía un parche propuesto.")
+            prompt_sys = (
+                "Eres el rol CODER de GuarIdA. Devuelve EXCLUSIVAMENTE un JSON válido con formato "
+                '{"cambios": [{"archivo": "ruta/relativa.py", "contenido": "..."}]}.'
+            )
+            prompt_usr = f"Tarea: {desc_tarea}\nIteración: {iteracion}\nFeedback previo: {feedback or 'Ninguno'}"
+            resp = self.cliente.completar_chat(
+                [{"role": "system", "content": prompt_sys}, {"role": "user", "content": prompt_usr}],
+                temperatura=0.1,
+                max_tokens=2048,
+            )
+            texto = (resp.get("choices") or [{}])[0].get("message", {}).get("content", "")
+            data = json.loads(texto)
+            return list(data.get("cambios") or [])
+
+        res = self.orquestador_agentes.ejecutar_ciclo(
+            repo_origen=raiz_repo,
+            tarea=tarea,
+            generar_parche_fn=_generar_parche,
+            comando_test=comando_test,
+            max_iteraciones=max_iteraciones,
+        )
+        self._consola(
+            f"Ciclo Multi-Agente finalizado: {res.estado} ({res.iteraciones} iter., {len(res.archivos_modificados)} archivo(s))",
+            "MOTOR",
+        )
+        return asdict(res)
 
     def reiniciar_monitor_cierre(self) -> None:
         """Reinicia el estado de presencia del navegador para vigilar el cierre de la web."""
@@ -4042,6 +4105,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, ctrl.estado_opencode(proyecto_id=pid))
             elif ruta == "/api/coordinador/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.estado_coordinador_cpu())
+            elif ruta == "/api/agents/status":
+                self._enviar_json(HTTPStatus.OK, ctrl.estado_orquestador_agentes())
             elif ruta == "/api/models":
                 self._enviar_json(
                     HTTPStatus.OK,
@@ -4151,6 +4216,15 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     consulta=str(body.get("consulta") or ""),
                     proyecto_id=body.get("proyecto_id"),
                     tiene_imagen=bool(body.get("tiene_imagen")),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/agents/run":
+                res = ctrl.ejecutar_orquestador_agentes(
+                    tarea=str(body.get("tarea") or ""),
+                    proyecto_id=body.get("proyecto_id"),
+                    cambios_propuestos=body.get("cambios"),
+                    comando_test=body.get("comando_test"),
+                    max_iteraciones=int(body.get("max_iteraciones") or 2),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/tune":
