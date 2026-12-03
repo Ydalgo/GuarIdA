@@ -100,7 +100,8 @@ Conclusiones de la comparativa:
 - [x] **Libro Web de 10 Fases, Mantenimiento GGUF al arranque y Tests Automáticos de Embeddings** (`ADR-018`).
 - [x] **Migración a `src/`, Gobernanza Documental, OpenCode (`ADR-020`) y Coordinador CPU (`ADR-017`)** (`ADR-017`, `ADR-019`, `ADR-020`).
 - [x] **Orquestador Multi-Agente en Fase 9** (`Coder` / `Tester` / `Reviewer` en `git worktree` aislados, [ADR-021](docs/DECISIONES/ADR-021-orquestador-multi-agente-worktree.md) · [IDEA-005](docs/IDEAS/IMPLEMENTADAS/IDEA-005-orquestador-multi-agente-fase9.md)).
-- [ ] **En curso / Próximo:** validación manual en vivo con `llama-server b12823` + OpenCode + Orquestador Multi-Agente, y cierre de métricas reales en `estrategia_pruebas.md`.
+- [x] **Alineación `binarios/`/`compilaciones/`, Sub-etapa A/B y Cuantización `int8`** (`ADR-022`–`024`, `IDEA-010`, `IDEA-002`, `IDEA-004`).
+- [ ] **En curso / Próximo:** validación manual en vivo con `llama-server b12823` + OpenCode + Orquestador Multi-Agente, y ejecución de [IDEA-003](docs/IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) cuando se disponga de GPU dedicada.
 
 ## Líneas de evolución integradas
 

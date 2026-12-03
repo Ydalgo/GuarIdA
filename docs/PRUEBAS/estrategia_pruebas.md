@@ -66,16 +66,15 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 **Resultado exacto de ejecución completa (`2026-12-03`):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests`
-- Total ejecutado: **`221 tests` en `81.371s`**
-- Resultado global: **`221 OK` (0 fallos, 0 errores)**
+- Total ejecutado: **`240 tests` en `123.374s`**
+- Resultado global: **`240 OK` (0 fallos, 0 errores)**
 - Suites clave verificadas individualmente al 100 %:
   - `test_engine.py`: **`30/30 OK`** (`1.552s`, incluye `test_optimizaciones_cpu_pura_adr017`)
-  - `test_indice_hibrido.py`: **`9/9 OK`** (`0.095s`, incluye cuantizacion `int8` y `GIVQ1` `mmap`)
-  - `test_downloader.py`: **`9/9 OK`** (`1.225s`)
+  - `test_indice_hibrido.py`: **`9/9 OK`** (`0.152s`, incluye cuantizacion `int8` y `GIVQ1` `mmap`)
+  - `test_downloader.py`: **`9/9 OK`** (`1.389s`)
   - `test_tuning.py`: **`23/23 OK`** (`4.566s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
   - `test_web.py`: **`23/23 OK`** (`52.807s`, incluye `test_multi_agent_orchestrator_endpoints`)
-  - `test_estructura_rutas.py`: **`10/10 OK`** (`2.197s`, incluye migracion `binarios/` y `compilaciones/`)
-  - `test_downloader.py`: **`9/9 OK`** (`1.389s`)
+  - `test_estructura_rutas.py`: **`11/11 OK`** (`5.402s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
   - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)
   - `test_coordinador_cpu.py`: **`3/3 OK`** (`0.460s`)
@@ -92,6 +91,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.0 | 2026-11-01 | Suite `unittest` base | Validación Fase 1–3 | Cobertura modular offline |
 | 1.1 | 2026-12-02 | Ficha oficial + auditoría completa de 213 tests | Gobernanza documental | Trazabilidad real de cobertura |
 | 1.2 | 2026-12-03 | Saneamiento de 3 tests heredados y suite 221/221 OK | Resolver deuda en `test_engine` e `indice_hibrido` | Suite unitaria 100 % en verde |
+| 1.3 | 2026-12-03 | Auditoria completa y suite global `240/240 OK` | Incorporar cobertura `ADR-020`..`024` e `IDEA-003` | Verificacion integral sin fallos |
 
 ## 10. Referencias y trazabilidad
 

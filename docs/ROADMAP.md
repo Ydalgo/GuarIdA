@@ -6,21 +6,20 @@
 
 ## 1. Foto Rapida: Donde Estamos Hoy (2026-12-03)
 
-- **Rama activa:** `feat/streaming-kv-slots-m3m4`
-- **Estructura del codigo:** Migrada a `src/` ([`ADR-019`](DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)) bajo gobernanza [`AGENTS.md`](../AGENTS.md).
-- **Motor por defecto:** `llama-server b12823` (Vulkan / CPU) con Base Universal + validacion empirica por hardware ([`ADR-014`](DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md), [`ADR-016`](DECISIONES/ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md)).
-- **Interfaz Web (Libro de 10 Fases):** Fases 1 a 10 implementadas y pulidas, incluyendo mantenimiento GGUF al arranque, tests automaticos de embeddings en Fase 4 ([`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md)) e integracion automatizada con OpenCode en Fase 9 ([`ADR-020`](DECISIONES/ADR-020-integracion-automatizada-opencode.md)).
-- **Estado de pruebas:** Suite global verificada en verde (`221/221 OK` en [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md)) + suites recientes al 100 % (`test_opencode.py` `4/4`, `test_web.py` `21/21`, `test_estructura_rutas.py` `8/8`).
+- **Rama activa:** `main` (unica rama activa; historial previo consolidado)
+- **Estructura del codigo:** Migrada a `src/` ([`ADR-019`](DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)) y alineada con `binarios/` y `compilaciones/` ([`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md)) bajo gobernanza [`AGENTS.md`](../AGENTS.md).
+- **Motor por defecto:** `llama-server b12823` (Vulkan / CPU) con Base Universal + validacion empirica por hardware ([`ADR-014`](DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md), [`ADR-016`](DECISIONES/ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md), [`ADR-023`](DECISIONES/ADR-023-subetapa-ab-flags-avanzados-tuning.md)).
+- **Interfaz Web (Libro de 10 Fases):** Fases 1 a 10 implementadas y pulidas, incluyendo mantenimiento GGUF al arranque, tests automaticos de embeddings en Fase 4 ([`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md)), OpenCode, Coordinador CPU y Orquestador Multi-Agente en Fase 9 ([`ADR-020`](DECISIONES/ADR-020-integracion-automatizada-opencode.md), [`ADR-021`](DECISIONES/ADR-021-orquestador-multi-agente-worktree.md)).
+- **Estado de pruebas:** Suite global verificada al 100 % (**`240/240 OK`** en `123.374s` en [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md)).
 
 ```mermaid
 flowchart LR
-    DONE["COMPLETADO\n- Fases 1-10 Web\n- Tuning + Embeddings\n- AST + RAG + Memoria L1\n- Migracion src/\n- Integracion OpenCode"]
-    NEXT1["PROXIMO 1\nPrueba en vivo real\nllama-server + OpenCode"]
-    NEXT2["PROXIMO 2\nModo CPU puro + Coordinador\nADR-017 / IDEA-001"]
-    NEXT3["PROXIMO 3\nOrquestador Multi-Agente\nFase 9 / IDEA-005"]
-    BACK["BACKLOG OPCIONAL\nIDEA-002, 003, 004, 010"]
+    DONE["COMPLETADO EN MAIN\n- Fases 1-10 Web + OpenCode\n- CPU Coordinador + Multi-Agente\n- Binarios/Compilaciones + A/B + int8"]
+    NEXT1["PENDIENTE 1\nPrueba en vivo real\nllama-server b12823"]
+    NEXT2["PENDIENTE 2\nIDEA-003 (GPU dedicada)\nbench_perfiles_cd_gpu.py"]
+    REL["RELEASE\nPaquete v0.2.0\nen compilaciones/"]
 
-    DONE --> NEXT1 --> NEXT2 --> NEXT3 --> BACK
+    DONE --> NEXT1 --> NEXT2 --> REL
 ```
 
 ---
