@@ -3,7 +3,7 @@
 > **IA local offline para desarrollo.** Un agente de programación que corre en tu máquina, sin internet, sin telemetría, con permisos por rol aplicados fuera del modelo.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-![Estado](https://img.shields.io/badge/estado-Fase%201%20cerrada-informational)
+![Estado](https://img.shields.io/badge/estado-Libro%20Web%2010%20Fases%20%2B%20OpenCode-brightgreen)
 ![Plataforma](https://img.shields.io/badge/plataforma-Linux%20%7C%20Windows-lightgrey)
 [![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
 
@@ -16,9 +16,9 @@
 - [El nombre](#el-nombre)
 - [Qué es y qué no es](#qué-es-y-qué-no-es)
 - [Primer enfoque: programación](#primer-enfoque-programación)
-- [Estado actual: Fase 1 cerrada](#estado-actual-fase-1-cerrada)
-- [Hoja de ruta](#hoja-de-ruta)
-- [Ramas activas y líneas de evolución](#ramas-activas-y-líneas-de-evolución)
+- [Estado actual](#estado-actual)
+- [Hoja de ruta y Roadmap Vivo](#hoja-de-ruta-y-roadmap-vivo)
+- [Líneas de evolución integradas](#líneas-de-evolución-integradas)
 - [Instalación y Uso](#instalación-y-uso)
 - [Estructura del proyecto y rutas](#estructura-del-proyecto-y-rutas)
 - [Licencia](#licencia)
@@ -63,15 +63,15 @@ El primer dominio es la programación. Cualquier modelo en la nube tendrá mejor
 
 ## Estado actual
 
-El proyecto está enfocado en exprimir hardware doméstico real (APUs, gráficas integradas de portátiles o GPUs modestas), funcionando 100% en local y sin conexión a internet tras la configuración inicial.
+El proyecto está enfocado en exprimir hardware doméstico real (APUs, gráficas integradas de portátiles o GPUs modestas), funcionando 100 % en local y sin conexión a internet tras el aprovisionamiento inicial. Todo el desarrollo reciente está ya consolidado en `main` (`src/`):
 
-Tenemos cerrado el núcleo de diagnóstico, aprovisionamiento y persistencia:
-- Detección real de hardware (CPU, RAM y memoria VRAM/GTT compartida tanto en Windows como en Linux).
-- Prueba empírica de estrés de memoria: antes de dar nada por bueno, se fuerza la asignación en memoria para ver si el hardware aguanta.
-- Catálogo multirrol: soporte para modelos de código, chat, embeddings y modelos sin censura para pruebas de seguridad.
-- Persistencia en SQLite (`guarida.db`): almacena la mejor configuración conseguida en cada máquina (capas GPU, contexto, velocidad de tokens). Si borras el `.gguf` para liberar espacio, la configuración afinada no se pierde.
-- Gestor de herramientas: detección y descarga de herramientas portables (`llama-server`, `git`, `ripgrep`).
-- Auditoría legal transparente (EU AI Act) para saber el estado de licencias y datos de entrenamiento de cada modelo.
+- **Diagnóstico real y mantenimiento automático:** detección de CPU/RAM/VRAM/GTT compartida, sonda empírica de memoria, y limpieza automática de `.part` y `.gguf` truncados al arranque (`validar_integridad_gguf_estricta`).
+- **Libro Web interactivo de 10 Fases + CLI:** flujo guiado desde hardware, selección multi-rol, cola de descargas asíncrona con ETA, calibración Fase 4 con **tests automáticos de embeddings RAG** (`Top-1`, `Recall@3`, `MRR`, ganadores Global/Idioma/Código), comparativa (`analytics.js`), descartes, privacidad/RGPD/túnel, chat SSE, memoria declarativa, OpenCode y explorador de grafo AST.
+- **Motor `llama-server b12823` + Modo CPU puro + Coordinador ligero:** Base Universal con validación empírica por hardware, optimizaciones CPU (`poll=50`, núcleos físicos, `--mlock` seguro), `CoordinadorCPU` (`0.5B–0.6B`) para liberar el 100 % de VRAM a especialistas y `BackendLlmAsm` opcional (`ADR-017`).
+- **Contexto Adaptativo, AST, RAG Híbrido y Memoria L1:** indexación AST + BM25 + vectorial con caché `float32` (con respaldo puro Python), expansión multihop SQLite, preservación de caché KV y destilación de hechos inmutables (`ADR-012`, `ADR-015`).
+- **Integración automatizada con OpenCode (`ADR-020`):** configuración automática (`v1`/`v2`) con copia de seguridad para conectar `opencode` al modelo local servido por GuarIdA.
+- **Persistencia segregada en SQLite (`datos/`):** `config.db`, `proyecto_grafo.db` y `sesiones_chat.db` (si borras un `.gguf` para liberar disco, su configuración afinada se conserva).
+- **Auditoría legal transparente (EU AI Act) y seguridad PQC-ready:** informa licencias y fuentes de entrenamiento sin bloquear al usuario, con sanitización `<private>` / RGPD.
 
 <details>
 <summary>Histórico: comparativa previa de inferencia (fase inicial del proyecto)</summary>
@@ -90,23 +90,26 @@ Conclusiones de la comparativa:
 - No delegar seguridad en el modelo: la seguridad la gestiona el arnés del sistema, no el prompt.
 </details>
 
-## Hoja de ruta
+## Hoja de ruta y Roadmap Vivo
 
-- [x] **Fase 1: Base de hardware, diagnóstico y aprovisionamiento offline** (detección GPU/GTT, caché SQLite, herramientas del búnker y perfiles afinados).
-- [x] **Fase 2: Motor de inferencia local, Punto Dulce y Árbol de Nodos AST** (levantamiento autónomo de `llama-server` con perfiles óptimos de SQLite, afinador empírico por etapas, indexación AST + compresión BPE + búsqueda híbrida RRF y comparativa cara a cara `Qwen2.5` vs `Qwen3`).
-- [ ] **Fase 3: Arnés de agentes y roles** (en curso). Hecho: proyectos, indexación incremental de repositorios/documentos, RAG local con citas y sesiones de chat persistentes (menú `[7]`). Pendiente: orquestación autónoma en bucles iterativos, permisos por rol y aplicación de parches en worktrees de Git.
-- [ ] **Fase 4: Aislamiento del sistema** (sandboxing de herramientas a nivel de sistema operativo).
-- [ ] **Horizonte futuro (Fase 5+ · Visión conceptual):** aprendizaje adaptativo local escalonado por hardware (memoria procedimental, Multi-LoRA, QLoRA opcional) y evolución a red de agentes multimodales agnóstica de dominio. Documentación en la rama [vision/aprendizaje-y-agentes](https://github.com/Ydalgo/GuarIdA/blob/vision/aprendizaje-y-agentes/docs/vision_futura/README.md).
+> Consulta el mapa operativo detallado y actualizado en **[docs/ROADMAP.md](docs/ROADMAP.md)**.
 
-## Ramas activas y líneas de evolución
+- [x] **Base de hardware, diagnóstico, SQLite segregado y aprovisionamiento offline** (`ADR-001`–`005`, `ADR-008`).
+- [x] **Motor `llama-server b12823`, Afinador Empírico Universal y Estudio de Inferencia** (`ADR-006`–`007`, `ADR-013`–`014`, `ADR-016`).
+- [x] **AST, BPE, RAG Híbrido, Grafo Recursivo, Contexto Adaptativo M1–M4 y Memoria L1** (`ADR-009`–`012`, `ADR-015`).
+- [x] **Libro Web de 10 Fases, Mantenimiento GGUF al arranque y Tests Automáticos de Embeddings** (`ADR-018`).
+- [x] **Migración a `src/`, Gobernanza Documental, OpenCode (`ADR-020`) y Coordinador CPU (`ADR-017`)** (`ADR-017`, `ADR-019`, `ADR-020`).
+- [ ] **En curso / Próximo:** validación manual en vivo con `llama-server b12823` + OpenCode, y **Orquestador Multi-Agente en Fase 9** (`Coder` / `Reviewer` / `Tester` en `git worktree` aislados, [IDEA-005](docs/IDEAS/PENDIENTES/IDEA-005-orquestador-multi-agente-fase9.md)).
 
-Además de `main` (línea estable y desarrollo principal de las Fases 1–4), el proyecto mantiene ramas independientes para estudios empíricos y diseños de futuro. De este modo se investiga y documenta en paralelo sin inestabilizar el núcleo ni dispersar el foco principal:
+## Líneas de evolución integradas
 
-| Rama | Enlace directo | Estado | Por qué ha nacido |
+Todas las ramas históricas de estudio y diseño han sido consolidadas en `main` para mantener una única línea estable y trazable:
+
+| Línea / Carpeta | Documentación en `main` | Estado | Propósito |
 |---|---|---|---|
-| `main` | [Ver rama](https://github.com/Ydalgo/GuarIdA/tree/main) | Activa (base) | Línea principal del búnker offline: diagnóstico de hardware, motor de inferencia, RAG/AST y avance ordenado de las Fases 1–4. |
-| `estudio/motores-inferencia` | [Ver rama](https://github.com/Ydalgo/GuarIdA/tree/estudio/motores-inferencia) · [Documentación](https://github.com/Ydalgo/GuarIdA/blob/estudio/motores-inferencia/docs/estudio_inferencia/README.md) | En curso (F4) | Nace para investigar y medir empíricamente si `llama-server` puede exprimirse más o complementarse con otros motores y técnicas (KV cuantizada, decodificación especulativa, reparto MoE, motores enchufables) bajo la carga real de GuarIdA en hardware doméstico antes de decidir el siguiente paso de arquitectura (futuro ADR 0014). |
-| `vision/aprendizaje-y-agentes` | [Ver rama](https://github.com/Ydalgo/GuarIdA/tree/vision/aprendizaje-y-agentes) · [Documentación](https://github.com/Ydalgo/GuarIdA/blob/vision/aprendizaje-y-agentes/docs/vision_futura/README.md) | Visión futura (Fase 5+) | Nace para documentar y madurar dos líneas estratégicas sin mezclarlas con la entrega actual: (1) aprendizaje adaptativo local dependiente del hardware más allá del RAG (memoria procedimental, Multi-LoRA, QLoRA opcional/LAN) y (2) evolución desde un enfoque solo *coder* hacia un núcleo agnóstico capaz de orquestar redes de agentes multimodales (audio, imagen, vídeo, visión, código y ejecución). |
+| **Rama principal `main`** | [docs/ROADMAP.md](docs/ROADMAP.md) · [docs/README.md](docs/README.md) | Activa (única rama) | Código fuente en `src/`, libro web de 10 fases, afinador, RAG/AST, OpenCode y Coordinador CPU. |
+| **Estudio de Inferencia** | [docs/estudio_inferencia/README.md](docs/estudio_inferencia/README.md) | Integrada (`ADR-014`) | Benchmarks empíricos `N0/N1` que consolidaron `llama-server b12823` frente a alternativas. |
+| **Visión Futura** | [docs/VISION_FUTURA/README.md](docs/VISION_FUTURA/README.md) | Integrada (`Fase 5+`) | Aprendizaje adaptativo local (memoria procedimental, LoRA) y red de agentes multimodales. |
 
 ## Instalación y Uso
 
@@ -123,12 +126,12 @@ Además de `main` (línea estable y desarrollo principal de las Fases 1–4), el
    cd GuarIdA
    ```
 2. Ejecuta el instalador automático según tu sistema operativo (descarga Python embebido en `runtime/`, instala dependencias y descarga `llama-server`, `git` y `ripgrep` en `datos/bin/`):
-   - **Windows:** doble clic en `Instalar_Desde_Cero.bat` (o directamente `Iniciar_GuarIdA.bat`, que lo lanza si falta `runtime/`).
+   - **Windows:** doble clic en `Instalar.bat` (o directamente `Iniciar_Web.bat` / `Iniciar_GuarIdA.bat`).
    - **Linux / macOS:**
      ```bash
-     chmod +x *.sh scripts/instalar_unix.sh
-     ./instalar_desde_cero.sh
-     ./iniciar_guarida.sh   # o ./iniciar_web.sh
+     chmod +x herramientas/linux/*.sh
+     ./herramientas/linux/instalar_unix.sh
+     ./herramientas/linux/iniciar_web.sh   # o ./herramientas/linux/iniciar_guarida.sh
      ```
 
 ### Opción C: Generar o publicar el `.zip` portable, `.msi` offline y Docker (GHCR)
@@ -275,7 +278,7 @@ Menú principal → `[7] Proyectos y Documentos`:
 
 ### 11. Documentación, Gobernanza y Decisiones de Arquitectura (ADRs)
 
-Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md) y queda trazado mediante las plantillas oficiales en [`docs/PLANTILLAS/`](docs/PLANTILLAS/README.md) dentro del centro documental [`docs/README.md`](docs/README.md) (`ARQUITECTURA.md`, `HISTORIAL/CHANGELOG.md`, `DECISIONES/`, `MODULOS/`, `ALGORITMOS/`, `PRUEBAS/` e `IDEAS/`):
+Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md) y queda trazado mediante las plantillas oficiales en [`docs/PLANTILLAS/`](docs/PLANTILLAS/README.md) dentro del centro documental [`docs/README.md`](docs/README.md) (`ROADMAP.md`, `ARQUITECTURA.md`, `HISTORIAL/CHANGELOG.md`, `DECISIONES/`, `MODULOS/`, `ALGORITMOS/`, `PRUEBAS/`, `IDEAS/` y `VISION_FUTURA/`):
 
 - [ADR-001: Arquitectura Base y Gestor de Inferencia Local](docs/DECISIONES/ADR-001-arquitectura-base-fase-1.md)
 - [ADR-002: Verificación Empírica y Prueba de Estrés de Memoria GPU/GTT](docs/DECISIONES/ADR-002-verificacion-empirica-memoria-gpu.md)
@@ -295,6 +298,8 @@ Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md)
 - [ADR-016: Afinamiento Universal Empírico y Explicación para Usuario No Avanzado](docs/DECISIONES/ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md)
 - [ADR-017: Adopción Selectiva de Técnicas de `llm.asm` y Coordinador CPU Ultraligero](docs/DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md)
 - [ADR-018: Libro Web de 10 Fases, Mantenimiento Automático GGUF y Tests Automáticos de Embeddings](docs/DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md)
+- [ADR-019: Migración del código fuente de `app/` a `src/` y Estándar de Estructura](docs/DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)
+- [ADR-020: Integración Automatizada de OpenCode con el Servidor de Modelos de GuarIdA](docs/DECISIONES/ADR-020-integracion-automatizada-opencode.md)
 
 ## Licencia
 
