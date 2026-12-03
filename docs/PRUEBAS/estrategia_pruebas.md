@@ -59,27 +59,25 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 ## 7. Seguridad, rendimiento y mantenimiento
 
 - **Seguridad:** Las pruebas nunca descargan binarios reales de red ni exponen credenciales reales; operan sobre directorios temporales aislados (`tempfile.TemporaryDirectory`).
-- **Deuda técnica conocida (3 fallos/errores preexistentes detectados en la suite global el 2026-12-02):**
-  1. `test_engine.py::test_desde_afinamiento_con_cache_optima` (`TypeError: '>=' not supported between instances of 'MagicMock' and 'float'` en `server.py:204` al comparar `ram_libre_gb`).
-  2. `test_engine.py::test_construir_comando_optimizaciones_avanzadas` (el test antiguo aserta `--lookup-cache`, sustituido por `--spec-type ngram-mod` en `b12823` según `ADR-014`).
-  3. `test_indice_hibrido.py::test_indice_vectorial_y_mmap` (`AssertionError: False is not true` en `len(res) > 0`).
+- **Deuda técnica conocida:** Ninguna en la suite unitaria actual (los 3 fallos heredados de `test_engine.py` y `test_indice_hibrido.py` quedaron saneados el 2026-12-03).
 
 ## 8. Integración y pruebas
 
-**Resultado exacto de ejecución completa (`2026-12-02`):**
+**Resultado exacto de ejecución completa (`2026-12-03`):**
 
-- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -v`
-- Total ejecutado: **`213 tests` en `68.432s`**
-- Resultado global: **`210 OK`**, `2 failures`, `1 error` (los 3 listados en la Sección 7).
-- Suites críticas recientes verificadas al 100 %:
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests`
+- Total ejecutado: **`221 tests` en `81.371s`**
+- Resultado global: **`221 OK` (0 fallos, 0 errores)**
+- Suites clave verificadas individualmente al 100 %:
+  - `test_engine.py`: **`29/29 OK`** (`2.833s`)
+  - `test_indice_hibrido.py`: **`8/8 OK`** (`0.121s`)
   - `test_downloader.py`: **`9/9 OK`** (`1.225s`)
   - `test_tuning.py`: **`22/22 OK`** (`3.340s`)
   - `test_web.py`: **`20/20 OK`** (`25.087s`)
-  - `test_estructura_rutas.py`: **`8/8 OK`** (`1.897s`)
+  - `test_estructura_rutas.py`: **`8/8 OK`** (`1.741s`)
 
 **Pendiente de verificar:**
 
-- Corregir los 2 tests heredados en `tests/test_engine.py` y el caso en `tests/test_indice_hibrido.py`.
 - Validación manual end-to-end contra `llama-server b12823` real tras cambios de UI/embeddings.
 
 ## 9. Historial de cambios y evolución
@@ -88,6 +86,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | :--- | :--- | :--- | :--- | :--- |
 | 1.0 | 2026-11-01 | Suite `unittest` base | Validación Fase 1–3 | Cobertura modular offline |
 | 1.1 | 2026-12-02 | Ficha oficial + auditoría completa de 213 tests | Gobernanza documental | Trazabilidad real de cobertura |
+| 1.2 | 2026-12-03 | Saneamiento de 3 tests heredados y suite 221/221 OK | Resolver deuda en `test_engine` e `indice_hibrido` | Suite unitaria 100 % en verde |
 
 ## 10. Referencias y trazabilidad
 

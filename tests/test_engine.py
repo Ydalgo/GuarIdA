@@ -55,7 +55,8 @@ class TestLlamaServer(unittest.TestCase):
         self.assertIn("qwen2.5", cmd)
         self.assertIn("--no-webui", cmd)
 
-    def test_construir_comando_optimizaciones_avanzadas(self):
+    @patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value="")
+    def test_construir_comando_optimizaciones_avanzadas(self, _):
         config = LlamaServerConfig(
             modelo_path=Path("coder.gguf"),
             threads_batch=8,
@@ -95,6 +96,9 @@ class TestLlamaServer(unittest.TestCase):
             mock_perfil = MagicMock()
             mock_perfil.hash_hardware = "dummy_hash"
             mock_perfil.nucleos_fisicos = 4
+            mock_perfil.nucleos_logicos = 8
+            mock_perfil.ram_libre_gb = 16.0
+            mock_perfil.gtt_disponible_gb = 15.8
             mock_perfil.tiene_aceleracion_gpu = True
             mock_info_fn.return_value = mock_perfil
 

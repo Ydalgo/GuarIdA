@@ -4,6 +4,17 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-03
+
+### Documentacion y Planificacion
+- Registrada como obligatoria la integracion automatizada de **OpenCode** con el modelo local servido por GuarIdA ([`ADR-020`](../DECISIONES/ADR-020-integracion-automatizada-opencode.md) e [`IDEA-011`](../IDEAS/PLANIFICADAS/IDEA-011-integracion-automatizada-opencode.md)).
+
+### Corregido y Verificado
+- **Respaldo puro Python en `IndiceVectorial`** (`src/guarida_manager/indice_hibrido.py`): soporte completo sin `numpy` para `construir`, `guardar_mmap`, `cargar_mmap` y `consultar`.
+- **Saneamiento de suite unitaria (`221/221 OK`):** corregidos `test_construir_comando_optimizaciones_avanzadas` y `test_desde_afinamiento_con_cache_optima` en `tests/test_engine.py`, dejando la suite completa al 100 % en verde ([`estrategia_pruebas.md`](../PRUEBAS/estrategia_pruebas.md)).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-02
 
 ### Estructura del proyecto

@@ -26,5 +26,6 @@
 | **IDEA-008** | `IMPLEMENTADAS` | Tests automaticos de embeddings RAG con ganadores Global/Idioma/Codigo | Tuning / Fase 4 | [`IDEA-008`](IMPLEMENTADAS/IDEA-008-tests-automaticos-embeddings-rag.md) |
 | **IDEA-009** | `DESCARTADAS` | Adopcion de motores alternativos (`DynaLM`, `mistral.rs`, `OpenVINO`) o motor propio | Inferencia | [`IDEA-009`](DESCARTADAS/IDEA-009-motores-alternativos-n2-n4.md) |
 | **IDEA-010** | `PENDIENTES` | Alinear `binarios/`, `compilaciones/` y carpetas auxiliares con el estandar de estructura | Estructura / Instalacion | [`IDEA-010`](PENDIENTES/IDEA-010-alinear-binarios-y-estructura-con-estandar.md) |
+| **IDEA-011** | `PLANIFICADAS` | Integracion automatizada obligatoria de OpenCode con el modelo servido por GuarIdA | Motor / CLI / Web / MCP | [`IDEA-011`](PLANIFICADAS/IDEA-011-integracion-automatizada-opencode.md) |
 
 [Volver al indice principal de documentacion](../README.md)

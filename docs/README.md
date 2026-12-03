@@ -28,7 +28,7 @@
 | **Arquitectura Global** | Vision de capas, libro web de 10 fases y persistencia SQLite | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
 | **Historial de Cambios** | Registro cronologico completo de hitos y releases | [`HISTORIAL/CHANGELOG.md`](HISTORIAL/CHANGELOG.md) |
 | **Plantillas Oficiales** | Ficha Tecnica (10 secciones) y Ficha de Idea (7 secciones) | [`PLANTILLAS/README.md`](PLANTILLAS/README.md) |
-| **Decisiones (ADRs)** | 19 decisiones de arquitectura y diseno trazadas | [`DECISIONES/README.md`](DECISIONES/README.md) |
+| **Decisiones (ADRs)** | 20 decisiones de arquitectura y diseno trazadas | [`DECISIONES/README.md`](DECISIONES/README.md) |
 | **Modulos del Sistema** | 11 fichas tecnicas de los paquetes en `src/guarida_manager/` | [`MODULOS/README.md`](MODULOS/README.md) |
 | **Algoritmos y Heuristicas** | 8 fichas con formulas, pesos, ejemplos y casos especiales | [`ALGORITMOS/README.md`](ALGORITMOS/README.md) |
 | **Pruebas y Verificacion** | Estrategia de tests unitarios offline y resultados verificados | [`PRUEBAS/README.md`](PRUEBAS/README.md) |

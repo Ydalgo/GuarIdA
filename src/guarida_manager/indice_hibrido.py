@@ -10,6 +10,7 @@ Implementa:
 import math
 import os
 import re
+import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -114,19 +115,33 @@ class IndiceVectorial:
     def __init__(self, dimensiones: int = 0) -> None:
         self.dimensiones = dimensiones
         self._matriz: Optional[Any] = None  # np.ndarray de forma (N, dim)
+        self._vectores_py: Optional[list[list[float]]] = None  # Respaldo puro Python sin NumPy
         self._normas: Optional[Any] = None
         self._ids: list[str] = []
 
     def construir(self, ids: list[str], vectores: list[list[float]]) -> None:
         """Carga y normaliza los vectores contiguos en memoria float32."""
         self._ids = ids
-        if not vectores or not _TIENE_NUMPY:
+        if not vectores:
             self._matriz = None
+            self._vectores_py = None
+            return
+
+        if not _TIENE_NUMPY:
+            self._matriz = None
+            self.dimensiones = len(vectores[0])
+            norm_vecs: list[list[float]] = []
+            for vec in vectores:
+                norma = math.sqrt(sum(float(x) * float(x) for x in vec))
+                denom = norma if norma > 0.0 else 1.0
+                norm_vecs.append([float(x) / denom for x in vec])
+            self._vectores_py = norm_vecs
             return
 
         mat = np.array(vectores, dtype=np.float32)
         if mat.ndim != 2 or mat.shape[0] == 0:
             self._matriz = None
+            self._vectores_py = None
             return
 
         self.dimensiones = mat.shape[1]
@@ -134,51 +149,92 @@ class IndiceVectorial:
         normas = np.linalg.norm(mat, axis=1, keepdims=True)
         normas[normas == 0.0] = 1.0
         self._matriz = mat / normas
+        self._vectores_py = None
 
     def guardar_mmap(self, ruta_archivo: Path | str) -> None:
         """Guarda la matriz de embeddings a disco para posterior mapeo en memoria (mmap, 0 ms)."""
-        if self._matriz is None or not _TIENE_NUMPY:
-            return
         p = Path(ruta_archivo)
+        if _TIENE_NUMPY and self._matriz is not None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            np.save(str(p), self._matriz)
+            return
+        if self._vectores_py is None:
+            return
         p.parent.mkdir(parents=True, exist_ok=True)
-        np.save(str(p), self._matriz)
+        ruta_final = p if p.suffix == ".npy" else Path(str(p) + ".npy")
+        filas = len(self._vectores_py)
+        cols = self.dimensiones or (len(self._vectores_py[0]) if filas else 0)
+        with ruta_final.open("wb") as fh:
+            fh.write(b"GIVEC1")
+            fh.write(struct.pack("<II", filas, cols))
+            for vec in self._vectores_py:
+                fh.write(struct.pack(f"<{cols}f", *vec[:cols]))
 
     def cargar_mmap(self, ruta_archivo: Path | str, ids: list[str]) -> bool:
         """Mapea directamente desde disco sin copiar memoria (0 ms de deserialización)."""
-        if not _TIENE_NUMPY:
-            return False
         p = Path(ruta_archivo)
         if not p.exists() and not Path(str(p) + ".npy").exists():
             return False
         ruta_final = str(p) if p.exists() else str(p) + ".npy"
+        if _TIENE_NUMPY:
+            try:
+                self._matriz = np.load(ruta_final, mmap_mode="r")
+                self._vectores_py = None
+                self._ids = ids
+                self.dimensiones = self._matriz.shape[1] if self._matriz.ndim == 2 else 0
+                return True
+            except Exception:
+                return False
         try:
-            self._matriz = np.load(ruta_final, mmap_mode="r")
+            with open(ruta_final, "rb") as fh:
+                if fh.read(6) != b"GIVEC1":
+                    return False
+                filas, cols = struct.unpack("<II", fh.read(8))
+                vecs: list[list[float]] = []
+                for _ in range(filas):
+                    vecs.append(list(struct.unpack(f"<{cols}f", fh.read(4 * cols))))
+            self._matriz = None
+            self._vectores_py = vecs
             self._ids = ids
-            self.dimensiones = self._matriz.shape[1] if self._matriz.ndim == 2 else 0
+            self.dimensiones = cols
             return True
         except Exception:
             return False
 
     def consultar(self, vector_consulta: list[float], top_k: int = 10) -> list[tuple[int, float]]:
         """Calcula el producto escalar vectorizado (coseno) ultra-rápido sobre todos los fragmentos."""
-        if self._matriz is None or not _TIENE_NUMPY or not vector_consulta:
+        if not vector_consulta:
             return []
 
-        q = np.array(vector_consulta, dtype=np.float32)
-        norma_q = np.linalg.norm(q)
-        if norma_q > 0.0:
-            q = q / norma_q
+        if self._matriz is not None and _TIENE_NUMPY:
+            q = np.array(vector_consulta, dtype=np.float32)
+            norma_q = np.linalg.norm(q)
+            if norma_q > 0.0:
+                q = q / norma_q
 
-        # Producto matricial vectorizado de alta velocidad BLAS (10.000 items en <0.3 ms)
-        similitudes = np.dot(self._matriz, q)
-        n = len(similitudes)
-        if top_k >= n:
-            mejores = np.argsort(-similitudes)
-        else:
-            candidatos = np.argpartition(-similitudes, top_k)[:top_k]
-            mejores = candidatos[np.argsort(-similitudes[candidatos])]
+            # Producto matricial vectorizado de alta velocidad BLAS (10.000 items en <0.3 ms)
+            similitudes = np.dot(self._matriz, q)
+            n = len(similitudes)
+            if top_k >= n:
+                mejores = np.argsort(-similitudes)
+            else:
+                candidatos = np.argpartition(-similitudes, top_k)[:top_k]
+                mejores = candidatos[np.argsort(-similitudes[candidatos])]
 
-        return [(int(i), float(similitudes[i])) for i in mejores[:top_k]]
+            return [(int(i), float(similitudes[i])) for i in mejores[:top_k]]
+
+        if self._vectores_py is None:
+            return []
+
+        norma_q = math.sqrt(sum(float(x) * float(x) for x in vector_consulta))
+        denom_q = norma_q if norma_q > 0.0 else 1.0
+        q_norm = [float(x) / denom_q for x in vector_consulta]
+        puntuados = [
+            (idx, sum(a * b for a, b in zip(vec, q_norm)))
+            for idx, vec in enumerate(self._vectores_py)
+        ]
+        puntuados.sort(key=lambda item: item[1], reverse=True)
+        return [(idx, float(score)) for idx, score in puntuados[:top_k]]
 
 
 class MotorBusquedaHibrida:
