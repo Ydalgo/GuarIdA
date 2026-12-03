@@ -11,5 +11,5 @@ if [ ! -x "$PY_EMB" ]; then
 fi
 
 echo "[GuarIdA] Iniciando como servicio en red local (0.0.0.0:8080)..."
-export PYTHONPATH="$RAIZ/app:${PYTHONPATH:-}"
-exec "$PY_EMB" "$RAIZ/app/main.py" --web --host 0.0.0.0 --port 8080 --no-browser "$@"
+export PYTHONPATH="$RAIZ/src:${PYTHONPATH:-}"
+exec "$PY_EMB" "$RAIZ/src/main.py" --web --host 0.0.0.0 --port 8080 --no-browser "$@"

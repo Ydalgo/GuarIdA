@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GuarIdA // Antigravity Bunker IDE</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra Superior Limpia -->
+    <header class="command-bar">
+      <div class="brand-cluster">
+        <div class="brand-orb" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4" />
+            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-28 12 12)" />
+            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(28 12 12)" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">GuarIdA</span>
+          <span class="brand-badge">ANTIGRAVITY BUNKER</span>
+        </div>
+        <span class="pill pill-offline" title="100% local, sin telemetría ni salida a internet">
+          <span class="dot dot-emerald"></span> 100% OFFLINE
+        </span>
+      </div>
+
+      <div class="book-progress-cluster">
+        <span id="topbar-phase-pill" class="context-pill">Fase 1 de 10 · Detección de hardware</span>
+        <div id="topbar-progress-segments" class="progress-segments" aria-label="Progreso del libro de fases"></div>
+      </div>
+
+      <div class="telemetry-cluster">
+        <span id="server-status-pill" class="pill pill-muted">
+          <span class="dot dot-muted"></span> MOTOR EN ESPERA
+        </span>
+        <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm" type="button" title="Mostrar u ocultar monitor técnico de hardware">
+          Monitor HW
+        </button>
+        <button id="btn-close-web" class="btn btn-ghost btn-sm" type="button" title="Cerrar interfaz web y detener GuarIdA">
+          Cerrar Web
+        </button>
+      </div>
+    </header>
+
+    <!-- Cuerpo Principal: Índice del Libro (Izquierda) + Página Activa (Centro) + Inspector Opcional (Derecha) -->
+    <div class="workbench">
+      <nav class="book-rail" aria-label="Libro de 10 Fases de GuarIdA">
+        <div class="book-rail-head">
+          <span>GUÍA DE 10 FASES</span>
+          <span id="book-progress-count" class="badge badge-indigo">0/10</span>
+        </div>
+        <div id="book-phases-list" class="book-phases-list"></div>
+      </nav>
+
+      <main class="book-stage">
+        <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
+
+        <!-- FASE 1: DETECCIÓN DE HARDWARE -->
+        <section class="phase-page active" id="phase-1" data-phase="1">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 1 DE 10</span>
+              <h1 data-i18n="p1_title">Detección real de tu hardware</h1>
+              <p class="muted-text" data-i18n="p1_sub">GuarIdA analiza tu procesador, memoria RAM, gráfica (VRAM/GTT) y disco disponible para adaptar toda la IA a tu equipo real.</p>
+            </div>
+            <button id="btn-refresh-hw" class="btn btn-outline btn-sm" type="button" data-i18n="btn_redetect">Redetectar hardware</button>
+          </div>
+          <div class="phase-body">
+            <div id="phase1-hw-cards" class="phase1-grid"></div>
+            <div id="phase1-tier-box" class="card analytics-card"></div>
+            <div class="card analytics-card">
+              <div class="card-header row-between">
+                <div>
+                  <h3 data-i18n="locale_title">Idioma y Normativa IA</h3>
+                  <p class="muted-text" data-i18n="locale_sub">Cambia el idioma de la interfaz y de las respuestas del modelo, prioriza modelos compatibles y fija el marco legal aplicable.</p>
+                </div>
+                <span id="locale-norm-badge" class="badge badge-cyan">ES_EU</span>
+              </div>
+              <div class="locale-grid">
+                <label class="filter-field">
+                  <span data-i18n="locale_lang_lbl">Idioma de trabajo</span>
+                  <select id="locale-lang-select">
+                    <option value="es">Español (España · UE)</option>
+                    <option value="es-us">Español (EE.UU. · Global)</option>
+                    <option value="en">English (UE · EU AI Act)</option>
+                    <option value="en-gb">English (UK · Reino Unido)</option>
+                    <option value="en-us">English (EE.UU. · Global)</option>
+                    <option value="sv">Svenska (Suecia · UE)</option>
+                    <option value="fr">Français (UE)</option>
+                    <option value="de">Deutsch (UE)</option>
+                    <option value="pt">Português (UE)</option>
+                  </select>
+                </label>
+                <label class="filter-field">
+                  <span data-i18n="locale_reg_lbl">Normativa legal de cumplimiento</span>
+                  <select id="locale-region-select">
+                    <option value="ES_EU">Unión Europea / España / Suecia (EU AI Act)</option>
+                    <option value="UK">Reino Unido (UK AI Framework + UK GDPR)</option>
+                    <option value="GLOBAL">EE.UU. / Internacional (Global · NIST AI RMF)</option>
+                  </select>
+                </label>
+              </div>
+              <p id="locale-norm-desc" class="muted-text" style="margin-top:8px;"></p>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <span class="phase-footer-note">Comprueba tus datos y pasa a la página siguiente para elegir qué modelos encajan en tu equipo.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="1" type="button">
+              Completar Fase 1 y pasar a Recomendaciones &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 2: RECOMENDACIONES POR HARDWARE -->
+        <section class="phase-page" id="phase-2" data-phase="2">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 2 DE 10</span>
+              <h1>Recomendaciones según tu hardware</h1>
+              <p class="muted-text">Elige para qué quieres usar GuarIdA. Verás modelos <strong>por debajo</strong> (muy rápidos), <strong>recomendados</strong> (equilibrio ideal) y <strong>por encima</strong> (para probar los límites en Fase 4).</p>
+            </div>
+            <div class="filter-group" id="phase2-goal-group">
+              <button class="filter-btn active" data-goal="equilibrado" type="button">Equilibrado</button>
+              <button class="filter-btn" data-goal="chat" type="button">Chat general</button>
+              <button class="filter-btn" data-goal="codigo" type="button">Programación</button>
+              <button class="filter-btn" data-goal="documentos" type="button">Documentos</button>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div id="phase2-hw-banner" class="mini-card"></div>
+            <div id="phase2-rec-columns" class="rec-columns-3"></div>
+            <div id="phase2-arch-box" class="card analytics-card"></div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Fase 1</button>
+            <span id="phase2-selection-note" class="phase-footer-note">Marca los modelos que quieras probar o continúa con los recomendados.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="2" type="button">
+              Completar Fase 2 y pasar a Descargas &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 3: DESCARGAS -->
+        <section class="phase-page" id="phase-3" data-phase="3">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 3 DE 10</span>
+              <h1>Descargas del Búnker</h1>
+              <p class="muted-text">Necesitas el motor local (<code>llama-server</code>) y al menos un modelo descargado en tu disco para poder pasar a los tests.</p>
+            </div>
+            <div class="toolbar-actions">
+              <button id="btn-refresh-tools" class="btn btn-outline btn-sm" type="button">Actualizar</button>
+              <button id="btn-download-all-tools" class="btn btn-primary btn-sm" type="button">Descargar herramientas faltantes</button>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div class="downloads-section card">
+              <div class="card-header row-between">
+                <div>
+                  <h3>1. Herramientas del Búnker</h3>
+                  <p class="muted-text">Binarios locales necesarios para ejecutar modelos (<code>llama-server</code>), búsqueda rápida y túnel.</p>
+                </div>
+              </div>
+              <div id="phase3-tools-grid" class="phase3-tools-grid"></div>
+            </div>
+
+            <div class="downloads-section card">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                <div>
+                  <h3>2. Motores de Embeddings (RAG y AST)</h3>
+                  <p class="muted-text" id="phase3-emb-note">Si cumplen con la normativa de tu zona, puedes descargarlos todos de una vez para probarlos en Fase 4.</p>
+                </div>
+                <button id="btn-download-all-embeddings" class="btn btn-primary btn-sm" type="button">
+                  Descargar todos los Embeddings conformes
+                </button>
+              </div>
+              <div id="phase3-embeddings-grid" class="phase3-cards-grid"></div>
+            </div>
+
+            <div class="downloads-section card">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                <div>
+                  <h3>3. Modelos de IA Local</h3>
+                  <p class="muted-text">Los marcados con ★ son los que seleccionaste en la Fase 2.</p>
+                </div>
+                <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;">
+                  <button id="btn-download-selected-models" class="btn btn-primary btn-sm" type="button">Descargar seleccionados ★</button>
+                  <div class="filter-group" id="downloads-model-filters">
+                    <button class="filter-btn active" data-filter="all" type="button">Todos</button>
+                    <button class="filter-btn" data-filter="selected" type="button">Seleccionados ★</button>
+                    <button class="filter-btn" data-filter="local" type="button">En disco</button>
+                    <button class="filter-btn" data-filter="chat" type="button">Chat</button>
+                    <button class="filter-btn" data-filter="coder" type="button">Código</button>
+                    <button class="filter-btn" data-filter="uncensored" type="button">Sin censura</button>
+                    <button class="filter-btn" data-filter="vision" type="button">Visión/OCR</button>
+                  </div>
+                </div>
+              </div>
+              <div id="phase3-models-grid" class="phase3-cards-grid"></div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="2" type="button">&larr; Volver a Fase 2</button>
+            <span id="phase3-req-note" class="phase-footer-note">Requisito para avanzar: motor <code>llama-server</code> y al menos 1 modelo en disco.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="3" type="button">
+              Completar Fase 3 y pasar a Afinamiento &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 4: AFINAMIENTO Y TESTS DE PRECISIÓN -->
+        <section class="phase-page" id="phase-4" data-phase="4">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 4 DE 10</span>
+              <h1>Afinamiento y Tests de Precisión</h1>
+              <p class="muted-text">Aquí medimos automáticamente cada modelo descargado en <strong>Formato JSON</strong>, <strong>Código Python (AST)</strong> y <strong>Fidelidad a datos</strong>, y calculamos su <strong>Score General</strong>.</p>
+            </div>
+            <div class="toolbar-actions">
+              <button id="btn-tune-all-main" class="btn btn-outline btn-sm" type="button">Ajuste hardware rápido</button>
+              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button">Probar todos los modelos en disco</button>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div id="phase4-calibration-banner" class="download-live-banner hidden" style="margin:0 0 12px 0;" aria-live="polite"></div>
+            <h3 style="margin:4px 0 8px;">1. Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
+            <div id="phase4-models-grid" class="phase4-grid"></div>
+
+            <div class="downloads-section card" style="margin-top:12px;">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                <div>
+                  <h3>2. Motores de Embeddings (Búsqueda Semántica RAG)</h3>
+                  <p class="muted-text">Mide Top-1, Recall@3, MRR (Idioma y Código AST) y velocidad; GuarIdA selecciona automáticamente el ganador para tus proyectos.</p>
+                </div>
+                <button id="btn-calibrate-embeddings-phase4" class="btn btn-primary btn-sm" type="button">
+                  Probar todos los Embeddings en disco
+                </button>
+              </div>
+              <div id="phase4-emb-winner" class="mini-card hidden" style="margin-bottom:10px;"></div>
+              <div id="phase4-embeddings-grid" class="phase4-grid"></div>
+            </div>
+
+            <details class="card analytics-card finetune-card">
+              <summary class="finetune-summary">
+                <strong>Ajuste fino manual (Temperatura y Prompt madre)</strong>
+                <span class="muted-text">Opcional · Afecta a la precisión medida</span>
+              </summary>
+              <div id="finetune-warn-banner" class="finetune-warn-banner hidden">
+                <strong>Aviso de precisión:</strong> <span id="finetune-warn-text"></span>
+              </div>
+              <form id="form-fine-tuning" class="finetune-form">
+                <label class="filter-field">
+                  <span>Temperatura del modelo: <strong id="ft-temp-label">0.20</strong> (calibrada en 0.20)</span>
+                  <input id="ft-temp" type="range" min="0" max="1.5" step="0.05" value="0.2" />
+                </label>
+                <label class="filter-field">
+                  <span>Prompt madre (instrucción base del sistema)</span>
+                  <textarea id="ft-prompt-madre" rows="3"></textarea>
+                </label>
+                <div class="toolbar-actions">
+                  <button type="submit" class="btn btn-primary btn-sm">Guardar ajuste fino</button>
+                  <button type="button" id="btn-reset-finetune" class="btn btn-ghost btn-sm">Restaurar valores calibrados</button>
+                </div>
+              </form>
+            </details>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="3" type="button">&larr; Volver a Fase 3</button>
+            <span id="phase4-req-note" class="phase-footer-note">Requisito para avanzar: ejecuta los tests de precisión en al menos 1 modelo.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="4" type="button">
+              Completar Fase 4 y pasar a Informes &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 5: INFORMES Y LABORATORIO -->
+        <section class="phase-page" id="phase-5" data-phase="5">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 5 DE 10</span>
+              <h1>Informes y Comparativa</h1>
+              <p class="muted-text">Compara velocidad, memoria, precisión y frente de Pareto de tus pruebas reales, o exporta el informe completo.</p>
+            </div>
+          </div>
+          <div class="phase-body phase-body-flush">
+            <section class="workspace-view active" id="view-analytics">
+              <div class="subview-toolbar analytics-header">
+                <div>
+                  <h2>Laboratorio &amp; Guía de GuarIdA</h2>
+                  <p class="muted-text">Explora cómo combina el modelo con el árbol AST, la memoria L1 y compara todas las pruebas.</p>
+                </div>
+                <div class="toolbar-actions">
+                  <div class="filter-group" id="analytics-subtabs">
+                    <button class="filter-btn" data-subtab="guide" type="button">Cómo funciona GuarIdA</button>
+                    <button class="filter-btn active" data-subtab="compare" type="button">Comparador de Pruebas y Modelos</button>
+                  </div>
+                  <button id="btn-analytics-refresh" class="btn btn-outline btn-sm" type="button">Actualizar datos</button>
+                  <button id="btn-analytics-export-html" class="btn btn-primary btn-sm" type="button">Exportar Informe HTML / PDF</button>
+                </div>
+              </div>
+
+              <div id="analytics-pane-guide" class="analytics-pane">
+                <div class="card analytics-card">
+                  <div class="card-header row-between">
+                    <div>
+                      <h3>¿Cómo piensa y trabaja GuarIdA paso a paso?</h3>
+                      <p class="muted-text">Haz clic en cualquier etapa del diagrama para ver qué hace exactamente.</p>
+                    </div>
+                    <span id="guide-bunker-badge" class="badge badge-cyan">Hardware local</span>
+                  </div>
+                  <div id="guide-pipeline-svg" class="svg-stage"></div>
+                  <div id="guide-step-detail" class="guide-detail-box"></div>
+                </div>
+
+                <div class="analytics-two-col">
+                  <div class="card analytics-card">
+                    <div class="card-header row-between">
+                      <div>
+                        <h3>Impacto real: Sin AST vs Con GuarIdA AST + Caché KV</h3>
+                        <p class="muted-text">Menos tokens enviados, menos espera y más precisión.</p>
+                      </div>
+                      <div class="toolbar-actions">
+                        <span id="ast-origin-badge" class="badge badge-indigo">Referencia ADR 0015</span>
+                        <button id="btn-run-demo-ast" class="btn btn-outline btn-xs" type="button">Probar comparación AST</button>
+                      </div>
+                    </div>
+                    <div id="guide-ast-compare-svg" class="svg-stage"></div>
+                    <div id="guide-ast-summary" class="ast-impact-summary"></div>
+                  </div>
+                  <div class="card analytics-card">
+                    <div class="card-header">
+                      <h3>Cómo se puntúa cada configuración</h3>
+                    </div>
+                    <div id="guide-scoring-breakdown" class="scoring-guide-box"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="analytics-pane-compare" class="analytics-pane active">
+                <div id="analytics-empty-banner" class="alert-banner hidden">
+                  <div>
+                    <strong>Aún no hay pruebas guardadas en la base de datos local.</strong>
+                    Puedes ejecutar tests en la Fase 4 o explorar el tablero con datos reales de referencia (ADR 0016).
+                  </div>
+                  <div class="toolbar-actions">
+                    <button id="btn-go-tune-models" class="btn btn-outline btn-xs" type="button">Volver a Fase 4</button>
+                    <button id="btn-load-demo-data" class="btn btn-primary btn-xs" type="button">Explorar con datos de demo</button>
+                  </div>
+                </div>
+
+                <div id="analytics-demo-banner" class="demo-mode-banner hidden">
+                  <span><strong>Modo demostración activo:</strong> mediciones reales de referencia (ADR 0016) en memoria.</span>
+                  <button id="btn-exit-demo-data" class="btn btn-ghost btn-xs" type="button">Salir de demo</button>
+                </div>
+
+                <div class="card analytics-filters-card">
+                  <div class="filters-grid">
+                    <label class="filter-field"><span>Modelo</span><select id="flt-model"><option value="all">Todos</option></select></label>
+                    <label class="filter-field"><span>Sesión</span><select id="flt-session"><option value="all">Todas</option></select></label>
+                    <label class="filter-field"><span>Etapa</span><select id="flt-stage"><option value="all">Todas</option></select></label>
+                    <label class="filter-field"><span>KV Cache</span><select id="flt-kv"><option value="all">Todos</option></select></label>
+                    <label class="filter-field"><span>Acelerador</span><select id="flt-spec"><option value="all">Todos</option></select></label>
+                    <label class="filter-field"><span>Contexto</span><select id="flt-ctx"><option value="all">Todos</option></select></label>
+                    <label class="filter-field"><span>Precisión mínima: <strong id="flt-prec-val">0%</strong></span><input id="flt-prec-min" type="range" min="0" max="100" step="5" value="0" /></label>
+                    <label class="filter-field"><span>Ordenar por</span>
+                      <select id="flt-sort">
+                        <option value="score_desc">Mejor Score</option>
+                        <option value="precision_desc">Mayor Precisión %</option>
+                        <option value="tg_desc">Mayor Escritura (TG)</option>
+                        <option value="pp_desc">Mayor Lectura (PP)</option>
+                        <option value="ttft_asc">Menor Espera (TTFT)</option>
+                        <option value="mem_asc">Menor Memoria (GB)</option>
+                      </select>
+                    </label>
+                    <div class="filter-field filter-checks">
+                      <label class="checkbox-inline"><input type="checkbox" id="flt-show-failed" /> Mostrar descartadas</label>
+                      <button id="btn-flt-reset" class="btn btn-ghost btn-xs" type="button">Limpiar filtros</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="kpi-grid-6" id="analytics-kpis"></div>
+
+                <div class="charts-grid-2">
+                  <div class="card analytics-card">
+                    <div class="card-header row-between">
+                      <div><h3>Mapa de Rendimiento &amp; Pareto</h3></div>
+                      <select id="chart-scatter-mode" class="compact-select">
+                        <option value="prec_tg">Precisión (%) vs Escritura (TG)</option>
+                        <option value="mem_tg">Memoria (GB) vs Escritura (TG)</option>
+                        <option value="ttft_prec">Espera (TTFT ms) vs Precisión (%)</option>
+                        <option value="pp_tg">Lectura (PP) vs Escritura (TG)</option>
+                      </select>
+                    </div>
+                    <div id="chart-pareto-svg" class="svg-stage"></div>
+                  </div>
+                  <div class="card analytics-card">
+                    <div class="card-header row-between">
+                      <div><h3>Comparativa Directa</h3></div>
+                      <select id="chart-bar-metric" class="compact-select">
+                        <option value="score">Score Global</option>
+                        <option value="precision_pct">Precisión (%)</option>
+                        <option value="tg_mediana">Escritura (TG tok/s)</option>
+                        <option value="pp_mediana">Lectura (PP tok/s)</option>
+                        <option value="ttft_ms">Espera TTFT (ms)</option>
+                        <option value="mem_gb">Memoria Pico (GB)</option>
+                      </select>
+                    </div>
+                    <div id="chart-bars-svg" class="svg-stage"></div>
+                  </div>
+                  <div class="card analytics-card">
+                    <div class="card-header row-between">
+                      <div><h3>Evolución por Etapas</h3></div>
+                      <select id="chart-line-metric" class="compact-select">
+                        <option value="score">Score Global</option>
+                        <option value="tg_mediana">Escritura (TG tok/s)</option>
+                        <option value="pp_mediana">Lectura (PP tok/s)</option>
+                        <option value="precision_pct">Precisión (%)</option>
+                      </select>
+                    </div>
+                    <div id="chart-evolution-svg" class="svg-stage"></div>
+                  </div>
+                  <div class="card analytics-card">
+                    <div class="card-header row-between">
+                      <div><h3>Radar Cara a Cara (2–4 Configs)</h3></div>
+                      <span id="radar-count-badge" class="badge badge-indigo">0 selec.</span>
+                    </div>
+                    <div id="chart-radar-svg" class="svg-stage"></div>
+                    <div id="radar-deltas-wrap" class="radar-deltas-wrap"></div>
+                  </div>
+                </div>
+
+                <div id="analytics-selected-explain" class="card analytics-card hidden"></div>
+
+                <div class="card analytics-card">
+                  <div class="card-header row-between">
+                    <h3>Detalle Completo de Pruebas (<span id="analytics-table-count">0</span>)</h3>
+                    <span class="muted-text">Marca 2 a 4 filas para compararlas en el Radar.</span>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="catalog-table analytics-table">
+                      <thead>
+                        <tr>
+                          <th>Radar</th><th>Modelo</th><th>Etapa / Estado</th><th>Parámetros</th>
+                          <th>Precisión</th><th>TG (tok/s)</th><th>PP (tok/s)</th><th>TTFT</th>
+                          <th>Tokens (P/G)</th><th>Memoria</th><th>Score</th><th>Acción</th>
+                        </tr>
+                      </thead>
+                      <tbody id="analytics-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="4" type="button">&larr; Volver a Fase 4</button>
+            <span class="phase-footer-note">Cuando hayas revisado los resultados, avanza para limpiar los modelos que no quieras conservar.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="5" type="button">
+              Completar Fase 5 y pasar a Descartes &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 6: DESCARTES Y LIMPIEZA -->
+        <section class="phase-page" id="phase-6" data-phase="6">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 6 DE 10</span>
+              <h1>Descartes y Limpieza de Disco</h1>
+              <p class="muted-text">Descarta los modelos que no vayas a usar: <strong>sus métricas y configuración óptima se conservan en SQLite</strong> y el archivo pesado se borra del disco.</p>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div id="phase6-disk-summary" class="alert-banner" style="margin-bottom:12px;">Calculando uso de disco de modelos...</div>
+            <div class="card downloads-section">
+              <div class="table-wrap">
+                <table class="catalog-table">
+                  <thead>
+                    <tr>
+                      <th>Modelo</th>
+                      <th>Precisión / Score</th>
+                      <th>Tamaño</th>
+                      <th>Estado</th>
+                      <th>Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody id="phase6-models-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="5" type="button">&larr; Volver a Fase 5</button>
+            <span id="phase6-req-note" class="phase-footer-note">Requisito para avanzar: conserva al menos 1 modelo en disco para poder chatear.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="6" type="button">
+              Completar Fase 6 y pasar a Bunkerizado &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 7: BUNKERIZADO Y PRIVACIDAD -->
+        <section class="phase-page" id="phase-7" data-phase="7">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 7 DE 10</span>
+              <h1>Bunkerizado y Privacidad</h1>
+              <p class="muted-text">Verifica que tu entorno está aislado, sin salida a internet, y configura la protección automática de datos personales (RGPD) y el acceso remoto opcional.</p>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div class="phase7-grid">
+              <div class="card analytics-card">
+                <h3>1. Aislamiento Local (Loopback)</h3>
+                <p class="muted-text">Toda la inferencia y tus documentos permanecen en <code>127.0.0.1</code> sin telemetría ni envío a la nube.</p>
+                <span class="badge badge-emerald">Activo · 100% Offline</span>
+              </div>
+              <div class="card analytics-card">
+                <h3>2. Protección de Datos (RGPD / PII)</h3>
+                <p class="muted-text">Sanitiza automáticamente DNI, correos, teléfonos o claves antes de procesarlos y registra eventos HMAC.</p>
+                <div class="toolbar-actions">
+                  <button id="btn-privacy-toggle" class="btn btn-outline btn-sm" type="button">
+                    Privacidad: <strong id="privacy-mode-label">estandar</strong>
+                  </button>
+                </div>
+              </div>
+              <div class="card analytics-card">
+                <h3>3. Acceso Remoto Cifrado (Opcional)</h3>
+                <p class="muted-text">Abre o cierra un túnel HTTPS puntual con código de acceso si necesitas entrar desde otro dispositivo.</p>
+                <div class="toolbar-actions">
+                  <button id="btn-tunnel-toggle" class="btn btn-outline btn-sm" type="button">
+                    Acceso Remoto: <strong id="tunnel-status-label">OFF</strong>
+                  </button>
+                </div>
+                <div id="tunnel-info-box" class="hidden" style="margin-top:10px;padding:10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(56,189,248,0.28);font-size:12px;">
+                  <div><strong>Enlace público:</strong> <code id="tunnel-url-text">--</code></div>
+                  <div style="margin-top:4px;"><strong>Código de acceso:</strong> <code id="tunnel-token-text">--</code></div>
+                  <button id="btn-copy-tunnel" class="btn btn-ghost btn-xs" type="button" style="margin-top:6px;">Copiar enlace y código</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="6" type="button">&larr; Volver a Fase 6</button>
+            <span class="phase-footer-note">Todo listo para abrir tu sala de chat con documentos y repositorios.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="7" type="button">
+              Completar Fase 7 y abrir el Chat &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 8: CHAT LIMPIO ESTILO CHATGPT / ANTIGRAVITY -->
+        <section class="phase-page" id="phase-8" data-phase="8">
+          <div class="phase8-layout">
+            <aside class="chat-sidebar" id="chat-sidebar">
+              <button id="btn-new-session" class="btn btn-primary btn-sm full-width" type="button">+ Nuevo chat</button>
+
+              <div class="section-label">Conversaciones</div>
+              <div id="sessions-list" class="item-list chat-sessions-list"></div>
+
+              <div class="section-label row-between">
+                <span>Carpetas / Documentos</span>
+                <div class="panel-actions">
+                  <button id="btn-pick-folder" class="btn btn-outline btn-xs" type="button" title="Elegir carpeta con el explorador de Windows">+ Carpeta</button>
+                  <button id="btn-pick-files" class="btn btn-outline btn-xs" type="button" title="Elegir uno o varios archivos con el explorador">+ Archivos</button>
+                  <button id="btn-toggle-new-project" class="icon-btn" type="button" title="Introducir ruta manualmente">…</button>
+                </div>
+              </div>
+
+              <form id="form-new-project" class="inline-form hidden">
+                <input id="proj-name" type="text" placeholder="Nombre del proyecto" required />
+                <input id="proj-path" type="text" placeholder="Ruta absoluta (ej. D:\repo)" required />
+                <input id="proj-desc" type="text" placeholder="Descripción (opcional)" />
+                <div class="inline-form-actions">
+                  <button type="submit" class="btn btn-primary btn-xs">Crear e Indexar</button>
+                  <button type="button" id="btn-cancel-new-project" class="btn btn-ghost btn-xs">Cancelar</button>
+                </div>
+              </form>
+
+              <div id="projects-list" class="item-list"></div>
+
+              <div class="section-label row-between">
+                <span>Archivos indexados</span>
+                <button id="btn-reindex-active" class="btn-link" type="button">Reindexar</button>
+              </div>
+              <div id="project-files-list" class="file-tree"></div>
+            </aside>
+
+            <div class="chat-main">
+              <div class="chat-topbar-slim">
+                <span id="active-context-badge" class="context-pill">Sin proyecto activo</span>
+                <span id="active-session-pill" class="meta-label">Nueva sesión</span>
+              </div>
+
+              <div class="chat-scroll" id="chat-scroll">
+                <div id="chat-hero" class="chat-hero">
+                  <div class="hero-orb">
+                    <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6">
+                      <circle cx="12" cy="12" r="4" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-28 12 12)" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(28 12 12)" />
+                    </svg>
+                  </div>
+                  <h1>¿En qué trabajamos hoy?</h1>
+                  <p class="hero-subtitle">
+                    Elige una carpeta o archivo a la izquierda, selecciona tu modelo abajo y pregunta directamente. El motor arranca solo al enviar.
+                  </p>
+                  <div id="hero-tier-badges" class="hero-badges"></div>
+                  <div class="quick-prompts">
+                    <button class="chip-btn" type="button" data-prompt="Resume la arquitectura principal y módulos clave del proyecto.">Resumir arquitectura</button>
+                    <button class="chip-btn" type="button" data-prompt="/ficheros">/ficheros</button>
+                    <button class="chip-btn" type="button" data-prompt="/recall all">/recall all</button>
+                    <button class="chip-btn" type="button" data-prompt="/rgpd on">/rgpd on</button>
+                  </div>
+                </div>
+                <div id="chat-messages" class="chat-messages"></div>
+              </div>
+
+              <div class="composer-dock">
+                <div class="composer-shortcuts">
+                  <button class="cmd-chip" type="button" data-insert="/ficheros">/ficheros</button>
+                  <button class="cmd-chip" type="button" data-insert="/remember sujeto | predicado | objeto">/remember</button>
+                  <button class="cmd-chip" type="button" data-insert="/recall all">/recall all</button>
+                  <button class="cmd-chip" type="button" data-insert="/rgpd on">/rgpd on</button>
+                  <span class="shortcut-spacer"></span>
+                  <span id="composer-finetune-warn" class="badge badge-amber hidden" title="Temperatura o prompt madre modificados manualmente en Fase 4.">Ajuste fino manual activo</span>
+                </div>
+                <form id="chat-form" class="composer-box">
+                  <textarea
+                    id="chat-input"
+                    rows="2"
+                    placeholder="Escribe tu pregunta sobre tus archivos o cualquier tema..."
+                  ></textarea>
+                  <div class="composer-footer">
+                    <div class="composer-meta">
+                      <label class="composer-model-wrap" title="Modelo activo en el chat (arranca automáticamente al cambiar o enviar)">
+                        <select id="pair-select" aria-label="Selector de modelo"></select>
+                      </label>
+                      <span id="composer-project-tag" class="tag-chip">RAG: Inactivo</span>
+                    </div>
+                    <button id="btn-send-chat" class="btn btn-primary" type="submit">Enviar</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="7" type="button">&larr; Volver a Fase 7</button>
+            <span class="phase-footer-note">¿Quieres gestionar memoria permanente, roles o explorar el grafo AST?</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="8" type="button">
+              Completar Fase 8 y pasar a Agentes &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 9: AGENTES, MEMORIA Y UTILIDADES -->
+        <section class="phase-page" id="phase-9" data-phase="9">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 9 DE 10</span>
+              <h1>Agentes, Memoria y Utilidades</h1>
+              <p class="muted-text">Gestiona hechos inmutables de tu proyecto (Memoria Declarativa) y los roles con permisos aplicados fuera del modelo.</p>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div class="analytics-two-col">
+              <div class="card analytics-card">
+                <div class="card-header row-between">
+                  <h3>Memoria Declarativa Inmutable</h3>
+                  <label class="checkbox-inline"><input type="checkbox" id="chk-show-superseded" /> Histórico</label>
+                </div>
+                <form id="form-new-fact" class="inline-form">
+                  <input id="fact-subject" type="text" placeholder="Sujeto (ej. puerto_api)" required />
+                  <input id="fact-predicate" type="text" placeholder="Predicado (ej. es)" required />
+                  <input id="fact-object" type="text" placeholder="Objeto (ej. 8083)" required />
+                  <button type="submit" class="btn btn-primary btn-xs full-width">Guardar Hecho Inmutable</button>
+                </form>
+                <div id="sidebar-memory-list" class="item-list"></div>
+              </div>
+
+              <div class="card analytics-card">
+                <h3>Roles y Permisos del Arnés</h3>
+                <p class="muted-text">La seguridad no depende del prompt: GuarIdA aplica permisos de solo lectura, escritura controlada y comandos por rol fuera del modelo.</p>
+                <div class="glossary-grid">
+                  <div class="glossary-item"><strong>Lectura / Análisis</strong><span>Indexado AST, búsqueda híbrida BM25 + embeddings y citas exactas.</span></div>
+                  <div class="glossary-item"><strong>Edición controlada</strong><span>Parches en worktrees aislados de Git con validación sintáctica previa.</span></div>
+                  <div class="glossary-item"><strong>Privacidad RGPD</strong><span>Sanitización determinista antes de construir el contexto del turno.</span></div>
+                </div>
+                <h3 style="margin-top:14px;">Arquitectura Multi-Modelo (Coordinador + Especialistas)</h3>
+                <p class="muted-text">Un modelo ultraligero mantiene la conversación fluida mientras enruta cada tarea pesada al especialista activo:</p>
+                <div class="arch-roles-grid">
+                  <div class="glossary-item"><strong>Coordinador Ligero</strong><span>Chat rápido y enrutado (0.5B).</span></div>
+                  <div class="glossary-item"><strong>Especialista Chat</strong><span>Síntesis y documentos.</span></div>
+                  <div class="glossary-item"><strong>Especialista Código</strong><span>Parches, AST y tests.</span></div>
+                  <div class="glossary-item"><strong>Embeddings / Visión OCR</strong><span>Búsqueda semántica y diagramas.</span></div>
+                  <div class="glossary-item"><strong>Futuro: Audio / Imagen</strong><span>Voz offline y generación visual.</span></div>
+                </div>
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16);">
+                  <div class="row-between">
+                    <strong>Coordinador CPU Ultraligero (ADR-017)</strong>
+                    <span id="coord-cpu-badge" class="badge badge-cyan">Comprobando...</span>
+                  </div>
+                  <div id="coord-cpu-info" class="muted-text" style="font-size:12px;margin-top:4px;"></div>
+                  <div class="toolbar-actions" style="margin-top:8px;gap:8px;">
+                    <input id="coord-test-input" type="text" placeholder="Probar enrutamiento (ej. Refactoriza este bug Python)" style="flex:1;" />
+                    <button id="btn-coord-test" class="btn btn-outline btn-xs" type="button">Probar enrutado</button>
+                  </div>
+                  <div id="coord-test-result" class="muted-text" style="font-size:12px;margin-top:6px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card analytics-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Integración Automatizada con OpenCode</h3>
+                  <p class="muted-text">Configura automáticamente OpenCode para usar el modelo local servido por GuarIdA en <code>127.0.0.1</code> sin editar JSON a mano (con respaldo previo).</p>
+                </div>
+                <span id="opencode-status-badge" class="badge badge-indigo">Comprobando...</span>
+              </div>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="opencode-target" class="compact-select" aria-label="Destino de configuración OpenCode">
+                  <option value="global">Global (~/.config/opencode/opencode.json)</option>
+                  <option value="proyecto">Proyecto activo (opencode.json local)</option>
+                </select>
+                <select id="opencode-schema" class="compact-select" aria-label="Esquema OpenCode">
+                  <option value="auto">Esquema: Auto</option>
+                  <option value="v1">OpenCode v1 (provider)</option>
+                  <option value="v2">OpenCode v2 (providers)</option>
+                </select>
+                <button id="btn-sync-opencode" class="btn btn-primary btn-sm" type="button">Sincronizar OpenCode con modelo actual</button>
+              </div>
+              <div id="opencode-result-box" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="8" type="button">&larr; Volver al Chat</button>
+            <span class="phase-footer-note">Última página: explorador de código AST y dependencias.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="9" type="button">
+              Completar Fase 9 y pasar al Entorno IDE &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 10: ENTORNO DE DESARROLLO INTEGRADO (AST & CÓDIGO) -->
+        <section class="phase-page" id="phase-10" data-phase="10">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 10 DE 10</span>
+              <h1>Entorno de Desarrollo (Grafo AST)</h1>
+              <p class="muted-text">Explora los símbolos, clases y funciones de tu repositorio y expande dependencias recursivas en 2 saltos.</p>
+            </div>
+          </div>
+          <div class="phase-body phase-body-flush">
+            <section class="workspace-view active" id="view-ast">
+              <div class="subview-toolbar">
+                <div>
+                  <h2>Grafo Relacional AST &amp; Dependencias Multihop</h2>
+                  <p class="muted-text">Explora nodos sintácticos extraídos en SQLite y expande relaciones con WITH RECURSIVE.</p>
+                </div>
+                <div class="toolbar-actions">
+                  <select id="ast-project-select" class="compact-select" aria-label="Proyecto AST">
+                    <option value="">Sin proyecto seleccionado</option>
+                  </select>
+                  <input id="ast-seed-input" type="text" placeholder="ID o nombre semilla (ej. GestorCache)" />
+                  <button id="btn-expand-ast" class="btn btn-primary btn-sm" type="button">Expandir 2-Hops</button>
+                  <button id="btn-clear-ast-seed" class="btn btn-ghost btn-sm" type="button">Ver todo</button>
+                </div>
+              </div>
+              <div class="ast-grid">
+                <div class="card">
+                  <div class="card-header"><h3>Nodos AST (<span id="ast-nodes-count">0</span>)</h3></div>
+                  <div id="ast-nodes-container" class="ast-list"></div>
+                </div>
+                <div class="card">
+                  <div class="card-header"><h3>Relaciones &amp; Expansión Recursiva (<span id="ast-edges-count">0</span>)</h3></div>
+                  <div id="ast-expansion-container" class="ast-list"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="9" type="button">&larr; Volver a Fase 9</button>
+            <span class="phase-footer-note">Has recorrido todas las páginas de GuarIdA. Puedes volver a cualquier fase cuando quieras.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="10" type="button">
+              Completar Fase 10 (Libro completado) &#10003;
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Monitor Técnico de Hardware (Oculto por defecto para mantener la vista limpia) -->
+      <aside class="inspector-panel hidden" id="inspector-panel">
+        <div class="inspector-card">
+          <div class="card-title-row">
+            <h3>MOTOR LLAMA-SERVER</h3>
+            <span id="inspector-srv-badge" class="badge badge-muted">DETENIDO</span>
+          </div>
+          <dl class="kv-list" id="inspector-server-kv">
+            <dt>Modelo</dt><dd id="srv-model">--</dd>
+            <dt>Endpoint</dt><dd id="srv-endpoint">--</dd>
+            <dt>PID / Uptime</dt><dd id="srv-pid">--</dd>
+            <dt>GPU / Ctx</dt><dd id="srv-ngl-ctx">--</dd>
+          </dl>
+        </div>
+
+        <div class="inspector-card">
+          <div class="card-title-row">
+            <h3>TELEMETRÍA DE SILICIO</h3>
+            <span id="inspector-temp-badge" class="badge badge-cyan">-- °C</span>
+          </div>
+          <div class="meter-group">
+            <div class="meter-row"><span>CPU <small id="tel-cpu-cores"></small></span><span id="tel-cpu-val">--%</span></div>
+            <div class="meter-bar"><div id="bar-cpu" class="meter-fill fill-indigo"></div></div>
+            <div class="meter-row"><span>RAM Sistema</span><span id="tel-ram-val">--</span></div>
+            <div class="meter-bar"><div id="bar-ram" class="meter-fill fill-cyan"></div></div>
+            <div class="meter-row"><span>VRAM / GTT</span><span id="tel-vram-val">--</span></div>
+            <div class="meter-bar"><div id="bar-vram" class="meter-fill fill-violet"></div></div>
+            <div class="meter-row"><span>Disco Libre</span><span id="tel-disk-val">--</span></div>
+            <div class="meter-bar"><div id="bar-disk" class="meter-fill fill-emerald"></div></div>
+          </div>
+          <div class="hw-footprint">
+            <div id="hw-gpu-name" class="hw-line">--</div>
+            <div id="hw-hash" class="hw-hash">SHA: --</div>
+          </div>
+        </div>
+
+        <div class="inspector-card">
+          <div class="card-title-row">
+            <h3>RAG ÚLTIMO TURNO</h3>
+            <span id="rag-speed-badge" class="badge badge-muted">-- ms</span>
+          </div>
+          <dl class="kv-list" id="inspector-rag-kv">
+            <dt>Evaluados</dt><dd id="rag-eval">0</dd>
+            <dt>Citados</dt><dd id="rag-cited">0</dd>
+            <dt>Top Score</dt><dd id="rag-score">--</dd>
+            <dt>Ctx Tokens</dt><dd id="rag-tokens">0</dd>
+          </dl>
+          <div id="rag-files-chips" class="chips-wrap"></div>
+        </div>
+
+        <div class="inspector-card">
+          <div class="card-title-row">
+            <h3>MEMORIA ACTIVA</h3>
+            <span id="mem-count-badge" class="badge badge-indigo">0</span>
+          </div>
+          <div id="inspector-memory-list" class="compact-memory-list"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  <div id="analytics-tooltip" class="analytics-tooltip hidden" role="tooltip"></div>
+  <script src="/analytics.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

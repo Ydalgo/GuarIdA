@@ -224,6 +224,127 @@ class TestDownloader(unittest.TestCase):
             ruta_res = descargador.descargar_modelo("nomic-embed-text-v1.5", permitir_inseguro=True)
             self.assertEqual(ruta_res, fake_path)
 
+    def test_rechaza_descarga_incompleta_content_length(self) -> None:
+        from unittest.mock import patch
+        from guarida_manager.downloader.core import DescargadorSeguro
+
+        class _FakeResp:
+            def __init__(self) -> None:
+                self.status = 200
+                self.headers = {"Content-Length": "1000"}
+                self._sent = False
+
+            def read(self, _n: int = -1) -> bytes:
+                if self._sent:
+                    return b""
+                self._sent = True
+                return b"12345"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = Path(tmpdir) / "incompleto.gguf"
+            with patch(
+                "guarida_manager.downloader.core.urllib.request.urlopen",
+                return_value=_FakeResp(),
+            ):
+                with self.assertRaises((IOError, RuntimeError)):
+                    DescargadorSeguro.descargar_archivo(
+                        url="https://huggingface.co/test/incompleto.gguf",
+                        ruta_destino=dest,
+                        permitir_inseguro=True,
+                        max_reintentos=2,
+                        reintento_backoff=0.01,
+                    )
+            self.assertFalse(dest.exists())
+
+    def test_validar_integridad_gguf_estricta_y_limpieza_arranque(self) -> None:
+        import struct
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, ModeloRegistro
+        from guarida_manager.downloader.models import (
+            limpiar_archivos_modelos_danados,
+            validar_integridad_gguf_estricta,
+        )
+
+        def _make_gguf(num_floats: int, payload_len: int) -> bytes:
+            name = b"w"
+            header = b"GGUF" + struct.pack("<IQQ", 3, 1, 0)
+            tensor_info = (
+                struct.pack("<Q", len(name))
+                + name
+                + struct.pack("<I", 1)
+                + struct.pack("<Q", num_floats)
+                + struct.pack("<IQ", 0, 0)
+            )
+            pos = len(header) + len(tensor_info)
+            pad = ((pos + 31) // 32) * 32 - pos
+            return header + tensor_info + (b"\x00" * pad) + (b"\x01" * payload_len)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            dir_m = tmp_path / "models"
+            dir_m.mkdir()
+            cache = GestorCache(tmp_path / "mant.db")
+
+            valido = dir_m / "Qwen3-4B-Q4_K_M.gguf"
+            valido.write_bytes(_make_gguf(16, 64))
+            ok_v, _ = validar_integridad_gguf_estricta(valido)
+            self.assertTrue(ok_v)
+
+            truncado = dir_m / "qwen2.5-coder-14b-instruct-q4_k_m.gguf"
+            truncado.write_bytes(_make_gguf(256, 100))
+
+            extra = dir_m / "extra.gguf"
+            extra.write_bytes(_make_gguf(16, 64 + (6 * 1024 * 1024)))
+
+            part = dir_m / "pendiente.gguf.part"
+            part.write_bytes(b"parcial")
+
+            cache.guardar_modelo(
+                ModeloRegistro(
+                    id="qwen2.5-coder-14b-q4",
+                    repo_hf="Qwen/test",
+                    filename=truncado.name,
+                    ruta_local=str(truncado),
+                    estado="descargado",
+                )
+            )
+            cache.guardar_configuracion_optima(
+                ConfiguracionOptimaRegistro(
+                    modelo_id="qwen2.5-coder-14b-q4",
+                    hash_hardware="hw_test",
+                    n_gpu_layers=33,
+                    ctx_size=8192,
+                    batch_size=512,
+                    kv_cache_tipo="f16",
+                    tok_s_medido=10.0,
+                    gtt_pico_mb=4000.0,
+                    fecha_afinamiento="2026-12-02T00:00:00Z",
+                    precision_pct=50.0,
+                )
+            )
+
+            res = limpiar_archivos_modelos_danados(
+                directorio_modelos=dir_m, gestor_cache=cache, limpiar_part=True
+            )
+            self.assertEqual(res["revisados"], 3)
+            self.assertEqual(res["validos"], 1)
+            self.assertEqual(len(res["eliminados"]), 2)
+            self.assertEqual(len(res["part_eliminados"]), 1)
+            self.assertTrue(valido.exists())
+            self.assertFalse(truncado.exists())
+            self.assertFalse(extra.exists())
+            self.assertFalse(part.exists())
+
+            mod_db = cache.obtener_modelo("qwen2.5-coder-14b-q4")
+            self.assertEqual(mod_db["estado"], "disponible")
+            opt_db = cache.obtener_configuracion_optima("qwen2.5-coder-14b-q4", "hw_test")
+            self.assertIsNone(opt_db["precision_pct"])
+
 
 if __name__ == "__main__":
     unittest.main()

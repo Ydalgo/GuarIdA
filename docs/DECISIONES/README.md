@@ -1,0 +1,28 @@
+# Registro de Decisiones de Arquitectura (`docs/DECISIONES/`)
+
+> Cada ADR sigue la plantilla de 10 secciones [`FICHA_TECNICA.md`](../PLANTILLAS/FICHA_TECNICA.md).
+
+| ID | Titulo | Estado | Documento |
+| :--- | :--- | :--- | :--- |
+| **ADR-001** | Arquitectura Base y Gestor de Inferencia Local (Fase 1) | Implementado | [`ADR-001`](ADR-001-arquitectura-base-fase-1.md) |
+| **ADR-002** | Verificacion Empirica de Memoria GPU/GTT | Implementado | [`ADR-002`](ADR-002-verificacion-empirica-memoria-gpu.md) |
+| **ADR-003** | Aprovisionamiento Offline, EU AI Act y Seguridad Postcuantica | Implementado | [`ADR-003`](ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md) |
+| **ADR-004** | Arquitectura Multi-Rol, Aprovisionamiento Flexible y Comparador | Implementado | [`ADR-004`](ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md) |
+| **ADR-005** | Persistencia de Afinamiento Optimo y Herramientas Bunker | Implementado | [`ADR-005`](ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md) |
+| **ADR-006** | Motor de Inferencia Local y Control de Procesos (Fase 2) | Implementado | [`ADR-006`](ADR-006-motor-inferencia-local-y-control-de-procesos.md) |
+| **ADR-007** | Afinamiento Empirico y Benchmarking Reproducible | Implementado | [`ADR-007`](ADR-007-afinamiento-empirico-y-benchmarking-reproducible.md) |
+| **ADR-008** | Adopcion de Capacidades Maya: GGUF, Cache y Telemetria | Implementado | [`ADR-008`](ADR-008-adopcion-capacidades-maya-inspeccion-gguf-cache-y-telemetria.md) |
+| **ADR-009** | Arbol de Nodos AST, Compresion BPE y Comparativa de Modelos | Implementado | [`ADR-009`](ADR-009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md) |
+| **ADR-010** | Optimizaciones de Motor, Proyectos y RAG de Repositorio | Implementado (ver ADR-011) | [`ADR-010`](ADR-010-optimizaciones-motor-proyectos-y-rag-repositorio.md) |
+| **ADR-011** | Correcciones de Auditoria del RAG de Proyectos | Implementado | [`ADR-011`](ADR-011-correcciones-auditoria-rag-proyectos.md) |
+| **ADR-012** | Persistencia Segregada, Grafo AST y Pipeline VLM/MCP | Implementado | [`ADR-012`](ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md) |
+| **ADR-013** | Estudio de Arquitectura de Inferencia | Cerrado (ver ADR-014) | [`ADR-013`](ADR-013-estudio-arquitectura-inferencia.md) |
+| **ADR-014** | Optimizacion del Motor de Inferencia (Niveles N0 y N1) | Implementado | [`ADR-014`](ADR-014-optimizacion-motor-inferencia-n0-n1.md) |
+| **ADR-015** | Optimizacion Adaptativa de Contexto y Memoria | Implementado y Validado | [`ADR-015`](ADR-015-optimizacion-adaptativa-contexto-y-memoria.md) |
+| **ADR-016** | Afinamiento Universal Empirico y Explicacion Sencilla | Implementado y Validado | [`ADR-016`](ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md) |
+| **ADR-017** | Adopcion Selectiva de `llm.asm` y Coordinador CPU | Implementado (Partes A/B OK) | [`ADR-017`](ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md) |
+| **ADR-018** | Libro Web de 10 Fases, Mantenimiento GGUF y Tests Embeddings | Implementado y Verificado | [`ADR-018`](ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) |
+| **ADR-019** | Migracion de `app/` a `src/` y Estandar de Estructura | Implementado | [`ADR-019`](ADR-019-migracion-app-a-src-y-estandar-de-estructura.md) |
+| **ADR-020** | Integracion Automatizada de OpenCode (Obligatoria) | Implementado y Verificado | [`ADR-020`](ADR-020-integracion-automatizada-opencode.md) |
+
+[Volver al indice principal de documentacion](../README.md)

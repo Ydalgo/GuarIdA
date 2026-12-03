@@ -14,7 +14,7 @@ if not exist "%PY_EMB%" (
     )
 )
 
-set "PYTHONPATH=%RAIZ%app;%PYTHONPATH%"
+set "PYTHONPATH=%RAIZ%src;%PYTHONPATH%"
 "%PY_EMB%" -c "import psutil, cryptography, fastapi, uvicorn" >nul 2>&1
 if errorlevel 1 (
     echo [GuarIdA] Dependencias incompletas. Completando instalacion...
@@ -26,7 +26,7 @@ if errorlevel 1 (
     )
 )
 
-"%PY_EMB%" "%RAIZ%app\main.py" %*
+"%PY_EMB%" "%RAIZ%src\main.py" %*
 if errorlevel 1 (
     echo.
     echo [GuarIdA] El programa termino con codigo de error %errorlevel%.

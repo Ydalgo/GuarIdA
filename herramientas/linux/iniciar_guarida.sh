@@ -10,5 +10,5 @@ if [ ! -x "$PY_EMB" ]; then
     bash "$RAIZ/herramientas/linux/instalar_desde_cero.sh"
 fi
 
-export PYTHONPATH="$RAIZ/app:${PYTHONPATH:-}"
-exec "$PY_EMB" "$RAIZ/app/main.py" "$@"
+export PYTHONPATH="$RAIZ/src:${PYTHONPATH:-}"
+exec "$PY_EMB" "$RAIZ/src/main.py" "$@"

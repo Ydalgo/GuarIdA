@@ -55,7 +55,8 @@ class TestLlamaServer(unittest.TestCase):
         self.assertIn("qwen2.5", cmd)
         self.assertIn("--no-webui", cmd)
 
-    def test_construir_comando_optimizaciones_avanzadas(self):
+    @patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value="")
+    def test_construir_comando_optimizaciones_avanzadas(self, _):
         config = LlamaServerConfig(
             modelo_path=Path("coder.gguf"),
             threads_batch=8,
@@ -95,6 +96,9 @@ class TestLlamaServer(unittest.TestCase):
             mock_perfil = MagicMock()
             mock_perfil.hash_hardware = "dummy_hash"
             mock_perfil.nucleos_fisicos = 4
+            mock_perfil.nucleos_logicos = 8
+            mock_perfil.ram_libre_gb = 16.0
+            mock_perfil.gtt_disponible_gb = 15.8
             mock_perfil.tiene_aceleracion_gpu = True
             mock_info_fn.return_value = mock_perfil
 
@@ -629,6 +633,95 @@ class TestBaseUniversalYPrecedenciaAfinador(unittest.TestCase):
             self.assertNotIn("--spec-type", cmd)
             self.assertEqual(cmd[cmd.index("--poll") + 1], "50")
             self.assertEqual(cmd[cmd.index("--cache-ram") + 1], "0")
+
+    def test_completar_chat_stream_y_slot_save_path_automatico(self):
+        import io
+        import tempfile
+        from guarida_manager.engine.client import ClienteLlamaOffline
+
+        sse_body = (
+            b'data: {"choices":[{"delta":{"content":"Hola "}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"mundo"}}],"usage":{"prompt_tokens":12,"completion_tokens":2},"timings":{"cache_n":4,"prompt_n":8,"predicted_per_second":20.0}}\n\n'
+            b"data: [DONE]\n\n"
+        )
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        cli = ClienteLlamaOffline(host="127.0.0.1", port=8083)
+        with patch.object(cli, "_abrir_peticion", return_value=_FakeResp(sse_body)):
+            eventos = list(cli.completar_chat_stream([{"role": "user", "content": "di hola"}], id_slot=0, cache_prompt=True))
+
+        self.assertEqual([e["texto"] for e in eventos if e["tipo"] == "delta"], ["Hola ", "mundo"])
+        fin = eventos[-1]
+        self.assertEqual(fin["tipo"], "fin")
+        self.assertEqual(fin["contenido"], "Hola mundo")
+        self.assertEqual(fin["respuesta"]["timings"]["cache_n"], 4)
+
+        with tempfile.TemporaryDirectory() as td:
+            from guarida_manager.cache import GestorCache
+
+            cache = GestorCache(Path(td) / "slot.db")
+            with patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value="--slot-save-path PATH\n"):
+                cfg = LlamaServerConfig.desde_afinamiento(
+                    modelo_path=Path("m.gguf"),
+                    modelo_id="m_sin_registro",
+                    gestor_cache=cache,
+                )
+            self.assertIsNotNone(cfg.slot_save_path)
+            self.assertIn("--slot-save-path", cfg.construir_comando())
+
+    def test_optimizaciones_cpu_pura_adr017(self):
+        import tempfile
+
+        ayuda_cpu = "--poll N\n--threads-batch N\n--mlock\n--cache-reuse N\n"
+        with tempfile.TemporaryDirectory() as td:
+            modelo_tmp = Path(td) / "tiny.gguf"
+            modelo_tmp.write_bytes(b"GGUF" + b"\x00" * 1024)
+
+            with patch("guarida_manager.engine.server.obtener_ayuda_binario", return_value=ayuda_cpu):
+                # Con holgura de RAM (> modelo_gb + 4.0 GB): activa poll=50, threads=nucleos_fisicos y mlock=True
+                cfg_holgada = LlamaServerConfig(
+                    modelo_path=modelo_tmp,
+                    n_gpu_layers=0,
+                ).aplicar_optimizaciones_seguras(
+                    hilos_logicos=8,
+                    ram_libre_gb=12.0,
+                    nucleos_fisicos=4,
+                )
+                self.assertEqual(cfg_holgada.poll, 50)
+                self.assertEqual(cfg_holgada.threads, 4)
+                self.assertEqual(cfg_holgada.threads_batch, 8)
+                self.assertTrue(cfg_holgada.mlock)
+
+                # Con RAM ajustada (< 4.0 GB libres): mantiene mlock=False pero conserva poll=50 y threads=4
+                cfg_justa = LlamaServerConfig(
+                    modelo_path=modelo_tmp,
+                    n_gpu_layers=0,
+                ).aplicar_optimizaciones_seguras(
+                    hilos_logicos=8,
+                    ram_libre_gb=3.0,
+                    nucleos_fisicos=4,
+                )
+                self.assertEqual(cfg_justa.poll, 50)
+                self.assertEqual(cfg_justa.threads, 4)
+                self.assertFalse(cfg_justa.mlock)
+
+                # Con GPU activa (n_gpu_layers > 0): poll=0 y sin mlock automático
+                cfg_gpu = LlamaServerConfig(
+                    modelo_path=modelo_tmp,
+                    n_gpu_layers=33,
+                ).aplicar_optimizaciones_seguras(
+                    hilos_logicos=8,
+                    ram_libre_gb=16.0,
+                    nucleos_fisicos=4,
+                )
+                self.assertEqual(cfg_gpu.poll, 0)
+                self.assertFalse(cfg_gpu.mlock)
 
 
 if __name__ == "__main__":

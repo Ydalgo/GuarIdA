@@ -14,7 +14,7 @@ if not exist "%PY_EMB%" (
     )
 )
 
-set "PYTHONPATH=%RAIZ%app;%PYTHONPATH%"
+set "PYTHONPATH=%RAIZ%src;%PYTHONPATH%"
 "%PY_EMB%" -c "import psutil, cryptography, fastapi, uvicorn" >nul 2>&1
 if errorlevel 1 (
     echo [GuarIdA] Dependencias incompletas. Completando instalacion...
@@ -27,7 +27,7 @@ if errorlevel 1 (
 )
 
 echo [GuarIdA] Iniciando como servicio en red local (0.0.0.0:8080)...
-"%PY_EMB%" "%RAIZ%app\main.py" --web --host 0.0.0.0 --port 8080 --no-browser %*
+"%PY_EMB%" "%RAIZ%src\main.py" --web --host 0.0.0.0 --port 8080 --no-browser %*
 if errorlevel 1 (
     echo.
     echo [GuarIdA] El servicio termino con codigo de error %errorlevel%.

@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 
 RAIZ = Path(__file__).resolve().parents[1]
-if str(RAIZ / "app") not in sys.path:
-    sys.path.insert(0, str(RAIZ / "app"))
+if str(RAIZ / "src") not in sys.path:
+    sys.path.insert(0, str(RAIZ / "src"))
 
 from guarida_manager.cache import GestorCache
 from guarida_manager.chat import ensamblar_mensajes_cache_aware
@@ -47,12 +47,12 @@ TURNOS = [
 ]
 
 ARCHIVOS_CORPUS = [
-    RAIZ / "app" / "guarida_manager" / "contexto_adaptativo.py",
-    RAIZ / "app" / "guarida_manager" / "destilador_memoria.py",
-    RAIZ / "app" / "guarida_manager" / "cola_contexto.py",
-    RAIZ / "app" / "guarida_manager" / "reranker_routing.py",
-    RAIZ / "app" / "guarida_manager" / "indice_hibrido.py",
-    RAIZ / "app" / "guarida_manager" / "arbol_nodos.py",
+    RAIZ / "src" / "guarida_manager" / "contexto_adaptativo.py",
+    RAIZ / "src" / "guarida_manager" / "destilador_memoria.py",
+    RAIZ / "src" / "guarida_manager" / "cola_contexto.py",
+    RAIZ / "src" / "guarida_manager" / "reranker_routing.py",
+    RAIZ / "src" / "guarida_manager" / "indice_hibrido.py",
+    RAIZ / "src" / "guarida_manager" / "arbol_nodos.py",
     RAIZ / "docs" / "adr" / "0015-optimizacion-adaptativa-contexto-y-memoria.md",
 ]
 

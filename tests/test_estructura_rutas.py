@@ -1,0 +1,123 @@
+import os
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+
+
+class TestEstructuraYRutasSrc(unittest.TestCase):
+    """Verifica que GuarIdA opera correctamente tras migrar el código fuente de app/ a src/."""
+
+    def test_raiz_proyecto_usa_src_y_no_app(self):
+        self.assertTrue((RAIZ_PROYECTO / "src" / "main.py").is_file())
+        self.assertTrue((RAIZ_PROYECTO / "src" / "guarida_manager" / "__init__.py").is_file())
+        self.assertFalse((RAIZ_PROYECTO / "app").exists(), "La carpeta heredada app/ no debe existir")
+
+    def test_paquete_guarida_manager_importa_desde_src(self):
+        import guarida_manager
+        import guarida_manager.web.server as web_server
+        import guarida_manager.tuning.bateria as bateria
+
+        ruta_pkg = Path(guarida_manager.__file__).resolve()
+        self.assertEqual(ruta_pkg, (RAIZ_PROYECTO / "src" / "guarida_manager" / "__init__.py").resolve())
+        self.assertTrue(str(Path(web_server.__file__).resolve()).startswith(str((RAIZ_PROYECTO / "src").resolve())))
+        self.assertTrue(str(Path(bateria.__file__).resolve()).startswith(str((RAIZ_PROYECTO / "src").resolve())))
+
+    def test_resolucion_directorio_raiz_portable_desde_src(self):
+        import guarida_manager
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GUARIDA_HOME", None)
+            raiz_datos = guarida_manager.resolver_directorio_raiz_guarida()
+
+        self.assertEqual(raiz_datos.resolve(), (RAIZ_PROYECTO / "datos").resolve())
+        self.assertNotEqual(raiz_datos.parent.name, "src")
+
+    def test_python_embebido_pth_apunta_a_src(self):
+        pth = RAIZ_PROYECTO / "runtime" / "python" / "python312._pth"
+        if not pth.is_file():
+            self.skipTest("No hay runtime/python/python312._pth embebido en este entorno")
+        contenido = pth.read_text(encoding="utf-8")
+        self.assertIn("..\\..\\src", contenido)
+        self.assertNotIn("..\\..\\app", contenido)
+
+    def test_ejecucion_real_src_main_web_help_sin_pythonpath_manual(self):
+        env = dict(os.environ)
+        env.pop("PYTHONPATH", None)
+        proc = subprocess.run(
+            [sys.executable, str(RAIZ_PROYECTO / "src" / "main.py"), "--web", "--help"],
+            cwd=str(RAIZ_PROYECTO),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("--port", proc.stdout)
+
+    def test_ejecucion_real_submodulo_tuning_help(self):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(RAIZ_PROYECTO / "src")
+        proc = subprocess.run(
+            [sys.executable, "-m", "guarida_manager.tuning", "--help"],
+            cwd=str(RAIZ_PROYECTO),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("--modelo", proc.stdout)
+
+    def test_lanzadores_ci_y_docker_apuntan_a_src(self):
+        comprobaciones = [
+            ("Iniciar_GuarIdA.bat", "src\\main.py", "app\\main.py"),
+            ("Iniciar_Web.bat", "src\\main.py", "app\\main.py"),
+            ("Iniciar_Servicio.bat", "src\\main.py", "app\\main.py"),
+            ("herramientas/linux/iniciar_guarida.sh", "$RAIZ/src/main.py", "$RAIZ/app/main.py"),
+            ("herramientas/linux/iniciar_web.sh", "$RAIZ/src/main.py", "$RAIZ/app/main.py"),
+            ("herramientas/linux/iniciar_servicio.sh", "$RAIZ/src/main.py", "$RAIZ/app/main.py"),
+            ("herramientas/linux/instalar_unix.sh", "$RAIZ/src", "$RAIZ/app"),
+            ("herramientas/windows/crear_portable_win64.ps1", '"src"', '"app"'),
+            ("herramientas/windows/instalar_windows.ps1", "..\\..\\src", "..\\..\\app"),
+            (".github/workflows/release.yml", "PYTHONPATH: src", "PYTHONPATH: app"),
+            ("servidor/Dockerfile", "COPY src/ /app/", "COPY app/ /app/"),
+        ]
+        for rel, esperado, prohibido in comprobaciones:
+            ruta = RAIZ_PROYECTO / rel
+            self.assertTrue(ruta.is_file(), f"Falta archivo esperado: {rel}")
+            texto = ruta.read_text(encoding="utf-8")
+            self.assertIn(esperado, texto, f"Falta '{esperado}' en {rel}")
+            self.assertNotIn(prohibido, texto, f"Sigue existiendo referencia antigua '{prohibido}' en {rel}")
+
+    def test_documentacion_ascii_y_enlaces_relativos_validos(self):
+        docs = RAIZ_PROYECTO / "docs"
+        no_ascii = [str(p) for p in docs.rglob("*") if not all(ord(c) < 128 for c in p.name)]
+        self.assertEqual(no_ascii, [], f"Nombres no ASCII en docs/: {no_ascii}")
+
+        link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+        rotos = []
+        archivos_md = [RAIZ_PROYECTO / "README.md", RAIZ_PROYECTO / "AGENTS.md"] + [
+            p for p in docs.rglob("*.md") if "estudio_inferencia" not in p.parts
+        ]
+        for mf in archivos_md:
+            texto = mf.read_text(encoding="utf-8")
+            for match in link_re.finditer(texto):
+                destino = match.group(1).strip()
+                if destino.startswith(("http://", "https://", "#", "mailto:")):
+                    continue
+                rel = destino.split("#")[0]
+                if not rel:
+                    continue
+                if not (mf.parent / rel).resolve().exists():
+                    rotos.append((str(mf.relative_to(RAIZ_PROYECTO)), destino))
+
+        self.assertEqual(rotos, [], f"Enlaces relativos rotos: {rotos}")
+
+
+if __name__ == "__main__":
+    unittest.main()

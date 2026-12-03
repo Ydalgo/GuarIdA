@@ -31,7 +31,7 @@ jobs:
 
       - name: Run unit tests
         env:
-          PYTHONPATH: app
+          PYTHONPATH: src
         run: python -m unittest discover tests
 
   build-windows:

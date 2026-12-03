@@ -22,7 +22,7 @@ RUN groupadd -g 10001 guarida && \
 WORKDIR /app
 
 COPY configuracion/pyproject.toml README.md LICENSE /app/
-COPY app/ /app/
+COPY src/ /app/
 
 RUN python -m pip install --upgrade pip && \
     pip install --no-cache-dir -e ".[web]" && \

@@ -39,14 +39,14 @@
 
 ## Siguiente tarea concreta: F6 · Implementación por lotes (tras aprobar ADR 0014)
 
-1. **Lote 1 (prioridad #1 · ganancia inmediata en `app/guarida_manager/`):**
+1. **Lote 1 (prioridad #1 · ganancia inmediata en `src/guarida_manager/`):**
    - `downloader/binaries.py`: actualizar `BUILD_PREDETERMINADO` de `b12017` a `b12823` con sus SHA-256 oficiales.
    - `engine/server.py`: migrar flags con comprobación en `--help` (`-lm none`, `--no-ui`, `--spec-type ngram-mod`, `--spec-draft-n-*`, `--slot-save-path`, `-ctk`/`-ctv`, flags MoE).
    - `engine/client.py`: añadir `id_slot`, `cache_prompt`, `/props` y `guardar_slot`/`restaurar_slot`/`borrar_slot`.
    - `chat.py` y `web/server.py`: prefijo estable (`T6+T17`), `id_slot=0`, `cache_prompt=True` y quitar las 2 llamadas redundantes a `/tokenize`.
    - Tests unitarios en `tests/` y verificación empírica.
-2. **Lote 2 (`app/guarida_manager/tuning/`):** `-fa` + KV `q8_0` (`T5+T4`) condicional por holgura de memoria o ganancia medida, puerta de calidad y auditoría `<think>` (`T13+T20`), escenarios `F`/`G` y detección ISA (`T2`).
-3. **Lote 3 (`app/guarida_manager/engine/base.py` y Perfiles C/D):** interfaz ligera `MotorInferencia` + `TimingsNormalizados` (`T16`), y soporte condicional opt-in para `T10` (MoE) y `T7` (`-md`).
+2. **Lote 2 (`src/guarida_manager/tuning/`):** `-fa` + KV `q8_0` (`T5+T4`) condicional por holgura de memoria o ganancia medida, puerta de calidad y auditoría `<think>` (`T13+T20`), escenarios `F`/`G` y detección ISA (`T2`).
+3. **Lote 3 (`src/guarida_manager/engine/base.py` y Perfiles C/D):** interfaz ligera `MotorInferencia` + `TimingsNormalizados` (`T16`), y soporte condicional opt-in para `T10` (MoE) y `T7` (`-md`).
 
 ## Hoja de ruta posterior a F6 (futuro ADR 0015 · Contexto y Memoria)
 

@@ -86,7 +86,7 @@ Secuencia `Proyecto A` (~1588 tokens) → `Proyecto B` (~1372 tokens) → `vuelt
 
 ---
 
-## Resumen accionable para `app/guarida_manager/`
+## Resumen accionable para `src/guarida_manager/`
 1. **`engine/server.py` (`aplicar_optimizaciones_seguras`):**
    * Cambiar `spec_type` de `ngram-mod` a **`ngram-simple`**.
    * Añadir soporte nativo de `cache_ram` (`--cache-ram 1024` en equipos con RAM suficiente).
