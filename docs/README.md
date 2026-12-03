@@ -25,6 +25,7 @@
 | Area | Descripcion | Acceso |
 | :--- | :--- | :--- |
 | **Gobernanza del Proyecto** | Reglas obligatorias para agentes y colaboradores | [`AGENTS.md`](../AGENTS.md) |
+| **Roadmap Vivo** | Punto de apoyo rapido: estado actual, proximos pasos y enlaces clave | [`ROADMAP.md`](ROADMAP.md) |
 | **Arquitectura Global** | Vision de capas, libro web de 10 fases y persistencia SQLite | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
 | **Historial de Cambios** | Registro cronologico completo de hitos y releases | [`HISTORIAL/CHANGELOG.md`](HISTORIAL/CHANGELOG.md) |
 | **Plantillas Oficiales** | Ficha Tecnica (10 secciones) y Ficha de Idea (7 secciones) | [`PLANTILLAS/README.md`](PLANTILLAS/README.md) |

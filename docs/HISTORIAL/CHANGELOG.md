@@ -7,6 +7,7 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-03
 
 ### Anadido / Mejorado
+- **Roadmap vivo ([`ROADMAP.md`](../ROADMAP.md)):** creado documento de apoyo operativo enlazado con ADRs, ideas, modulos y pruebas para seguir el proyecto de un vistazo entre sesiones.
 - **Integracion automatizada con OpenCode** ([`ADR-020`](../DECISIONES/ADR-020-integracion-automatizada-opencode.md), [`IDEA-011`](../IDEAS/IMPLEMENTADAS/IDEA-011-integracion-automatizada-opencode.md)): nuevo modulo `opencode_integrator.py` (esquemas `v1` y `v2`, fusion no destructiva con backup `.bak`), endpoints `/api/opencode/status` y `/api/opencode/sync`, tarjeta en Fase 9 y tests `tests/test_opencode.py` (`4/4 OK`).
 
 ### Corregido y Verificado
