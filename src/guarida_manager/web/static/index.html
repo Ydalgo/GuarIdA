@@ -700,6 +700,29 @@
                 </div>
               </div>
             </div>
+
+            <div class="card analytics-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Integración Automatizada con OpenCode</h3>
+                  <p class="muted-text">Configura automáticamente OpenCode para usar el modelo local servido por GuarIdA en <code>127.0.0.1</code> sin editar JSON a mano (con respaldo previo).</p>
+                </div>
+                <span id="opencode-status-badge" class="badge badge-indigo">Comprobando...</span>
+              </div>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="opencode-target" class="compact-select" aria-label="Destino de configuración OpenCode">
+                  <option value="global">Global (~/.config/opencode/opencode.json)</option>
+                  <option value="proyecto">Proyecto activo (opencode.json local)</option>
+                </select>
+                <select id="opencode-schema" class="compact-select" aria-label="Esquema OpenCode">
+                  <option value="auto">Esquema: Auto</option>
+                  <option value="v1">OpenCode v1 (provider)</option>
+                  <option value="v2">OpenCode v2 (providers)</option>
+                </select>
+                <button id="btn-sync-opencode" class="btn btn-primary btn-sm" type="button">Sincronizar OpenCode con modelo actual</button>
+              </div>
+              <div id="opencode-result-box" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="8" type="button">&larr; Volver al Chat</button>

@@ -9,8 +9,8 @@
 - **Versión:** 1.0
 - **Fecha de creación:** 2026-12-03
 - **Última modificación:** 2026-12-03
-- **Estado:** Propuesto (compromiso obligatorio en hoja de ruta)
-- **Ubicación en el proyecto:** `src/guarida_manager/engine/server.py`, `src/guarida_manager/web/server.py`, `src/guarida_manager/mcp/server.py` (futuro integrador OpenCode)
+- **Estado:** Implementado y Verificado
+- **Ubicación en el proyecto:** `src/guarida_manager/opencode_integrator.py`, `src/guarida_manager/web/server.py`, `src/guarida_manager/web/static/index.html`, `src/guarida_manager/web/static/app.js`
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad
@@ -82,10 +82,11 @@ Python estándar (`json`, `pathlib`, `shutil`, `os`) reutilizando `GestorLlamaSe
 
 ## 8. Integración y pruebas
 
-Pendiente de implementación. Deberá incluir pruebas unitarias offline en `tests/` verificando:
-- Creación y fusión idempotente de configuración sobre directorios temporales (`tempfile.TemporaryDirectory`) sin tocar archivos reales del usuario.
-- Backup previo y rollback ante JSON corrupto.
-- Actualización coherente al cambiar de modelo activo en GuarIdA.
+Implementado y verificado con pruebas unitarias offline en `tests/test_opencode.py` (`4/4 OK`) y `tests/test_web.py` (`/api/opencode/status` y `/api/opencode/sync`):
+- Creación desde cero en esquemas OpenCode `v1` (`provider`) y `v2` (`providers`).
+- Fusión no destructiva preservando proveedores existentes y generando copia `.bak`.
+- Rechazo seguro ante JSON corrupto sin sobrescribir el archivo del usuario.
+- Detección automática respetando `XDG_CONFIG_HOME`.
 
 ## 9. Historial de cambios y evolución
 
@@ -97,4 +98,4 @@ Pendiente de implementación. Deberá incluir pruebas unitarias offline en `test
 
 - **Decisiones relacionadas:** `ADR-006`, `ADR-012`, `ADR-014`
 - **Módulos relacionados:** `docs/MODULOS/motor_inferencia_llama.md`, `docs/MODULOS/proyectos_rag_y_grafo_ast.md`, `docs/MODULOS/interfaz_web_y_tuneles.md`
-- **Ideas relacionadas:** [`IDEA-011`](../IDEAS/PLANIFICADAS/IDEA-011-integracion-automatizada-opencode.md)
+- **Ideas relacionadas:** [`IDEA-011`](../IDEAS/IMPLEMENTADAS/IDEA-011-integracion-automatizada-opencode.md)

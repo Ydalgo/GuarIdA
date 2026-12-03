@@ -306,7 +306,10 @@
       loadProjects();
       loadSessions();
     }
-    if (num === 9) loadMemory();
+    if (num === 9) {
+      loadMemory();
+      refreshOpenCodeStatus();
+    }
     if (num === 10) {
       renderAstProjectsSelect();
       if (state.activeProjectId) {
@@ -2520,6 +2523,54 @@
     }
   }
 
+  async function refreshOpenCodeStatus() {
+    const badge = $("opencode-status-badge");
+    const box = $("opencode-result-box");
+    if (!badge) return;
+    try {
+      const qs = state.activeProjectId
+        ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}`
+        : "";
+      const st = await api(`/api/opencode/status${qs}`);
+      badge.textContent = st.instalado
+        ? `Detectado (${st.version || st.esquema_detectado})`
+        : `Listo para generar (${st.esquema_detectado})`;
+      if (box) {
+        const modeloTxt = st.modelo_guarida_activo ? `guarida/${st.modelo_guarida_activo}` : "ningún modelo generativo descargado";
+        const actualTxt = st.modelo_actual_config ? ` · Configurado ahora: ${st.modelo_actual_config}` : "";
+        box.innerHTML = `Endpoint: <code>${esc(st.base_url || "")}</code> · Modelo objetivo: <code>${esc(modeloTxt)}</code>${esc(actualTxt)}`;
+      }
+    } catch (_) {}
+  }
+
+  async function syncOpenCode() {
+    const btn = $("btn-sync-opencode");
+    const box = $("opencode-result-box");
+    const destino = $("opencode-target")?.value || "global";
+    const schemaSel = $("opencode-schema")?.value || "auto";
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/opencode/sync", {
+        method: "POST",
+        body: JSON.stringify({
+          destino,
+          proyecto_id: state.activeProjectId || null,
+          modelo_id: $("pair-select")?.value || null,
+          version_esquema: schemaSel === "auto" ? null : schemaSel,
+        }),
+      });
+      showToast(`OpenCode sincronizado -> ${res.modelo_opencode}`, "ok");
+      if (box) {
+        box.innerHTML = `<strong>Sincronizado (${esc(res.esquema)}):</strong> <code>${esc(res.modelo_opencode)}</code> en <code>${esc(res.ruta_config)}</code>`;
+      }
+      await refreshOpenCodeStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function refreshTunnelStatus() {
     const btn = $("btn-tunnel-toggle");
     const lbl = $("tunnel-status-label");
@@ -2561,6 +2612,7 @@
     wireActions();
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
+    $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);
     $("btn-copy-tunnel")?.addEventListener("click", () => {
       const url = $("tunnel-url-text")?.textContent?.trim() || "";
       const tok = $("tunnel-token-text")?.textContent?.trim() || "";

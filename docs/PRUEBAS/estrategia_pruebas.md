@@ -73,8 +73,9 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_indice_hibrido.py`: **`8/8 OK`** (`0.121s`)
   - `test_downloader.py`: **`9/9 OK`** (`1.225s`)
   - `test_tuning.py`: **`22/22 OK`** (`3.340s`)
-  - `test_web.py`: **`20/20 OK`** (`25.087s`)
+  - `test_web.py`: **`21/21 OK`**
   - `test_estructura_rutas.py`: **`8/8 OK`** (`1.741s`)
+  - `test_opencode.py`: **`4/4 OK`** (`0.115s`)
 
 **Pendiente de verificar:**
 

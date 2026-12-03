@@ -979,6 +979,31 @@ class TestServidorWebGuarida(unittest.TestCase):
             mods_data = json.loads(raw_m)
             self.assertEqual(mods_data["emb_ganadores"]["global"]["modelo_id"], "bge-m3-q4")
 
+    def test_opencode_status_y_sync_endpoints(self):
+        import os
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp_xdg:
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp_xdg}, clear=False):
+                self.ctrl.modelo_activo_id = "qwen2.5-3b-chat-q4"
+                code_st, raw_st, _ = self._get("/api/opencode/status")
+                self.assertEqual(code_st, 200)
+                st = json.loads(raw_st)
+                self.assertEqual(st["modelo_guarida_activo"], "qwen2.5-3b-chat-q4")
+                self.assertTrue(st["base_url"].endswith("/v1"))
+
+                code_sync, res_sync = self._post(
+                    "/api/opencode/sync",
+                    {"destino": "global", "version_esquema": "v1"},
+                )
+                self.assertEqual(code_sync, 200)
+                self.assertTrue(res_sync["ok"])
+                self.assertEqual(res_sync["modelo_opencode"], "guarida/qwen2.5-3b-chat-q4")
+                cfg_written = Path(res_sync["ruta_config"])
+                self.assertTrue(cfg_written.is_file())
+                cfg_json = json.loads(cfg_written.read_text(encoding="utf-8"))
+                self.assertEqual(cfg_json["model"], "guarida/qwen2.5-3b-chat-q4")
+
 
 if __name__ == "__main__":
     unittest.main()

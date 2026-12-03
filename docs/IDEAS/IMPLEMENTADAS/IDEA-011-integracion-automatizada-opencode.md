@@ -5,7 +5,7 @@
 - **Título:** Integración automatizada de OpenCode con el modelo servido por GuarIdA
 - **Identificador:** IDEA-011
 - **Fecha de propuesta:** 2026-12-03
-- **Estado:** Planificada (Obligatoria)
+- **Estado:** Implementada
 - **Prioridad estimada:** Alta
 - **Área del sistema afectada:** Motor de Inferencia (`src/guarida_manager/engine/`), Interfaz Web / CLI (`web/`, `menu.py`) y MCP (`src/guarida_manager/mcp/`)
 

@@ -6,8 +6,8 @@
 
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-03
 
-### Documentacion y Planificacion
-- Registrada como obligatoria la integracion automatizada de **OpenCode** con el modelo local servido por GuarIdA ([`ADR-020`](../DECISIONES/ADR-020-integracion-automatizada-opencode.md) e [`IDEA-011`](../IDEAS/PLANIFICADAS/IDEA-011-integracion-automatizada-opencode.md)).
+### Anadido / Mejorado
+- **Integracion automatizada con OpenCode** ([`ADR-020`](../DECISIONES/ADR-020-integracion-automatizada-opencode.md), [`IDEA-011`](../IDEAS/IMPLEMENTADAS/IDEA-011-integracion-automatizada-opencode.md)): nuevo modulo `opencode_integrator.py` (esquemas `v1` y `v2`, fusion no destructiva con backup `.bak`), endpoints `/api/opencode/status` y `/api/opencode/sync`, tarjeta en Fase 9 y tests `tests/test_opencode.py` (`4/4 OK`).
 
 ### Corregido y Verificado
 - **Pulido UX Fases 6, 7 y 10 del libro web** (`index.html`, `app.js`): resumen de uso de disco, etiquetas de categoría/ganador y confirmación de último modelo en Fase 6; tarjeta visible con URL/código y copia directa del túnel HTTPS en Fase 7; selector de proyecto AST, estado vacío guiado y botón `Ver todo` en Fase 10.

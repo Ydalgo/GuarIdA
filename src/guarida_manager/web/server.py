@@ -42,6 +42,10 @@ from guarida_manager.chat import (
     obtener_parejas_recomendadas,
 )
 from guarida_manager.comparator import ComparadorModelosHardware
+from guarida_manager.opencode_integrator import (
+    detectar_instalacion_opencode,
+    sincronizar_config_opencode,
+)
 from guarida_manager.downloader.models import (
     CatalogoModelos,
     DescargadorModelos,
@@ -261,6 +265,104 @@ class ControladorWebGuarida:
     def detener_tunel_remoto(self) -> dict[str, Any]:
         self._consola("Cerrando túnel HTTPS remoto...", "TUNEL")
         return self.gestor_tunel.detener()
+
+    def _resolver_datos_opencode(
+        self,
+        modelo_id: Optional[str] = None,
+        proyecto_id: Optional[str] = None,
+        destino: str = "global",
+    ) -> tuple[str, Optional[str], str, Optional[str], Optional[int], Path]:
+        mid = str(modelo_id or self.modelo_activo_id or "").strip()
+        catalogo = self.listar_catalogo_modelos()
+        if not mid:
+            primero = next((m for m in catalogo if m.get("en_disco") and m.get("categoria") != "embedding"), None)
+            if primero:
+                mid = str(primero["id"])
+        nombre_leg = mid
+        for m in catalogo:
+            if m.get("id") == mid:
+                nombre_leg = str(m.get("nombre_legible") or mid)
+                break
+
+        host = getattr(self.cliente, "host", None) or getattr(self.gestor_server, "host", None)
+        port = getattr(self.cliente, "port", None) or getattr(self.gestor_server, "port", None)
+        cfg_srv = getattr(self.gestor_server, "config", None)
+        if cfg_srv is not None:
+            host = getattr(cfg_srv, "host", host) or host
+            port = getattr(cfg_srv, "port", port) or port
+        if not isinstance(host, str) or not host.strip() or host == "0.0.0.0":
+            host = "127.0.0.1"
+        if not isinstance(port, int) or isinstance(port, bool) or port <= 0:
+            port = 8083
+        base_url = f"http://{host}:{port}/v1"
+        raw_key = getattr(self.cliente, "api_key", None) or (getattr(cfg_srv, "api_key", None) if cfg_srv else None)
+        api_key = raw_key if isinstance(raw_key, str) else None
+        raw_ctx = getattr(cfg_srv, "ctx_size", None) if cfg_srv else None
+        ctx_size = raw_ctx if isinstance(raw_ctx, int) and not isinstance(raw_ctx, bool) else None
+
+        est_global = detectar_instalacion_opencode()
+        ruta_cfg = est_global.ruta_config_global
+        if str(destino or "").strip().lower() == "proyecto" and proyecto_id:
+            proy = next((p for p in self.listar_proyectos() if str(p.get("id")) == str(proyecto_id)), None)
+            if not proy:
+                raise ValueError(f"Proyecto '{proyecto_id}' no encontrado para configurar OpenCode.")
+            ruta_cfg = Path(str(proy["ruta_directorio"])) / "opencode.json"
+
+        return mid, nombre_leg, base_url, api_key, ctx_size, ruta_cfg
+
+    def estado_opencode(self, proyecto_id: Optional[str] = None) -> dict[str, Any]:
+        est = detectar_instalacion_opencode()
+        mid, nombre_leg, base_url, _, ctx_size, ruta_proj = self._resolver_datos_opencode(
+            proyecto_id=proyecto_id,
+            destino="proyecto" if proyecto_id else "global",
+        )
+        return {
+            "instalado": est.instalado,
+            "ruta_binario": est.ruta_binario,
+            "version": est.version,
+            "ruta_config_global": str(est.ruta_config_global),
+            "config_global_existe": est.config_global_existe,
+            "ruta_config_proyecto": str(ruta_proj) if proyecto_id else None,
+            "esquema_detectado": est.esquema_detectado,
+            "modelo_actual_config": est.modelo_actual_config,
+            "modelo_guarida_activo": mid or None,
+            "nombre_modelo_activo": nombre_leg or None,
+            "base_url": base_url,
+            "ctx_size": ctx_size,
+        }
+
+    def sincronizar_opencode(
+        self,
+        destino: str = "global",
+        proyecto_id: Optional[str] = None,
+        modelo_id: Optional[str] = None,
+        version_esquema: Optional[str] = None,
+    ) -> dict[str, Any]:
+        if str(destino or "").strip().lower() == "proyecto" and not proyecto_id:
+            raise ValueError("Selecciona primero un proyecto activo para generar 'opencode.json' en su carpeta.")
+        mid, nombre_leg, base_url, api_key, ctx_size, ruta_cfg = self._resolver_datos_opencode(
+            modelo_id=modelo_id,
+            proyecto_id=proyecto_id,
+            destino=destino,
+        )
+        if not mid:
+            raise ValueError("Descarga o activa al menos un modelo generativo en GuarIdA antes de sincronizar OpenCode.")
+        res = sincronizar_config_opencode(
+            ruta_config=ruta_cfg,
+            modelo_id=mid,
+            nombre_modelo=nombre_leg,
+            base_url=base_url,
+            api_key=api_key,
+            activar_como_modelo=True,
+            version_esquema=version_esquema if version_esquema in ("v1", "v2") else None,
+            ctx_size=ctx_size,
+            hacer_backup=True,
+        )
+        self._consola(
+            f"OpenCode sincronizado ({res['esquema']}) -> {res['modelo_opencode']} en {res['ruta_config']}",
+            "SISTEMA",
+        )
+        return res
 
     def reiniciar_monitor_cierre(self) -> None:
         """Reinicia el estado de presencia del navegador para vigilar el cierre de la web."""
@@ -3910,6 +4012,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, ctrl.obtener_recomendaciones_por_hardware(objetivo=obj))
             elif ruta == "/api/tunnel/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.estado_tunel_remoto())
+            elif ruta == "/api/opencode/status":
+                pid = (qs.get("proyecto_id") or [None])[0]
+                self._enviar_json(HTTPStatus.OK, ctrl.estado_opencode(proyecto_id=pid))
             elif ruta == "/api/models":
                 self._enviar_json(
                     HTTPStatus.OK,
@@ -4006,6 +4111,14 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, ctrl.iniciar_tunel_remoto())
             elif ruta == "/api/tunnel/stop":
                 self._enviar_json(HTTPStatus.OK, ctrl.detener_tunel_remoto())
+            elif ruta == "/api/opencode/sync":
+                res = ctrl.sincronizar_opencode(
+                    destino=str(body.get("destino") or "global"),
+                    proyecto_id=body.get("proyecto_id"),
+                    modelo_id=body.get("modelo_id"),
+                    version_esquema=body.get("version_esquema"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/tune":
                 res = ctrl.afinar_modelos(modelo_id=body.get("modelo_id"))
                 self._enviar_json(HTTPStatus.OK, {"afinados": res})
