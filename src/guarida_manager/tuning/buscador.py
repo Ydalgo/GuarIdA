@@ -47,8 +47,10 @@ class BuscadorAfinamientoEtapas:
         perfil_bateria: Optional[PerfilBateria] = None,
         gestor_cache: Optional[GestorCache] = None,
         callback_progreso: Optional[Callable[[str, float], None]] = None,
+        modelo_borrador_path: Optional[Path] = None,
     ):
         self.modelo_path = Path(modelo_path)
+        self.modelo_borrador_path = Path(modelo_borrador_path) if modelo_borrador_path else None
         self.modelo_id = modelo_id
         self.capacidades = capacidades
         self.perfil_barrido = perfil_barrido or GestorPerfilesTuning.obtener_perfil_barrido("estandar")
@@ -113,6 +115,9 @@ class BuscadorAfinamientoEtapas:
             "poll": args_dict.get("poll"),
             "cache_ram_mib": args_dict.get("cache_ram_mib"),
             "reasoning_mode": args_dict.get("reasoning_mode"),
+            "ctx_shift": bool(args_dict.get("ctx_shift", False)),
+            "lookup_cache": args_dict.get("lookup_cache"),
+            "model_draft_path": args_dict.get("model_draft_path"),
         }
         return calcular_hash_canonico_dict(claves_relevantes)
 
@@ -243,6 +248,132 @@ class BuscadorAfinamientoEtapas:
             return False, f"Sin holgura para borrador ({total_req:.1f} GB > {vram_dedicada:.1f} GB VRAM)"
         return True, f"GPU dedicada con holgura ({total_req:.1f} GB <= {vram_dedicada:.1f} GB VRAM)"
 
+    def _resolver_borrador_disponible(self, tamano_modelo_gb: float) -> Optional[Path]:
+        """Localiza un modelo borrador compatible (~0.5B) para pruebas A/B con -md."""
+        if self.modelo_borrador_path and self.modelo_borrador_path.is_file():
+            return self.modelo_borrador_path
+        dir_busqueda = self.modelo_path.parent
+        if not dir_busqueda.is_dir():
+            return None
+        for candidato in sorted(dir_busqueda.glob("*.gguf")):
+            if candidato.resolve() == self.modelo_path.resolve():
+                continue
+            nombre_low = candidato.name.lower()
+            if any(k in nombre_low for k in ("embed", "bge", "minilm", "jina", "snowflake")):
+                continue
+            if any(k in nombre_low for k in ("0.5b", "0.6b", "1b", "draft")):
+                try:
+                    tam_cand_gb = candidato.stat().st_size / (1024**3)
+                except OSError:
+                    continue
+                if tamano_modelo_gb <= 0.0 or tam_cand_gb < (tamano_modelo_gb * 0.45):
+                    return candidato
+        return None
+
+    def evaluar_ab_flags_avanzados(
+        self,
+        hw: Any,
+        sesion_id: str,
+        n_gpu_layers: int,
+        threads: int,
+        batch_size: int,
+        ubatch_size: int,
+        kv_cache_tipo: str,
+        kv_cache_tipo_v: str,
+        flash_attn: bool,
+        poll: Optional[int],
+        spec_type: Optional[str],
+        cache_ram_mib: Optional[int],
+        reasoning_mode: Optional[str],
+    ) -> dict[str, Any]:
+        """Sub-etapa A/B (IDEA-002): evalua --ctx-shift, --lookup-cache y -md vs baseline."""
+        ctx_shift_opt = False
+        lookup_cache_opt: Optional[int] = None
+        draft_path_opt: Optional[Path] = None
+        draft_max_opt: Optional[int] = None
+        experimentos: list[dict[str, Any]] = []
+
+        if self.es_modelo_embedding:
+            return {
+                "ctx_shift": False,
+                "lookup_cache": None,
+                "model_draft_path": None,
+                "draft_max": None,
+                "experimentos": experimentos,
+            }
+
+        self._notificar("Sub-etapa A/B (IDEA-002): --ctx-shift, --lookup-cache y -md...", 0.89)
+
+        def _probar_variante(etapa_ab: str, **kwargs_ab: Any) -> ResultadoIntentoConfig:
+            return self.probar_configuracion(
+                etapa=etapa_ab,
+                n_gpu_layers=n_gpu_layers,
+                threads=threads,
+                batch_size=batch_size,
+                ubatch_size=ubatch_size,
+                kv_cache_tipo=kv_cache_tipo,
+                kv_cache_tipo_v=kv_cache_tipo_v,
+                flash_attn=flash_attn,
+                ctx_size=2048,
+                sesion_id=sesion_id,
+                progreso_etapa=0.89,
+                poll=poll,
+                spec_type=spec_type,
+                cache_ram_mib=cache_ram_mib,
+                reasoning_mode=reasoning_mode,
+                **kwargs_ab,
+            )
+
+        if getattr(self.capacidades, "soporta_ctx_shift", False) and not self._presupuesto_agotado():
+            r_cs = _probar_variante("etapa_5b_ab_ctx_shift", ctx_shift=True)
+            gana_cs = r_cs.estado == "ok" and r_cs.score > 0 and self.mejor_resultado is r_cs
+            if gana_cs:
+                ctx_shift_opt = True
+            experimentos.append({"flag": "--ctx-shift", "estado": r_cs.estado, "score": r_cs.score, "adoptado": gana_cs})
+
+        if getattr(self.capacidades, "soporta_lookup_cache", False) and not self._presupuesto_agotado():
+            r_lc = _probar_variante("etapa_5b_ab_lookup_cache", ctx_shift=ctx_shift_opt, lookup_cache=256)
+            gana_lc = r_lc.estado == "ok" and r_lc.score > 0 and self.mejor_resultado is r_lc
+            if gana_lc:
+                lookup_cache_opt = 256
+            experimentos.append({"flag": "--lookup-cache", "estado": r_lc.estado, "score": r_lc.score, "adoptado": gana_lc})
+
+        if not self._presupuesto_agotado():
+            try:
+                tam_mod_gb = self.modelo_path.stat().st_size / (1024**3) if self.modelo_path.exists() else 0.0
+            except OSError:
+                tam_mod_gb = 0.0
+            borrador = self._resolver_borrador_disponible(tam_mod_gb)
+            if borrador is not None:
+                try:
+                    tam_draft_gb = borrador.stat().st_size / (1024**3)
+                except OSError:
+                    tam_draft_gb = 0.5
+                viable, motivo_md = self.evaluar_viabilidad_borrador(hw, tam_mod_gb, tam_draft_gb)
+                if viable:
+                    r_md = _probar_variante(
+                        "etapa_5b_ab_draft",
+                        ctx_shift=ctx_shift_opt,
+                        lookup_cache=lookup_cache_opt,
+                        model_draft_path=borrador,
+                        draft_max=8,
+                    )
+                    gana_md = r_md.estado == "ok" and r_md.score > 0 and self.mejor_resultado is r_md
+                    if gana_md:
+                        draft_path_opt = borrador
+                        draft_max_opt = 8
+                    experimentos.append({"flag": "-md", "estado": r_md.estado, "score": r_md.score, "adoptado": gana_md, "motivo": motivo_md})
+                else:
+                    experimentos.append({"flag": "-md", "estado": "omitido", "score": 0.0, "adoptado": False, "motivo": motivo_md})
+
+        return {
+            "ctx_shift": ctx_shift_opt,
+            "lookup_cache": lookup_cache_opt,
+            "model_draft_path": str(draft_path_opt) if draft_path_opt else None,
+            "draft_max": draft_max_opt,
+            "experimentos": experimentos,
+        }
+
     def probar_configuracion(
         self,
         etapa: str,
@@ -260,6 +391,10 @@ class BuscadorAfinamientoEtapas:
         poll: Optional[int] = None,
         cache_ram_mib: Optional[int] = None,
         reasoning_mode: Optional[str] = None,
+        ctx_shift: bool = False,
+        lookup_cache: Optional[int] = None,
+        model_draft_path: Optional[Path] = None,
+        draft_max: Optional[int] = None,
     ) -> ResultadoIntentoConfig:
         """Valida compatibilidad, comprueba memoización/reanudación y ejecuta el intento."""
         kv_v_efectivo = kv_cache_tipo_v or kv_cache_tipo
@@ -288,6 +423,10 @@ class BuscadorAfinamientoEtapas:
             "poll": poll,
             "cache_ram_mib": cache_ram_mib,
             "reasoning_mode": reasoning_mode,
+            "ctx_shift": bool(ctx_shift),
+            "lookup_cache": lookup_cache,
+            "model_draft_path": str(model_draft_path) if model_draft_path else None,
+            "draft_max": draft_max,
         }
         hash_cfg = self._crear_hash_config(args_dict)
 
@@ -355,6 +494,10 @@ class BuscadorAfinamientoEtapas:
             poll=poll,
             cache_ram_mib=cache_ram_mib,
             reasoning_mode=reasoning_mode,
+            ctx_shift=bool(ctx_shift),
+            lookup_cache=lookup_cache,
+            model_draft_path=Path(model_draft_path) if model_draft_path else None,
+            draft_max=draft_max,
             cpu_moe=usar_cpu_moe,
             moe_cache_mib=moe_cache_intento,
             extra_args=extra_args_intento,
@@ -825,6 +968,10 @@ class BuscadorAfinamientoEtapas:
         spec_opt: Optional[str] = None
         cram_opt: Optional[int] = None
         reas_opt: Optional[str] = None
+        ctx_shift_opt = False
+        lookup_cache_opt: Optional[int] = None
+        draft_path_opt: Optional[Path] = None
+        draft_max_opt: Optional[int] = None
         ctx_opt = 2048
         if not self.es_modelo_embedding:
             tamano_gb_fa = 0.0
@@ -952,6 +1099,30 @@ class BuscadorAfinamientoEtapas:
                     if r.score > 0 and self.mejor_resultado is r:
                         reas_opt = r_mode
 
+            if (
+                getattr(self.perfil_barrido, "probar_ab_flags_avanzados", False)
+                and not self._presupuesto_agotado()
+            ):
+                ab_res = self.evaluar_ab_flags_avanzados(
+                    hw=hw,
+                    sesion_id=sesion_id,
+                    n_gpu_layers=ngl_optimo,
+                    threads=hilos_optimos,
+                    batch_size=b_opt,
+                    ubatch_size=ub_opt,
+                    kv_cache_tipo=kv_opt,
+                    kv_cache_tipo_v=kv_v_opt,
+                    flash_attn=fa_opt,
+                    poll=poll_opt,
+                    spec_type=spec_opt,
+                    cache_ram_mib=cram_opt,
+                    reasoning_mode=reas_opt,
+                )
+                ctx_shift_opt = bool(ab_res.get("ctx_shift", False))
+                lookup_cache_opt = ab_res.get("lookup_cache")
+                draft_path_opt = Path(ab_res["model_draft_path"]) if ab_res.get("model_draft_path") else None
+                draft_max_opt = ab_res.get("draft_max")
+
             # ETAPA 6: Contexto máximo estable (con respaldo KV q8_0 en contextos >= 8192)
             self._notificar("Determinando contexto máximo estable...", 0.90)
             for c in self.perfil_barrido.ctx_escalones:
@@ -973,6 +1144,10 @@ class BuscadorAfinamientoEtapas:
                     spec_type=spec_opt,
                     cache_ram_mib=cram_opt,
                     reasoning_mode=reas_opt,
+                    ctx_shift=ctx_shift_opt,
+                    lookup_cache=lookup_cache_opt,
+                    model_draft_path=draft_path_opt,
+                    draft_max=draft_max_opt,
                 )
                 if r.estado == "ok":
                     ctx_opt = c
@@ -993,6 +1168,10 @@ class BuscadorAfinamientoEtapas:
                         spec_type=spec_opt,
                         cache_ram_mib=cram_opt,
                         reasoning_mode=reas_opt,
+                        ctx_shift=ctx_shift_opt,
+                        lookup_cache=lookup_cache_opt,
+                        model_draft_path=draft_path_opt,
+                        draft_max=draft_max_opt,
                     )
                     if r_q8.estado == "ok":
                         ctx_opt = c
@@ -1025,6 +1204,10 @@ class BuscadorAfinamientoEtapas:
                 "poll": args.get("poll"),
                 "cache_ram_mib": args.get("cache_ram_mib"),
                 "reasoning_mode": args.get("reasoning_mode"),
+                "ctx_shift": bool(args.get("ctx_shift", False)),
+                "lookup_cache": args.get("lookup_cache"),
+                "model_draft_path": args.get("model_draft_path"),
+                "draft_max": args.get("draft_max"),
                 "sesion_id": sesion_id,
             }
             opt_reg = ConfiguracionOptimaRegistro(

@@ -5,7 +5,7 @@
 - **Título:** Escalado del índice vectorial RAG mediante HNSW o cuantización `int8`
 - **Identificador:** IDEA-004
 - **Fecha de propuesta:** 2026-11-15
-- **Estado:** Pendiente
+- **Estado:** Implementada
 - **Prioridad estimada:** Baja
 - **Área del sistema afectada:** RAG y Proyectos (`indice_hibrido.py`, `proyectos.py`)
 
@@ -31,5 +31,5 @@ Cuantización escalar `float32 -> int8` en `numpy` puro sin grafo HNSW (mucho m�
 
 ## 7. Criterio de activación o cierre
 
-- **Condiciones para pasar a planificación:** Cuando se indexen repositorios reales que superen los ~20.000 fragmentos y la búsqueda supere 100 ms.
-- **Referencias vinculadas:** [`ADR-011`](../../DECISIONES/ADR-011-correcciones-auditoria-rag-proyectos.md)
+- **Motivo de cierre:** Implementada cuantización escalar `int8` en `IndiceVectorial` (`indice_hibrido.py`) con modo automático `umbral_auto_int8 = 5000`, formato binario `GIVQ1` `mmap` y respaldo puro Python (`ADR-024`), verificada en `tests/test_indice_hibrido.py`.
+- **Referencias vinculadas:** [`ADR-011`](../../DECISIONES/ADR-011-correcciones-auditoria-rag-proyectos.md), [`ADR-024`](../../DECISIONES/ADR-024-cuantizacion-int8-indice-vectorial.md)

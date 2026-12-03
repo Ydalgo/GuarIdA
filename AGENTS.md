@@ -15,7 +15,7 @@ Ante cualquier cambio tecnico, actualizar en `docs/` antes de dar la tarea por t
 
 ## 2. Entorno, rutas y reglas tecnicas de `GuarIdA`
 
-- **Estructura local:** codigo fuente en `src/` (`src/main.py`, `src/guarida_manager/`), pruebas en `tests/`, utilidades en `herramientas/`. `runtime/` (Python embebido) y `datos/` estan ignorados en Git. *(Excepcion heredada: los binarios externos residen en `datos/bin/` hasta abordar `IDEA-010`)*.
+- **Estructura local:** codigo fuente en `src/` (`src/main.py`, `src/guarida_manager/`), pruebas en `tests/`, utilidades en `herramientas/`. `runtime/` (Python embebido), `binarios/` (ejecutables externos descargables), `datos/` (bases de datos, modelos, logs) y `compilaciones/` (paquetes de release) estan ignorados en Git. (`configuracion/` y `servidor/` se mantienen como excepciones documentadas en `ADR-022`).
 - **Interprete Python oficial (Windows):** usar siempre `.\runtime\python\python.exe -m unittest discover -s tests -p <patron> -v` (no pasar rutas con `/` directamente a `unittest`). `PYTHONPATH` apunta a `src` (via `runtime/python/python312._pth` con `..\..\src`).
 - **Aislamiento de workspaces:** trabajar unicamente dentro de `GuarIdA`; no modificar carpetas limpias de referencia ni archivos temporales externos.
 - **Seguridad y rigor:** nunca incluir tokens PAT, claves API, bases de datos (`datos/*.db`), logs ni binarios en docs o commits; citar solo rutas, simbolos, esquemas SQLite y resultados de tests realmente verificados.

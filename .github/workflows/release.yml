@@ -73,18 +73,18 @@ jobs:
       - name: Generate SHA256SUMS
         shell: pwsh
         run: |
-          Get-FileHash dist\*.zip, dist\*.msi -Algorithm SHA256 |
+          Get-FileHash compilaciones\*.zip, compilaciones\*.msi -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
-            Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
+            Out-File -FilePath compilaciones\SHA256SUMS.txt -Encoding ascii
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-release-assets
           path: |
-            dist/*.zip
-            dist/*.msi
-            dist/SHA256SUMS.txt
+            compilaciones/*.zip
+            compilaciones/*.msi
+            compilaciones/SHA256SUMS.txt
 
   build-docker:
     name: Docker Image (GitHub Packages / GHCR)

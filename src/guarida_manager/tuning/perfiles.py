@@ -45,6 +45,7 @@ class PerfilBarrido:
     )
     cache_ram_valores: list[int] = field(default_factory=lambda: [0, 1024])
     probar_reasoning_off: bool = True
+    probar_ab_flags_avanzados: bool = False
     umbral_poda_pct: float = 0.85
     top_k_refinado: int = 3
     usar_llama_bench_si_disponible: bool = True
@@ -141,6 +142,7 @@ class GestorPerfilesTuning:
                 spec_variantes=["none", "ngram-simple", "ngram-map-k4v", "ngram-mod", "ngram-cache"],
                 cache_ram_valores=[0, 1024, 2048, 4096],
                 ctx_escalones=[2048, 4096, 8192, 16384, 32768],
+                probar_ab_flags_avanzados=True,
                 top_k_refinado=5,
                 umbral_poda_pct=0.90,
             ),

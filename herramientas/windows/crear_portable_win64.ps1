@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $Raiz = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$DirDist = Join-Path $Raiz "dist"
+$DirDist = Join-Path $Raiz "compilaciones"
 $NombrePaquete = "GuarIdA-Portable-win64"
 $DirStaging = Join-Path $DirDist $NombrePaquete
 $RutaZip = Join-Path $DirDist "$NombrePaquete-v$Version.zip"
@@ -50,9 +50,13 @@ robocopy (Join-Path $Raiz "src") (Join-Path $DirStaging "src") /E /XD __pycache_
 Write-Host "[2/3] Copiando runtime Python embebido y herramientas binarias..." -ForegroundColor Yellow
 robocopy (Join-Path $Raiz "runtime") (Join-Path $DirStaging "runtime") /E /XD __pycache__ /XF *.pyc /NFL /NDL /NJH /NJS | Out-Null
 
-$DirBinOrigen = Join-Path $Raiz "datos\bin"
-$DirBinDestino = Join-Path $DirStaging "datos\bin"
+$DirBinOrigen = Join-Path $Raiz "binarios"
+if (-not (Test-Path $DirBinOrigen)) {
+    $DirBinOrigen = Join-Path $Raiz "datos\bin"
+}
+$DirBinDestino = Join-Path $DirStaging "binarios"
 New-Item -ItemType Directory -Force -Path (Join-Path $DirStaging "datos\models") | Out-Null
+New-Item -ItemType Directory -Force -Path $DirBinDestino | Out-Null
 if (Test-Path $DirBinOrigen) {
     robocopy $DirBinOrigen $DirBinDestino /E /NFL /NDL /NJH /NJS | Out-Null
 }

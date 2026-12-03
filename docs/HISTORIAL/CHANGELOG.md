@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-03
 
 ### Anadido / Mejorado
+- **Cuantizacion escalar `int8` en `IndiceVectorial` (`ADR-024`, `IDEA-004`):** modo `auto`/`int8`/`float32`, formato binario `GIVQ1` compatible con `mmap`, reduccion ~4x de RAM y respaldo puro Python sin NumPy (`tests/test_indice_hibrido.py`).
+- **Sub-etapa A/B para `--ctx-shift`, `--lookup-cache` y `-md` (`ADR-023`, `IDEA-002`):** deteccion en `capacidades.py`, activacion en perfil `exhaustivo` (`perfiles.py`), `evaluar_ab_flags_avanzados()` en `buscador.py` y verificacion en `tests/test_tuning.py`.
+- **Alineacion `binarios/` y `compilaciones/` (`ADR-022`, `IDEA-010`):** migracion automatica segura desde `datos/bin/` a `binarios/` al arranque en `src/guarida_manager/__init__.py`, `.gitignore` actualizado y empaquetado/CI (`crear_portable_win64.ps1`, `crear_msi_offline.ps1`, `release.yml`) redirigido a `compilaciones/`.
 - **Orquestador Multi-Agente sobre `git worktree` aislado (`ADR-021`, `IDEA-005`):** creado `orquestador_agentes.py` (bucle `Coordinador -> Coder -> Tester -> Reviewer` con validacion AST, lista blanca de comandos de test y deteccion de secretos en `diff`), endpoints `/api/agents/status` y `/api/agents/run`, panel en Fase 9 y `tests/test_orquestador_agentes.py` (`3/3 OK`).
 - **Coordinador ultraligero en CPU y `BackendLlmAsm` (`ADR-017` Parte B, `IDEA-001`):** creados `coordinador_cpu.py` y `engine/llm_asm_client.py` (con fallback transparente a `llama-server`), `RolAgente.COORDINADOR`, endpoints `/api/coordinador/status` y `/api/coordinador/route`, visor/probador en Fase 9 y `tests/test_coordinador_cpu.py` (`3/3 OK`).
 - **Optimizacion modo CPU pura (`ADR-017` Parte A):** en `src/guarida_manager/engine/server.py`, cuando `n_gpu_layers == 0`, `aplicar_optimizaciones_seguras()` fija `poll=50`, `threads=nucleos_fisicos` y activa `--mlock` si `ram_libre_gb >= tamano_modelo_gb + 4.0` GB (`test_engine.py` `30/30 OK`).
@@ -23,7 +26,7 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-02
 
 ### Estructura del proyecto
-- **Migracion `app/` -> `src/`** ([`ADR-019`](../DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)): todo el codigo fuente reside ahora en `src/`; actualizados lanzadores `.bat`/`.sh`, instaladores PowerShell, herramientas de benchmark, `release.yml` (`PYTHONPATH: src`), `servidor/Dockerfile`, `AGENTS.md`, `README.md` y fichas de `docs/`. Pendiente de alinear `binarios/` y `compilaciones/` ([`IDEA-010`](../IDEAS/PENDIENTES/IDEA-010-alinear-binarios-y-estructura-con-estandar.md)).
+- **Migracion `app/` -> `src/`** ([`ADR-019`](../DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)): todo el codigo fuente reside ahora en `src/`; actualizados lanzadores `.bat`/`.sh`, instaladores PowerShell, herramientas de benchmark, `release.yml` (`PYTHONPATH: src`), `servidor/Dockerfile`, `AGENTS.md`, `README.md` y fichas de `docs/`. Alineado posteriormente en [`IDEA-010`](../IDEAS/IMPLEMENTADAS/IDEA-010-alinear-binarios-y-estructura-con-estandar.md).
 
 ### Documentacion y Gobernanza
 - Integrada la rama `vision/aprendizaje-y-agentes` en [`VISION_FUTURA/`](../VISION_FUTURA/README.md) y consolidada la rama `feat/streaming-kv-slots-m3m4` sobre `main`.

@@ -5,7 +5,7 @@
 - **Título:** Alinear `binarios/`, `compilaciones/` y carpetas auxiliares con el estándar de estructura
 - **Identificador:** IDEA-010
 - **Fecha de propuesta:** 2026-12-02
-- **Estado:** Pendiente
+- **Estado:** Implementada
 - **Prioridad estimada:** Media
 - **Área del sistema afectada:** Resolución de rutas (`DIRECTORIO_RAIZ_GUARIDA`), `downloader/binaries.py`, `herramientas/`, `configuracion/`, `servidor/`
 
@@ -33,5 +33,5 @@ Mantener `datos/bin/` como excepción documentada en `AGENTS.md` (coste cero) fr
 
 ## 7. Criterio de activación o cierre
 
-- **Condiciones para pasar a planificación:** Decisión del usuario sobre excepciones permitidas.
-- **Referencias vinculadas:** [`ADR-019`](../../DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)
+- **Motivo de cierre:** Implementado en `src/guarida_manager/__init__.py` (`resolver_directorio_binarios_guarida()` y `migrar_binarios_legados()`), `.gitignore`, `crear_portable_win64.ps1`, `crear_msi_offline.ps1` y `.github/workflows/release.yml`, manteniendo `configuracion/` y `servidor/` como excepciones documentadas en `ADR-022`.
+- **Referencias vinculadas:** [`ADR-019`](../../DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md), [`ADR-022`](../../DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md)

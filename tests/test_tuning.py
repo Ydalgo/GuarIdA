@@ -582,6 +582,93 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
             self.assertIn("<svg", html_doc)
             self.assertIn("96.0%", html_doc)
 
+    def test_subetapa_ab_flags_avanzados_idea002(self):
+        from types import SimpleNamespace
+        from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
+        from guarida_manager.tuning.capacidades import CapacidadesBinario
+        from guarida_manager.tuning.ejecutor import ResultadoIntentoConfig
+        from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+
+        p_ext = GestorPerfilesTuning.obtener_perfil_barrido("exhaustivo")
+        p_std = GestorPerfilesTuning.obtener_perfil_barrido("estandar")
+        self.assertTrue(p_ext.probar_ab_flags_avanzados)
+        self.assertFalse(p_std.probar_ab_flags_avanzados)
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            modelo_main = base / "qwen2.5-coder-7b-q4.gguf"
+            modelo_main.write_bytes(b"GGUF" + b"\x00" * 1024)
+            modelo_draft = base / "qwen2.5-0.5b-q8.gguf"
+            modelo_draft.write_bytes(b"GGUF" + b"\x00" * 128)
+
+            cache = GestorCache(base / "tuning_ab.db")
+            caps = CapacidadesBinario(
+                sha256_binario="abc",
+                version_build="b12823",
+                ruta_binario="llama-server",
+                soporta_ctx_shift=True,
+                soporta_lookup_cache=True,
+            )
+            buscador = BuscadorAfinamientoEtapas(
+                modelo_path=modelo_main,
+                modelo_id="qwen2.5-coder-7b-q4",
+                capacidades=caps,
+                perfil_barrido=p_ext,
+                gestor_cache=cache,
+                modelo_borrador_path=modelo_draft,
+            )
+            buscador.tiempo_inicio = 1e12  # Evita presupuesto agotado
+            buscador.mejor_score_global = 80.0
+            buscador.mejor_resultado = ResultadoIntentoConfig(
+                hash_config="base", etapa="etapa_5", args={}, estado="ok", score=80.0
+            )
+
+            def fake_probar(**kwargs):
+                etapa = kwargs["etapa"]
+                score = 85.0 if etapa == "etapa_5b_ab_ctx_shift" else (78.0 if etapa == "etapa_5b_ab_lookup_cache" else 90.0)
+                res = ResultadoIntentoConfig(
+                    hash_config=f"h_{etapa}",
+                    etapa=etapa,
+                    args=kwargs,
+                    estado="ok",
+                    score=score,
+                )
+                if score > buscador.mejor_score_global:
+                    buscador.mejor_score_global = score
+                    buscador.mejor_resultado = res
+                return res
+
+            hw_gpu = SimpleNamespace(
+                tipo_gpu_principal="NVIDIA",
+                tiene_aceleracion_gpu=True,
+                gpus=(SimpleNamespace(vram_dedicada_gb=16.0),),
+            )
+            with patch.object(buscador, "probar_configuracion", side_effect=fake_probar):
+                res_ab = buscador.evaluar_ab_flags_avanzados(
+                    hw=hw_gpu,
+                    sesion_id="ses_ab",
+                    n_gpu_layers=99,
+                    threads=4,
+                    batch_size=512,
+                    ubatch_size=512,
+                    kv_cache_tipo="q8_0",
+                    kv_cache_tipo_v="q8_0",
+                    flash_attn=True,
+                    poll=0,
+                    spec_type="ngram-simple",
+                    cache_ram_mib=1024,
+                    reasoning_mode=None,
+                )
+
+            self.assertTrue(res_ab["ctx_shift"])
+            self.assertIsNone(res_ab["lookup_cache"])
+            self.assertEqual(Path(res_ab["model_draft_path"]).name, "qwen2.5-0.5b-q8.gguf")
+            self.assertEqual(res_ab["draft_max"], 8)
+            self.assertNotEqual(
+                buscador._crear_hash_config({"ctx_shift": False}),
+                buscador._crear_hash_config({"ctx_shift": True}),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

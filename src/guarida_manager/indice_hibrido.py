@@ -110,50 +110,130 @@ class IndiceBM25:
 
 
 class IndiceVectorial:
-    """Almacén matricial contiguo de vectores float32 con aceleración BLAS / NumPy y persistencia binaria mmap."""
+    """Almacén matricial contiguo float32 o cuantizado int8 con aceleración NumPy y persistencia mmap."""
 
-    def __init__(self, dimensiones: int = 0) -> None:
+    def __init__(
+        self,
+        dimensiones: int = 0,
+        cuantizacion: str = "auto",
+        umbral_auto_int8: int = 5000,
+    ) -> None:
         self.dimensiones = dimensiones
-        self._matriz: Optional[Any] = None  # np.ndarray de forma (N, dim)
-        self._vectores_py: Optional[list[list[float]]] = None  # Respaldo puro Python sin NumPy
+        self.cuantizacion = cuantizacion if cuantizacion in ("auto", "float32", "int8") else "auto"
+        self.umbral_auto_int8 = max(1, int(umbral_auto_int8))
+        self._modo_activo: str = "float32"
+        self._matriz: Optional[Any] = None  # np.ndarray float32 (N, dim)
+        self._matriz_int8: Optional[Any] = None  # np.ndarray int8 (N, dim)
+        self._escalas_int8: Optional[Any] = None  # np.ndarray float32 (N,)
+        self._vectores_py: Optional[list[list[float]]] = None  # Respaldo puro Python float
+        self._vectores_int8_py: Optional[list[bytes]] = None  # Respaldo puro Python int8 empaquetado
+        self._escalas_py: list[float] = []
         self._normas: Optional[Any] = None
         self._ids: list[str] = []
 
+    def _limpiar_buffers(self) -> None:
+        self._matriz = None
+        self._matriz_int8 = None
+        self._escalas_int8 = None
+        self._vectores_py = None
+        self._vectores_int8_py = None
+        self._escalas_py = []
+
+    def _resolver_modo(self, n_vectores: int) -> str:
+        if self.cuantizacion == "int8":
+            return "int8"
+        if self.cuantizacion == "float32":
+            return "float32"
+        return "int8" if n_vectores >= self.umbral_auto_int8 else "float32"
+
+    def memoria_bytes(self) -> int:
+        """Devuelve el consumo aproximado en bytes de los vectores almacenados en memoria."""
+        if self._matriz_int8 is not None and _TIENE_NUMPY:
+            esc = int(self._escalas_int8.nbytes) if self._escalas_int8 is not None else 0
+            return int(self._matriz_int8.nbytes) + esc
+        if self._matriz is not None and _TIENE_NUMPY:
+            return int(self._matriz.nbytes)
+        if self._vectores_int8_py is not None:
+            return sum(len(b) for b in self._vectores_int8_py) + 4 * len(self._escalas_py)
+        if self._vectores_py is not None:
+            return sum(len(v) * 4 for v in self._vectores_py)
+        return 0
+
     def construir(self, ids: list[str], vectores: list[list[float]]) -> None:
-        """Carga y normaliza los vectores contiguos en memoria float32."""
+        """Carga, normaliza y opcionalmente cuantiza a int8 los vectores en memoria."""
         self._ids = ids
+        self._limpiar_buffers()
         if not vectores:
-            self._matriz = None
-            self._vectores_py = None
             return
 
+        modo = self._resolver_modo(len(vectores))
+        self._modo_activo = modo
+
         if not _TIENE_NUMPY:
-            self._matriz = None
             self.dimensiones = len(vectores[0])
             norm_vecs: list[list[float]] = []
             for vec in vectores:
                 norma = math.sqrt(sum(float(x) * float(x) for x in vec))
                 denom = norma if norma > 0.0 else 1.0
                 norm_vecs.append([float(x) / denom for x in vec])
-            self._vectores_py = norm_vecs
+            if modo == "int8":
+                vecs_i8: list[bytes] = []
+                escalas: list[float] = []
+                for vec in norm_vecs:
+                    max_abs = max((abs(v) for v in vec), default=0.0)
+                    escala = (max_abs / 127.0) if max_abs > 0.0 else 1.0
+                    q = [max(-127, min(127, int(round(v / escala)))) for v in vec]
+                    vecs_i8.append(struct.pack(f"<{self.dimensiones}b", *q))
+                    escalas.append(escala)
+                self._vectores_int8_py = vecs_i8
+                self._escalas_py = escalas
+            else:
+                self._vectores_py = norm_vecs
             return
 
         mat = np.array(vectores, dtype=np.float32)
         if mat.ndim != 2 or mat.shape[0] == 0:
-            self._matriz = None
-            self._vectores_py = None
             return
 
         self.dimensiones = mat.shape[1]
-        # Normalización unitaria para que el producto escalar coincida exactamente con la similitud de coseno
         normas = np.linalg.norm(mat, axis=1, keepdims=True)
         normas[normas == 0.0] = 1.0
-        self._matriz = mat / normas
-        self._vectores_py = None
+        mat_norm = mat / normas
+
+        if modo == "int8":
+            max_abs = np.max(np.abs(mat_norm), axis=1)
+            escalas = np.where(max_abs > 0.0, max_abs / 127.0, 1.0).astype(np.float32)
+            q = np.rint(mat_norm / escalas[:, None]).clip(-127, 127).astype(np.int8)
+            self._matriz_int8 = q
+            self._escalas_int8 = escalas
+        else:
+            self._matriz = mat_norm
 
     def guardar_mmap(self, ruta_archivo: Path | str) -> None:
-        """Guarda la matriz de embeddings a disco para posterior mapeo en memoria (mmap, 0 ms)."""
+        """Guarda la matriz (float32 o int8) a disco para posterior mapeo en memoria (mmap)."""
         p = Path(ruta_archivo)
+        if self._modo_activo == "int8":
+            p.parent.mkdir(parents=True, exist_ok=True)
+            ruta_final = p if p.suffix == ".npy" else Path(str(p) + ".npy")
+            if _TIENE_NUMPY and self._matriz_int8 is not None and self._escalas_int8 is not None:
+                filas, cols = self._matriz_int8.shape
+                with ruta_final.open("wb") as fh:
+                    fh.write(b"GIVQ1")
+                    fh.write(struct.pack("<II", filas, cols))
+                    fh.write(self._escalas_int8.astype("<f4").tobytes())
+                    fh.write(self._matriz_int8.tobytes())
+                return
+            if self._vectores_int8_py is not None:
+                filas = len(self._vectores_int8_py)
+                cols = self.dimensiones
+                with ruta_final.open("wb") as fh:
+                    fh.write(b"GIVQ1")
+                    fh.write(struct.pack("<II", filas, cols))
+                    fh.write(struct.pack(f"<{filas}f", *self._escalas_py))
+                    for buf in self._vectores_int8_py:
+                        fh.write(buf)
+                return
+
         if _TIENE_NUMPY and self._matriz is not None:
             p.parent.mkdir(parents=True, exist_ok=True)
             np.save(str(p), self._matriz)
@@ -171,15 +251,39 @@ class IndiceVectorial:
                 fh.write(struct.pack(f"<{cols}f", *vec[:cols]))
 
     def cargar_mmap(self, ruta_archivo: Path | str, ids: list[str]) -> bool:
-        """Mapea directamente desde disco sin copiar memoria (0 ms de deserialización)."""
+        """Mapea directamente desde disco sin copiar memoria (soporta float32 y GIVQ1 int8)."""
         p = Path(ruta_archivo)
         if not p.exists() and not Path(str(p) + ".npy").exists():
             return False
         ruta_final = str(p) if p.exists() else str(p) + ".npy"
+        self._limpiar_buffers()
+
+        try:
+            with open(ruta_final, "rb") as fh:
+                cabecera = fh.read(5)
+                if cabecera == b"GIVQ1":
+                    filas, cols = struct.unpack("<II", fh.read(8))
+                    if _TIENE_NUMPY:
+                        escalas = np.frombuffer(fh.read(4 * filas), dtype="<f4").copy()
+                        offset_mat = 5 + 8 + 4 * filas
+                        self._matriz_int8 = np.memmap(
+                            ruta_final, dtype=np.int8, mode="r", offset=offset_mat, shape=(filas, cols)
+                        )
+                        self._escalas_int8 = escalas
+                    else:
+                        self._escalas_py = list(struct.unpack(f"<{filas}f", fh.read(4 * filas)))
+                        self._vectores_int8_py = [fh.read(cols) for _ in range(filas)]
+                    self._modo_activo = "int8"
+                    self._ids = ids
+                    self.dimensiones = cols
+                    return True
+        except Exception:
+            return False
+
         if _TIENE_NUMPY:
             try:
                 self._matriz = np.load(ruta_final, mmap_mode="r")
-                self._vectores_py = None
+                self._modo_activo = "float32"
                 self._ids = ids
                 self.dimensiones = self._matriz.shape[1] if self._matriz.ndim == 2 else 0
                 return True
@@ -193,8 +297,8 @@ class IndiceVectorial:
                 vecs: list[list[float]] = []
                 for _ in range(filas):
                     vecs.append(list(struct.unpack(f"<{cols}f", fh.read(4 * cols))))
-            self._matriz = None
             self._vectores_py = vecs
+            self._modo_activo = "float32"
             self._ids = ids
             self.dimensiones = cols
             return True
@@ -202,8 +306,40 @@ class IndiceVectorial:
             return False
 
     def consultar(self, vector_consulta: list[float], top_k: int = 10) -> list[tuple[int, float]]:
-        """Calcula el producto escalar vectorizado (coseno) ultra-rápido sobre todos los fragmentos."""
+        """Calcula el producto escalar vectorizado (coseno) en float32 o int8 cuantizado."""
         if not vector_consulta:
+            return []
+
+        if self._modo_activo == "int8":
+            if _TIENE_NUMPY and self._matriz_int8 is not None and self._escalas_int8 is not None:
+                q = np.array(vector_consulta, dtype=np.float32)
+                norma_q = np.linalg.norm(q)
+                if norma_q > 0.0:
+                    q = q / norma_q
+                similitudes = np.dot(self._matriz_int8.astype(np.float32), q) * self._escalas_int8
+                n = len(similitudes)
+                if top_k >= n:
+                    mejores = np.argsort(-similitudes)
+                else:
+                    candidatos = np.argpartition(-similitudes, top_k)[:top_k]
+                    mejores = candidatos[np.argsort(-similitudes[candidatos])]
+                return [(int(i), float(similitudes[i])) for i in mejores[:top_k]]
+
+            if self._vectores_int8_py is not None:
+                norma_q = math.sqrt(sum(float(x) * float(x) for x in vector_consulta))
+                denom_q = norma_q if norma_q > 0.0 else 1.0
+                q_norm = [float(x) / denom_q for x in vector_consulta]
+                cols = self.dimensiones or len(q_norm)
+                fmt = f"<{cols}b"
+                puntuados = [
+                    (
+                        idx,
+                        sum(a * b for a, b in zip(struct.unpack(fmt, buf), q_norm)) * self._escalas_py[idx],
+                    )
+                    for idx, buf in enumerate(self._vectores_int8_py)
+                ]
+                puntuados.sort(key=lambda item: item[1], reverse=True)
+                return [(idx, float(score)) for idx, score in puntuados[:top_k]]
             return []
 
         if self._matriz is not None and _TIENE_NUMPY:
@@ -212,7 +348,6 @@ class IndiceVectorial:
             if norma_q > 0.0:
                 q = q / norma_q
 
-            # Producto matricial vectorizado de alta velocidad BLAS (10.000 items en <0.3 ms)
             similitudes = np.dot(self._matriz, q)
             n = len(similitudes)
             if top_k >= n:
@@ -238,12 +373,12 @@ class IndiceVectorial:
 
 
 class MotorBusquedaHibrida:
-    """Motor de búsqueda híbrido Denso + Léxico (HNSW/Vectorial + BM25) con Reciprocal Rank Fusion."""
+    """Motor de búsqueda híbrido Denso + Léxico (Vectorial float32/int8 + BM25) con Reciprocal Rank Fusion."""
 
-    def __init__(self, k_rrf: int = 60) -> None:
+    def __init__(self, k_rrf: int = 60, cuantizacion: str = "auto") -> None:
         self.k_rrf = k_rrf
         self.indice_bm25: Optional[IndiceBM25] = None
-        self.indice_vec: IndiceVectorial = IndiceVectorial()
+        self.indice_vec: IndiceVectorial = IndiceVectorial(cuantizacion=cuantizacion)
         self.elementos: list[Any] = []
 
     def indexar_elementos(

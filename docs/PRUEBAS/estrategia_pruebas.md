@@ -70,11 +70,13 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 - Resultado global: **`221 OK` (0 fallos, 0 errores)**
 - Suites clave verificadas individualmente al 100 %:
   - `test_engine.py`: **`30/30 OK`** (`1.552s`, incluye `test_optimizaciones_cpu_pura_adr017`)
-  - `test_indice_hibrido.py`: **`8/8 OK`** (`0.121s`)
+  - `test_indice_hibrido.py`: **`9/9 OK`** (`0.095s`, incluye cuantizacion `int8` y `GIVQ1` `mmap`)
   - `test_downloader.py`: **`9/9 OK`** (`1.225s`)
-  - `test_tuning.py`: **`22/22 OK`** (`3.340s`)
+  - `test_tuning.py`: **`23/23 OK`** (`4.566s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
   - `test_web.py`: **`23/23 OK`** (`52.807s`, incluye `test_multi_agent_orchestrator_endpoints`)
-  - `test_estructura_rutas.py`: **`8/8 OK`** (`2.128s`)
+  - `test_estructura_rutas.py`: **`10/10 OK`** (`2.197s`, incluye migracion `binarios/` y `compilaciones/`)
+  - `test_downloader.py`: **`9/9 OK`** (`1.389s`)
+  - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)
   - `test_coordinador_cpu.py`: **`3/3 OK`** (`0.460s`)
   - `test_orquestador_agentes.py`: **`3/3 OK`** (`1.786s`)

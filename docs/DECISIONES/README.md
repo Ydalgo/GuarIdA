@@ -25,5 +25,8 @@
 | **ADR-019** | Migracion de `app/` a `src/` y Estandar de Estructura | Implementado | [`ADR-019`](ADR-019-migracion-app-a-src-y-estandar-de-estructura.md) |
 | **ADR-020** | Integracion Automatizada de OpenCode (Obligatoria) | Implementado y Verificado | [`ADR-020`](ADR-020-integracion-automatizada-opencode.md) |
 | **ADR-021** | Orquestador Multi-Agente sobre Git Worktree Aislado | Implementado y Verificado | [`ADR-021`](ADR-021-orquestador-multi-agente-worktree.md) |
+| **ADR-022** | Alineacion de `binarios/`, `compilaciones/` y Migracion Automatica (`IDEA-010`) | Implementado y Verificado | [`ADR-022`](ADR-022-alineacion-binarios-y-compilaciones-estandar.md) |
+| **ADR-023** | Sub-etapa A/B para `--ctx-shift`, `--lookup-cache` y `-md` (`IDEA-002`) | Implementado y Verificado | [`ADR-023`](ADR-023-subetapa-ab-flags-avanzados-tuning.md) |
+| **ADR-024** | Cuantizacion Escalar `int8` en `IndiceVectorial` (`IDEA-004`) | Implementado y Verificado | [`ADR-024`](ADR-024-cuantizacion-int8-indice-vectorial.md) |
 
 [Volver al indice principal de documentacion](../README.md)

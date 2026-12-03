@@ -179,6 +179,44 @@ class TestIndiceHibrido(unittest.TestCase):
         txt_map = dict(archivos)
         self.assertIn("Solicitar cita", txt_map["instrucciones.txt"])
 
+    def test_indice_vectorial_cuantizacion_int8_y_mmap(self):
+        dim = 64
+        ids = [f"v{i}" for i in range(20)]
+        vectores = []
+        for i in range(20):
+            v = [0.05] * dim
+            v[i % dim] = 1.0
+            v[(i * 3) % dim] = 0.6
+            vectores.append(v)
+
+        idx_f32 = IndiceVectorial(dimensiones=dim, cuantizacion="float32")
+        idx_f32.construir(ids, vectores)
+
+        idx_i8 = IndiceVectorial(dimensiones=dim, cuantizacion="int8")
+        idx_i8.construir(ids, vectores)
+
+        self.assertEqual(idx_i8._modo_activo, "int8")
+        self.assertLess(idx_i8.memoria_bytes(), idx_f32.memoria_bytes() * 0.4)
+
+        q = [0.05] * dim
+        q[4] = 1.0
+        q[12] = 0.6
+        res_f32 = idx_f32.consultar(q, top_k=3)
+        res_i8 = idx_i8.consultar(q, top_k=3)
+        self.assertEqual(res_i8[0][0], res_f32[0][0])
+        self.assertAlmostEqual(res_i8[0][1], res_f32[0][1], delta=0.02)
+
+        ruta_q = Path(self.temp_dir) / "vectores_int8"
+        idx_i8.guardar_mmap(ruta_q)
+        idx_q_mmap = IndiceVectorial()
+        self.assertTrue(idx_q_mmap.cargar_mmap(ruta_q, ids))
+        self.assertEqual(idx_q_mmap._modo_activo, "int8")
+        self.assertEqual(idx_q_mmap.consultar(q, top_k=1)[0][0], res_f32[0][0])
+
+        idx_auto = IndiceVectorial(dimensiones=dim, cuantizacion="auto", umbral_auto_int8=10)
+        idx_auto.construir(ids, vectores)
+        self.assertEqual(idx_auto._modo_activo, "int8")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,6 +37,40 @@ class TestEstructuraYRutasSrc(unittest.TestCase):
         self.assertEqual(raiz_datos.resolve(), (RAIZ_PROYECTO / "datos").resolve())
         self.assertNotEqual(raiz_datos.parent.name, "src")
 
+    def test_resolucion_binarios_y_migracion_legada_idea010(self):
+        import tempfile
+        import guarida_manager
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GUARIDA_HOME", None)
+            dir_bin = guarida_manager.resolver_directorio_binarios_guarida(migrar_legado=False)
+        self.assertEqual(dir_bin.resolve(), (RAIZ_PROYECTO / "binarios").resolve())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            legado = base / "datos" / "bin"
+            (legado / "cpu").mkdir(parents=True)
+            (legado / "cpu" / "llama-server.exe").write_text("bin-demo", encoding="utf-8")
+            destino = base / "binarios"
+
+            migrado = guarida_manager.migrar_binarios_legados(legado, destino)
+            self.assertTrue(migrado)
+            self.assertTrue((destino / "cpu" / "llama-server.exe").is_file())
+            self.assertFalse(legado.exists())
+
+    def test_gitignore_y_empaquetado_alineados_con_estandar(self):
+        gitignore = (RAIZ_PROYECTO / ".gitignore").read_text(encoding="utf-8")
+        for entrada in ("runtime/", "binarios/", "datos/", "compilaciones/"):
+            self.assertIn(entrada, gitignore)
+
+        ps1_zip = (RAIZ_PROYECTO / "herramientas" / "windows" / "crear_portable_win64.ps1").read_text(encoding="utf-8")
+        ps1_msi = (RAIZ_PROYECTO / "herramientas" / "windows" / "crear_msi_offline.ps1").read_text(encoding="utf-8")
+        rel_yml = (RAIZ_PROYECTO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn('"compilaciones"', ps1_zip)
+        self.assertIn('"binarios"', ps1_zip)
+        self.assertIn('"compilaciones"', ps1_msi)
+        self.assertIn("compilaciones/*.zip", rel_yml)
+
     def test_python_embebido_pth_apunta_a_src(self):
         pth = RAIZ_PROYECTO / "runtime" / "python" / "python312._pth"
         if not pth.is_file():

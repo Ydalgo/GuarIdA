@@ -36,7 +36,9 @@ bin/
 models/
 .guarida/
 runtime/
+binarios/
 datos/
+compilaciones/
 dist/
 .portable
 *.zip

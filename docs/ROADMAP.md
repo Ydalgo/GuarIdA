@@ -40,10 +40,10 @@ flowchart LR
 
 | ID | Estado | Objetivo | Cuando abordarlo |
 | :--- | :--- | :--- | :--- |
-| [`IDEA-010`](IDEAS/PENDIENTES/IDEA-010-alinear-binarios-y-estructura-con-estandar.md) | `PENDIENTES` | Mover ejecutables de `datos/bin/` a `binarios/` y empaquetados a `compilaciones/` | Cuando quieras alinear al 100 % el arbol fisico con `estandar-proyectos` |
-| [`IDEA-002`](IDEAS/PENDIENTES/IDEA-002-ab-testing-flags-llama-bench.md) | `PENDIENTES` | Sub-etapa A/B con `llama-bench` para `--lookup-cache`, `-md` y `--ctx-shift` | Al ampliar perfiles `exhaustivo` de calibracion |
+| [`IDEA-010`](IDEAS/IMPLEMENTADAS/IDEA-010-alinear-binarios-y-estructura-con-estandar.md) | `IMPLEMENTADAS` | Mover ejecutables de `datos/bin/` a `binarios/` y empaquetados a `compilaciones/` | **Completado (2026-12-03):** [`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md) con migracion automatica al arranque |
+| [`IDEA-002`](IDEAS/IMPLEMENTADAS/IDEA-002-ab-testing-flags-llama-bench.md) | `IMPLEMENTADAS` | Sub-etapa A/B para `--lookup-cache`, `-md` y `--ctx-shift` | **Completado (2026-12-03):** [`ADR-023`](DECISIONES/ADR-023-subetapa-ab-flags-avanzados-tuning.md) en perfil `exhaustivo` |
 | [`IDEA-003`](IDEAS/PENDIENTES/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) | `PENDIENTES` | Mediciones de inferencia en GPU dedicada NVIDIA/AMD (Perfiles C y D) | Cuando se disponga de hardware GPU dedicada para benchmark |
-| [`IDEA-004`](IDEAS/PENDIENTES/IDEA-004-indice-vectorial-hnsw-y-cuantizacion-vectores.md) | `PENDIENTES` | Escalar `IndiceVectorial` con HNSW o cuantizacion `int8` | Solo si los repositorios superan ~20.000 fragmentos |
+| [`IDEA-004`](IDEAS/IMPLEMENTADAS/IDEA-004-indice-vectorial-hnsw-y-cuantizacion-vectores.md) | `IMPLEMENTADAS` | Escalar `IndiceVectorial` con cuantizacion `int8` | **Completado (2026-12-03):** [`ADR-024`](DECISIONES/ADR-024-cuantizacion-int8-indice-vectorial.md) (`int8` + `GIVQ1` `mmap`) |
 
 ---
 

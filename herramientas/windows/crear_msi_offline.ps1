@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $Raiz = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$DirDist = Join-Path $Raiz "dist"
+$DirDist = Join-Path $Raiz "compilaciones"
 $DirStaging = Join-Path $DirDist "GuarIdA-Portable-win64"
 $RutaMsi = Join-Path $DirDist "GuarIdA-Offline-Setup-x64-v$Version.msi"
 $RutaWxs = Join-Path $PSScriptRoot "guarida.wxs"

@@ -71,6 +71,8 @@ class CapacidadesBinario:
     soporta_poll: bool = False
     soporta_cache_ram: bool = False
     soporta_reasoning: bool = False
+    soporta_ctx_shift: bool = False
+    soporta_lookup_cache: bool = False
     variantes_spec_ngram: list[str] = field(default_factory=list)
     fecha_descubrimiento: str = field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
 
@@ -289,6 +291,11 @@ class DescubridorCapacidades:
         soporta_reasoning = (
             "--reasoning" in flags_parseados or "-rea" in flags_parseados or "--reasoning" in ayuda_texto
         )
+        soporta_ctx_shift = "--ctx-shift" in flags_parseados or "--ctx-shift" in ayuda_texto
+        soporta_lookup_cache = any(
+            f in flags_parseados or f in ayuda_texto
+            for f in ("--lookup-cache", "-lcs", "--lookup-cache-static", "-lcd", "--lookup-cache-dynamic")
+        )
 
         capacidades = CapacidadesBinario(
             sha256_binario=sha,
@@ -310,6 +317,8 @@ class DescubridorCapacidades:
             soporta_poll=soporta_poll,
             soporta_cache_ram=soporta_cache_ram,
             soporta_reasoning=soporta_reasoning,
+            soporta_ctx_shift=soporta_ctx_shift,
+            soporta_lookup_cache=soporta_lookup_cache,
             variantes_spec_ngram=variantes_ngram,
         )
 
