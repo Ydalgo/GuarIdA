@@ -35,7 +35,7 @@ Proveer un servidor HTTP embebido (`http.server` + `ThreadingHTTPServer`) y una 
    - Fase 1: auditoría hardware y limpieza manual/automática.
    - Fase 2/3: selección sincronizada, cola de descargas asíncrona, bloqueo de duplicados, velocidad `MB/s` y ETA individual/total en banner global.
    - Fase 4: calibración generativa con progreso/ETA y tests automáticos de embeddings (`POST /api/tests_embeddings`).
-   - Fases 5–10: comparativa, RAG/proyectos, búnker/privacidad, memoria, chat SSE y túnel remoto.
+   - Fases 5–10: comparativa (`analytics.js`), descartes con resumen de disco y avisos de ganadores/último modelo (Fase 6), privacidad RGPD + visibilidad/copiado directo de URL y token del túnel en Fase 7, chat streaming SSE (Fase 8), memoria declarativa y roles (Fase 9), y explorador AST con selector de proyecto y limpieza de semilla (Fase 10).
 
 ## 5. Algoritmos y lógica de decisión
 

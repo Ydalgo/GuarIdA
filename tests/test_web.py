@@ -93,6 +93,10 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
         self.assertIn("ANTIGRAVITY BUNKER", html)
         self.assertIn("GuarIdA", html)
+        self.assertIn("phase6-disk-summary", html)
+        self.assertIn("tunnel-info-box", html)
+        self.assertIn("ast-project-select", html)
+        self.assertIn("btn-clear-ast-seed", html)
 
         code_css, css, _ = self._get("/styles.css")
         self.assertEqual(code_css, 200)
@@ -109,6 +113,8 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("Escritura:", js)
         self.assertIn("/api/models/calibrate-precision", js)
         self.assertIn("Medir ahora", js)
+        self.assertIn("renderTunnelInfo", js)
+        self.assertIn("renderAstProjectsSelect", js)
         self.assertNotIn("TG: <strong>", js)
 
     def test_estado_sistema_y_catalogo_modelos(self):

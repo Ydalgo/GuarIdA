@@ -10,6 +10,7 @@
 - Registrada como obligatoria la integracion automatizada de **OpenCode** con el modelo local servido por GuarIdA ([`ADR-020`](../DECISIONES/ADR-020-integracion-automatizada-opencode.md) e [`IDEA-011`](../IDEAS/PLANIFICADAS/IDEA-011-integracion-automatizada-opencode.md)).
 
 ### Corregido y Verificado
+- **Pulido UX Fases 6, 7 y 10 del libro web** (`index.html`, `app.js`): resumen de uso de disco, etiquetas de categoría/ganador y confirmación de último modelo en Fase 6; tarjeta visible con URL/código y copia directa del túnel HTTPS en Fase 7; selector de proyecto AST, estado vacío guiado y botón `Ver todo` en Fase 10.
 - **Respaldo puro Python en `IndiceVectorial`** (`src/guarida_manager/indice_hibrido.py`): soporte completo sin `numpy` para `construir`, `guardar_mmap`, `cargar_mmap` y `consultar`.
 - **Saneamiento de suite unitaria (`221/221 OK`):** corregidos `test_construir_comando_optimizaciones_avanzadas` y `test_desde_afinamiento_con_cache_optima` en `tests/test_engine.py`, dejando la suite completa al 100 % en verde ([`estrategia_pruebas.md`](../PRUEBAS/estrategia_pruebas.md)).
 

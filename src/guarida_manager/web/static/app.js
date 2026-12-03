@@ -298,8 +298,23 @@
     }
     if (num === 5) window.GuaridaAnalytics?.load();
     if (num === 6) loadCatalog();
+    if (num === 7) {
+      refreshTunnelStatus();
+      refreshStatus();
+    }
+    if (num === 8) {
+      loadProjects();
+      loadSessions();
+    }
     if (num === 9) loadMemory();
-    if (num === 10 && state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId);
+    if (num === 10) {
+      renderAstProjectsSelect();
+      if (state.activeProjectId) {
+        loadProjectFilesAndAst(state.activeProjectId);
+      } else {
+        renderAstEmptyProjectState();
+      }
+    }
   }
 
   async function completePhase(num) {
@@ -1318,29 +1333,53 @@
 
   function renderPhase6ArchiveTable() {
     const tbody = $("phase6-models-tbody");
+    const summaryEl = $("phase6-disk-summary");
     if (!tbody) return;
     const candidatos = state.models.filter((m) => m.en_disco || m.afinamiento);
+    const enDisco = state.models.filter((m) => m.en_disco);
+    const genEnDisco = enDisco.filter((m) => m.categoria !== "embedding");
+    const embEnDisco = enDisco.filter((m) => m.categoria === "embedding");
+    const totalGbDisco = enDisco.reduce((acc, m) => acc + Number(m.tamano_gb || 0), 0);
+
+    if (summaryEl) {
+      summaryEl.innerHTML = enDisco.length
+        ? `<strong>Uso actual en disco:</strong> ${totalGbDisco.toFixed(2)} GB · <strong>${genEnDisco.length}</strong> modelo(s) generativo(s) y <strong>${embEnDisco.length}</strong> de embeddings en disco.`
+        : `<strong>Sin modelos en disco.</strong> Conserva o descarga al menos 1 modelo generativo en Fase 3 para poder chatear.`;
+    }
+
     if (!candidatos.length) {
       tbody.innerHTML = `<tr><td colspan="5" class="muted-text">No hay modelos descargados o afinados todavía.</td></tr>`;
       return;
     }
 
+    const winners = state.embWinners || {};
     tbody.innerHTML = candidatos
       .map((m) => {
         const af = m.afinamiento || {};
         const precTxt = af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--";
         const scoreTxt = af.score_general != null ? `${Number(af.score_general).toFixed(1)}/100` : "--";
+        const catBadge = m.categoria === "embedding"
+          ? `<span class="badge badge-cyan">Embedding</span>`
+          : `<span class="badge badge-indigo">Generativo</span>`;
+        const winTags = [];
+        if (winners.global?.modelo_id === m.id) winTags.push("Ganador Global");
+        if (winners.idioma?.modelo_id === m.id) winTags.push("Ganador Idioma");
+        if (winners.codigo?.modelo_id === m.id) winTags.push("Ganador Código");
+        const winHtml = winTags.length
+          ? ` <span class="badge badge-amber">🏆 ${esc(winTags.join(" · "))}</span>`
+          : "";
+        const esUltimoGen = m.en_disco && m.categoria !== "embedding" && genEnDisco.length <= 1;
         const estado = m.en_disco
-          ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>`
+          ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>${esUltimoGen ? ' <span class="badge badge-amber">Último generativo</span>' : ""}`
           : `<span class="badge badge-indigo">Archivado en SQLite</span>`;
         const accion = m.en_disco
-          ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}">Descartar y liberar disco</button>`
+          ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}" data-last-gen="${esUltimoGen ? "1" : "0"}">Descartar y liberar disco</button>`
           : `<span class="muted-text">Datos conservados</span>`;
         return `
           <tr>
-            <td><strong>${esc(m.nombre_legible)}</strong><div class="muted-text">${esc(m.id)}</div></td>
+            <td><strong>${esc(m.nombre_legible)}</strong> ${catBadge}${winHtml}<div class="muted-text">${esc(m.id)}</div></td>
             <td>Prec: <strong>${precTxt}</strong> · Score: <strong>${scoreTxt}</strong></td>
-            <td>${Number(m.tamano_gb).toFixed(2)} GB</td>
+            <td>${Number(m.tamano_gb || 0).toFixed(2)} GB</td>
             <td>${estado}</td>
             <td>${accion}</td>
           </tr>
@@ -1351,6 +1390,12 @@
     tbody.querySelectorAll(".btn-archive-model").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const mid = btn.getAttribute("data-model");
+        if (btn.getAttribute("data-last-gen") === "1") {
+          const ok = window.confirm(
+            `Estás a punto de descartar '${mid}', que es el último modelo generativo en disco. Sin al menos 1 modelo generativo no podrás avanzar a Chat. ¿Continuar?`
+          );
+          if (!ok) return;
+        }
         btn.disabled = true;
         try {
           const res = await api("/api/models/archive", {
@@ -1567,6 +1612,39 @@
     if (activo) {
       $("active-context-badge").textContent = `Proyecto: ${activo.nombre}`;
       $("composer-project-tag").textContent = `RAG: ${activo.nombre}`;
+    }
+    renderAstProjectsSelect();
+  }
+
+  function renderAstProjectsSelect() {
+    const sel = $("ast-project-select");
+    if (!sel) return;
+    if (!state.projects.length) {
+      sel.innerHTML = `<option value="">Sin proyecto indexado</option>`;
+      return;
+    }
+    sel.innerHTML = state.projects
+      .map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)} (${p.documentos_count ?? 0} docs)</option>`)
+      .join("");
+    if (state.activeProjectId) {
+      sel.value = String(state.activeProjectId);
+    }
+  }
+
+  function renderAstEmptyProjectState() {
+    if ($("ast-nodes-count")) $("ast-nodes-count").textContent = "0";
+    if ($("ast-edges-count")) $("ast-edges-count").textContent = "0";
+    if ($("ast-nodes-container")) {
+      $("ast-nodes-container").innerHTML = `
+        <div class="muted-text">
+          Aún no hay ningún proyecto indexado. Añade una carpeta en la <strong>Fase 8 (Chat)</strong> para explorar su grafo AST aquí.
+          <div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 8 (Chat)</button></div>
+        </div>
+      `;
+      $("btn-ast-goto-phase8")?.addEventListener("click", () => openPhase(8));
+    }
+    if ($("ast-expansion-container")) {
+      $("ast-expansion-container").innerHTML = `<div class="muted-text">Selecciona un proyecto y un nodo AST para expandir dependencias en 2 saltos.</div>`;
     }
   }
 
@@ -2318,7 +2396,19 @@
     $("btn-expand-ast")?.addEventListener("click", () => {
       if (state.activeProjectId) {
         loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
+      } else {
+        showToast("Indexa o selecciona primero un proyecto en Fase 8.", "info");
       }
+    });
+    $("btn-clear-ast-seed")?.addEventListener("click", () => {
+      if ($("ast-seed-input")) $("ast-seed-input").value = "";
+      if (state.activeProjectId) {
+        loadProjectFilesAndAst(state.activeProjectId, "");
+      }
+    });
+    $("ast-project-select")?.addEventListener("change", (ev) => {
+      const pid = ev.currentTarget.value;
+      if (pid) selectProject(pid);
     });
 
     $("downloads-model-filters")?.querySelectorAll(".filter-btn").forEach((btn) => {
@@ -2416,6 +2506,20 @@
     window.close();
   }
 
+  function renderTunnelInfo(st) {
+    const box = $("tunnel-info-box");
+    const urlEl = $("tunnel-url-text");
+    const tokEl = $("tunnel-token-text");
+    if (!box) return;
+    if (st && st.activo && st.url_publica) {
+      if (urlEl) urlEl.textContent = st.url_publica;
+      if (tokEl) tokEl.textContent = st.token_acceso || "--";
+      box.classList.remove("hidden");
+    } else {
+      box.classList.add("hidden");
+    }
+  }
+
   async function refreshTunnelStatus() {
     const btn = $("btn-tunnel-toggle");
     const lbl = $("tunnel-status-label");
@@ -2424,6 +2528,7 @@
       const st = await api("/api/tunnel/status");
       lbl.textContent = st.activo ? "ON" : "OFF";
       btn.title = st.activo ? `Túnel activo: ${st.url_publica}` : "Abrir o cerrar túnel HTTPS (cloudflared)";
+      renderTunnelInfo(st);
     } catch (_) {}
   }
 
@@ -2436,17 +2541,13 @@
       if (st.activo) {
         await api("/api/tunnel/stop", { method: "POST", body: "{}" });
         lbl.textContent = "OFF";
+        renderTunnelInfo({ activo: false });
         showToast("Acceso remoto cerrado.", "info");
       } else {
         showToast("Abriendo túnel HTTPS cifrado...", "info");
         const info = await api("/api/tunnel/start", { method: "POST", body: "{}" });
         lbl.textContent = "ON";
-        appendChatMessage(
-          "assistant",
-          `Acceso remoto activo.\n- **Enlace:** ${info.url_publica}\n- **Código de acceso:** \`${info.token_acceso}\``,
-          [],
-          null
-        );
+        renderTunnelInfo({ activo: true, url_publica: info.url_publica, token_acceso: info.token_acceso });
         showToast("Túnel HTTPS abierto.", "ok");
       }
     } catch (err) {
@@ -2460,6 +2561,13 @@
     wireActions();
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
+    $("btn-copy-tunnel")?.addEventListener("click", () => {
+      const url = $("tunnel-url-text")?.textContent?.trim() || "";
+      const tok = $("tunnel-token-text")?.textContent?.trim() || "";
+      if (!url || url === "--") return;
+      navigator.clipboard?.writeText(`Enlace: ${url}\nCódigo de acceso: ${tok}`);
+      showToast("Enlace y código copiados al portapapeles.", "ok");
+    });
     window.addEventListener("pagehide", () => enviarBeaconCierre("tab_closed"));
     window.addEventListener("beforeunload", () => enviarBeaconCierre("tab_closed"));
     document.addEventListener("visibilitychange", () => {

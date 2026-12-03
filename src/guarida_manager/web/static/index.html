@@ -475,6 +475,7 @@
             </div>
           </div>
           <div class="phase-body">
+            <div id="phase6-disk-summary" class="alert-banner" style="margin-bottom:12px;">Calculando uso de disco de modelos...</div>
             <div class="card downloads-section">
               <div class="table-wrap">
                 <table class="catalog-table">
@@ -533,6 +534,11 @@
                   <button id="btn-tunnel-toggle" class="btn btn-outline btn-sm" type="button">
                     Acceso Remoto: <strong id="tunnel-status-label">OFF</strong>
                   </button>
+                </div>
+                <div id="tunnel-info-box" class="hidden" style="margin-top:10px;padding:10px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(56,189,248,0.28);font-size:12px;">
+                  <div><strong>Enlace público:</strong> <code id="tunnel-url-text">--</code></div>
+                  <div style="margin-top:4px;"><strong>Código de acceso:</strong> <code id="tunnel-token-text">--</code></div>
+                  <button id="btn-copy-tunnel" class="btn btn-ghost btn-xs" type="button" style="margin-top:6px;">Copiar enlace y código</button>
                 </div>
               </div>
             </div>
@@ -721,8 +727,12 @@
                   <p class="muted-text">Explora nodos sintácticos extraídos en SQLite y expande relaciones con WITH RECURSIVE.</p>
                 </div>
                 <div class="toolbar-actions">
+                  <select id="ast-project-select" class="compact-select" aria-label="Proyecto AST">
+                    <option value="">Sin proyecto seleccionado</option>
+                  </select>
                   <input id="ast-seed-input" type="text" placeholder="ID o nombre semilla (ej. GestorCache)" />
                   <button id="btn-expand-ast" class="btn btn-primary btn-sm" type="button">Expandir 2-Hops</button>
+                  <button id="btn-clear-ast-seed" class="btn btn-ghost btn-sm" type="button">Ver todo</button>
                 </div>
               </div>
               <div class="ast-grid">
