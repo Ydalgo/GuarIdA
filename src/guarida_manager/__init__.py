@@ -1,6 +1,8 @@
+import json
 import os
 import shutil
 from pathlib import Path
+from typing import Any, Optional
 
 
 def _resolver_raiz_proyecto() -> Path:
@@ -19,16 +21,59 @@ def _es_modo_portable(raiz_proyecto: Path) -> bool:
     )
 
 
+def _ruta_archivo_rutas_usuario() -> Path:
+    """Ubicacion estable del archivo rutas.json por usuario (o junto al proyecto si es portable)."""
+    env_home = os.environ.get("GUARIDA_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser().resolve() / "rutas.json"
+    raiz_proyecto = _resolver_raiz_proyecto()
+    if _es_modo_portable(raiz_proyecto) and _directorio_escribible(raiz_proyecto):
+        return raiz_proyecto / "datos" / "rutas.json"
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app:
+            return Path(local_app) / "GuarIdA" / "rutas.json"
+    return Path.home() / ".guarida" / "rutas.json"
+
+
+def _directorio_escribible(ruta: Path) -> bool:
+    try:
+        if ruta.exists():
+            return os.access(ruta, os.W_OK)
+        return os.access(ruta.parent, os.W_OK)
+    except OSError:
+        return False
+
+
+def _leer_rutas_guardadas() -> dict[str, str]:
+    arch = _ruta_archivo_rutas_usuario()
+    if not arch.is_file():
+        return {}
+    try:
+        raw = json.loads(arch.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
 def resolver_directorio_raiz_guarida() -> Path:
-    """Resuelve la carpeta de datos de GuarIdA (env > modo portable > ~/.guarida)."""
+    """Resuelve la carpeta de datos de GuarIdA (env > rutas.json > modo portable > ~/.guarida)."""
     env_home = os.environ.get("GUARIDA_HOME", "").strip()
     if env_home:
         return Path(env_home).expanduser().resolve()
 
+    guardadas = _leer_rutas_guardadas()
+    if str(guardadas.get("datos_dir") or "").strip():
+        return Path(str(guardadas["datos_dir"])).expanduser().resolve()
+
     raiz_proyecto = _resolver_raiz_proyecto()
-    if _es_modo_portable(raiz_proyecto):
+    if _es_modo_portable(raiz_proyecto) and _directorio_escribible(raiz_proyecto):
         return raiz_proyecto / "datos"
 
+    if os.name == "nt":
+        local_app = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app:
+            return Path(local_app) / "GuarIdA"
     return Path.home() / ".guarida"
 
 
@@ -69,7 +114,15 @@ def resolver_directorio_binarios_guarida(
     raiz_datos: Path | None = None,
     migrar_legado: bool = True,
 ) -> Path:
-    """Resuelve binarios/ en raiz portable (o bajo GUARIDA_HOME/~/.guarida) migrando datos/bin."""
+    """Resuelve binarios/ (env > rutas.json > raiz portable > bajo datos)."""
+    env_bin = os.environ.get("GUARIDA_BINARIOS_DIR", "").strip()
+    if env_bin:
+        return Path(env_bin).expanduser().resolve()
+
+    guardadas = _leer_rutas_guardadas()
+    if str(guardadas.get("binarios_dir") or "").strip():
+        return Path(str(guardadas["binarios_dir"])).expanduser().resolve()
+
     raiz = raiz_datos or resolver_directorio_raiz_guarida()
     env_home = os.environ.get("GUARIDA_HOME", "").strip()
     raiz_proyecto = _resolver_raiz_proyecto()
@@ -85,12 +138,82 @@ def resolver_directorio_binarios_guarida(
     return destino
 
 
+def resolver_directorio_modelos_guarida(raiz_datos: Path | None = None) -> Path:
+    """Resuelve la carpeta de modelos GGUF (env GUARIDA_MODELS_DIR > rutas.json > datos/models)."""
+    env_mod = os.environ.get("GUARIDA_MODELS_DIR", "").strip()
+    if env_mod:
+        return Path(env_mod).expanduser().resolve()
+    guardadas = _leer_rutas_guardadas()
+    if str(guardadas.get("modelos_dir") or "").strip():
+        return Path(str(guardadas["modelos_dir"])).expanduser().resolve()
+    raiz = raiz_datos or resolver_directorio_raiz_guarida()
+    return raiz / "models"
+
+
+def obtener_rutas_configuradas() -> dict[str, Any]:
+    """Devuelve las rutas activas de datos, modelos y binarios junto con la configuracion guardada."""
+    raiz = resolver_directorio_raiz_guarida()
+    modelos = resolver_directorio_modelos_guarida(raiz)
+    binarios = resolver_directorio_binarios_guarida(raiz, migrar_legado=False)
+    arch = _ruta_archivo_rutas_usuario()
+    return {
+        "datos_dir": str(raiz),
+        "modelos_dir": str(modelos),
+        "binarios_dir": str(binarios),
+        "archivo_rutas": str(arch),
+        "personalizadas": _leer_rutas_guardadas(),
+        "modo_portable": _es_modo_portable(_resolver_raiz_proyecto()),
+    }
+
+
+def guardar_rutas_personalizadas(
+    datos_dir: Optional[str] = None,
+    modelos_dir: Optional[str] = None,
+    binarios_dir: Optional[str] = None,
+    restaurar_defecto: bool = False,
+) -> dict[str, Any]:
+    """Guarda rutas personalizadas en rutas.json y sincroniza variables de entorno."""
+    arch = _ruta_archivo_rutas_usuario()
+    if restaurar_defecto:
+        for var in ("GUARIDA_HOME", "GUARIDA_MODELS_DIR", "GUARIDA_BINARIOS_DIR"):
+            os.environ.pop(var, None)
+        if arch.exists():
+            arch.unlink()
+        return {**obtener_rutas_configuradas(), "requiere_reinicio": True}
+
+    actual = _leer_rutas_guardadas()
+    cambios = {
+        "datos_dir": (datos_dir or "").strip(),
+        "modelos_dir": (modelos_dir or "").strip(),
+        "binarios_dir": (binarios_dir or "").strip(),
+    }
+    for clave, val in cambios.items():
+        if val:
+            p = Path(val).expanduser().resolve()
+            p.mkdir(parents=True, exist_ok=True)
+            actual[clave] = str(p)
+        elif clave in actual and val == "":
+            actual.pop(clave, None)
+
+    arch.parent.mkdir(parents=True, exist_ok=True)
+    arch.write_text(json.dumps(actual, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    if actual.get("datos_dir"):
+        os.environ["GUARIDA_HOME"] = actual["datos_dir"]
+    if actual.get("modelos_dir"):
+        os.environ["GUARIDA_MODELS_DIR"] = actual["modelos_dir"]
+    if actual.get("binarios_dir"):
+        os.environ["GUARIDA_BINARIOS_DIR"] = actual["binarios_dir"]
+
+    return {**obtener_rutas_configuradas(), "requiere_reinicio": True}
+
+
 DIRECTORIO_RAIZ_GUARIDA = resolver_directorio_raiz_guarida()
 DIRECTORIO_BINARIOS = resolver_directorio_binarios_guarida(DIRECTORIO_RAIZ_GUARIDA)
 DIRECTORIO_BINARIOS_CPU = DIRECTORIO_BINARIOS / "cpu"
 DIRECTORIO_BINARIOS_GPU = DIRECTORIO_BINARIOS / "gpu"
 DIRECTORIO_HERRAMIENTAS = DIRECTORIO_BINARIOS / "tools"
-DIRECTORIO_MODELOS = DIRECTORIO_RAIZ_GUARIDA / "models"
+DIRECTORIO_MODELOS = resolver_directorio_modelos_guarida(DIRECTORIO_RAIZ_GUARIDA)
 DIRECTORIO_LOGS = DIRECTORIO_RAIZ_GUARIDA / "logs"
 DIRECTORIO_TELEMETRIA_LOGS = DIRECTORIO_LOGS / "telemetria"
 DIRECTORIO_CACHE_PROYECTOS = DIRECTORIO_RAIZ_GUARIDA / "cache_proyectos"

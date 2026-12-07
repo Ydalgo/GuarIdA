@@ -3721,6 +3721,69 @@
       navigator.clipboard?.writeText(`Enlace: ${url}\nCódigo de acceso: ${tok}`);
       showToast("Enlace y código copiados al portapapeles.", "ok");
     });
+
+    async function loadCustomPaths() {
+      try {
+        const p = await api("/api/paths");
+        if ($("path-datos-dir")) $("path-datos-dir").value = p.datos_dir || "";
+        if ($("path-modelos-dir")) $("path-modelos-dir").value = p.modelos_dir || "";
+        if ($("path-binarios-dir")) $("path-binarios-dir").value = p.binarios_dir || "";
+      } catch (_) {}
+    }
+
+    async function pickCustomPathFor(inputId) {
+      try {
+        const res = await api("/api/fs/pick", {
+          method: "POST",
+          body: JSON.stringify({ modo: "folder" }),
+        });
+        if (!res.cancelado && res.ok && res.ruta && $(inputId)) {
+          $(inputId).value = res.ruta;
+        }
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    $("btn-pick-datos-dir")?.addEventListener("click", () => pickCustomPathFor("path-datos-dir"));
+    $("btn-pick-modelos-dir")?.addEventListener("click", () => pickCustomPathFor("path-modelos-dir"));
+    $("btn-pick-binarios-dir")?.addEventListener("click", () => pickCustomPathFor("path-binarios-dir"));
+
+    $("btn-save-paths")?.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/paths", {
+          method: "POST",
+          body: JSON.stringify({
+            datos_dir: $("path-datos-dir")?.value?.trim() || "",
+            modelos_dir: $("path-modelos-dir")?.value?.trim() || "",
+            binarios_dir: $("path-binarios-dir")?.value?.trim() || "",
+          }),
+        });
+        showToast("Rutas guardadas en rutas.json. Reinicia GuarIdA para aplicar los cambios.", "ok");
+        if ($("path-datos-dir")) $("path-datos-dir").value = res.datos_dir || "";
+        if ($("path-modelos-dir")) $("path-modelos-dir").value = res.modelos_dir || "";
+        if ($("path-binarios-dir")) $("path-binarios-dir").value = res.binarios_dir || "";
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+
+    $("btn-reset-paths")?.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/paths", {
+          method: "POST",
+          body: JSON.stringify({ restaurar_defecto: true }),
+        });
+        showToast("Rutas restauradas a los valores predeterminados. Reinicia GuarIdA.", "info");
+        if ($("path-datos-dir")) $("path-datos-dir").value = res.datos_dir || "";
+        if ($("path-modelos-dir")) $("path-modelos-dir").value = res.modelos_dir || "";
+        if ($("path-binarios-dir")) $("path-binarios-dir").value = res.binarios_dir || "";
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+
+    loadCustomPaths();
     window.addEventListener("pagehide", () => enviarBeaconCierre("tab_closed"));
     window.addEventListener("beforeunload", () => enviarBeaconCierre("tab_closed"));
     document.addEventListener("visibilitychange", () => {

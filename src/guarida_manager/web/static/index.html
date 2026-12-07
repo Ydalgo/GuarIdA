@@ -595,6 +595,37 @@
                   <button id="btn-copy-tunnel" class="btn btn-ghost btn-xs" type="button" style="margin-top:6px;">Copiar enlace y código</button>
                 </div>
               </div>
+              <div class="card analytics-card" style="grid-column:1 / -1;">
+                <h3>4. Rutas Personalizadas (Datos, Modelos y Binarios)</h3>
+                <p class="muted-text">Elige dónde guardar tus datos privados (SQLite, RAGs, logs), los modelos GGUF (p. ej. en otro disco o carpeta protegida) y los binarios. Se aplican al reiniciar GuarIdA.</p>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px;">
+                  <label style="font-size:12px;">
+                    <span class="meta-label">Carpeta de Datos privados</span>
+                    <div style="display:flex;gap:4px;margin-top:4px;">
+                      <input id="path-datos-dir" type="text" style="flex:1;min-width:0;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
+                      <button id="btn-pick-datos-dir" class="btn btn-ghost btn-xs" type="button">Elegir</button>
+                    </div>
+                  </label>
+                  <label style="font-size:12px;">
+                    <span class="meta-label">Carpeta de Modelos (.gguf)</span>
+                    <div style="display:flex;gap:4px;margin-top:4px;">
+                      <input id="path-modelos-dir" type="text" style="flex:1;min-width:0;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
+                      <button id="btn-pick-modelos-dir" class="btn btn-ghost btn-xs" type="button">Elegir</button>
+                    </div>
+                  </label>
+                  <label style="font-size:12px;">
+                    <span class="meta-label">Carpeta de Binarios</span>
+                    <div style="display:flex;gap:4px;margin-top:4px;">
+                      <input id="path-binarios-dir" type="text" style="flex:1;min-width:0;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
+                      <button id="btn-pick-binarios-dir" class="btn btn-ghost btn-xs" type="button">Elegir</button>
+                    </div>
+                  </label>
+                </div>
+                <div class="toolbar-actions" style="margin-top:10px;">
+                  <button id="btn-save-paths" class="btn btn-primary btn-sm" type="button">Guardar rutas</button>
+                  <button id="btn-reset-paths" class="btn btn-ghost btn-sm" type="button">Restaurar predeterminadas</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="phase-footer">

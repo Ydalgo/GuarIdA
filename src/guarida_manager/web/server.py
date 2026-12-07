@@ -22,7 +22,13 @@ from typing import Any, Callable, Optional
 
 import psutil
 
-from guarida_manager import DIRECTORIO_LOGS, DIRECTORIO_RAIZ_GUARIDA, menu_actions
+from guarida_manager import (
+    DIRECTORIO_LOGS,
+    DIRECTORIO_RAIZ_GUARIDA,
+    guardar_rutas_personalizadas,
+    menu_actions,
+    obtener_rutas_configuradas,
+)
 from guarida_manager.cache import GestorCache
 from guarida_manager.contexto_adaptativo import (
     ControladorPresupuestoContexto,
@@ -3296,6 +3302,28 @@ class ControladorWebGuarida:
         )
         return res
 
+    def obtener_rutas_sistema(self) -> dict[str, Any]:
+        return obtener_rutas_configuradas()
+
+    def configurar_rutas_sistema(
+        self,
+        datos_dir: Optional[str] = None,
+        modelos_dir: Optional[str] = None,
+        binarios_dir: Optional[str] = None,
+        restaurar_defecto: bool = False,
+    ) -> dict[str, Any]:
+        res = guardar_rutas_personalizadas(
+            datos_dir=datos_dir,
+            modelos_dir=modelos_dir,
+            binarios_dir=binarios_dir,
+            restaurar_defecto=restaurar_defecto,
+        )
+        self._consola(
+            f"Rutas personalizadas actualizadas (datos={res.get('datos_dir')}, modelos={res.get('modelos_dir')}).",
+            "CONFIG",
+        )
+        return res
+
     def obtener_estado_gtm(self) -> dict[str, Any]:
         return obtener_estado_gtm()
 
@@ -5157,6 +5185,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, {"reportes": ctrl.listar_reportes_usuario()})
             elif ruta == "/api/gtm/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_gtm())
+            elif ruta == "/api/paths":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_rutas_sistema())
             elif ruta == "/api/bunker/mode":
                 self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_bunker())
             elif ruta == "/api/rag/capacity":
@@ -5277,6 +5307,14 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 res = ctrl.configurar_modo_bunker(
                     cerrado=body.get("cerrado"),
                     modo=body.get("modo"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/paths":
+                res = ctrl.configurar_rutas_sistema(
+                    datos_dir=body.get("datos_dir"),
+                    modelos_dir=body.get("modelos_dir"),
+                    binarios_dir=body.get("binarios_dir"),
+                    restaurar_defecto=bool(body.get("restaurar_defecto", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/asistente_fases":

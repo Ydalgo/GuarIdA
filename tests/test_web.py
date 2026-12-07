@@ -1415,6 +1415,42 @@ class TestServidorWebGuarida(unittest.TestCase):
 
         self._post("/api/bunker/mode", {"cerrado": True})
 
+    def test_rutas_personalizadas_get_y_post(self):
+        import os
+        from unittest.mock import patch
+
+        _, html, _ = self._get("/")
+        self.assertIn("path-datos-dir", html)
+        self.assertIn("path-modelos-dir", html)
+        self.assertIn("path-binarios-dir", html)
+
+        with tempfile.TemporaryDirectory() as tmp_rutas:
+            datos_custom = Path(tmp_rutas) / "mis_datos"
+            modelos_custom = Path(tmp_rutas) / "mis_modelos"
+            bin_custom = Path(tmp_rutas) / "mis_binarios"
+            with patch.dict(os.environ, {"GUARIDA_HOME": str(datos_custom)}, clear=False):
+                code_g, raw_g, _ = self._get("/api/paths")
+                self.assertEqual(code_g, 200)
+                info_g = json.loads(raw_g)
+                self.assertIn("datos_dir", info_g)
+
+                code_p, res_p = self._post(
+                    "/api/paths",
+                    {
+                        "datos_dir": str(datos_custom),
+                        "modelos_dir": str(modelos_custom),
+                        "binarios_dir": str(bin_custom),
+                    },
+                )
+                self.assertEqual(code_p, 200)
+                self.assertEqual(Path(res_p["modelos_dir"]), modelos_custom.resolve())
+                self.assertEqual(Path(res_p["binarios_dir"]), bin_custom.resolve())
+                self.assertTrue((datos_custom / "rutas.json").is_file())
+
+                code_r, res_r = self._post("/api/paths", {"restaurar_defecto": True})
+                self.assertEqual(code_r, 200)
+                self.assertFalse((datos_custom / "rutas.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
