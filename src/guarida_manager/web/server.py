@@ -3349,6 +3349,7 @@ class ControladorWebGuarida:
         self,
         consulta: str,
         autorizado: bool = False,
+        permitir_fuentes_no_verificadas: bool = False,
         fetcher: Optional[Callable[[str, float], str]] = None,
     ) -> dict[str, Any]:
         """Consulta informacion actualizada en internet solo si el bunker esta abierto y hay autorizacion."""
@@ -3356,9 +3357,14 @@ class ControladorWebGuarida:
             raise ValueError("No se puede consultar a internet mientras el Modo Búnker esté activo.")
         if not autorizado:
             raise ValueError("La consulta a internet requiere autorización o solicitud explícita del usuario.")
-        res = buscar_en_internet(consulta, max_resultados=6, fetcher=fetcher)
+        res = buscar_en_internet(
+            consulta,
+            max_resultados=6,
+            permitir_fuentes_no_verificadas=permitir_fuentes_no_verificadas,
+            fetcher=fetcher,
+        )
         self._consola(
-            f"Consulta a internet autorizada: '{consulta[:50]}' ({res.get('total', 0)} resultado(s)).",
+            f"Consulta a internet autorizada: '{consulta[:50]}' ({res.get('total', 0)} resultado(s), verificadas={'no' if permitir_fuentes_no_verificadas else 'si'}).",
             "WEB",
         )
         return res
@@ -3956,6 +3962,7 @@ class ControladorWebGuarida:
         archivos_seleccionados: Optional[list[str]] = None,
         modo_rag: Optional[str] = None,
         autorizar_internet: bool = False,
+        permitir_fuentes_no_verificadas: bool = False,
     ) -> dict[str, Any]:
         """Prepara contexto RAG/M3/M4, memoria L1 y mensajes para un turno (síncrono o streaming)."""
         msg = (mensaje or "").strip()
@@ -4259,19 +4266,43 @@ class ControladorWebGuarida:
             )
 
         if (autorizar_internet or solicita_web) and not self.modo_bunker_cerrado:
-            try:
-                res_web = self.consultar_internet(consulta_web, autorizado=True)
-                if res_web.get("contexto"):
-                    prompt_usuario_final = (
-                        f"{prompt_usuario_final}\n\n"
-                        "[Información Actualizada de Internet (autorizada por el usuario)]:\n"
-                        "Usa estos datos reales obtenidos ahora mismo de internet para responder directamente con la información completa "
-                        "(tablas, posiciones, cifras o hechos). No invites al usuario a consultar enlaces externos por su cuenta si los datos figuran abajo.\n\n"
-                        f"{res_web['contexto']}"
-                    )
-                    fuentes_turno.extend(res_web.get("fuentes") or [])
-            except Exception as exc_web:
-                self._consola(f"Consulta web sin resultados ({exc_web})", "WEB")
+            res_web = self.consultar_internet(
+                consulta_web,
+                autorizado=True,
+                permitir_fuentes_no_verificadas=permitir_fuentes_no_verificadas,
+            )
+            if res_web.get("requiere_confirmacion_insegura"):
+                doms = ", ".join(res_web.get("dominios_no_verificados") or [])
+                riesgos_md = "\n".join(f"- {r}" for r in (res_web.get("riesgos") or []))
+                return {
+                    "comando_resultado": {
+                        "sesion_id": sesion_id_activa,
+                        "respuesta": (
+                            f"**Aviso de seguridad y contraste de fuentes:** no se encontraron fuentes oficiales o verificadas para esta consulta.\n\n"
+                            f"Dominios externos detectados: `{doms}`\n\n"
+                            f"**Riesgos de consultar fuentes no verificadas:**\n{riesgos_md}\n\n"
+                            "¿Deseas autorizar igualmente la búsqueda en estas fuentes no verificadas?"
+                        ),
+                        "comando": True,
+                        "fuentes": [],
+                        "metricas": None,
+                        "hechos_detectados": [],
+                        "redacciones_privacidad": 0,
+                        "requiere_confirmacion_web_insegura": True,
+                        "consulta_web_original": mensaje,
+                        "dominios_no_verificados": res_web.get("dominios_no_verificados") or [],
+                        "riesgos_web": res_web.get("riesgos") or [],
+                    }
+                }
+            if res_web.get("contexto"):
+                prompt_usuario_final = (
+                    f"{prompt_usuario_final}\n\n"
+                    "[Información Actualizada de Internet (autorizada por el usuario)]:\n"
+                    "Usa estos datos reales obtenidos ahora mismo de internet para responder directamente con la información completa "
+                    "(tablas, posiciones, cifras o hechos). No invites al usuario a consultar enlaces externos por su cuenta si los datos figuran abajo.\n\n"
+                    f"{res_web['contexto']}"
+                )
+                fuentes_turno.extend(res_web.get("fuentes") or [])
 
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
@@ -4471,6 +4502,7 @@ class ControladorWebGuarida:
         archivos_seleccionados: Optional[list[str]] = None,
         modo_rag: Optional[str] = None,
         autorizar_internet: bool = False,
+        permitir_fuentes_no_verificadas: bool = False,
     ) -> dict[str, Any]:
         """Procesa un comando o turno conversacional con RAG local, memoria declarativa y métricas."""
         prep = self._preparar_turno_chat(
@@ -4482,6 +4514,7 @@ class ControladorWebGuarida:
             archivos_seleccionados=archivos_seleccionados,
             modo_rag=modo_rag,
             autorizar_internet=autorizar_internet,
+            permitir_fuentes_no_verificadas=permitir_fuentes_no_verificadas,
         )
         if prep["comando_resultado"] is not None:
             return prep["comando_resultado"]
@@ -4590,6 +4623,7 @@ class ControladorWebGuarida:
         archivos_seleccionados: Optional[list[str]] = None,
         modo_rag: Optional[str] = None,
         autorizar_internet: bool = False,
+        permitir_fuentes_no_verificadas: bool = False,
     ):
         """Genera eventos SSE (`delta` y `fin`) para el turno conversacional web."""
         prep = self._preparar_turno_chat(
@@ -4601,6 +4635,7 @@ class ControladorWebGuarida:
             archivos_seleccionados=archivos_seleccionados,
             modo_rag=modo_rag,
             autorizar_internet=autorizar_internet,
+            permitir_fuentes_no_verificadas=permitir_fuentes_no_verificadas,
         )
         if prep["comando_resultado"] is not None:
             yield {"tipo": "fin", "payload": prep["comando_resultado"]}
@@ -5251,6 +5286,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 res = ctrl.consultar_internet(
                     consulta=str(body.get("consulta") or ""),
                     autorizado=bool(body.get("autorizado", False)),
+                    permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/opencode/sync":
@@ -5533,6 +5569,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     archivos_seleccionados=body.get("archivos_seleccionados"),
                     modo_rag=body.get("modo_rag"),
                     autorizar_internet=bool(body.get("autorizar_internet", False)),
+                    permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/chat/stream":
@@ -5551,6 +5588,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                         archivos_seleccionados=body.get("archivos_seleccionados"),
                         modo_rag=body.get("modo_rag"),
                         autorizar_internet=bool(body.get("autorizar_internet", False)),
+                        permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
                     ):
                         linea = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
                         self.wfile.write(linea)

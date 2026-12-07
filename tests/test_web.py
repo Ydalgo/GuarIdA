@@ -1354,10 +1354,45 @@ class TestServidorWebGuarida(unittest.TestCase):
             self._post("/api/web/search", {"consulta": "noticias hoy", "autorizado": False})
         self.assertEqual(ctx3.exception.code, 400)
 
-        # 3. Con bunker abierto Y autorizacion/solicitud (/web o lenguaje natural "busca en internet..."), consulta e inyecta fuentes
+        # 3. Con bunker abierto Y autorizacion:
+        # 3a) Fuente NO verificada sin confirmacion -> pide confirmacion con aviso de riesgos
+        html_no_verif = (
+            '<a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fblog-dudoso.example%2Fnoticia" class="result-link">Rumor</a>'
+            '<td class="result-snippet">Texto sin verificar.</td>'
+        )
+        with patch("guarida_manager.busqueda_web.urllib.request.urlopen") as mock_open:
+            mock_resp = MagicMock()
+            mock_resp.headers = {"Content-Type": "text/html; charset=utf-8"}
+            mock_resp.read.return_value = html_no_verif.encode("utf-8")
+            mock_resp.__enter__.return_value = mock_resp
+            mock_resp.__exit__.return_value = False
+            mock_open.return_value = mock_resp
+
+            code_warn, res_warn = self._post(
+                "/api/chat",
+                {"mensaje": "busca en internet rumor de hoy", "autorizar_internet": False},
+            )
+            self.assertEqual(code_warn, 200)
+            self.assertTrue(res_warn["requiere_confirmacion_web_insegura"])
+            self.assertIn("blog-dudoso.example", res_warn["dominios_no_verificados"])
+            self.assertGreaterEqual(len(res_warn["riesgos_web"]), 1)
+
+            # 3b) Si el usuario autoriza explicitamente fuentes no verificadas -> procede con advertencia
+            code_unv, res_unv = self._post(
+                "/api/chat",
+                {
+                    "mensaje": "busca en internet rumor de hoy",
+                    "autorizar_internet": True,
+                    "permitir_fuentes_no_verificadas": True,
+                },
+            )
+            self.assertEqual(code_unv, 200)
+            self.assertFalse(res_unv.get("requiere_confirmacion_web_insegura", False))
+
+        # 3c) Fuente verificada (laliga.com) -> consulta directa sin pedir confirmacion insegura
         html_ddg = (
             '<a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.laliga.com%2Fclasificacion" class="result-link">Clasificacion LaLiga</a>'
-            '<td class="result-snippet">Tabla actualizada de Primera Division.</td>'
+            '<td class="result-snippet">Tabla actualizada oficial de Primera Division.</td>'
         )
         with patch("guarida_manager.busqueda_web.urllib.request.urlopen") as mock_open:
             mock_resp = MagicMock()
@@ -1373,7 +1408,7 @@ class TestServidorWebGuarida(unittest.TestCase):
             )
             self.assertEqual(code_ok, 200)
             self.assertTrue(
-                any(f.get("tipo") == "web_internet" for f in (res_chat.get("fuentes") or []))
+                any(f.get("tipo") == "web_internet" and f.get("confiable") for f in (res_chat.get("fuentes") or []))
             )
             args_llamada = self.mock_cli.completar_chat.call_args.kwargs["mensajes"]
             self.assertIn("Clasificacion LaLiga", args_llamada[-1]["content"])

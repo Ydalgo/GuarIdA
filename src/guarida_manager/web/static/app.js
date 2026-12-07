@@ -2543,7 +2543,35 @@
         $("active-session-pill").textContent = `Sesión: ${res.sesion_id}`;
       }
 
-      appendChatMessage("assistant", res.respuesta || "", res.fuentes || [], res.metricas || null);
+      const cardMsg = appendChatMessage("assistant", res.respuesta || "", res.fuentes || [], res.metricas || null);
+      if (res.requiere_confirmacion_web_insegura && cardMsg) {
+        const actionsBox = document.createElement("div");
+        actionsBox.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;";
+        const btnAllow = document.createElement("button");
+        btnAllow.type = "button";
+        btnAllow.className = "btn btn-outline btn-xs";
+        btnAllow.textContent = "Autorizar fuentes no verificadas (bajo mi responsabilidad)";
+        btnAllow.addEventListener("click", () => {
+          actionsBox.remove();
+          sendChatMessage(res.consulta_web_original || msg, {
+            ...payloadChat,
+            mensaje: res.consulta_web_original || msg,
+            autorizar_internet: true,
+            permitir_fuentes_no_verificadas: true,
+          });
+        });
+        const btnCancel = document.createElement("button");
+        btnCancel.type = "button";
+        btnCancel.className = "btn btn-ghost btn-xs";
+        btnCancel.textContent = "Cancelar";
+        btnCancel.addEventListener("click", () => {
+          actionsBox.remove();
+          showToast("Búsqueda insegura cancelada. Solo fuentes verificadas.", "info");
+        });
+        actionsBox.appendChild(btnAllow);
+        actionsBox.appendChild(btnCancel);
+        cardMsg.appendChild(actionsBox);
+      }
       if (res.metricas && res.metricas.rag) updateRagInspector(res.metricas.rag);
       if (res.hechos_detectados && res.hechos_detectados.length) {
         showToast(`${res.hechos_detectados.length} hecho(s) guardado(s) en memoria`, "ok");

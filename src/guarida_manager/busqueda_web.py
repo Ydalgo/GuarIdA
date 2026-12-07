@@ -1,4 +1,4 @@
-"""Consulta opcional a internet para informacion actualizada (requiere bunker abierto y autorizacion)."""
+"""Consulta opcional a internet con control de fuentes verificadas y aviso de riesgos (anti-fakenews)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,48 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Optional
 
+DOMINIOS_WEB_CONFIABLES: tuple[str, ...] = (
+    # Enciclopedias y datos abiertos
+    "wikipedia.org",
+    "wikidata.org",
+    # Organismos oficiales, normativa, ciencia y clima
+    "boe.es",
+    "europa.eu",
+    "who.int",
+    "nih.gov",
+    "aemet.es",
+    "ine.es",
+    "open-meteo.com",
+    "unesco.org",
+    "un.org",
+    # Documentacion tecnica oficial y repositorios academicos
+    "python.org",
+    "github.com",
+    "mozilla.org",
+    "arxiv.org",
+    "huggingface.co",
+    # Competiciones oficiales
+    "laliga.com",
+    "rfef.es",
+    "uefa.com",
+    "fifa.com",
+    "acb.com",
+)
+
+RIESGOS_BUSQUEDA_NO_VERIFICADA: list[str] = [
+    "Posible desinformación, rumores o noticias falsas (fake news) sin contraste oficial.",
+    "Riesgo de sesgo comercial, errores de transcripción o datos manipulados.",
+    "Posible inyección de instrucciones maliciosas (prompt injection) ocultas en páginas externas.",
+]
+
 _RE_TAGS = re.compile(r"<[^>]+>")
 _RE_NOISE_BLOCKS = re.compile(
     r"<(?:script|style|noscript|svg|nav|header|footer|aside)[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside)>",
     re.IGNORECASE | re.DOTALL,
+)
+_RE_PROMPT_INJECTION = re.compile(
+    r"(?:ignore\s+(?:all\s+)?previous\s+instructions|ignora\s+las\s+instrucciones|system\s*:|<\s*/?\s*system\s*>)",
+    re.IGNORECASE,
 )
 _RE_TABLE = re.compile(r"<table[^>]*>(.*?)</table>", re.IGNORECASE | re.DOTALL)
 _RE_TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.IGNORECASE | re.DOTALL)
@@ -28,16 +66,36 @@ _RE_DDG_SNIPPET = re.compile(
 _RE_URL_TEXTO = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
 
 
+def clasificar_confianza_fuente(url: str) -> dict[str, Any]:
+    """Determina si una URL pertenece a un dominio verificado/oficial."""
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower().strip(".")
+    except Exception:
+        host = ""
+    confiable = any(host == d or host.endswith("." + d) for d in DOMINIOS_WEB_CONFIABLES) if host else False
+    return {
+        "dominio": host or "desconocido",
+        "confiable": confiable,
+        "nivel": "verificada" if confiable else "no_verificada",
+    }
+
+
+def _sanitizar_texto_externo(texto: str) -> str:
+    return _RE_PROMPT_INJECTION.sub("[contenido filtrado]", texto or "")
+
+
 def _limpiar_html(texto: str) -> str:
     sin_ruido = _RE_NOISE_BLOCKS.sub(" ", texto or "")
     sin_tags = _RE_TAGS.sub(" ", sin_ruido)
     desescapado = html.unescape(sin_tags)
-    return re.sub(r"\s+", " ", desescapado).strip()
+    limpio = re.sub(r"\s+", " ", desescapado).strip()
+    return _sanitizar_texto_externo(limpio)
 
 
 def _limpiar_celda(texto: str) -> str:
     sin_tags = _RE_TAGS.sub(" ", texto or "")
-    return re.sub(r"\s+", " ", html.unescape(sin_tags)).strip()
+    limpio = re.sub(r"\s+", " ", html.unescape(sin_tags)).strip()
+    return _sanitizar_texto_externo(limpio)
 
 
 def _desenvolver_url_ddg(href: str) -> str:
@@ -94,7 +152,6 @@ def extraer_contenido_estructurado_html(
     }
 
     partes: list[str] = []
-    # 1. Extraer tablas reales (datos estructurados: clasificaciones, precios, estadisticas)
     tablas_encontradas: list[tuple[int, str]] = []
     for t_html in _RE_TABLE.findall(sin_ruido):
         filas_txt: list[str] = []
@@ -113,7 +170,6 @@ def extraer_contenido_estructurado_html(
         tablas_encontradas.sort(key=lambda x: x[0], reverse=True)
         partes.append("[Tabla extraída]:\n" + tablas_encontradas[0][1])
 
-    # 2. Extraer bloques textuales relevantes si queda presupuesto
     usado = sum(len(p) for p in partes)
     if usado < max_chars * 0.75:
         bloques_txt: list[tuple[float, int, str]] = []
@@ -174,11 +230,12 @@ def extraer_urls_en_texto(texto: str) -> list[str]:
 
 def buscar_en_internet(
     consulta: str,
-    max_resultados: int = 4,
+    max_resultados: int = 6,
     timeout_s: float = 8.0,
+    permitir_fuentes_no_verificadas: bool = False,
     fetcher: Optional[Callable[[str, float], str]] = None,
 ) -> dict[str, Any]:
-    """Consulta DuckDuckGo o URLs explicitas y devuelve tablas/extractos estructurados."""
+    """Consulta internet priorizando fuentes verificadas; requiere confirmacion para fuentes no verificadas."""
     q = (consulta or "").strip()
     if not q:
         raise ValueError("Se requiere una consulta para buscar en internet.")
@@ -188,19 +245,37 @@ def buscar_en_internet(
     urls_explicitas = extraer_urls_en_texto(q)
     consulta_sin_url = _RE_URL_TEXTO.sub("", q).strip() or q
 
-    resultados: list[dict[str, str]] = []
+    resultados: list[dict[str, Any]] = []
     fuentes: list[dict[str, Any]] = []
     bloques: list[str] = []
+    dominios_no_verificados: list[str] = []
 
-    # 1. Si el usuario dio una URL explicita, leerla directamente primero
+    # 1. URL explicita: comprobar confianza antes de leerla
     for u in urls_explicitas[:2]:
+        conf = clasificar_confianza_fuente(u)
+        if not conf["confiable"] and not permitir_fuentes_no_verificadas:
+            if conf["dominio"] not in dominios_no_verificados:
+                dominios_no_verificados.append(conf["dominio"])
+            continue
         extracto_url = _leer_pagina_web(u, consulta=consulta_sin_url, max_chars=2400, fetcher=fetcher)
         if extracto_url:
-            resultados.append({"titulo": u, "url": u, "resumen": extracto_url[:240]})
-            fuentes.append({"tipo": "web_internet", "archivo": u, "titulo": u, "relevancia": 1.0})
-            bloques.append(f"[Contenido directo de {u}]:\n{extracto_url}")
+            etiqueta = "Fuente verificada" if conf["confiable"] else "ADVERTENCIA: Fuente externa NO verificada"
+            resultados.append({"titulo": u, "url": u, "resumen": extracto_url[:240], "confiable": conf["confiable"]})
+            fuentes.append({"tipo": "web_internet", "archivo": u, "titulo": u, "confiable": conf["confiable"], "relevancia": 1.0})
+            bloques.append(f"[{etiqueta} - Contenido directo de {u}]:\n{extracto_url}")
 
-    # Si con lectura directa ya obtuvimos tabla/datos, devolver; si no (ej. web JS-only), buscar alternativas
+    if urls_explicitas and dominios_no_verificados and not bloques and not permitir_fuentes_no_verificadas:
+        return {
+            "consulta": q,
+            "total": 0,
+            "resultados": [],
+            "fuentes": [],
+            "contexto": "",
+            "requiere_confirmacion_insegura": True,
+            "dominios_no_verificados": dominios_no_verificados,
+            "riesgos": list(RIESGOS_BUSQUEDA_NO_VERIFICADA),
+        }
+
     if bloques and "[Tabla extraída]:" in bloques[0]:
         return {
             "consulta": q,
@@ -208,6 +283,9 @@ def buscar_en_internet(
             "resultados": resultados,
             "fuentes": fuentes,
             "contexto": "\n\n".join(bloques),
+            "requiere_confirmacion_insegura": False,
+            "dominios_no_verificados": dominios_no_verificados,
+            "riesgos": [],
         }
 
     q_busqueda = consulta_sin_url
@@ -255,27 +333,47 @@ def buscar_en_internet(
     chars_extraidos = 0
     tiene_tabla = False
     for idx, (titulo, url_limpia, resumen) in enumerate(pares):
+        conf = clasificar_confianza_fuente(url_limpia)
+        if not conf["confiable"]:
+            if conf["dominio"] not in dominios_no_verificados:
+                dominios_no_verificados.append(conf["dominio"])
+            if not permitir_fuentes_no_verificadas:
+                continue
+
         extracto = ""
         if fetcher is None and idx < 6 and (not tiene_tabla and chars_extraidos < 2600):
             extracto = _leer_pagina_web(url_limpia, consulta=q_busqueda, max_chars=2200)
             if "[Tabla extraída]:" in extracto:
                 tiene_tabla = True
             chars_extraidos += len(extracto)
+
+        etiqueta = "Fuente verificada" if conf["confiable"] else "ADVERTENCIA: Fuente externa NO verificada"
         resultados.append({
             "titulo": titulo,
             "url": url_limpia,
             "resumen": resumen,
+            "confiable": conf["confiable"],
         })
         fuentes.append({
             "tipo": "web_internet",
             "archivo": url_limpia,
             "titulo": titulo,
+            "confiable": conf["confiable"],
             "relevancia": round(max(0.5, 1.0 - idx * 0.1), 2),
         })
-        bloque = f"[Resultado Web {len(resultados)}: {titulo}]\nURL: {url_limpia}\nResumen: {resumen or 'Sin extracto'}"
+        bloque = (
+            f"[Resultado Web {len(resultados)} ({etiqueta}): {titulo}]\n"
+            f"URL: {url_limpia}\nResumen: {resumen or 'Sin extracto'}"
+        )
         if extracto:
             bloque += f"\nDatos extraídos:\n{extracto}"
         bloques.append(bloque)
+
+    requiere_confirmacion_insegura = (
+        not permitir_fuentes_no_verificadas
+        and not bloques
+        and bool(dominios_no_verificados)
+    )
 
     return {
         "consulta": q,
@@ -283,4 +381,7 @@ def buscar_en_internet(
         "resultados": resultados,
         "fuentes": fuentes,
         "contexto": "\n\n".join(bloques),
+        "requiere_confirmacion_insegura": requiere_confirmacion_insegura,
+        "dominios_no_verificados": dominios_no_verificados,
+        "riesgos": list(RIESGOS_BUSQUEDA_NO_VERIFICADA) if requiere_confirmacion_insegura else [],
     }
