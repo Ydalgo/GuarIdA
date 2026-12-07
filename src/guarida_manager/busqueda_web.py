@@ -369,10 +369,13 @@ def buscar_en_internet(
             bloque += f"\nDatos extraídos:\n{extracto}"
         bloques.append(bloque)
 
+    # Si en modo seguro solo hubo paginas verificadas sin datos reales (ej. JS-only) y hay otras fuentes externas,
+    # pedir confirmacion en lugar de dejar que el modelo alucine una tabla con solo meta-descripciones.
+    datos_suficientes = tiene_tabla or chars_extraidos >= 160 or (fetcher is not None and bool(bloques))
     requiere_confirmacion_insegura = (
         not permitir_fuentes_no_verificadas
-        and not bloques
         and bool(dominios_no_verificados)
+        and (not bloques or not datos_suficientes)
     )
 
     return {
