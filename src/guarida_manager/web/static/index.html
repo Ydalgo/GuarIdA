@@ -724,6 +724,7 @@
               </div>
 
               <div class="composer-dock">
+                <div id="chat-queue-bar" class="chat-queue-bar hidden" aria-live="polite"></div>
                 <div id="composer-tools-drawer" class="composer-tools-drawer hidden">
                   <div class="composer-tools-row">
                     <label class="composer-model-wrap" title="Modelo activo en el chat (arranca automáticamente al enviar)">
@@ -770,7 +771,11 @@
                     placeholder="Haz una pregunta o crea algo"
                   ></textarea>
                   <span id="composer-project-tag" class="sources-count-pill" title="Fuentes seleccionadas y modo activo">0 fuentes</span>
-                  <button id="btn-send-chat" class="composer-send-circle" type="submit" title="Enviar mensaje" aria-label="Enviar">
+                  <button id="btn-web-auth-pill" class="sources-count-pill hidden" type="button" title="Autorizar consulta a internet para el próximo mensaje" style="cursor:pointer;">🌐 Web: OFF</button>
+                  <button id="btn-stop-chat" class="composer-stop-circle hidden" type="button" title="Detener generación actual" aria-label="Detener">
+                    &#9632;
+                  </button>
+                  <button id="btn-send-chat" class="composer-send-circle" type="submit" title="Enviar mensaje (o encolar si está generando)" aria-label="Enviar">
                     &#8593;
                   </button>
                 </form>

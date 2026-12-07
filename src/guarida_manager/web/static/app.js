@@ -529,6 +529,13 @@
         ? "No se puede consultar a internet mientras el Modo Búnker esté activo."
         : "Autorizar consulta a internet para obtener información actualizada";
     }
+    const webPill = $("btn-web-auth-pill");
+    if (webPill) {
+      webPill.classList.toggle("hidden", bunkerCerrado);
+      const activoWeb = !bunkerCerrado && Boolean(chkWeb?.checked);
+      webPill.textContent = activoWeb ? "🌐 Web: ON" : "🌐 Web: OFF";
+      webPill.classList.toggle("pill-active", activoWeb);
+    }
     const discEl = $("composer-disclaimer");
     if (discEl) {
       discEl.textContent = bunkerCerrado
@@ -2388,21 +2395,60 @@
     }
   }
 
-  async function sendChatMessage(text) {
-    if (state.sending) return;
-    const msg = text.trim();
-    if (!msg) return;
+  function renderChatQueue() {
+    const bar = $("chat-queue-bar");
+    if (!bar) return;
+    const cola = state.chatQueue || [];
+    if (!cola.length) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.innerHTML = `<span class="meta-label">En cola (${cola.length}):</span>`;
+    cola.forEach((item, idx) => {
+      const chip = document.createElement("span");
+      chip.className = "queue-chip";
+      const preview = item.mensaje.length > 36 ? item.mensaje.slice(0, 36) + "…" : item.mensaje;
+      chip.innerHTML = `<span title="${esc(item.mensaje)}">${esc(preview)}</span>`;
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.title = "Quitar de la cola";
+      btnDel.textContent = "×";
+      btnDel.addEventListener("click", () => {
+        state.chatQueue.splice(idx, 1);
+        renderChatQueue();
+      });
+      chip.appendChild(btnDel);
+      bar.appendChild(chip);
+    });
+    const btnClear = document.createElement("button");
+    btnClear.type = "button";
+    btnClear.className = "btn btn-ghost btn-xs";
+    btnClear.textContent = "Vaciar cola";
+    btnClear.addEventListener("click", () => {
+      state.chatQueue = [];
+      renderChatQueue();
+    });
+    bar.appendChild(btnClear);
+  }
 
-    state.sending = true;
-    $("btn-send-chat").disabled = true;
-    $("btn-send-chat").textContent = "…";
-    appendChatMessage("user", msg, [], null);
+  function stopCurrentChat() {
+    if (state.chatAbortController) {
+      state.chatAbortController.abort();
+      state.chatAbortController = null;
+      showToast("Generación detenida por el usuario.", "info");
+    }
+  }
+
+  async function sendChatMessage(text, optsOverride = null) {
+    const msg = (text || "").trim();
+    if (!msg) return;
 
     const sel = $("pair-select");
     const opt = sel?.selectedOptions?.[0];
     const embId = opt ? opt.getAttribute("data-emb") : null;
-
-    const payloadChat = {
+    const itemPayload = optsOverride || {
       mensaje: msg,
       sesion_id: state.activeSessionId,
       proyecto_id: state.activeProjectId,
@@ -2415,22 +2461,46 @@
       autorizar_internet: Boolean($("chk-web-search")?.checked),
     };
 
+    if (state.sending) {
+      state.chatQueue = state.chatQueue || [];
+      state.chatQueue.push(itemPayload);
+      renderChatQueue();
+      showToast(`Consulta añadida a la cola (${state.chatQueue.length}).`, "info");
+      return;
+    }
+
+    state.sending = true;
+    const abortCtrl = new AbortController();
+    state.chatAbortController = abortCtrl;
+    $("btn-stop-chat")?.classList.remove("hidden");
+    $("btn-send-chat").title = "Encolar otra consulta mientras genera";
+    appendChatMessage("user", msg, [], null);
+
+    const payloadChat = {
+      ...itemPayload,
+      sesion_id: state.activeSessionId || itemPayload.sesion_id,
+    };
+
+    let cardLive = null;
+    let acum = "";
+    let detenidoPorUsuario = false;
+
     try {
       let res = null;
       const respStream = await fetch("/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payloadChat),
+        signal: abortCtrl.signal,
       });
 
       const ct = respStream.headers.get("content-type") || "";
       if (respStream.ok && ct.includes("text/event-stream") && respStream.body) {
-        const cardLive = appendChatMessage("assistant", "...", [], null);
+        cardLive = appendChatMessage("assistant", "...", [], null);
         const bodyLive = cardLive.querySelector(".msg-body");
         const reader = respStream.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
-        let acum = "";
 
         while (true) {
           const { value, done } = await reader.read();
@@ -2459,6 +2529,7 @@
           }
         }
         cardLive.remove();
+        cardLive = null;
         if (!res) res = { respuesta: acum, fuentes: [], metricas: null };
       } else {
         res = await api("/api/chat", {
@@ -2483,16 +2554,37 @@
 
       await Promise.all([loadSessions(), loadMemory(), refreshStatus()]);
     } catch (err) {
-      const msgErr =
-        err && /failed to fetch/i.test(String(err.message || ""))
-          ? "Sin conexión con el servidor web de GuarIdA. Recarga la página."
-          : err.message;
-      appendChatMessage("assistant", `**[Error de inferencia]:** ${msgErr}`, [], null);
-      showToast(msgErr, "err");
+      if (cardLive) {
+        cardLive.remove();
+        cardLive = null;
+      }
+      if (err && err.name === "AbortError") {
+        detenidoPorUsuario = true;
+        const parcial = (acum || "").trim();
+        const txtStop = parcial
+          ? `${parcial}\n\n*[Generación detenida por el usuario]*`
+          : "*[Generación detenida por el usuario]*";
+        appendChatMessage("assistant", txtStop, [], null);
+      } else {
+        const msgErr =
+          err && /failed to fetch/i.test(String(err.message || ""))
+            ? "Sin conexión con el servidor web de GuarIdA. Recarga la página."
+            : err.message;
+        appendChatMessage("assistant", `**[Error de inferencia]:** ${msgErr}`, [], null);
+        showToast(msgErr, "err");
+      }
     } finally {
       state.sending = false;
-      $("btn-send-chat").disabled = false;
-      $("btn-send-chat").innerHTML = "&#8593;";
+      state.chatAbortController = null;
+      $("btn-stop-chat")?.classList.add("hidden");
+      $("btn-send-chat").title = "Enviar mensaje (o encolar si está generando)";
+      if (!detenidoPorUsuario && state.chatQueue && state.chatQueue.length > 0) {
+        const siguiente = state.chatQueue.shift();
+        renderChatQueue();
+        if (siguiente) {
+          setTimeout(() => sendChatMessage(siguiente.mensaje, siguiente), 60);
+        }
+      }
     }
   }
 
@@ -3237,6 +3329,25 @@
         input.value = btn.getAttribute("data-insert");
         input.focus();
       });
+    });
+
+    $("btn-stop-chat")?.addEventListener("click", stopCurrentChat);
+
+    function syncWebAuthUI() {
+      const chkWeb = $("chk-web-search");
+      const webPill = $("btn-web-auth-pill");
+      const activoWeb = Boolean(chkWeb?.checked);
+      if (webPill) {
+        webPill.textContent = activoWeb ? "🌐 Web: ON" : "🌐 Web: OFF";
+        webPill.classList.toggle("pill-active", activoWeb);
+      }
+    }
+    $("chk-web-search")?.addEventListener("change", syncWebAuthUI);
+    $("btn-web-auth-pill")?.addEventListener("click", () => {
+      const chkWeb = $("chk-web-search");
+      if (!chkWeb || chkWeb.disabled) return;
+      chkWeb.checked = !chkWeb.checked;
+      syncWebAuthUI();
     });
 
     $("chat-form")?.addEventListener("submit", (ev) => {

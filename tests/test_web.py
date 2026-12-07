@@ -1336,6 +1336,8 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("composer-disclaimer", html)
         self.assertIn("No se podrá consultar a internet mientras el búnker esté activo.", html)
         self.assertIn("chk-web-search", html)
+        self.assertIn("btn-stop-chat", html)
+        self.assertIn("chat-queue-bar", html)
 
         # 1. Con bunker cerrado (por defecto), se bloquea /api/web/search y /api/chat con autorizar_internet
         with self.assertRaises(urllib.error.HTTPError) as ctx1:
@@ -1352,13 +1354,14 @@ class TestServidorWebGuarida(unittest.TestCase):
             self._post("/api/web/search", {"consulta": "noticias hoy", "autorizado": False})
         self.assertEqual(ctx3.exception.code, 400)
 
-        # 3. Con bunker abierto Y autorizacion/solicitud (/web o autorizar_internet=True), consulta e inyecta fuentes
+        # 3. Con bunker abierto Y autorizacion/solicitud (/web o lenguaje natural "busca en internet..."), consulta e inyecta fuentes
         html_ddg = (
-            '<a class="result__a" href="https://ejemplo.org/noticia">Noticia Actualizada</a>'
-            '<div class="result__snippet">Resumen actualizado en tiempo real.</div>'
+            '<a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.laliga.com%2Fclasificacion" class="result-link">Clasificacion LaLiga</a>'
+            '<td class="result-snippet">Tabla actualizada de Primera Division.</td>'
         )
         with patch("guarida_manager.busqueda_web.urllib.request.urlopen") as mock_open:
             mock_resp = MagicMock()
+            mock_resp.headers = {"Content-Type": "text/html; charset=utf-8"}
             mock_resp.read.return_value = html_ddg.encode("utf-8")
             mock_resp.__enter__.return_value = mock_resp
             mock_resp.__exit__.return_value = False
@@ -1366,14 +1369,14 @@ class TestServidorWebGuarida(unittest.TestCase):
 
             code_ok, res_chat = self._post(
                 "/api/chat",
-                {"mensaje": "/web estado del clima hoy", "autorizar_internet": False},
+                {"mensaje": "busca en internet la clasificacion de futbol de la liga española", "autorizar_internet": False},
             )
             self.assertEqual(code_ok, 200)
             self.assertTrue(
                 any(f.get("tipo") == "web_internet" for f in (res_chat.get("fuentes") or []))
             )
             args_llamada = self.mock_cli.completar_chat.call_args.kwargs["mensajes"]
-            self.assertIn("Noticia Actualizada", args_llamada[-1]["content"])
+            self.assertIn("Clasificacion LaLiga", args_llamada[-1]["content"])
 
         self._post("/api/bunker/mode", {"cerrado": True})
 

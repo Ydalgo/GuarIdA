@@ -3964,13 +3964,25 @@ class ControladorWebGuarida:
 
         msg_low = msg.lower()
         solicita_web_cmd = msg_low.startswith("/web ") or msg_low.startswith("/internet ")
+        solicita_web_natural = bool(
+            re.search(
+                r"\b(?:busca(?:r)?|consulta(?:r)?|investiga(?:r)?)\s+(?:en\s+)?internet\b",
+                msg_low,
+            )
+        )
+        solicita_web = solicita_web_cmd or solicita_web_natural
         if solicita_web_cmd:
             consulta_web = msg.split(" ", 1)[1].strip()
             msg = consulta_web or msg
         else:
-            consulta_web = msg
+            consulta_web = re.sub(
+                r"^(?:busca(?:r)?|consulta(?:r)?|investiga(?:r)?)\s+(?:en\s+)?internet\s*(?:sobre|de|la|el)?\s*",
+                "",
+                msg,
+                flags=re.IGNORECASE,
+            ).strip() or msg
 
-        if (autorizar_internet or solicita_web_cmd) and self.modo_bunker_cerrado:
+        if (autorizar_internet or solicita_web) and self.modo_bunker_cerrado:
             raise ValueError(
                 "No se puede consultar a internet mientras el Modo Búnker esté activo. Ábrelo primero si deseas autorizar la consulta."
             )
@@ -3992,8 +4004,15 @@ class ControladorWebGuarida:
             self.motor_emb_id = motor_emb_id
 
         modelo_objetivo = modelo_id or self.modelo_activo_id
-        necesita_arranque = not _cliente_disponible(self.cliente) or bool(
-            modelo_id and self.modelo_activo_id and modelo_id != self.modelo_activo_id
+        huerfano_sin_clave = (
+            isinstance(self.cliente, ClienteLlamaOffline)
+            and not getattr(self.cliente, "api_key", None)
+            and not self.gestor_server.esta_activo()
+        )
+        necesita_arranque = (
+            not _cliente_disponible(self.cliente)
+            or huerfano_sin_clave
+            or bool(modelo_id and self.modelo_activo_id and modelo_id != self.modelo_activo_id)
         )
         if necesita_arranque:
             if not modelo_objetivo:
@@ -4239,12 +4258,16 @@ class ControladorWebGuarida:
                 f"{prompt_usuario_final}\n\n[Datos Verificados Pre-Inferencia]:\n{zero_turn['contexto_inyectado']}"
             )
 
-        if (autorizar_internet or solicita_web_cmd) and not self.modo_bunker_cerrado:
+        if (autorizar_internet or solicita_web) and not self.modo_bunker_cerrado:
             try:
                 res_web = self.consultar_internet(consulta_web, autorizado=True)
                 if res_web.get("contexto"):
                     prompt_usuario_final = (
-                        f"{prompt_usuario_final}\n\n[Información Actualizada de Internet]:\n{res_web['contexto']}"
+                        f"{prompt_usuario_final}\n\n"
+                        "[Información Actualizada de Internet (autorizada por el usuario)]:\n"
+                        "Usa estos resultados reales obtenidos ahora mismo de internet para responder con precisión "
+                        "(no digas que no tienes acceso a internet ni a bases de datos externas).\n\n"
+                        f"{res_web['contexto']}"
                     )
                     fuentes_turno.extend(res_web.get("fuentes") or [])
             except Exception as exc_web:
