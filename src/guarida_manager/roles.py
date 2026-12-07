@@ -10,6 +10,7 @@ class RolAgente(str, Enum):
     CODER = "coder"                          # Programador: generación de parches diff, análisis sintáctico y AST
     EMBEDDING_INDEXER = "embedding_indexer"  # Indexador: embeddings, búsqueda semántica y árboles de nodos
     REVIEWER = "reviewer"                    # Revisor: análisis de seguridad, pruebas y detección de regresiones
+    APOYO_CLINICO = "apoyo_clinico"          # Apoyo clínico offline a psicólogos y psiquiatras (lenguaje, emoción, diferencial, TCC)
 
 
 @dataclass(frozen=True)

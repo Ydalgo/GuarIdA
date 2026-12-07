@@ -15,5 +15,8 @@
 | **Roles y Seguridad Bunker** | Roles especializados, cifrado PQC-ready y sanitizacion RGPD | `roles.py`, `security/sanitizer.py` | [`roles_y_seguridad_bunker.md`](roles_y_seguridad_bunker.md) |
 | **Telemetria y Observabilidad** | Logs JSONL rotativos, DXGI/PDH y consola categorizada | `telemetry.py`, `logger.py` | [`telemetria_y_observabilidad.md`](telemetria_y_observabilidad.md) |
 | **Interfaz Web y Tuneles** | Libro web SPA de 10 fases, CLI y acceso remoto por tunel | `web/server.py`, `static/`, `menu.py` | [`interfaz_web_y_tuneles.md`](interfaz_web_y_tuneles.md) |
+| **Apoyo Clinico Offline** | Analisis psicolinguistico, seguimiento longitudinal, diferencial y plan conductual | `apoyo_clinico.py`, `mcp/server.py`, `web/server.py` | [`apoyo_clinico.md`](apoyo_clinico.md) |
+| **RAG Curados por Especialidad** | Packs RAG con curacion cientifica/vigencia y control de usuario | `rag_especialidades.py`, `mcp/server.py`, `web/server.py` | [`rag_especialidades.md`](rag_especialidades.md) |
+| **Arnes de Modelos y JSON Estandar** | Reparacion JSON v2, `ast-grep` externo, poda por frases, calculadora y verificador | `arnes_modelo.py`, `json_estandar.py`, `downloader/tools.py` | [`arnes_modelo_y_json_estandar.md`](arnes_modelo_y_json_estandar.md) |
 
 [Volver al indice principal de documentacion](../README.md)

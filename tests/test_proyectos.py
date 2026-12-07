@@ -600,6 +600,38 @@ class TestArquitecturaAvanzadaADR0012(unittest.TestCase):
         self.assertNotIn("test@dom.es", payload_san["texto_sanitizado"])
         self.assertNotIn("oculto", payload_san["texto_sanitizado"])
 
+    def test_busqueda_hibrida_filtra_por_archivos_seleccionados(self):
+        (self.dir_repo / "alfa.txt").write_text(
+            "Manual tecnico alfa sobre calibracion exclusiva de sensores.\n",
+            encoding="utf-8",
+        )
+        (self.dir_repo / "beta.txt").write_text(
+            "Manual tecnico beta sobre calibracion exclusiva de motores.\n",
+            encoding="utf-8",
+        )
+        proy = self.gestor.crear_proyecto("FiltroDocs", self.dir_repo)
+        self.gestor.escanear_e_indexar_proyecto(proy.id)
+
+        ctx_beta, fuentes_beta = self.gestor.buscar_contexto_hibrido(
+            proy.id,
+            "calibracion exclusiva",
+            top_k=5,
+            archivos_seleccionados=["beta.txt"],
+        )
+        self.assertTrue(fuentes_beta)
+        self.assertTrue(all(f.get("archivo") == "beta.txt" for f in fuentes_beta))
+        self.assertIn("motores", ctx_beta)
+        self.assertNotIn("sensores", ctx_beta)
+
+        ctx_vacio, fuentes_vacio = self.gestor.buscar_contexto_hibrido(
+            proy.id,
+            "calibracion exclusiva",
+            top_k=5,
+            archivos_seleccionados=[],
+        )
+        self.assertEqual(ctx_vacio, "")
+        self.assertEqual(fuentes_vacio, [])
+
 
 if __name__ == "__main__":
     unittest.main()

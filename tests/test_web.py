@@ -97,15 +97,22 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("tunnel-info-box", html)
         self.assertIn("ast-project-select", html)
         self.assertIn("btn-clear-ast-seed", html)
+        self.assertIn('data-theme="light"', html)
+        self.assertIn("workspace-clean-mode", html)
+        self.assertIn("btn-toggle-theme", html)
+        self.assertIn("Vamos a empezar con tu cuaderno...", html)
 
         code_css, css, _ = self._get("/styles.css")
         self.assertEqual(code_css, 200)
+        self.assertIn("color-scheme: light", css)
+        self.assertIn('[data-theme="dark"]', css)
         self.assertIn("--bg-canvas: #090b10", css)
         self.assertIn("color-scheme: dark", css)
         self.assertIn("select option", css)
 
         code_js, js, _ = self._get("/app.js")
         self.assertEqual(code_js, 200)
+        self.assertIn("applyTheme", js)
         self.assertIn("/api/status", js)
         self.assertIn("/api/chat", js)
         self.assertIn("Contexto enviado", js)
@@ -1063,6 +1070,83 @@ class TestServidorWebGuarida(unittest.TestCase):
             self.assertEqual(res_run["estado"], "APROBADO")
             # Repo principal intacto
             self.assertIn("return False", (repo / "src" / "mod.py").read_text(encoding="utf-8"))
+
+    def test_chat_selector_documentos_y_modo_llm_puro(self):
+        _, idx_html, _ = self._get("/")
+        self.assertIn("btn-toggle-all-files", idx_html)
+        self.assertIn("rag-mode-select", idx_html)
+        _, app_js, _ = self._get("/app.js")
+        self.assertIn("archivos_seleccionados", app_js)
+        self.assertIn("modo_rag", app_js)
+
+        with tempfile.TemporaryDirectory() as tmp_docs:
+            carpeta = Path(tmp_docs)
+            (carpeta / "doc_a.txt").write_text(
+                "Reglamento alfa sobre protocolos internos de archivo.\n",
+                encoding="utf-8",
+            )
+            (carpeta / "doc_b.txt").write_text(
+                "Manual beta sobre procedimientos de calibracion termica.\n",
+                encoding="utf-8",
+            )
+            code_p, res_p = self._post(
+                "/api/projects",
+                {"nombre": "SelectorDocs", "ruta_directorio": str(carpeta)},
+            )
+            self.assertIn(code_p, (200, 201))
+            pid = res_p["proyecto"]["id"]
+
+            prep_sin_docs = self.ctrl._preparar_turno_chat(
+                mensaje="Explica que es la fotosintesis",
+                proyecto_id=pid,
+                archivos_seleccionados=[],
+            )
+            sys_sin_docs = prep_sin_docs["mensajes_envio"][0]["content"]
+            self.assertNotIn("DIRECTIVAS ESTRICTAS", sys_sin_docs)
+            self.assertNotIn("DIRECTIVAS DE USO COMPLEMENTARIO", sys_sin_docs)
+            self.assertNotIn("[Contexto del Repositorio/Documentación]", prep_sin_docs["prompt_usuario_final"])
+            self.assertEqual(prep_sin_docs["fuentes_turno"], [])
+
+            prep_solo_b = self.ctrl._preparar_turno_chat(
+                mensaje="calibracion termica",
+                proyecto_id=pid,
+                archivos_seleccionados=["doc_b.txt"],
+                modo_rag="exclusivo",
+            )
+            sys_solo_b = prep_solo_b["mensajes_envio"][0]["content"]
+            self.assertIn("DIRECTIVAS ESTRICTAS", sys_solo_b)
+            self.assertIn("referencia completa", sys_solo_b)
+            self.assertTrue(prep_solo_b["fuentes_turno"])
+            self.assertTrue(
+                all(f.get("archivo") == "doc_b.txt" for f in prep_solo_b["fuentes_turno"])
+            )
+
+            prep_comp = self.ctrl._preparar_turno_chat(
+                mensaje="calibracion termica",
+                proyecto_id=pid,
+                archivos_seleccionados=["doc_b.txt"],
+                modo_rag="complementario",
+            )
+            sys_comp = prep_comp["mensajes_envio"][0]["content"]
+            self.assertNotIn("DIRECTIVAS ESTRICTAS", sys_comp)
+            self.assertIn("MODO COMPLEMENTARIO / ORIENTATIVO", sys_comp)
+            self.assertIn("NO te limites exclusivamente", sys_comp)
+            self.assertIn("referencia completa", sys_comp)
+            self.assertTrue(prep_comp["fuentes_turno"])
+            self.assertTrue(
+                all(f.get("archivo") == "doc_b.txt" for f in prep_comp["fuentes_turno"])
+            )
+
+            prep_gen = self.ctrl._preparar_turno_chat(
+                mensaje="calibracion termica",
+                proyecto_id=pid,
+                archivos_seleccionados=["doc_b.txt"],
+                modo_rag="general",
+            )
+            sys_gen = prep_gen["mensajes_envio"][0]["content"]
+            self.assertNotIn("DIRECTIVAS ESTRICTAS", sys_gen)
+            self.assertNotIn("MODO COMPLEMENTARIO / ORIENTATIVO", sys_gen)
+            self.assertEqual(prep_gen["fuentes_turno"], [])
 
 
 if __name__ == "__main__":

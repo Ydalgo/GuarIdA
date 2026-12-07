@@ -334,6 +334,146 @@ class ArbolNodosCodigo:
                 for llamada in _extraer_llamadas_ast(elem):
                     self.agregar_relacion(id_func, f"simbolo::{llamada}", "LLAMA_A")
 
+    def construir_desde_codigo_poliglota(
+        self,
+        codigo_fuente: str,
+        ruta_archivo: str,
+    ) -> int:
+        """Extrae nodos AST y relaciones (IMPORTA, CONTIENE, LLAMA_A) para JS/TS, Go, Rust, C/C++ y Java."""
+        import re
+
+        lineas = codigo_fuente.splitlines()
+        if not lineas:
+            return 0
+
+        id_raiz = f"{ruta_archivo}::raiz"
+        nodo_modulo = NodoAST(
+            id_nodo=id_raiz,
+            tipo=TipoNodoAST.MODULO,
+            nombre=Path(ruta_archivo).name,
+            ruta_archivo=ruta_archivo,
+            linea_inicio=1,
+            linea_fin=len(lineas),
+            codigo="\n".join(lineas[:20]),
+            resumen_sintactico=f"Modulo poliglota {ruta_archivo} ({len(lineas)} lineas)",
+            simbolos={Path(ruta_archivo).stem.lower()},
+        )
+        self.agregar_nodo(nodo_modulo)
+        extraidos = 1
+
+        re_import = re.compile(
+            r"""(?:import\s+.*?\s+from\s+['"]([^'"]+)['"]|"""
+            r"""require\(\s*['"]([^'"]+)['"]\s*\)|"""
+            r"""#include\s+[<"]([^>"]+)[>"]|"""
+            r"""^\s*use\s+([a-zA-Z0-9_:]+))"""
+        )
+        re_clase = re.compile(
+            r"^\s*(?:export\s+(?:default\s+)?)?(?:public\s+|private\s+|abstract\s+)?"
+            r"(?:class|interface|struct|trait|enum)\s+([A-Za-z_]\w*)"
+            r"(?:\s+(?:extends|implements)\s+([A-Za-z_]\w*))?"
+        )
+        re_func = re.compile(
+            r"^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?"
+            r"(?:function\s+([A-Za-z_]\w*)\s*\(([^)]*)\)|"
+            r"fn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)|"
+            r"func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*\(([^)]*)\)|"
+            r"(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>)"
+        )
+        re_llamada = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+        reservadas = {
+            "if", "for", "while", "switch", "catch", "return", "typeof",
+            "sizeof", "function", "class", "new", "import", "export",
+        }
+
+        def _bloque_llaves(idx_ini: int) -> int:
+            prof = 0
+            abierto = False
+            for j in range(idx_ini, min(len(lineas), idx_ini + 400)):
+                ln = lineas[j]
+                if "{" in ln:
+                    prof += ln.count("{")
+                    abierto = True
+                if "}" in ln:
+                    prof -= ln.count("}")
+                if abierto and prof <= 0:
+                    return j + 1
+            return min(len(lineas), idx_ini + 25)
+
+        clase_actual: Optional[tuple[str, int]] = None
+        for idx, linea in enumerate(lineas):
+            num_linea = idx + 1
+            if clase_actual and num_linea > clase_actual[1]:
+                clase_actual = None
+
+            m_imp = re_import.search(linea)
+            if m_imp:
+                mod_dest = next((g for g in m_imp.groups() if g), None)
+                if mod_dest:
+                    self.agregar_relacion(id_raiz, f"modulo::{mod_dest}", "IMPORTA")
+
+            m_cls = re_clase.match(linea)
+            if m_cls:
+                nombre_cls = m_cls.group(1)
+                base_cls = m_cls.group(2)
+                fin_cls = _bloque_llaves(idx)
+                id_cls = f"{id_raiz}::clase::{nombre_cls}"
+                frag = "\n".join(lineas[idx:fin_cls])
+                sims = {w.lower() for w in re.findall(r"[A-Za-z_]\w{2,}", frag)}
+                self.agregar_nodo(
+                    NodoAST(
+                        id_nodo=id_cls,
+                        tipo=TipoNodoAST.CLASE,
+                        nombre=nombre_cls,
+                        ruta_archivo=ruta_archivo,
+                        linea_inicio=num_linea,
+                        linea_fin=fin_cls,
+                        codigo=frag,
+                        resumen_sintactico=f"class {nombre_cls}",
+                        padre_id=id_raiz,
+                        simbolos=sims,
+                    )
+                )
+                extraidos += 1
+                if base_cls:
+                    self.agregar_relacion(id_cls, f"simbolo::{base_cls}", "HEREDA_DE")
+                clase_actual = (id_cls, fin_cls)
+                continue
+
+            m_fn = re_func.match(linea)
+            if m_fn:
+                grupos = [g for g in m_fn.groups() if g is not None]
+                nombre_fn = grupos[0] if grupos else ""
+                args_fn = grupos[1] if len(grupos) > 1 else ""
+                if not nombre_fn or nombre_fn in reservadas:
+                    continue
+                fin_fn = _bloque_llaves(idx)
+                padre = clase_actual[0] if clase_actual else id_raiz
+                tipo_nodo = TipoNodoAST.METODO if clase_actual else TipoNodoAST.FUNCION
+                pref_tipo = "metodo" if clase_actual else "funcion"
+                id_fn = f"{padre}::{pref_tipo}::{nombre_fn}"
+                frag = "\n".join(lineas[idx:fin_fn])
+                sims = {w.lower() for w in re.findall(r"[A-Za-z_]\w{2,}", frag)}
+                self.agregar_nodo(
+                    NodoAST(
+                        id_nodo=id_fn,
+                        tipo=tipo_nodo,
+                        nombre=nombre_fn,
+                        ruta_archivo=ruta_archivo,
+                        linea_inicio=num_linea,
+                        linea_fin=fin_fn,
+                        codigo=frag,
+                        resumen_sintactico=f"fn {nombre_fn}({args_fn.strip()})",
+                        padre_id=padre,
+                        simbolos=sims,
+                    )
+                )
+                extraidos += 1
+                for call in re_llamada.findall(frag):
+                    if call != nombre_fn and call not in reservadas:
+                        self.agregar_relacion(id_fn, f"simbolo::{call}", "LLAMA_A")
+
+        return extraidos
+
     def indexar_embeddings(
         self,
         funcion_calcular_embedding: Callable[[str], list[float]],

@@ -28,5 +28,10 @@
 | **ADR-022** | Alineacion de `binarios/`, `compilaciones/` y Migracion Automatica (`IDEA-010`) | Implementado y Verificado | [`ADR-022`](ADR-022-alineacion-binarios-y-compilaciones-estandar.md) |
 | **ADR-023** | Sub-etapa A/B para `--ctx-shift`, `--lookup-cache` y `-md` (`IDEA-002`) | Implementado y Verificado | [`ADR-023`](ADR-023-subetapa-ab-flags-avanzados-tuning.md) |
 | **ADR-024** | Cuantizacion Escalar `int8` en `IndiceVectorial` (`IDEA-004`) | Implementado y Verificado | [`ADR-024`](ADR-024-cuantizacion-int8-indice-vectorial.md) |
+| **ADR-025** | Herramientas de Apoyo Clinico Offline para Psicologia y Psiquiatria | Implementado y Verificado | [`ADR-025`](ADR-025-herramientas-apoyo-clinico-psicologia-psiquiatria.md) |
+| **ADR-026** | Paquetes RAG Curados por Especialidad con Control de Usuario | Implementado y Verificado | [`ADR-026`](ADR-026-rag-curados-por-especialidad.md) |
+| **ADR-027** | Interaccion Controlada con el Sistema Operativo bajo Permiso Previo | Implementado y Verificado | [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md) |
+| **ADR-028** | Evolucion del Grafo AST Local y Servidor MCP estilo CodeGraph (`IDEA-012`) | Implementado y Verificado | [`ADR-028`](ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md) |
+| **ADR-029** | Estandarizacion JSON Universal v2, Integracion Externa `ast-grep` y Arnes Programatico de Modelos | Implementado y Verificado | [`ADR-029`](ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md) |
 
 [Volver al indice principal de documentacion](../README.md)

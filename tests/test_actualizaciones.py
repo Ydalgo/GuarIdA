@@ -1,0 +1,202 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from guarida_manager.cache import GestorCache
+from guarida_manager.downloader.binaries import GestorBinariosLlama
+from guarida_manager.downloader.tools import EstadoHerramienta, GestorHerramientasBunker
+from guarida_manager.tuning.capacidades import CapacidadesBinario, DescubridorCapacidades, InfoFlag
+from guarida_manager.web.server import ControladorWebGuarida
+
+
+class TestActualizacionesOnline(unittest.TestCase):
+    def test_detecta_nueva_version_llama_y_extrae_sha256(self):
+        perfil = GestorBinariosLlama.resolver_perfil_sistema(build_tag="b13500")
+        fake_release = {
+            "tag_name": "b13500",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13500",
+            "assets": [
+                {
+                    "name": perfil.nombre_archivo,
+                    "browser_download_url": f"https://example.invalid/{perfil.nombre_archivo}",
+                    "digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+                }
+            ],
+        }
+        res = GestorBinariosLlama.comprobar_actualizacion_online(
+            version_instalada="version: 12823 (abc)",
+            fetch_json=lambda _u, _t: fake_release,
+        )
+        self.assertTrue(res["comprobado"])
+        self.assertTrue(res["hay_actualizacion"])
+        self.assertEqual(res["version_remota"], "b13500")
+        self.assertEqual(
+            res["sha256_remoto"],
+            "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        )
+
+    def test_respeta_modo_offline_estricto(self):
+        with patch.dict(os.environ, {"GUARIDA_MODO_OFFLINE": "1"}):
+            res = GestorBinariosLlama.comprobar_actualizacion_online(version_instalada="b12823")
+        self.assertFalse(res["comprobado"])
+        self.assertFalse(res["hay_actualizacion"])
+        self.assertEqual(res["motivo"], "modo_offline")
+
+    def test_controlador_web_expone_actualizacion_en_estado(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            cache = GestorCache(
+                ruta_base_datos=tmp_dir / "config.db",
+                ruta_db_proyectos=tmp_dir / "proyectos.db",
+                ruta_db_sesiones=tmp_dir / "sesiones.db",
+            )
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+            perfil = GestorBinariosLlama.resolver_perfil_sistema(build_tag="b13999")
+            fake_release = {
+                "tag_name": "b13999",
+                "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13999",
+                "assets": [{"name": perfil.nombre_archivo, "browser_download_url": "https://example.invalid/x.zip"}],
+            }
+            est_fake = [
+                EstadoHerramienta(
+                    id="llama-server",
+                    nombre="llama-server",
+                    instalada=True,
+                    es_critica=True,
+                    ruta=tmp_dir / "llama-server.exe",
+                    version="version: 12823",
+                    descripcion="demo",
+                )
+            ]
+            with patch.object(GestorHerramientasBunker, "verificar_todas_herramientas", return_value=est_fake):
+                res = ctrl.comprobar_actualizaciones_sistema(fetch_json=lambda _u, _t: fake_release)
+
+            self.assertTrue(res["hay_actualizaciones"])
+            estado = ctrl.obtener_estado_sistema()
+            self.assertIsNotNone(estado["actualizaciones"])
+            self.assertTrue(estado["actualizaciones"]["hay_actualizaciones"])
+
+    def test_actualizacion_promociona_si_mejora_y_detecta_flags_nuevos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dir_bin = tmp_dir / "binarios_gpu"
+            dir_bin.mkdir(parents=True, exist_ok=True)
+            exe_name = "llama-server.exe" if os.name == "nt" else "llama-server"
+            ruta_bin = dir_bin / exe_name
+            ruta_bin.write_bytes(b"BIN_V1_12823")
+
+            cache = GestorCache(
+                ruta_base_datos=tmp_dir / "config.db",
+                ruta_db_proyectos=tmp_dir / "proyectos.db",
+                ruta_db_sesiones=tmp_dir / "sesiones.db",
+            )
+
+            def _fake_descubrir(ruta, gestor_cache=None):
+                contenido = Path(ruta).read_bytes()
+                if b"V2_13500" in contenido:
+                    return CapacidadesBinario(
+                        sha256_binario="sha2",
+                        version_build="b13500",
+                        ruta_binario=str(ruta),
+                        flags_soportados={
+                            "--ctx-size": {"flag": "--ctx-size", "acepta_valor": True},
+                            "--flash-attn": {"flag": "--flash-attn", "acepta_valor": True},
+                        },
+                    )
+                return CapacidadesBinario(
+                    sha256_binario="sha1",
+                    version_build="b12823",
+                    ruta_binario=str(ruta),
+                    flags_soportados={"--ctx-size": {"flag": "--ctx-size", "acepta_valor": True}},
+                )
+
+            def _fake_instalar(destino: Path, _tag: str) -> Path:
+                p = destino / exe_name
+                p.write_bytes(b"BIN_V2_13500")
+                return p
+
+            def _fake_bench(_ruta: Path, flags: dict) -> dict:
+                if "--flash-attn" in flags:
+                    return {"exito": True, "tok_s": 24.0}
+                return {"exito": True, "tok_s": 20.0}
+
+            with patch.object(DescubridorCapacidades, "descubrir", side_effect=_fake_descubrir):
+                res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
+                    build_tag="b13500",
+                    gestor_cache=cache,
+                    callback_instalar=_fake_instalar,
+                    callback_smoke_test=lambda _p: True,
+                    callback_benchmark=_fake_bench,
+                    directorio_objetivo=dir_bin,
+                )
+
+            self.assertTrue(res["promovida"])
+            self.assertFalse(res["rollback_ejecutado"])
+            self.assertEqual(res["version_anterior"], "b12823")
+            self.assertEqual(res["version_nueva"], "b13500")
+            self.assertEqual(res["flags_nuevos"], ["--flash-attn"])
+            self.assertTrue(res["requiere_reafinamiento"])
+            self.assertEqual(res["mejora_rendimiento_pct"], 20.0)
+            self.assertEqual(ruta_bin.read_bytes(), b"BIN_V2_13500")
+
+    def test_actualizacion_hace_rollback_si_empeora_rendimiento_o_falla_smoke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            dir_bin = tmp_dir / "binarios_gpu"
+            dir_bin.mkdir(parents=True, exist_ok=True)
+            exe_name = "llama-server.exe" if os.name == "nt" else "llama-server"
+            ruta_bin = dir_bin / exe_name
+            ruta_bin.write_bytes(b"BIN_V1_12823")
+
+            cache = GestorCache(
+                ruta_base_datos=tmp_dir / "config.db",
+                ruta_db_proyectos=tmp_dir / "proyectos.db",
+                ruta_db_sesiones=tmp_dir / "sesiones.db",
+            )
+
+            def _fake_descubrir(ruta, gestor_cache=None):
+                contenido = Path(ruta).read_bytes()
+                if b"V2_LENTO" in contenido:
+                    return CapacidadesBinario(
+                        sha256_binario="sha2",
+                        version_build="b13501",
+                        ruta_binario=str(ruta),
+                        flags_soportados={"--ctx-size": {"flag": "--ctx-size", "acepta_valor": True}},
+                    )
+                return CapacidadesBinario(
+                    sha256_binario="sha1",
+                    version_build="b12823",
+                    ruta_binario=str(ruta),
+                    flags_soportados={"--ctx-size": {"flag": "--ctx-size", "acepta_valor": True}},
+                )
+
+            def _fake_instalar(destino: Path, _tag: str) -> Path:
+                p = destino / exe_name
+                p.write_bytes(b"BIN_V2_LENTO")
+                return p
+
+            def _fake_bench(ruta: Path, _flags: dict) -> dict:
+                if b"V2_LENTO" in Path(ruta).read_bytes():
+                    return {"exito": True, "tok_s": 14.0}
+                return {"exito": True, "tok_s": 20.0}
+
+            with patch.object(DescubridorCapacidades, "descubrir", side_effect=_fake_descubrir):
+                res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
+                    build_tag="b13501",
+                    gestor_cache=cache,
+                    callback_instalar=_fake_instalar,
+                    callback_smoke_test=lambda _p: True,
+                    callback_benchmark=_fake_bench,
+                    directorio_objetivo=dir_bin,
+                )
+
+            self.assertFalse(res["promovida"])
+            self.assertTrue(res["rollback_ejecutado"])
+            self.assertIn("Regresion de rendimiento", res["motivo_rollback"])
+            self.assertEqual(ruta_bin.read_bytes(), b"BIN_V1_12823")
+
+
+if __name__ == "__main__":
+    unittest.main()

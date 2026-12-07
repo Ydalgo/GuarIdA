@@ -46,7 +46,36 @@ flowchart LR
 
 ---
 
-## 4. Lo Ya Construido (Mapa Rapido de Referencia)
+## 4. Vision de Plataforma Independiente del Modelo (5 Niveles y Top-10)
+
+Para evolucionar GuarIdA sin convertirlo en un monolito ni saturar el contexto de modelos locales pequenos, las nuevas ideas (`IDEA-012` a `IDEA-050`) se organizan en **5 niveles**:
+
+1. **Nivel 1 — Nucleo de GuarIdA:** Coordinacion, memoria multicapa, planificacion DAG, enrutamiento de modelos y presupuestos.
+2. **Nivel 2 — Sistema de Habilidades:** Hub MCP, descubrimiento bajo demanda, triggers y compatibilidad entre modelos.
+3. **Nivel 3A y 3B — Capacidades Universales y Especialidades:** Herramientas base (archivos, terminal, web, Git, BD) y packs opcionales por disciplina.
+4. **Nivel 4 — Ejecucion y Aislamiento:** Sandbox, motor de permisos y aprobacion humana (*Human-in-the-Loop*).
+5. **Nivel 5 — Evaluacion y Evolucion:** Observabilidad, tests automaticos desde errores, recuperacion y mejora continua aislada.
+
+**Top-10 de prioridades para las proximas implementaciones:**
+
+1. [`IDEA-020`](IDEAS/PENDIENTES/IDEA-020-planificacion-autonoma-y-ejecucion-verificable.md) — Planificacion DAG y ejecucion verificable
+2. [`IDEA-043`](IDEAS/PENDIENTES/IDEA-043-gestion-permisos-autorizaciones-y-aprobacion-humana.md) — Permisos y aprobacion humana
+3. [`IDEA-021`](IDEAS/PENDIENTES/IDEA-021-observabilidad-auditoria-y-trazabilidad-agentes.md) — Observabilidad y trazabilidad
+4. [`IDEA-019`](IDEAS/PENDIENTES/IDEA-019-memoria-persistente-y-conocimiento-personal.md) — Memoria persistente multicapa
+5. [`IDEA-045`](IDEAS/PENDIENTES/IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md) — Enrutamiento inteligente de modelos
+6. [`IDEA-046`](IDEAS/PENDIENTES/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md) — Recuperacion autonoma de errores
+7. [`IDEA-014`](IDEAS/PENDIENTES/IDEA-014-pack-habilidades-agente-mcp-open-source.md) — Pack base de habilidades MCP
+8. [`IDEA-033`](IDEAS/PENDIENTES/IDEA-033-aprendizaje-continuo-y-autoevaluacion.md) — Evaluacion y mejora continua
+9. [`IDEA-012`](IDEAS/IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md) — Grafo AST y MCP estilo CodeGraph *(Implementada en `ADR-028`)*
+10. [`IDEA-041`](IDEAS/PENDIENTES/IDEA-041-descubrimiento-automatico-herramientas-y-servicios.md) — Descubrimiento dinamico de herramientas
+
+**Pilar Estrategico de Autoampliacion (`GuarIdA Capability Factory`):** [`IDEA-051`](IDEAS/PENDIENTES/IDEA-051-fabrica-autonoma-capacidades-self-extending.md) a [`IDEA-060`](IDEAS/PENDIENTES/IDEA-060-optimizacion-y-sustitucion-capacidades.md) introducen una fabrica de capacidades como servicio de plataforma (desacoplando `Capability`, `Implementation` y `Policy`), con arbol de decision (*Reutilizar -> Descubrir -> Conectar -> Instalar -> Construir -> Combinar -> Delegar*) y 4 niveles de autonomia gobernados por sandbox y aprobacion humana.
+
+**Pilar Estrategico de Seguridad, Autoproteccion y Postcuantica (`GuarIdA Security Core`):** [`IDEA-061`](IDEAS/PENDIENTES/IDEA-061-guarida-security-core-independiente.md) a [`IDEA-072`](IDEAS/PENDIENTES/IDEA-072-secure-recovery-y-copias-protegidas.md) establecen un `Security Supervisor` determinista e independiente del modelo (5 fases: Seguridad arquitectonica -> Proteccion de agentes/modelos -> Proteccion del host -> Deteccion/respuesta/Red Team -> Agilidad criptografica postcuantica NIST FIPS 203/204/205), con `GuarIdA Security Center` y *kill-switch* externo.
+
+---
+
+## 5. Lo Ya Construido (Mapa Rapido de Referencia)
 
 - **Nucleo, Hardware y Seguridad:** [`ADR-001`](DECISIONES/ADR-001-arquitectura-base-fase-1.md), [`ADR-002`](DECISIONES/ADR-002-verificacion-empirica-memoria-gpu.md), [`ADR-003`](DECISIONES/ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md), [`ADR-004`](DECISIONES/ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md), [`ADR-005`](DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md) -> Modulos [`core_y_persistencia.md`](MODULOS/core_y_persistencia.md), [`deteccion_hardware.md`](MODULOS/deteccion_hardware.md), [`roles_y_seguridad_bunker.md`](MODULOS/roles_y_seguridad_bunker.md).
 - **Descargas y Validacion GGUF:** [`ADR-008`](DECISIONES/ADR-008-adopcion-capacidades-maya-inspeccion-gguf-cache-y-telemetria.md), [`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) -> Modulo [`aprovisionamiento_y_modelos.md`](MODULOS/aprovisionamiento_y_modelos.md) + Algoritmo [`validacion_estricta_gguf.md`](ALGORITMOS/validacion_estricta_gguf.md).
@@ -57,7 +86,7 @@ flowchart LR
 
 ---
 
-## 5. Como Usar Este Roadmap Entre Sesiones
+## 6. Como Usar Este Roadmap Entre Sesiones
 
 Al empezar una sesion nueva, basta con leer este archivo para saber exactamente que esta hecho y que toca; y al cerrar cada hito importante, actualizar la tabla de la Seccion 2 y enlazar el nuevo ADR o idea correspondiente.
 

@@ -18,7 +18,7 @@ from dataclasses import asdict, is_dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import psutil
 
@@ -58,12 +58,33 @@ from guarida_manager.downloader.compliance import (
     GestorCumplimientoNormativo,
     RegionNormativa,
 )
+from guarida_manager.downloader.binaries import GestorBinariosLlama
+from guarida_manager.downloader.core import DescargaCanceladaError
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, LlamaServerConfig
 from guarida_manager.engine.server import asegurar_puerto_disponible, puerto_esta_disponible
+from guarida_manager.acciones_so import GestorAccionesSO
 from guarida_manager.hardware import obtener_informacion_hardware
+from guarida_manager.apoyo_clinico import (
+    GestorApoyoClinico,
+    analizar_lenguaje_y_emocion,
+    extraer_llamada_herramienta_clinica,
+    instrucciones_herramientas_clinicas_para_prompt,
+)
+from guarida_manager.contribucion_comunitaria import (
+    MENSAJE_TRANSPARENCIA_COMUNIDAD,
+    construir_paquete_contribucion,
+    enviar_contribucion_comunitaria as enviar_contribucion_comunidad,
+    generar_url_issue_github,
+)
+from guarida_manager.json_estandar import (
+    exportar_json_estandar,
+    importar_json_tolerante,
+    instruccion_salida_json_compacta,
+)
 from guarida_manager.logger import inicializar_logging, obtener_logger
 from guarida_manager.proyectos import GestorProyectos
+from guarida_manager.rag_especialidades import GestorRagsEspecialidad
 from guarida_manager.telemetry import MetricasTelemetria, MonitorTelemetriaHardware
 from guarida_manager.web.tunnel import GestorTunelRemoto
 
@@ -175,6 +196,9 @@ class ControladorWebGuarida:
         gestor_cache: Optional[GestorCache] = None,
         gestor_server: Optional[GestorLlamaServer] = None,
         cliente: Optional[Any] = None,
+        gestor_clinico: Optional[GestorApoyoClinico] = None,
+        gestor_rag_especialidades: Optional[GestorRagsEspecialidad] = None,
+        gestor_acciones_so: Optional[GestorAccionesSO] = None,
     ) -> None:
         self.cache = gestor_cache or GestorCache()
         self.gestor_server = gestor_server or GestorLlamaServer(gestor_cache=self.cache)
@@ -205,6 +229,7 @@ class ControladorWebGuarida:
         self._lock_descargas = threading.Lock()
         self._descargas_activas: dict[str, dict[str, Any]] = {}
         self._descargas_en_ejecucion: set[str] = set()
+        self._descargas_canceladas: set[str] = set()
         self._orden_descarga = 0
         self._lote_descarga_inicio_ts: Optional[float] = None
         self._lock_calibracion = threading.Lock()
@@ -213,8 +238,17 @@ class ControladorWebGuarida:
         self._calibracion_lote_inicio_ts: Optional[float] = None
         self._calibracion_duraciones_ok: list[float] = []
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
+        self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
         self.orquestador_agentes = OrquestadorMultiAgente(coordinador=self.coordinador_cpu)
+        self.apoyo_clinico = gestor_clinico or GestorApoyoClinico()
+        self.modo_clinico_activo: bool = False
+        self.rag_especialidades = gestor_rag_especialidades or GestorRagsEspecialidad(
+            gestor_proyectos=self.proyectos
+        )
+        self.acciones_so = gestor_acciones_so or GestorAccionesSO(
+            resolvedor_proyecto=self.proyectos.obtener_proyecto
+        )
 
     @staticmethod
     def _consola(msg: str, categoria: str = "INFO") -> None:
@@ -426,8 +460,10 @@ class ControladorWebGuarida:
             if not self.modelo_activo_id:
                 raise ValueError("Activa un modelo Coder/Chat en Fase 8 o envía un parche propuesto.")
             prompt_sys = (
-                "Eres el rol CODER de GuarIdA. Devuelve EXCLUSIVAMENTE un JSON válido con formato "
-                '{"cambios": [{"archivo": "ruta/relativa.py", "contenido": "..."}]}.'
+                "Eres el rol CODER de GuarIdA. "
+                + instruccion_salida_json_compacta(
+                    {"cambios": [{"archivo": "ruta/relativa.py", "contenido": "..."}]}
+                )
             )
             prompt_usr = f"Tarea: {desc_tarea}\nIteración: {iteracion}\nFeedback previo: {feedback or 'Ninguno'}"
             resp = self.cliente.completar_chat(
@@ -436,8 +472,12 @@ class ControladorWebGuarida:
                 max_tokens=2048,
             )
             texto = (resp.get("choices") or [{}])[0].get("message", {}).get("content", "")
-            data = json.loads(texto)
-            return list(data.get("cambios") or [])
+            res_parche = importar_json_tolerante(texto, campos_requeridos=["cambios"])
+            if not res_parche.ok or not isinstance(res_parche.datos, dict):
+                raise ValueError(
+                    f"Salida JSON del rol CODER inválida: {'; '.join(res_parche.errores)}"
+                )
+            return list(res_parche.datos.get("cambios") or [])
 
         res = self.orquestador_agentes.ejecutar_ciclo(
             repo_origen=raiz_repo,
@@ -729,11 +769,80 @@ class ControladorWebGuarida:
             "parejas_recomendadas": self._parejas_cache,
             "modelos_locales": menu_actions.obtener_modelos_locales(self.cache),
             "mantenimiento": self._ultimo_mantenimiento,
+            "actualizaciones": self._ultimas_actualizaciones,
             "privacidad": {
                 "modo": self.proyectos.sanitizador.modo,
                 "eventos_hmac": len(self.proyectos.sanitizador.historial_auditoria),
             },
         }
+
+    def comprobar_actualizaciones_sistema(
+        self,
+        fetch_json: Optional[Callable[[str, float], dict[str, Any]]] = None,
+    ) -> dict[str, Any]:
+        """Comprueba actualizaciones online de llama-server y herramientas instaladas."""
+        res = GestorHerramientasBunker.comprobar_actualizaciones_herramientas(
+            timeout_s=4.0,
+            fetch_json=fetch_json,
+        )
+        self._ultimas_actualizaciones = res
+        for h in res.get("herramientas") or []:
+            if h.get("hay_actualizacion"):
+                self._consola(
+                    f"Actualizacion disponible para '{h['herramienta']}': "
+                    f"{h.get('version_actual')} -> {h.get('version_remota')} ({h.get('url_release')})",
+                    "SISTEMA",
+                )
+        return res
+
+    def iniciar_comprobacion_actualizaciones_asincrona(self) -> None:
+        """Lanza en segundo plano la comprobacion de actualizaciones al arrancar en modo online."""
+        if os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() == "1":
+            return
+        threading.Thread(
+            target=self.comprobar_actualizaciones_sistema,
+            daemon=True,
+            name="guarida-update-check",
+        ).start()
+
+    def actualizar_llama_server(
+        self,
+        build_tag: Optional[str] = None,
+        sha256_esperado: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Actualiza el binario de llama-server a la ultima release verificada o a un tag concreto."""
+        tag = str(build_tag or "").strip()
+        sha = sha256_esperado
+        if not tag:
+            comp = self.comprobar_actualizaciones_sistema()
+            llama_info = next(
+                (h for h in (comp.get("herramientas") or []) if h.get("herramienta") == "llama-server"),
+                None,
+            )
+            if not llama_info or not llama_info.get("version_remota"):
+                raise ValueError("No se pudo obtener la ultima version remota de llama-server.")
+            tag = str(llama_info["version_remota"])
+            sha = sha or llama_info.get("sha256_remoto")
+        res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
+            build_tag=tag,
+            sha256_esperado=sha,
+            gestor_cache=self.cache,
+            callback_progreso=lambda msg, pct: self._consola(f"[{pct:.0f}%] {msg}", "SISTEMA"),
+        )
+        if res.get("promovida"):
+            self._consola(
+                f"llama-server actualizado a '{res.get('version_nueva')}' "
+                f"(flags nuevos: {len(res.get('flags_nuevos') or [])}, "
+                f"reafinamiento: {'recomendado' if res.get('requiere_reafinamiento') else 'no requerido'})",
+                "SISTEMA",
+            )
+        else:
+            self._consola(
+                f"Actualizacion de llama-server revertida (rollback={res.get('rollback_ejecutado')}): "
+                f"{res.get('motivo_rollback')}",
+                "ERROR",
+            )
+        return res
 
     def listar_catalogo_modelos(self) -> list[dict[str, Any]]:
         """Lista todos los modelos del catálogo con evaluación hardware, cumplimiento legal y afinamiento."""
@@ -1109,16 +1218,24 @@ class ControladorWebGuarida:
             )
             bateria = BateriaEstresLlama(cliente=self.cliente, perfil=perfil)
             ejecuciones: list[dict[str, Any]] = []
+            es_clinico = mod_def is not None and mod_def.categoria == "clinico"
             self._actualizar_progreso_calibracion(
                 target_id, nombre_mod, "probando", 2, 4, "Test 1/3: Formato JSON estructurado..."
             )
             self._consola(f"[{target_id}] Escenario 1/3: Formato JSON estructurado...", "TESTS")
             ejecuciones.extend(bateria.ejecutar_escenario_calidad())
-            self._actualizar_progreso_calibracion(
-                target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Código Python (AST)..."
-            )
-            self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
-            ejecuciones.extend(bateria.ejecutar_escenario_edicion_codigo())
+            if es_clinico:
+                self._actualizar_progreso_calibracion(
+                    target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Razonamiento clinico y enfoque conductual..."
+                )
+                self._consola(f"[{target_id}] Escenario 2/3: Razonamiento clinico diferencial...", "TESTS")
+                ejecuciones.extend(bateria.ejecutar_escenario_razonamiento_clinico())
+            else:
+                self._actualizar_progreso_calibracion(
+                    target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Código Python (AST)..."
+                )
+                self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
+                ejecuciones.extend(bateria.ejecutar_escenario_edicion_codigo())
             self._actualizar_progreso_calibracion(
                 target_id, nombre_mod, "probando", 4, 4, "Test 3/3: Fidelidad factual..."
             )
@@ -1750,7 +1867,24 @@ class ControladorWebGuarida:
                 f"Selección Fase 2 guardada ({len(lista_sel)} modelo(s)): {resumen_sel}",
                 "CONFIG",
             )
+            self._asegurar_rag_clinico_si_aplica(lista_sel)
         return self.obtener_ajuste_fino()
+
+    def _asegurar_rag_clinico_si_aplica(self, modelos_ids: list[str]) -> None:
+        """Aprovisiona automaticamente el RAG curado de psicologia/psiquiatria si se elige un modelo clinico."""
+        tiene_clinico = any(
+            (m := CatalogoModelos.obtener_modelo(mid)) is not None and m.categoria == "clinico"
+            for mid in modelos_ids
+        )
+        if not tiene_clinico:
+            return
+        self.modo_clinico_activo = True
+        try:
+            docs_existentes = self.rag_especialidades.listar_documentos("psicologia_psiquiatria")
+            if not docs_existentes:
+                self.aprovisionar_rag_especialidad("psicologia_psiquiatria")
+        except Exception as exc:
+            self._consola(f"Aviso al auto-aprovisionar RAG clinico: {exc}", "RAG")
 
     def obtener_recomendaciones_por_hardware(
         self, objetivo: str = "equilibrado"
@@ -1810,6 +1944,8 @@ class ControladorWebGuarida:
                 prioridad += 2.0
             if obj == "codigo" and mod.categoria == "coder":
                 prioridad += 2.0
+            elif obj == "clinico" and mod.categoria == "clinico":
+                prioridad += 3.0
             elif obj in ("chat", "documentos") and mod.categoria == "chat":
                 prioridad += 2.0
             elif obj == "equilibrado" and mod.categoria in ("chat", "coder"):
@@ -2461,6 +2597,23 @@ class ControladorWebGuarida:
                 ultimo_pct_log[0] = p
                 self._consola(f"Descarga [{modelo_id}] {p:.0f}% · {msg}", "DESCARGA")
 
+        cancelado_antes = False
+        with self._lock_descargas:
+            if modelo_id in self._descargas_canceladas:
+                self._descargas_canceladas.discard(modelo_id)
+                self._descargas_en_ejecucion.discard(modelo_id)
+                cancelado_antes = True
+        if cancelado_antes:
+            self._registrar_trabajo_descarga(
+                job_id=modelo_id,
+                nombre=nombre_mod,
+                tipo="modelo",
+                estado="cancelado",
+                pct=0.0,
+                mensaje="Cancelado por el usuario",
+            )
+            return {"ok": False, "cancelado": True, "modelo_id": modelo_id}
+
         self._consola(f"Iniciando descarga de '{modelo_id}' ({region_enum.value})...", "DESCARGA")
         self._registrar_trabajo_descarga(
             job_id=modelo_id,
@@ -2472,12 +2625,23 @@ class ControladorWebGuarida:
             reiniciar_si_inactivo=True,
         )
         try:
-            ruta = DescargadorModelos(gestor_cache=self.cache).descargar_modelo(
-                modelo_id,
-                region=region_enum,
-                callback_progreso=_cb,
-                permitir_inseguro=True,
-            )
+            dm = DescargadorModelos(gestor_cache=self.cache)
+            cancel_fn = lambda: modelo_id in self._descargas_canceladas
+            try:
+                ruta = dm.descargar_modelo(
+                    modelo_id,
+                    region=region_enum,
+                    callback_progreso=_cb,
+                    permitir_inseguro=True,
+                    debe_cancelar=cancel_fn,
+                )
+            except TypeError:
+                ruta = dm.descargar_modelo(
+                    modelo_id,
+                    region=region_enum,
+                    callback_progreso=_cb,
+                    permitir_inseguro=True,
+                )
             self._consola(f"Calculando parámetros óptimos para '{modelo_id}'...", "TESTS")
             reg = menu_actions.afinar_modelo_automatico(
                 self.cache, modelo_id, ruta_local=ruta, forzar=False
@@ -2498,6 +2662,17 @@ class ControladorWebGuarida:
                 "ruta_local": str(ruta),
                 "afinamiento": asdict(reg),
             }
+        except DescargaCanceladaError as exc:
+            self._registrar_trabajo_descarga(
+                job_id=modelo_id,
+                nombre=nombre_mod,
+                tipo="modelo",
+                estado="cancelado",
+                pct=0.0,
+                mensaje="Cancelado por el usuario",
+            )
+            self._consola(f"Descarga cancelada por el usuario: '{modelo_id}'", "DESCARGA")
+            return {"ok": False, "cancelado": True, "modelo_id": modelo_id, "mensaje": str(exc)}
         except Exception as exc:
             self._registrar_trabajo_descarga(
                 job_id=modelo_id,
@@ -2512,6 +2687,25 @@ class ControladorWebGuarida:
         finally:
             with self._lock_descargas:
                 self._descargas_en_ejecucion.discard(modelo_id)
+                self._descargas_canceladas.discard(modelo_id)
+
+    def cancelar_descarga(self, modelo_id: str) -> dict[str, Any]:
+        """Solicita la cancelacion inmediata de una descarga en cola o en ejecucion."""
+        mid = str(modelo_id or "").strip()
+        if not mid:
+            raise ValueError("Se requiere 'modelo_id' para cancelar la descarga.")
+        with self._lock_descargas:
+            job = self._descargas_activas.get(mid)
+            if not job:
+                return {"ok": False, "modelo_id": mid, "motivo": "no_encontrada"}
+            self._descargas_canceladas.add(mid)
+            estado_prev = job.get("estado")
+            if estado_prev in ("en_cola", "descargando"):
+                job["estado"] = "cancelado"
+                job["mensaje"] = "Cancelado por el usuario"
+                job["actualizado_ts"] = time.time()
+        self._consola(f"Cancelacion solicitada para descarga '{mid}' (previo={estado_prev}).", "DESCARGA")
+        return {"ok": True, "modelo_id": mid, "estado": "cancelado"}
 
     def descargar_modelo(self, modelo_id: str, en_segundo_plano: bool = False) -> dict[str, Any]:
         """Descarga un modelo del catálogo (síncrono o en segundo plano con progreso vivo)."""
@@ -2702,6 +2896,7 @@ class ControladorWebGuarida:
 
         with self._lock_motor:
             self._consola(f"Preparando motor de inferencia para '{modelo_id}'...", "MOTOR")
+            self._asegurar_rag_clinico_si_aplica([modelo_id])
             locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
             if modelo_id not in locales:
                 self._consola(f"Modelo '{modelo_id}' no está en disco; descargando...", "DESCARGA")
@@ -2836,7 +3031,8 @@ class ControladorWebGuarida:
                     cfg.ctx_size = min(cfg.ctx_size, 2048)
                     cfg.batch_size = 256
                     cfg.ubatch_size = 128
-                    cfg.kv_cache_type = "q8_0"
+                    cfg.kv_cache_type = "f16"
+                    cfg.flash_attn = False
                     if "-nkvo" not in cfg.extra_args:
                         cfg.extra_args.append("-nkvo")
                     offset_log = _tamano_archivo_seguro(ruta_log_srv)
@@ -3069,6 +3265,169 @@ class ControladorWebGuarida:
             "eventos_hmac": len(self.proyectos.sanitizador.historial_auditoria),
         }
 
+    def analizar_patron_clinico(self, texto: str) -> dict[str, Any]:
+        """Analiza lenguaje, estado emocional y alertas clinicas sin persistir sesion."""
+        if not texto or not texto.strip():
+            raise ValueError("Se requiere 'texto' para el analisis clinico.")
+        san = self.apoyo_clinico.sanitizador.sanitizar_texto(texto, origen="web_clinica_rapida")
+        res = analizar_lenguaje_y_emocion(san.texto_sanitizado)
+        return {
+            "analisis": res.a_dict(),
+            "redacciones_rgpd": san.total_redacciones,
+        }
+
+    def registrar_sesion_clinica(
+        self,
+        paciente_id: str,
+        texto_sesion: str,
+        peticion_profesional: Optional[dict[str, Any]] = None,
+        alias_clinico: Optional[str] = None,
+        usar_modelo: bool = False,
+        observacion_multimodal: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Registra sesion clinica pseudonimizada y genera informe completo autonomo."""
+        cb_modelo = None
+        if usar_modelo and _cliente_disponible(self.cliente):
+            def _consultar_modelo_clinico(prompt_clinico: str) -> str:
+                resp = self.cliente.completar_chat(
+                    mensajes=[
+                        {"role": "system", "content": "Asistente clinico offline de apoyo a psicologos y psiquiatras."},
+                        {"role": "user", "content": prompt_clinico},
+                    ],
+                    temperatura=0.2,
+                    max_tokens=1024,
+                    timeout=300.0,
+                )
+                choices = resp.get("choices", [])
+                return choices[0].get("message", {}).get("content", "") if choices else ""
+            cb_modelo = _consultar_modelo_clinico
+
+        informe = self.apoyo_clinico.registrar_y_analizar_sesion(
+            paciente_id=paciente_id,
+            texto_sesion=texto_sesion,
+            peticion_profesional=peticion_profesional,
+            alias_clinico=alias_clinico,
+            callback_modelo=cb_modelo,
+            observacion_multimodal=observacion_multimodal,
+        )
+        resumen = informe["resumen_sesion"]
+        self._consola(
+            f"Sesion clinica #{resumen['numero_sesion']} registrada para '{resumen['paciente_id']}' "
+            f"(riesgo={resumen['nivel_riesgo']})",
+            "CLINICA",
+        )
+        return informe
+
+    def listar_pacientes_clinicos(self) -> list[dict[str, Any]]:
+        return self.apoyo_clinico.listar_pacientes()
+
+    def obtener_historial_clinico(self, paciente_id: str) -> list[dict[str, Any]]:
+        return self.apoyo_clinico.obtener_historial_paciente(paciente_id)
+
+    def configurar_modo_clinico(self, activo: bool) -> dict[str, Any]:
+        self.modo_clinico_activo = bool(activo)
+        estado = "activado" if self.modo_clinico_activo else "desactivado"
+        self._consola(f"Modo clinico autonomo {estado}.", "CLINICA")
+        return {"modo_clinico": self.modo_clinico_activo}
+
+    def listar_especialidades_rag(self) -> list[dict[str, Any]]:
+        return self.rag_especialidades.listar_especialidades()
+
+    def listar_documentos_rag_especialidad(self, especialidad: str) -> list[dict[str, Any]]:
+        return self.rag_especialidades.listar_documentos(especialidad)
+
+    def aprovisionar_rag_especialidad(self, especialidad: str, pais: str = "ALL") -> dict[str, Any]:
+        res = self.rag_especialidades.aprovisionar_especialidad(especialidad=especialidad, pais=pais)
+        self._consola(
+            f"RAG de especialidad '{especialidad}' aprovisionado ({res['documentos_conservados']} doc(s) conservados).",
+            "RAG",
+        )
+        return res
+
+    def cambiar_estado_documento_rag_especialidad(self, doc_id: str, estado: str) -> dict[str, Any]:
+        return self.rag_especialidades.cambiar_estado_documento(doc_id=doc_id, estado=estado)
+
+    def borrar_documento_rag_especialidad(self, doc_id: str) -> dict[str, Any]:
+        return self.rag_especialidades.borrar_documento(doc_id=doc_id)
+
+    def incorporar_documento_propio_rag_especialidad(
+        self, especialidad: str, titulo: str, contenido: str, pais: str = "ALL"
+    ) -> dict[str, Any]:
+        return self.rag_especialidades.incorporar_documento_propio(
+            especialidad=especialidad, titulo=titulo, contenido=contenido, pais=pais
+        )
+
+    def previsualizar_contribucion_comunitaria(self) -> dict[str, Any]:
+        """Devuelve el payload exacto anonimo y mensaje transparente antes de enviar."""
+        hw = self._obtener_hw()
+        paquete = construir_paquete_contribucion(gestor_cache=self.cache, hw=hw)
+        return {
+            "mensaje_transparencia": MENSAJE_TRANSPARENCIA_COMUNIDAD,
+            "url_github_issue": generar_url_issue_github(paquete),
+            "paquete": paquete,
+        }
+
+    def enviar_contribucion_comunitaria(
+        self,
+        consentimiento: bool,
+        url_colector: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Exporta y envia metricas anonimas tras consentimiento explicito."""
+        hw = self._obtener_hw()
+        res = enviar_contribucion_comunidad(
+            gestor_cache=self.cache,
+            consentimiento_explicito=bool(consentimiento),
+            hw=hw,
+            url_colector=url_colector,
+        )
+        self._consola(
+            f"Contribucion comunitaria anonima exportada en {res['archivo_exportado']}",
+            "SISTEMA",
+        )
+        return res
+
+    def solicitar_accion_so(
+        self,
+        accion: str,
+        objetivo: str,
+        motivo: str = "",
+        proyecto_id: Optional[str] = None,
+        editor: str = "vscode",
+    ) -> dict[str, Any]:
+        sol = self.acciones_so.solicitar_accion(
+            accion=accion,
+            objetivo=objetivo,
+            motivo=motivo,
+            proyecto_id=proyecto_id,
+            editor=editor,
+        )
+        self._consola(
+            f"Permiso SO solicitado [{sol['solicitud_id']}]: {sol['accion']} -> {sol['objetivo']} (pendiente)",
+            "SEGURIDAD",
+        )
+        return sol
+
+    def listar_solicitudes_so(self, solo_pendientes: bool = False) -> list[dict[str, Any]]:
+        return self.acciones_so.listar_solicitudes(solo_pendientes=solo_pendientes)
+
+    def resolver_solicitud_so(self, solicitud_id: str, aprobado: bool) -> dict[str, Any]:
+        res = self.acciones_so.resolver_solicitud(solicitud_id=solicitud_id, aprobado=aprobado)
+        self._consola(
+            f"Solicitud SO [{solicitud_id}] resuelta: estado={res['estado']} ({res.get('detalle_resultado', '')})",
+            "SEGURIDAD",
+        )
+        return res
+
+    def _es_contexto_clinico_activo(self, modelo_id: Optional[str] = None) -> bool:
+        if self.modo_clinico_activo:
+            return True
+        mid = modelo_id or self.modelo_activo_id
+        if mid:
+            mod = CatalogoModelos.obtener_modelo(mid)
+            if mod is not None and mod.categoria == "clinico":
+                return True
+        return False
+
     def _asegurar_sesion_chat(
         self,
         sesion_id: Optional[str],
@@ -3237,6 +3596,54 @@ class ControladorWebGuarida:
                 "privacidad": priv,
             }
 
+        if msg_lower == "/clinica" or msg_lower.startswith("/clinica "):
+            cuerpo = msg[len("/clinica"):].strip()
+            cuerpo_low = cuerpo.lower()
+            if cuerpo_low in ("modo", "modo status"):
+                est = "ON" if self._es_contexto_clinico_activo() else "OFF"
+                resp_txt = f"[Modo Clinico] Estado actual: `{est}` (usa `/clinica modo on` o `/clinica modo off`)."
+            elif cuerpo_low in ("modo on", "modo 1", "modo true"):
+                self.configurar_modo_clinico(True)
+                resp_txt = "[OK] Modo clinico activado: el modelo conoce y puede invocar herramientas clinicas autonomamente."
+            elif cuerpo_low in ("modo off", "modo 0", "modo false"):
+                self.configurar_modo_clinico(False)
+                resp_txt = "[OK] Modo clinico desactivado."
+            elif not cuerpo:
+                resp_txt = (
+                    "Uso: `/clinica <texto de sesion>` o `/clinica <paciente_id> | <texto de sesion>`. "
+                    "Analiza patrones de lenguaje, estado emocional, sugiere hipotesis orientativas, "
+                    "camino de diagnostico diferencial y plan conductual basado en evidencia."
+                )
+            elif "|" in cuerpo:
+                pid_raw, txt_raw = cuerpo.split("|", 1)
+                informe = self.registrar_sesion_clinica(
+                    paciente_id=pid_raw.strip(),
+                    texto_sesion=txt_raw.strip(),
+                    usar_modelo=_cliente_disponible(self.cliente),
+                )
+                resp_txt = informe["informe_markdown"]
+            else:
+                res_clin = self.analizar_patron_clinico(cuerpo)
+                a = res_clin["analisis"]
+                resp_txt = (
+                    f"**[Analisis Clinico Rapido]**\n"
+                    f"- Emocion predominante: `{a['emocion_predominante']}` "
+                    f"(valencia={a['valencia_afectiva']:+.2f}, activacion={a['activacion_emocional']:.2f})\n"
+                    f"- Nivel de riesgo: `{a['nivel_riesgo'].upper()}`\n"
+                    f"- Absolutismos: {a['marcadores_cognitivos']['pensamiento_dicotomico_absolutismos']} | "
+                    f"Rumiacion: {a['marcadores_cognitivos']['indicadores_rumiacion']}\n"
+                    f"- Alertas: {', '.join(a['alertas_seguridad']) if a['alertas_seguridad'] else 'Ninguna'}"
+                )
+            return {
+                "sesion_id": sesion_id_activa,
+                "respuesta": resp_txt,
+                "comando": True,
+                "fuentes": [],
+                "metricas": None,
+                "hechos_detectados": [],
+                "redacciones_privacidad": 0,
+            }
+
         return None
 
     def _preparar_turno_chat(
@@ -3246,6 +3653,8 @@ class ControladorWebGuarida:
         proyecto_id: Optional[str] = None,
         modelo_id: Optional[str] = None,
         motor_emb_id: Optional[str] = None,
+        archivos_seleccionados: Optional[list[str]] = None,
+        modo_rag: Optional[str] = None,
     ) -> dict[str, Any]:
         """Prepara contexto RAG/M3/M4, memoria L1 y mensajes para un turno (síncrono o streaming)."""
         msg = (mensaje or "").strip()
@@ -3314,6 +3723,9 @@ class ControladorWebGuarida:
 
         ajuste_fino = self.obtener_ajuste_fino()
         prompt_sistema = ajuste_fino["prompt_madre"]
+        modo_clinico_turno = self._es_contexto_clinico_activo(modelo_objetivo)
+        if modo_clinico_turno:
+            prompt_sistema += instrucciones_herramientas_clinicas_para_prompt()
         historial_previo = self.proyectos.obtener_historial_sesion(sesion_id_activa)
 
         fuentes_turno: list[dict[str, Any]] = []
@@ -3334,6 +3746,18 @@ class ControladorWebGuarida:
             sesion_id_activa, EstadoCacheSesion(session_id=sesion_id_activa)
         )
 
+        seleccion_archivos: Optional[list[str]] = None
+        if archivos_seleccionados is not None:
+            seleccion_archivos = [
+                str(a).strip() for a in archivos_seleccionados if str(a).strip()
+            ]
+        modo_rag_norm = str(modo_rag or "exclusivo").strip().lower()
+        if modo_rag_norm not in ("exclusivo", "complementario", "general"):
+            modo_rag_norm = "exclusivo"
+        if seleccion_archivos is not None and len(seleccion_archivos) == 0:
+            modo_rag_norm = "general"
+        rag_desactivado_por_seleccion = modo_rag_norm == "general"
+
         if proy_activo:
             if (
                 proy_activo["id"] not in self.proyectos._chunks_texto
@@ -3345,102 +3769,147 @@ class ControladorWebGuarida:
 
             docs_idx = self.cache.listar_documentos_proyecto(proy_activo["id"])
             tokens_proyecto_total = sum(int(d.get("n_tokens_est") or 0) for d in docs_idx)
-            if docs_idx:
-                prompt_sistema += (
-                    f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}'.\n"
-                    "DIRECTIVAS ESTRICTAS DE RESPUESTA Y FIDELIDAD DOCUMENTAL:\n"
-                    "1. Responde ÚNICAMENTE basándote en la información explícita de los fragmentos en [Contexto del Repositorio/Documentación].\n"
-                    "2. Si la información no aparece en los fragmentos citados, responde con total sinceridad: "
-                    "'No consta en los fragmentos disponibles del documento consultado'.\n"
-                    "3. NUNCA inventes requisitos, normativas, excepciones ni nombres de documentos o archivos que no se indiquen explícitamente en el contexto.\n"
-                    "4. Cita con precisión las páginas, artículos o secciones que sustentan tu respuesta.\n"
-                    "5. Para listar los archivos indexados del proyecto, indícale al usuario que use el comando '/ficheros'."
+            if not rag_desactivado_por_seleccion:
+                if docs_idx:
+                    if modo_rag_norm == "complementario":
+                        prompt_sistema += (
+                            f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}' (MODO COMPLEMENTARIO / ORIENTATIVO).\n"
+                            "DIRECTIVAS DE USO COMPLEMENTARIO DE DOCUMENTACIÓN:\n"
+                            "1. Toma los fragmentos en [Contexto del Repositorio/Documentación] como orientación y referencia prioritaria para tu respuesta.\n"
+                            "2. NO te limites exclusivamente a esos fragmentos: puedes completar y enriquecer tu respuesta con tu conocimiento general cuando la documentación no cubra algún aspecto.\n"
+                            "3. Distingue con claridad qué información procede de los documentos consultados y qué parte aporta tu conocimiento general.\n"
+                            "4. Siempre que uses datos de los fragmentos, cita la referencia completa (nombre del documento o archivo, ruta, líneas/páginas, artículos o secciones exactas).\n"
+                            "5. Para listar los archivos indexados del proyecto, indícale al usuario que use el comando '/ficheros'."
+                        )
+                    else:
+                        prompt_sistema += (
+                            f"\n\n[PROYECTO ACTIVO]: '{proy_activo['nombre']}'.\n"
+                            "DIRECTIVAS ESTRICTAS DE RESPUESTA Y FIDELIDAD DOCUMENTAL:\n"
+                            "1. Responde ÚNICAMENTE basándote en la información explícita de los fragmentos en [Contexto del Repositorio/Documentación].\n"
+                            "2. Si la información no aparece en los fragmentos citados, responde con total sinceridad: "
+                            "'No consta en los fragmentos disponibles del documento consultado'.\n"
+                            "3. NUNCA inventes requisitos, normativas, excepciones ni nombres de documentos o archivos que no se indiquen explícitamente en el contexto.\n"
+                            "4. Cita siempre la referencia completa que sustenta tu respuesta (nombre del documento o archivo, ruta, líneas/páginas, artículos o secciones exactas).\n"
+                            "5. Para listar los archivos indexados del proyecto, indícale al usuario que use el comando '/ficheros'."
+                        )
+
+                consulta_rag = msg
+                if len(historial_previo) >= 2 and len(msg.split()) < 15:
+                    previos_usr = [m["contenido"] for m in historial_previo if m["rol"] == "user"]
+                    if previos_usr:
+                        consulta_rag = f"{previos_usr[-1]} {msg}"
+
+                t_busq_0 = time.perf_counter()
+                tokens_hist_est = sum(
+                    estimar_tokens_rapido(m.get("contenido", "")) for m in historial_previo
                 )
+                decision_rag = self._controlador_contexto.evaluar_presupuesto(
+                    consulta_rag,
+                    ctx_disponible_tokens=ctx_srv,
+                    tokens_historial_est=tokens_hist_est,
+                )
+                decision_ruta = self.proyectos.enrutador.decidir(
+                    consulta=msg,
+                    modo="codigo",
+                    historial_turnos=len(historial_previo) // 2,
+                )
+                max_tokens_turno = max(384, min(1024, decision_ruta.max_tokens))
+                top_k_turno = min(decision_rag.top_k_sugerido, decision_ruta.top_k_sugerido)
 
-            consulta_rag = msg
-            if len(historial_previo) >= 2 and len(msg.split()) < 15:
-                previos_usr = [m["contenido"] for m in historial_previo if m["rol"] == "user"]
-                if previos_usr:
-                    consulta_rag = f"{previos_usr[-1]} {msg}"
-
-            t_busq_0 = time.perf_counter()
-            tokens_hist_est = sum(
-                estimar_tokens_rapido(m.get("contenido", "")) for m in historial_previo
-            )
-            decision_rag = self._controlador_contexto.evaluar_presupuesto(
-                consulta_rag,
-                ctx_disponible_tokens=ctx_srv,
-                tokens_historial_est=tokens_hist_est,
-            )
-            decision_ruta = self.proyectos.enrutador.decidir(
-                consulta=msg,
-                modo="codigo",
-                historial_turnos=len(historial_previo) // 2,
-            )
-            max_tokens_turno = max(384, min(1024, decision_ruta.max_tokens))
-            top_k_turno = min(decision_rag.top_k_sugerido, decision_ruta.top_k_sugerido)
-
-            res_m3 = self.proyectos.verificar_cambios_y_prefetch_proyecto(
-                proy_activo["id"],
-                msg,
-                presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
-            )
-            hit_jit = res_m3.get("hit_jit")
-            if hit_jit and hit_jit.get("contexto"):
-                ctx_doc = str(hit_jit["contexto"])
-                fuentes_turno = list(hit_jit.get("fuentes") or [])
-            else:
-                ctx_doc, fuentes_turno = self.proyectos.buscar_contexto_hibrido(
-                    proyecto_id=proy_activo["id"],
-                    consulta=consulta_rag,
-                    top_k=top_k_turno,
+                res_m3 = self.proyectos.verificar_cambios_y_prefetch_proyecto(
+                    proy_activo["id"],
+                    msg,
                     presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
-                    decision_presupuesto=decision_rag,
                 )
-            t_busq_1 = time.perf_counter()
+                hit_jit = res_m3.get("hit_jit")
+                usar_hit_jit = bool(hit_jit and hit_jit.get("contexto"))
+                if usar_hit_jit and seleccion_archivos is not None:
+                    seleccion_norm = {a.replace("\\", "/") for a in seleccion_archivos}
+                    fuentes_jit = hit_jit.get("fuentes") or []
+                    usar_hit_jit = bool(fuentes_jit) and all(
+                        str(f.get("archivo", "")).replace("\\", "/") in seleccion_norm
+                        for f in fuentes_jit
+                    )
+                if usar_hit_jit:
+                    ctx_doc = str(hit_jit["contexto"])
+                    fuentes_turno = list(hit_jit.get("fuentes") or [])
+                else:
+                    ctx_doc, fuentes_turno = self.proyectos.buscar_contexto_hibrido(
+                        proyecto_id=proy_activo["id"],
+                        consulta=consulta_rag,
+                        top_k=top_k_turno,
+                        presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
+                        decision_presupuesto=decision_rag,
+                        archivos_seleccionados=seleccion_archivos,
+                    )
+                t_busq_1 = time.perf_counter()
 
-            t_ctx_0 = time.perf_counter()
-            tokens_ctx = 0
-            tokens_ctx_antes_kv = estimar_tokens_rapido(ctx_doc) if ctx_doc else 0
-            if ctx_doc:
-                ctx_doc, _omitidos_kv = estado_cache.filtrar_rag_ya_en_kv(ctx_doc)
-            if ctx_doc:
-                prompt_usuario_final = (
-                    f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
+                t_ctx_0 = time.perf_counter()
+                tokens_ctx = 0
+                tokens_ctx_antes_kv = estimar_tokens_rapido(ctx_doc) if ctx_doc else 0
+                if ctx_doc:
+                    ctx_doc, _omitidos_kv = estado_cache.filtrar_rag_ya_en_kv(ctx_doc)
+                if ctx_doc:
+                    prompt_usuario_final = (
+                        f"{msg}\n\n[Contexto del Repositorio/Documentación]:\n{ctx_doc}"
+                    )
+                    tokens_ctx = estimar_tokens_rapido(ctx_doc)
+                tokens_ctx_enviado = tokens_ctx
+                tokens_ahorrados_dedup_kv = max(0, tokens_ctx_antes_kv - tokens_ctx)
+                t_ctx_1 = time.perf_counter()
+
+                n_fragmentos = len(self.proyectos._chunks_texto.get(proy_activo["id"], []))
+                ficheros_consultados = list(
+                    dict.fromkeys(f.get("archivo", "") for f in fuentes_turno if f.get("archivo"))
                 )
-                tokens_ctx = estimar_tokens_rapido(ctx_doc)
-            tokens_ctx_enviado = tokens_ctx
-            tokens_ahorrados_dedup_kv = max(0, tokens_ctx_antes_kv - tokens_ctx)
-            t_ctx_1 = time.perf_counter()
+                ficheros_set = set(ficheros_consultados)
+                tokens_archivos_consultados = sum(
+                    int(d.get("n_tokens_est") or 0)
+                    for d in docs_idx
+                    if d.get("ruta_relativa") in ficheros_set
+                )
+                if tokens_archivos_consultados > tokens_ctx_antes_kv:
+                    tokens_ahorrados_ast = tokens_archivos_consultados - tokens_ctx_antes_kv
+                elif docs_idx and tokens_proyecto_total > tokens_ctx_antes_kv:
+                    tokens_ahorrados_ast = tokens_proyecto_total - tokens_ctx_antes_kv
+                else:
+                    tokens_ahorrados_ast = 0
+                datos_rag_turno = {
+                    "tiempo_busqueda_ms": (t_busq_1 - t_busq_0) * 1000.0,
+                    "fragmentos_evaluados": n_fragmentos,
+                    "fragmentos_citados": len(fuentes_turno),
+                    "top_score": fuentes_turno[0].get("relevancia") if fuentes_turno else None,
+                    "tiempo_contexto_ms": (t_ctx_1 - t_ctx_0) * 1000.0,
+                    "tokens_contexto": tokens_ctx,
+                    "chars_contexto": len(ctx_doc) if ctx_doc else 0,
+                    "ficheros_consultados": ficheros_consultados,
+                    "complejidad_rag": decision_rag.complejidad,
+                    "presupuesto_tokens_rag": decision_rag.presupuesto_tokens_rag,
+                }
 
-            n_fragmentos = len(self.proyectos._chunks_texto.get(proy_activo["id"], []))
-            ficheros_consultados = list(
-                dict.fromkeys(f.get("archivo", "") for f in fuentes_turno if f.get("archivo"))
-            )
-            ficheros_set = set(ficheros_consultados)
-            tokens_archivos_consultados = sum(
-                int(d.get("n_tokens_est") or 0)
-                for d in docs_idx
-                if d.get("ruta_relativa") in ficheros_set
-            )
-            if tokens_archivos_consultados > tokens_ctx_antes_kv:
-                tokens_ahorrados_ast = tokens_archivos_consultados - tokens_ctx_antes_kv
-            elif docs_idx and tokens_proyecto_total > tokens_ctx_antes_kv:
-                tokens_ahorrados_ast = tokens_proyecto_total - tokens_ctx_antes_kv
-            else:
-                tokens_ahorrados_ast = 0
-            datos_rag_turno = {
-                "tiempo_busqueda_ms": (t_busq_1 - t_busq_0) * 1000.0,
-                "fragmentos_evaluados": n_fragmentos,
-                "fragmentos_citados": len(fuentes_turno),
-                "top_score": fuentes_turno[0].get("relevancia") if fuentes_turno else None,
-                "tiempo_contexto_ms": (t_ctx_1 - t_ctx_0) * 1000.0,
-                "tokens_contexto": tokens_ctx,
-                "chars_contexto": len(ctx_doc) if ctx_doc else 0,
-                "ficheros_consultados": ficheros_consultados,
-                "complejidad_rag": decision_rag.complejidad,
-                "presupuesto_tokens_rag": decision_rag.presupuesto_tokens_rag,
-            }
+        if proy_activo is None and modo_clinico_turno and len(msg.split()) >= 4:
+            try:
+                self._asegurar_rag_clinico_si_aplica([modelo_objetivo] if modelo_objetivo else [])
+                res_esp = self.rag_especialidades.consultar_rag_especialidad(
+                    especialidad="psicologia_psiquiatria",
+                    consulta=msg,
+                    top_k=2,
+                )
+                fuentes_esp = [
+                    f for f in (res_esp.get("fuentes") or [])
+                    if float(f.get("relevancia") or 0.0) >= 0.25
+                ]
+                ctx_esp = str(res_esp.get("contexto") or "").strip()
+                if fuentes_esp and ctx_esp:
+                    if len(ctx_esp) > 1200:
+                        ctx_esp = ctx_esp[:1200].rsplit("\n", 1)[0] + "\n..."
+                    fuentes_turno = fuentes_esp
+                    prompt_usuario_final = (
+                        f"{msg}\n\n[Referencia Clinica Breve]:\n{ctx_esp}"
+                    )
+                    tokens_ctx_enviado = estimar_tokens_rapido(ctx_esp)
+            except Exception:
+                pass
 
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
@@ -3464,6 +3933,13 @@ class ControladorWebGuarida:
             historial_previo=historial_envio,
             prompt_usuario_final=prompt_usuario_final,
         )
+        # Modelos basados en Mistral v0.1 (ej. BioMistral-7B) no soportan rol 'system' en su chat_template
+        if modelo_objetivo and "mistral" in modelo_objetivo.lower() and mensajes_envio:
+            sys_parts = [m["content"] for m in mensajes_envio if m.get("role") == "system"]
+            sin_sys = [dict(m) for m in mensajes_envio if m.get("role") != "system"]
+            if sys_parts and sin_sys and sin_sys[0].get("role") == "user":
+                sin_sys[0]["content"] = "\n\n".join(sys_parts) + "\n\n" + sin_sys[0]["content"]
+                mensajes_envio = sin_sys
 
         return {
             "comando_resultado": None,
@@ -3486,6 +3962,7 @@ class ControladorWebGuarida:
             "datos_rag_turno": datos_rag_turno,
             "hechos_detectados": hechos_detectados,
             "redacciones_privacidad": redacciones_privacidad,
+            "modo_clinico": modo_clinico_turno,
         }
 
     def _finalizar_turno_chat(
@@ -3608,6 +4085,8 @@ class ControladorWebGuarida:
         proyecto_id: Optional[str] = None,
         modelo_id: Optional[str] = None,
         motor_emb_id: Optional[str] = None,
+        archivos_seleccionados: Optional[list[str]] = None,
+        modo_rag: Optional[str] = None,
     ) -> dict[str, Any]:
         """Procesa un comando o turno conversacional con RAG local, memoria declarativa y métricas."""
         prep = self._preparar_turno_chat(
@@ -3616,6 +4095,8 @@ class ControladorWebGuarida:
             proyecto_id=proyecto_id,
             modelo_id=modelo_id,
             motor_emb_id=motor_emb_id,
+            archivos_seleccionados=archivos_seleccionados,
+            modo_rag=modo_rag,
         )
         if prep["comando_resultado"] is not None:
             return prep["comando_resultado"]
@@ -3635,11 +4116,46 @@ class ControladorWebGuarida:
             id_slot=0,
             cache_prompt=True,
         )
-        tiempo_total_s = time.perf_counter() - t_inicio
         elecciones = resp.get("choices", [])
         contenido_asistente = (
             elecciones[0].get("message", {}).get("content", "") if elecciones else ""
         )
+
+        # Bucle autonomo de herramientas clinicas (hasta 2 rondas)
+        if prep.get("modo_clinico"):
+            mensajes_loop = list(prep["mensajes_envio"])
+            for _ in range(2):
+                llamada = extraer_llamada_herramienta_clinica(contenido_asistente)
+                if not llamada:
+                    break
+                nom_tool, args_tool = llamada
+                self._consola(f"Modelo invoco herramienta clinica '{nom_tool}'...", "CLINICA")
+                try:
+                    res_tool = self.apoyo_clinico.ejecutar_herramienta_clinica(nom_tool, args_tool)
+                    obs_txt = exportar_json_estandar(res_tool, compacto=True)
+                except Exception as exc_tool:
+                    obs_txt = exportar_json_estandar({"error": str(exc_tool)}, compacto=True)
+                mensajes_loop.append({"role": "assistant", "content": contenido_asistente})
+                mensajes_loop.append(
+                    {
+                        "role": "user",
+                        "content": f"[RESULTADO HERRAMIENTA {nom_tool}]:\n{obs_txt}\n\nElabora ahora la respuesta clinica completa para el profesional.",
+                    }
+                )
+                resp = self.cliente.completar_chat(
+                    mensajes=mensajes_loop,
+                    temperatura=temp_turno,
+                    max_tokens=prep["max_tokens"],
+                    timeout=300.0,
+                    id_slot=0,
+                    cache_prompt=True,
+                )
+                elecciones = resp.get("choices", [])
+                contenido_asistente = (
+                    elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+                )
+
+        tiempo_total_s = time.perf_counter() - t_inicio
         return self._finalizar_turno_chat(prep, contenido_asistente, resp, tiempo_total_s)
 
     def procesar_turno_chat_stream(
@@ -3649,6 +4165,8 @@ class ControladorWebGuarida:
         proyecto_id: Optional[str] = None,
         modelo_id: Optional[str] = None,
         motor_emb_id: Optional[str] = None,
+        archivos_seleccionados: Optional[list[str]] = None,
+        modo_rag: Optional[str] = None,
     ):
         """Genera eventos SSE (`delta` y `fin`) para el turno conversacional web."""
         prep = self._preparar_turno_chat(
@@ -3657,6 +4175,8 @@ class ControladorWebGuarida:
             proyecto_id=proyecto_id,
             modelo_id=modelo_id,
             motor_emb_id=motor_emb_id,
+            archivos_seleccionados=archivos_seleccionados,
+            modo_rag=modo_rag,
         )
         if prep["comando_resultado"] is not None:
             yield {"tipo": "fin", "payload": prep["comando_resultado"]}
@@ -4117,6 +4637,22 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 )
             elif ruta == "/api/tools":
                 self._enviar_json(HTTPStatus.OK, {"herramientas": ctrl.listar_herramientas_bunker()})
+            elif ruta == "/api/updates":
+                forzar_comp = (qs.get("comprobar") or [""])[0].lower() in ("1", "true", "si")
+                datos_up = (
+                    ctrl.comprobar_actualizaciones_sistema()
+                    if forzar_comp or ctrl._ultimas_actualizaciones is None
+                    else ctrl._ultimas_actualizaciones
+                )
+                self._enviar_json(HTTPStatus.OK, datos_up)
+            elif ruta == "/api/community/preview":
+                self._enviar_json(HTTPStatus.OK, ctrl.previsualizar_contribucion_comunitaria())
+            elif ruta == "/api/os/permissions":
+                solo_pend = (qs.get("pendientes") or [""])[0].lower() in ("1", "true", "si")
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {"solicitudes": ctrl.listar_solicitudes_so(solo_pendientes=solo_pend)},
+                )
             elif ruta == "/api/projects":
                 self._enviar_json(HTTPStatus.OK, {"proyectos": ctrl.listar_proyectos()})
             elif ruta == "/api/projects/files":
@@ -4148,6 +4684,28 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(
                     HTTPStatus.OK,
                     ctrl.obtener_analitica_laboratorio(modelo_id=mid, sesion_id=sid),
+                )
+            elif ruta == "/api/clinica/pacientes":
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {"pacientes": ctrl.listar_pacientes_clinicos()},
+                )
+            elif ruta == "/api/clinica/historial":
+                pid = (qs.get("paciente_id") or [""])[0]
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {"paciente_id": pid, "sesiones": ctrl.obtener_historial_clinico(pid)},
+                )
+            elif ruta == "/api/rag/especialidades":
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {"especialidades": ctrl.listar_especialidades_rag()},
+                )
+            elif ruta == "/api/rag/especialidades/documentos":
+                esp = (qs.get("especialidad") or ["psicologia_psiquiatria"])[0]
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {"especialidad": esp, "documentos": ctrl.listar_documentos_rag_especialidad(esp)},
                 )
             elif ruta == "/api/analytics/report":
                 sid = (qs.get("sesion_id") or [None])[0]
@@ -4291,6 +4849,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     en_segundo_plano=bool(body.get("async")),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/downloads/cancel":
+                res = ctrl.cancelar_descarga(str(body.get("modelo_id") or ""))
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/download-compliant-embeddings":
                 res = ctrl.descargar_embeddings_conformes(
                     en_segundo_plano=bool(body.get("async"))
@@ -4353,6 +4914,69 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/privacy":
                 res = ctrl.configurar_privacidad(str(body.get("modo") or ""))
                 self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/clinica/analizar":
+                res = ctrl.analizar_patron_clinico(str(body.get("texto") or ""))
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/clinica/modo":
+                res = ctrl.configurar_modo_clinico(bool(body.get("activo", True)))
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/updates/apply":
+                res = ctrl.actualizar_llama_server(
+                    build_tag=body.get("build_tag"),
+                    sha256_esperado=body.get("sha256_esperado"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/community/share":
+                res = ctrl.enviar_contribucion_comunitaria(
+                    consentimiento=bool(body.get("consentimiento", False)),
+                    url_colector=body.get("url_colector"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/os/permissions/request":
+                res = ctrl.solicitar_accion_so(
+                    accion=str(body.get("accion") or ""),
+                    objetivo=str(body.get("objetivo") or ""),
+                    motivo=str(body.get("motivo") or ""),
+                    proyecto_id=body.get("proyecto_id"),
+                    editor=str(body.get("editor") or "vscode"),
+                )
+                self._enviar_json(HTTPStatus.CREATED, {"solicitud": res})
+            elif ruta == "/api/os/permissions/approve":
+                res = ctrl.resolver_solicitud_so(
+                    solicitud_id=str(body.get("solicitud_id") or ""),
+                    aprobado=bool(body.get("aprobado", False)),
+                )
+                self._enviar_json(HTTPStatus.OK, {"solicitud": res})
+            elif ruta == "/api/rag/especialidades/aprovisionar":
+                res = ctrl.aprovisionar_rag_especialidad(
+                    especialidad=str(body.get("especialidad") or ""),
+                    pais=str(body.get("pais") or "ALL"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/rag/especialidades/documento/estado":
+                res = ctrl.cambiar_estado_documento_rag_especialidad(
+                    doc_id=str(body.get("doc_id") or ""),
+                    estado=str(body.get("estado") or ""),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/rag/especialidades/documento/propio":
+                res = ctrl.incorporar_documento_propio_rag_especialidad(
+                    especialidad=str(body.get("especialidad") or ""),
+                    titulo=str(body.get("titulo") or ""),
+                    contenido=str(body.get("contenido") or ""),
+                    pais=str(body.get("pais") or "ALL"),
+                )
+                self._enviar_json(HTTPStatus.CREATED, res)
+            elif ruta == "/api/clinica/sesiones":
+                res = ctrl.registrar_sesion_clinica(
+                    paciente_id=str(body.get("paciente_id") or ""),
+                    texto_sesion=str(body.get("texto_sesion") or ""),
+                    peticion_profesional=body.get("peticion_profesional"),
+                    alias_clinico=body.get("alias_clinico"),
+                    usar_modelo=bool(body.get("usar_modelo", False)),
+                    observacion_multimodal=body.get("observacion_multimodal"),
+                )
+                self._enviar_json(HTTPStatus.CREATED, {"informe": res})
             elif ruta == "/api/analytics/demo-ast":
                 res = ctrl.ejecutar_demo_ast(proyecto_id=body.get("proyecto_id"))
                 self._enviar_json(HTTPStatus.OK, res)
@@ -4363,6 +4987,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     proyecto_id=body.get("proyecto_id"),
                     modelo_id=body.get("modelo_id"),
                     motor_emb_id=body.get("motor_emb_id"),
+                    archivos_seleccionados=body.get("archivos_seleccionados"),
+                    modo_rag=body.get("modo_rag"),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/chat/stream":
@@ -4378,6 +5004,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                         proyecto_id=body.get("proyecto_id"),
                         modelo_id=body.get("modelo_id"),
                         motor_emb_id=body.get("motor_emb_id"),
+                        archivos_seleccionados=body.get("archivos_seleccionados"),
+                        modo_rag=body.get("modo_rag"),
                     ):
                         linea = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
                         self.wfile.write(linea)
@@ -4422,6 +5050,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/sessions":
                 sid = str(body.get("sesion_id") or (qs.get("sesion_id") or [""])[0])
                 self._enviar_json(HTTPStatus.OK, {"eliminado": ctrl.eliminar_sesion(sid)})
+            elif ruta == "/api/rag/especialidades/documento":
+                did = str(body.get("doc_id") or (qs.get("doc_id") or [""])[0])
+                self._enviar_json(HTTPStatus.OK, ctrl.borrar_documento_rag_especialidad(did))
             else:
                 self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:
@@ -4586,6 +5217,7 @@ def iniciar_servidor_web(
     """Arranca el servidor web autoalojado de GuarIdA y abre opcionalmente el navegador."""
     inicializar_logging()
     ctrl = ControladorWebGuarida(gestor_cache=gestor_cache)
+    ctrl.iniciar_comprobacion_actualizaciones_asincrona()
     servidor = crear_servidor_web(host=host, port=port, controlador=ctrl)
     puerto_real = int(servidor.server_address[1])
     url = f"http://127.0.0.1:{puerto_real}" if host == "0.0.0.0" else f"http://{host}:{puerto_real}"

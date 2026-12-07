@@ -9,7 +9,15 @@
     sessions: [],
     memory: [],
     book: null,
-    currentPhase: 1,
+    currentPhase: 8,
+    lastConfigPhase: 1,
+    theme: (() => {
+      try {
+        return localStorage.getItem("guarida_theme") === "dark" ? "dark" : "light";
+      } catch (_) {
+        return "light";
+      }
+    })(),
     locale: null,
     fineTuning: null,
     recommendations: null,
@@ -23,6 +31,15 @@
     autoAdvancePhase3: false,
     activeProjectId: null,
     activeSessionId: null,
+    projectFilesByProject: {},
+    ragMode: (() => {
+      try {
+        const v = localStorage.getItem("guarida_rag_mode");
+        return v === "complementario" || v === "general" ? v : "exclusivo";
+      } catch (_) {
+        return "exclusivo";
+      }
+    })(),
     downloadsModelFilter: "all",
     sending: false,
     astData: { nodos_ast: [], relaciones_ast: [], expansion: [] },
@@ -180,16 +197,54 @@
     return out.join("");
   }
 
-  // --- Libro Secuencial de 10 Fases ---
+  // --- Tema (Modo Blanco por defecto + Skin Oscura) y Modo Cuaderno Limpio ---
+
+  function applyTheme(themeName) {
+    const next = themeName === "dark" ? "dark" : "light";
+    state.theme = next;
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      localStorage.setItem("guarida_theme", next);
+    } catch (_) {}
+    const iconEl = $("theme-icon");
+    const lblEl = $("theme-label");
+    if (iconEl) iconEl.innerHTML = next === "dark" ? "&#9728;" : "&#9790;";
+    if (lblEl) lblEl.textContent = next === "dark" ? "Claro" : "Oscura";
+  }
+
+  function setPhasesRailVisible(visible) {
+    const rail = document.querySelector(".book-rail");
+    const btn = $("btn-toggle-phases");
+    document.body.classList.toggle("workspace-clean-mode", !visible);
+    if (rail) {
+      rail.classList.toggle("hidden", !visible);
+    }
+    if (btn) {
+      btn.classList.toggle("active", visible);
+      const countTxt = state.book ? `${state.book.completadas_count || 0}/${state.book.total_fases || 10}` : "10";
+      btn.innerHTML = visible
+        ? `&larr; Volver al cuaderno`
+        : `&#9881; Configuración (${countTxt})`;
+    }
+  }
 
   async function loadBook(autoJumpToCurrent = false) {
     const data = await api("/api/phases");
     state.book = data;
+    if (data.fase_actual && data.fase_actual !== 8) {
+      state.lastConfigPhase = data.fase_actual;
+    }
     if (autoJumpToCurrent) {
-      state.currentPhase = data.fase_actual || 1;
+      state.currentPhase = 8;
+      renderBookRail();
+      openPhase(8, true, true);
+      setPhasesRailVisible(false);
+      return;
     }
     renderBookRail();
-    openPhase(state.currentPhase, true);
+    openPhase(state.currentPhase, true, state.currentPhase === 8);
+    const rail = document.querySelector(".book-rail");
+    setPhasesRailVisible(rail ? !rail.classList.contains("hidden") : false);
   }
 
   function renderBookRail() {
@@ -268,10 +323,10 @@
     return Array.from(state.selectedRecModels).filter((id) => !enDisco.has(id));
   }
 
-  function openPhase(num, silent = false) {
+  function openPhase(num, silent = false, bypassLock = false) {
     const fases = state.book?.fases || [];
     const target = fases.find((f) => f.num === num);
-    if (target && !target.desbloqueada) {
+    if (!bypassLock && num !== 8 && target && !target.desbloqueada) {
       if (!silent) {
         showToast(
           `Esta página aún está cerrada. Completa primero la Fase ${state.book?.fase_actual || num - 1}.`,
@@ -281,6 +336,9 @@
       return;
     }
 
+    if (num !== 8) {
+      state.lastConfigPhase = num;
+    }
     state.currentPhase = num;
     document.querySelectorAll(".phase-page").forEach((el) => {
       el.classList.toggle("active", Number(el.getAttribute("data-phase")) === num);
@@ -411,7 +469,10 @@
       if (num < 10) {
         showToast(`Fase ${num} completada. Pasando a la Fase ${nextPhase}.`, "ok");
       } else {
-        showToast("Libro de GuarIdA completado al 100%.", "ok");
+        state.currentPhase = 8;
+        openPhase(8, true);
+        setPhasesRailVisible(false);
+        showToast("Libro de GuarIdA completado al 100%. Abriendo terminal de Chat (puedes volver a mostrar las fases arriba).", "ok");
       }
     } catch (err) {
       showToast(err.message, "err");
@@ -813,12 +874,15 @@
           return `<span class="dl-queue-chip is-done">✓ ${esc(t.nombre || t.modelo_id)}</span>`;
         }
         if (t.estado === "descargando") {
-          return `<span class="dl-queue-chip is-active">⬇ ${esc(t.nombre || t.modelo_id)} (${Number(t.pct || 0).toFixed(0)}%)</span>`;
+          return `<span class="dl-queue-chip is-active">⬇ ${esc(t.nombre || t.modelo_id)} (${Number(t.pct || 0).toFixed(0)}%) <button type="button" class="dl-chip-cancel" data-cancel-id="${esc(t.modelo_id)}" title="Cancelar descarga">✕</button></span>`;
+        }
+        if (t.estado === "cancelado") {
+          return `<span class="dl-queue-chip is-cancelled">✕ ${esc(t.nombre || t.modelo_id)} (cancelado)</span>`;
         }
         if (t.estado === "error") {
           return `<span class="dl-queue-chip is-error">✗ ${esc(t.nombre || t.modelo_id)}</span>`;
         }
-        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)}</span>`;
+        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)} <button type="button" class="dl-chip-cancel" data-cancel-id="${esc(t.modelo_id)}" title="Cancelar de la cola">✕</button></span>`;
       })
       .join("");
 
@@ -855,7 +919,31 @@
       </div>
       <div class="dl-live-queue">${chipsHtml}</div>
     `;
+    banner.querySelectorAll("[data-cancel-id]").forEach((cbtn) => {
+      cbtn.addEventListener("click", () => cancelarDescargaModelo(cbtn.getAttribute("data-cancel-id")));
+    });
     banner.classList.remove("hidden");
+  }
+
+  async function cancelarDescargaModelo(mid) {
+    if (!mid) return;
+    try {
+      await api("/api/downloads/cancel", {
+        method: "POST",
+        body: JSON.stringify({ modelo_id: mid }),
+      });
+      showToast(`Descarga cancelada: ${mid}`, "info");
+      const data = await api("/api/downloads/progress");
+      const map = {};
+      for (const t of data.trabajos || []) map[t.modelo_id] = t;
+      state.downloadJobs = map;
+      state.downloadSummary = data.resumen || null;
+      renderDownloadBanner(data);
+      renderPhase3Embeddings();
+      renderPhase3Models();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   function renderDownloadCard(m) {
@@ -891,9 +979,11 @@
         : job && job.estado === "error"
           ? `<div class="muted-text" style="color:#fda4af;">Error: ${esc(job.mensaje || "")}</div>`
           : "";
-    const btn = m.en_disco
-      ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button" ${busy ? "disabled" : ""}>Verificar</button>`
-      : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button" ${busy ? "disabled" : ""}>${downloading ? "Descargando..." : queued ? "En cola..." : "Descargar"}</button>`;
+    const btn = busy
+      ? `<button class="btn btn-danger btn-xs btn-cancel-dl-tab" data-cancel-id="${esc(m.id)}" type="button">✕ Cancelar</button>`
+      : m.en_disco
+        ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Verificar</button>`
+        : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Descargar</button>`;
     return `
       <div class="dl-card">
         <div class="dl-card-head">
@@ -914,6 +1004,9 @@
   }
 
   function wireDownloadCardButtons(container) {
+    container.querySelectorAll(".btn-cancel-dl-tab").forEach((cbtn) => {
+      cbtn.addEventListener("click", () => cancelarDescargaModelo(cbtn.getAttribute("data-cancel-id")));
+    });
     container.querySelectorAll(".btn-dl-model-tab").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const mid = btn.getAttribute("data-model");
@@ -1100,7 +1193,31 @@
       </div>
       <div class="dl-live-queue">${chipsHtml}</div>
     `;
+    banner.querySelectorAll("[data-cancel-id]").forEach((cbtn) => {
+      cbtn.addEventListener("click", () => cancelarDescargaModelo(cbtn.getAttribute("data-cancel-id")));
+    });
     banner.classList.remove("hidden");
+  }
+
+  async function cancelarDescargaModelo(mid) {
+    if (!mid) return;
+    try {
+      await api("/api/downloads/cancel", {
+        method: "POST",
+        body: JSON.stringify({ modelo_id: mid }),
+      });
+      showToast(`Descarga cancelada: ${mid}`, "info");
+      const data = await api("/api/downloads/progress");
+      const map = {};
+      for (const t of data.trabajos || []) map[t.modelo_id] = t;
+      state.downloadJobs = map;
+      state.downloadSummary = data.resumen || null;
+      renderDownloadBanner(data);
+      renderPhase3Embeddings();
+      renderPhase3Models();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
   }
 
   function startCalibrationPolling() {
@@ -1572,6 +1689,97 @@
 
   // --- Proyectos, Sesiones, Memoria y Chat ---
 
+  function getExcludedFilesSet(projectId) {
+    if (!projectId) return new Set();
+    try {
+      const raw = localStorage.getItem(`guarida_rag_excluded_${projectId}`);
+      if (!raw) return new Set();
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function saveExcludedFilesSet(projectId, excludedSet) {
+    if (!projectId) return;
+    try {
+      localStorage.setItem(
+        `guarida_rag_excluded_${projectId}`,
+        JSON.stringify(Array.from(excludedSet))
+      );
+    } catch (_) {}
+  }
+
+  function getSelectedFilesForProject(projectId) {
+    if (!projectId) return [];
+    const allFiles = state.projectFilesByProject[projectId] || [];
+    const excluded = getExcludedFilesSet(projectId);
+    return allFiles.filter((f) => !excluded.has(f));
+  }
+
+  function updateRagSelectionStatus() {
+    const activo = state.projects.find((p) => p.id === state.activeProjectId);
+    const countEl = $("files-selection-count");
+    const toggleBtn = $("btn-toggle-all-files");
+    const tagEl = $("composer-project-tag");
+    const modeEl = $("rag-mode-select");
+    const titleEl = $("notebook-title-display");
+    if (!activo) {
+      if (titleEl) titleEl.textContent = "Cuaderno sin título";
+      if (countEl) countEl.textContent = "";
+      if (toggleBtn) toggleBtn.textContent = "Ninguno";
+      if (modeEl) {
+        modeEl.value = "general";
+        modeEl.disabled = true;
+      }
+      if (tagEl) {
+        tagEl.textContent = "0 fuentes";
+        tagEl.title = "RAG inactivo (modo general con pesos del modelo)";
+      }
+      return;
+    }
+    if (titleEl) titleEl.textContent = activo.nombre;
+    const allFiles = state.projectFilesByProject[activo.id];
+    if (!Array.isArray(allFiles)) {
+      if (modeEl) {
+        modeEl.disabled = false;
+        modeEl.value = state.ragMode || "exclusivo";
+      }
+      const nDocs = Number(activo.documentos_count || 0);
+      if (tagEl) tagEl.textContent = `${nDocs} ${nDocs === 1 ? "fuente" : "fuentes"}`;
+      return;
+    }
+    const total = allFiles.length;
+    const selectedCount = getSelectedFilesForProject(activo.id).length;
+    if (countEl) {
+      countEl.textContent = total > 0 ? `(${selectedCount}/${total})` : "";
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = selectedCount === 0 ? "Todos" : "Ninguno";
+      toggleBtn.disabled = total === 0;
+    }
+    const sinDocs = total === 0 || selectedCount === 0;
+    if (modeEl) {
+      modeEl.disabled = sinDocs;
+      modeEl.value = sinDocs ? "general" : state.ragMode || "exclusivo";
+    }
+    const modoEfectivo = sinDocs ? "general" : state.ragMode || "exclusivo";
+    if (tagEl) {
+      const fWord = selectedCount === 1 ? "fuente" : "fuentes";
+      if (modoEfectivo === "general") {
+        tagEl.textContent = "0 fuentes";
+        tagEl.title = "Modo General activo: responde solo con los pesos internos del LLM";
+      } else if (modoEfectivo === "complementario") {
+        tagEl.textContent = `${selectedCount} ${fWord} · orientativo`;
+        tagEl.title = `Proyecto ${activo.nombre}: RAG complementario (${selectedCount}/${total})`;
+      } else {
+        tagEl.textContent = `${selectedCount} ${fWord}`;
+        tagEl.title = `Proyecto ${activo.nombre}: RAG referencia exclusiva (${selectedCount}/${total})`;
+      }
+    }
+  }
+
   async function loadProjects() {
     const data = await api("/api/projects");
     state.projects = data.proyectos || [];
@@ -1588,9 +1796,9 @@
     const list = $("projects-list");
     if (!list) return;
     if (!state.projects.length) {
-      list.innerHTML = `<div class="muted-text">Pulsa <strong>+ Carpeta</strong> o <strong>+ Archivos</strong> para añadir contexto.</div>`;
+      list.innerHTML = `<div class="muted-text">Aún no hay cuadernos creados.</div>`;
       $("active-context-badge").textContent = "Sin proyecto activo";
-      $("composer-project-tag").textContent = "RAG: Inactivo";
+      updateRagSelectionStatus();
       return;
     }
 
@@ -1616,7 +1824,7 @@
     const activo = state.projects.find((p) => p.id === state.activeProjectId);
     if (activo) {
       $("active-context-badge").textContent = `Proyecto: ${activo.nombre}`;
-      $("composer-project-tag").textContent = `RAG: ${activo.nombre}`;
+      updateRagSelectionStatus();
     }
     renderAstProjectsSelect();
   }
@@ -1666,20 +1874,49 @@
     state.astData = data;
 
     const archivos = data.documentos || [];
+    state.projectFilesByProject[projectId] = archivos.map((d) => d.ruta_relativa);
+    const excluded = getExcludedFilesSet(projectId);
     if ($("project-files-list")) {
       $("project-files-list").innerHTML = archivos.length
         ? archivos
-            .map(
-              (d) => `
-                <div class="file-row" title="${esc(d.ruta_relativa)}">
-                  <span class="file-name">${esc(d.ruta_relativa)}</span>
+            .map((d) => {
+              const checked = !excluded.has(d.ruta_relativa);
+              return `
+                <label class="file-row file-row-selectable ${checked ? "" : "is-unselected"}" title="${esc(d.ruta_relativa)}">
+                  <span class="file-row-left">
+                    <input type="checkbox" class="file-selector-cb" data-file-path="${esc(d.ruta_relativa)}" ${checked ? "checked" : ""} />
+                    <span class="file-name">${esc(d.ruta_relativa)}</span>
+                  </span>
                   <span class="badge badge-muted">${d.nodos_ast_count || 0} AST</span>
-                </div>
-              `
-            )
+                </label>
+              `;
+            })
             .join("")
-        : `<div class="muted-text">Sin archivos indexados.</div>`;
+        : `
+            <div class="sources-empty-state">
+              <strong>Las fuentes guardadas aparecerán aquí</strong>
+              <p>Añade archivos o carpetas arriba para hacer preguntas con citas exactas o conversa libremente.</p>
+            </div>
+          `;
+
+      $("project-files-list").querySelectorAll(".file-selector-cb").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const path = cb.getAttribute("data-file-path");
+          if (!path) return;
+          const excl = getExcludedFilesSet(projectId);
+          if (cb.checked) {
+            excl.delete(path);
+            cb.closest(".file-row")?.classList.remove("is-unselected");
+          } else {
+            excl.add(path);
+            cb.closest(".file-row")?.classList.add("is-unselected");
+          }
+          saveExcludedFilesSet(projectId, excl);
+          updateRagSelectionStatus();
+        });
+      });
     }
+    updateRagSelectionStatus();
 
     const nodos = data.nodos_ast || [];
     const exp = data.expansion || [];
@@ -1969,7 +2206,7 @@
 
     state.sending = true;
     $("btn-send-chat").disabled = true;
-    $("btn-send-chat").textContent = "Pensando...";
+    $("btn-send-chat").textContent = "…";
     appendChatMessage("user", msg, [], null);
 
     const sel = $("pair-select");
@@ -1982,6 +2219,10 @@
       proyecto_id: state.activeProjectId,
       modelo_id: sel?.value || null,
       motor_emb_id: embId,
+      archivos_seleccionados: state.activeProjectId
+        ? getSelectedFilesForProject(state.activeProjectId)
+        : null,
+      modo_rag: $("rag-mode-select")?.value || state.ragMode || "exclusivo",
     };
 
     try {
@@ -2061,7 +2302,7 @@
     } finally {
       state.sending = false;
       $("btn-send-chat").disabled = false;
-      $("btn-send-chat").textContent = "Enviar";
+      $("btn-send-chat").innerHTML = "&#8593;";
     }
   }
 
@@ -2099,6 +2340,49 @@
       btn.addEventListener("click", () => {
         openPhase(Number(btn.getAttribute("data-go-phase")), false);
       });
+    });
+
+    $("btn-toggle-phases")?.addEventListener("click", () => {
+      const enModoLimpio = document.body.classList.contains("workspace-clean-mode");
+      if (enModoLimpio) {
+        setPhasesRailVisible(true);
+        const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 8
+          ? state.lastConfigPhase
+          : (state.book?.fase_actual && state.book.fase_actual !== 8 ? state.book.fase_actual : 1);
+        openPhase(faseCfg, true);
+      } else {
+        setPhasesRailVisible(false);
+        openPhase(8, true, true);
+      }
+    });
+
+    $("btn-toggle-theme")?.addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+    });
+
+    $("btn-collapse-sources")?.addEventListener("click", () => {
+      $("chat-sidebar")?.classList.add("hidden");
+      $("btn-expand-sources")?.classList.remove("hidden");
+    });
+
+    $("btn-expand-sources")?.addEventListener("click", () => {
+      $("chat-sidebar")?.classList.remove("hidden");
+      $("btn-expand-sources")?.classList.add("hidden");
+    });
+
+    $("btn-toggle-composer-tools")?.addEventListener("click", () => {
+      const drawer = $("composer-tools-drawer");
+      if (!drawer) return;
+      const hidden = drawer.classList.toggle("hidden");
+      $("btn-toggle-composer-tools")?.classList.toggle("active", !hidden);
+    });
+
+    $("btn-top-new-notebook")?.addEventListener("click", () => {
+      if (!document.body.classList.contains("workspace-clean-mode")) {
+        setPhasesRailVisible(false);
+        openPhase(8, true, true);
+      }
+      $("btn-new-session")?.click();
     });
 
     $("btn-toggle-inspector")?.addEventListener("click", () => {
@@ -2344,6 +2628,32 @@
       }
     });
 
+    $("rag-mode-select")?.addEventListener("change", (ev) => {
+      const val = ev.target?.value;
+      if (val === "exclusivo" || val === "complementario" || val === "general") {
+        state.ragMode = val;
+        try {
+          localStorage.setItem("guarida_rag_mode", val);
+        } catch (_) {}
+        updateRagSelectionStatus();
+      }
+    });
+
+    $("btn-toggle-all-files")?.addEventListener("click", () => {
+      if (!state.activeProjectId) return;
+      const allFiles = state.projectFilesByProject[state.activeProjectId] || [];
+      if (!allFiles.length) return;
+      const selectedCount = getSelectedFilesForProject(state.activeProjectId).length;
+      const excl = selectedCount > 0 ? new Set(allFiles) : new Set();
+      saveExcludedFilesSet(state.activeProjectId, excl);
+      $("project-files-list")?.querySelectorAll(".file-selector-cb").forEach((cb) => {
+        const shouldCheck = selectedCount === 0;
+        cb.checked = shouldCheck;
+        cb.closest(".file-row")?.classList.toggle("is-unselected", !shouldCheck);
+      });
+      updateRagSelectionStatus();
+    });
+
     $("btn-reindex-active")?.addEventListener("click", async () => {
       if (!state.activeProjectId) return;
       showToast("Reindexando proyecto...", "info");
@@ -2447,7 +2757,7 @@
       }
     });
 
-    document.querySelectorAll(".chip-btn[data-prompt]").forEach((btn) => {
+    document.querySelectorAll(".chip-btn[data-prompt], .starter-card[data-prompt]").forEach((btn) => {
       btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
     });
     document.querySelectorAll(".cmd-chip[data-insert]").forEach((btn) => {
@@ -2688,6 +2998,7 @@
   }
 
   async function init() {
+    applyTheme(state.theme);
     wireActions();
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
@@ -2740,6 +3051,45 @@
       if (calProg.activa) startCalibrationPolling();
     } catch (_) {}
     setInterval(refreshStatus, 3000);
+
+    const btnComPrev = $("btn-community-preview");
+    const btnComConf = $("btn-community-confirm");
+    if (btnComPrev) {
+      btnComPrev.addEventListener("click", async () => {
+        const panel = $("community-share-panel");
+        const pre = $("community-preview-json");
+        const linkGh = $("link-community-github");
+        try {
+          const data = await api("/api/community/preview");
+          if (pre) pre.textContent = JSON.stringify(data.paquete, null, 2);
+          if (linkGh && data.url_github_issue) {
+            linkGh.href = data.url_github_issue;
+            linkGh.classList.remove("hidden");
+          }
+          if (panel) panel.classList.toggle("hidden");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
+    if (btnComConf) {
+      btnComConf.addEventListener("click", async () => {
+        try {
+          const res = await api("/api/community/share", {
+            method: "POST",
+            body: JSON.stringify({ consentimiento: true }),
+          });
+          showToast(
+            res.enviado_http
+              ? "¡Gracias! Métricas anónimas enviadas al proyecto."
+              : `Reporte anónimo guardado en ${res.archivo_exportado}. Puedes enviarlo vía GitHub Issue.`,
+            "ok"
+          );
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    }
   }
 
   init();

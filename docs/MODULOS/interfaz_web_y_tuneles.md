@@ -6,9 +6,9 @@
 
 - **Nombre:** Interfaz Web SPA de 10 Fases, CLI y Acceso Remoto por Túnel
 - **Identificador:** MOD-WEB-TUNEL
-- **Versión:** 1.2
+- **Versión:** 1.3
 - **Fecha de creación:** 2026-11-18
-- **Última modificación:** 2026-12-02
+- **Última modificación:** 2026-12-07
 - **Estado:** Implementado y Verificado
 - **Ubicación en el proyecto:** `src/guarida_manager/web/server.py`, `tunnel.py`, `static/index.html`, `static/app.js`, `static/styles.css`, `menu.py`, `chat.py`
 - **Responsable:** Equipo GuarIdA
@@ -61,6 +61,7 @@ Cubierto por `tests/test_web.py` (20/20 OK en `24.320 s`).
 | 1.0 | 2026-11-18 | Servidor web local y libro 10 fases | Experiencia web unificada | Acceso sin CLI |
 | 1.1 | 2026-12-01 | Sync Fase 2->3, banner global y consola | ADR-018 | Visibilidad y colas robustas |
 | 1.2 | 2026-12-02 | Mantenimiento inicio y tests embeddings UI | ADR-018 | Calidad y estabilidad total |
+| 1.3 | 2026-12-07 | Lienzo limpio estilo cuaderno, modo blanco por defecto + skin oscura y boton Configuracion -> 10 fases | Simplificar UX principal sin perder configuracion avanzada | Arranque limpio e inmediato |
 
 ## 10. Referencias y trazabilidad
 

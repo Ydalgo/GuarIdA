@@ -1022,12 +1022,21 @@ class GestorProyectos:
                     logger.debug(f"Fallo al parsear AST para {ruta_rel}: {e_ast}")
             else:
                 if tipo_doc == "codigo_generico":
+                    n_poli = 0
+                    try:
+                        n_poli = arbol.construir_desde_codigo_poliglota(contenido, ruta_archivo=ruta_rel)
+                        nodos_ast_totales += n_poli
+                    except Exception as e_poli:
+                        logger.debug(f"Fallo al parsear AST poliglota para {ruta_rel}: {e_poli}")
                     chunks_arch = fragmentar_codigo_generico(ruta_rel, contenido)
+                    chunks_docs.extend(chunks_arch)
+                    chunks_totales += len(chunks_arch)
+                    nodos_en_archivo = n_poli if n_poli > 0 else len(chunks_arch)
                 else:
                     chunks_arch = fragmentar_documento_texto(ruta_rel, contenido)
-                chunks_docs.extend(chunks_arch)
-                chunks_totales += len(chunks_arch)
-                nodos_en_archivo = len(chunks_arch)
+                    chunks_docs.extend(chunks_arch)
+                    chunks_totales += len(chunks_arch)
+                    nodos_en_archivo = len(chunks_arch)
 
             doc_reg = DocumentoProyectoRegistro(
                 id=None,
@@ -1192,13 +1201,30 @@ class GestorProyectos:
         presupuesto_tokens: Optional[int] = None,
         max_dependencias_grafo: Optional[int] = None,
         decision_presupuesto: Optional[Any] = None,
+        archivos_seleccionados: Optional[list[str]] = None,
     ) -> tuple[str, list[dict[str, Any]]]:
         """Búsqueda híbrida con Reciprocal Rank Fusion real (ranking denso + ranking léxico) sobre AST y documentos.
 
         Funciona también sin embeddings (solo ranking léxico) cuando el servidor vectorial no está disponible.
+        Si `archivos_seleccionados` es una lista, restringe la búsqueda a esas rutas relativas (si está vacía, devuelve vacío).
         """
+        seleccion_norm: Optional[set[str]] = None
+        if archivos_seleccionados is not None:
+            seleccion_norm = {
+                str(a).replace("\\", "/").strip()
+                for a in archivos_seleccionados
+                if str(a).strip()
+            }
+            if not seleccion_norm:
+                return "", []
+
         arbol = self._arboles_codigo.get(proyecto_id)
         chunks = self._chunks_texto.get(proyecto_id, [])
+        if seleccion_norm is not None:
+            chunks = [
+                ch for ch in chunks
+                if str(ch.ruta_archivo).replace("\\", "/") in seleccion_norm
+            ]
 
         if vector_consulta is None and funcion_embedding is not None:
             try:
@@ -1230,18 +1256,30 @@ class GestorProyectos:
 
         motor = self._motores_hibridos.get(proyecto_id)
         if motor is not None and motor.indice_bm25 is not None and motor.elementos:
-            k_busqueda = top_k * 10 if filtro_archivo else k_rerank
+            if seleccion_norm is not None:
+                k_busqueda = len(motor.elementos)
+            elif filtro_archivo:
+                k_busqueda = top_k * 10
+            else:
+                k_busqueda = k_rerank
             mejores_objs = motor.buscar_hibrido(
                 consulta=consulta_busqueda.strip() or consulta,
                 vector_consulta=vector_consulta,
                 top_k=k_busqueda,
             )
+            if seleccion_norm is not None:
+                mejores_objs = [
+                    (obj, punt) for obj, punt in mejores_objs
+                    if str(getattr(obj, "ruta_archivo", "")).replace("\\", "/") in seleccion_norm
+                ]
             if filtro_archivo:
                 filtrados = [
                     (obj, punt) for obj, punt in mejores_objs
                     if filtro_archivo in getattr(obj, "ruta_archivo", "").lower()
                 ]
                 mejores_objs = filtrados[:k_rerank] if filtrados else mejores_objs[:k_rerank]
+            elif seleccion_norm is not None:
+                mejores_objs = mejores_objs[:k_rerank]
 
             maximo_teorico = 2.0 / (RRF_K + 1)
             candidatos_ast: list[tuple[NodoAST, float]] = []
@@ -1258,6 +1296,11 @@ class GestorProyectos:
             if arbol:
                 for nodo in arbol.nodos.values():
                     if nodo.tipo == TipoNodoAST.MODULO:
+                        continue
+                    if (
+                        seleccion_norm is not None
+                        and str(nodo.ruta_archivo).replace("\\", "/") not in seleccion_norm
+                    ):
                         continue
                     lex = set(nodo.simbolos) | set(nodo.nombre.lower().split("_"))
                     if nodo.nombre.lower() in consulta_min:
@@ -1353,6 +1396,11 @@ class GestorProyectos:
                     deps_grafo = self.cache.expandir_dependencias_ast_recursivo(
                         proyecto_id, semillas_ast, max_profundidad=2, limite=limite_deps
                     )
+                    if seleccion_norm is not None and isinstance(deps_grafo, list):
+                        deps_grafo = [
+                            dep for dep in deps_grafo
+                            if str(dep.get("ruta_archivo", "")).replace("\\", "/") in seleccion_norm
+                        ]
                     if isinstance(deps_grafo, list) and deps_grafo:
                         resumen_deps = [
                             {
@@ -1386,8 +1434,19 @@ class GestorProyectos:
                 except Exception as e_dep:
                     logger.debug(f"Fallo al expandir dependencias de grafo AST: {e_dep}")
 
-        # Formatear contexto de documentación
+        presupuesto_efectivo = (
+            presupuesto_tokens
+            if presupuesto_tokens is not None
+            else (
+                getattr(decision_presupuesto, "presupuesto_tokens_rag", None)
+                if decision_presupuesto is not None
+                else None
+            )
+        )
+        # Formatear contexto de documentación (con poda extractiva por frases cuando hay presupuesto acotado)
         if candidatos_chunks:
+            from guarida_manager.arnes_modelo import podar_fragmento_por_frases
+
             for ch, score in candidatos_chunks:
                 fuente_doc = {
                     "tipo": "documento_chunk",
@@ -1400,6 +1459,8 @@ class GestorProyectos:
                     f"[Fuente: {ch.ruta_archivo}:{ch.linea_inicio}-{ch.linea_fin} (Sección: {ch.seccion}, Relevancia: {score:.2f})]\n"
                     f"{ch.texto}"
                 )
+                if presupuesto_efectivo is not None:
+                    texto_doc = podar_fragmento_por_frases(texto_doc, consulta)
                 bloques_doc_items.append({
                     "clave": f"doc:{ch.id_chunk}",
                     "texto": texto_doc,
@@ -1408,15 +1469,6 @@ class GestorProyectos:
                     "es_dep": False,
                 })
 
-        presupuesto_efectivo = (
-            presupuesto_tokens
-            if presupuesto_tokens is not None
-            else (
-                getattr(decision_presupuesto, "presupuesto_tokens_rag", None)
-                if decision_presupuesto is not None
-                else None
-            )
-        )
         todos_bloques = bloques_ast_items + bloques_dep_items + bloques_doc_items
         if presupuesto_efectivo is not None and todos_bloques:
             from guarida_manager.contexto_adaptativo import ControladorPresupuestoContexto

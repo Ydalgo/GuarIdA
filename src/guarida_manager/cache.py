@@ -1615,6 +1615,222 @@ class GestorCache:
             cursor = conexion.execute(sql, params)
             return [dict(fila) for fila in cursor.fetchall()]
 
+    def buscar_nodos_ast(
+        self,
+        proyecto_id: str,
+        consulta: str,
+        limite: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Busca nodos AST en SQLite por coincidencia exacta o parcial de nombre o ruta."""
+        q = (consulta or "").strip()
+        if not q:
+            return []
+        patron = f"%{q}%"
+        with self.sesion_proyectos() as conexion:
+            filas = conexion.execute(
+                """
+                SELECT id_nodo, tipo, nombre, ruta_archivo, linea_inicio, linea_fin, resumen_sintactico
+                FROM nodos_ast_grafo
+                WHERE proyecto_id = ?
+                  AND tipo != 'modulo'
+                  AND (nombre LIKE ? COLLATE NOCASE OR ruta_archivo LIKE ? COLLATE NOCASE)
+                ORDER BY
+                    CASE WHEN LOWER(nombre) = LOWER(?) THEN 0 ELSE 1 END,
+                    ruta_archivo ASC,
+                    linea_inicio ASC
+                LIMIT ?;
+                """,
+                (proyecto_id, patron, patron, q, max(1, int(limite))),
+            ).fetchall()
+            return [dict(f) for f in filas]
+
+    def calcular_blast_radius(
+        self,
+        proyecto_id: str,
+        nodos_semilla: list[str],
+        max_profundidad: int = 3,
+        limite: int = 50,
+    ) -> dict[str, Any]:
+        """Calcula el radio de afectacion transitivo (callers, importadores, subclases y tests)."""
+        semillas = list(dict.fromkeys(str(s) for s in nodos_semilla if s))
+        if not semillas:
+            return {
+                "semillas": [],
+                "total_afectados": 0,
+                "nivel_riesgo": "bajo",
+                "modulos_afectados": [],
+                "tests_afectados": [],
+                "simbolos_afectados": [],
+            }
+
+        prof_tope = max(1, min(int(max_profundidad), 6))
+        placeholders = ", ".join("?" for _ in semillas)
+        base_selects = " UNION ALL ".join(
+            "SELECT ? AS nodo_id, 0 AS profundidad, NULL AS tipo_relacion, '|' || ? || '|' AS visitados"
+            for _ in semillas
+        )
+        params: list[Any] = []
+        for s in semillas:
+            params.extend([s, s])
+        params.extend([proyecto_id, prof_tope, proyecto_id])
+        params.extend(semillas)
+        params.append(max(1, int(limite)))
+
+        sql = f"""
+            WITH RECURSIVE impacto(nodo_id, profundidad, tipo_relacion, visitados) AS (
+                {base_selects}
+                UNION ALL
+                SELECT
+                    r.origen_id AS siguiente_id,
+                    imp.profundidad + 1,
+                    r.tipo_relacion,
+                    imp.visitados || r.origen_id || '|'
+                FROM impacto imp
+                JOIN relaciones_ast_grafo r ON r.proyecto_id = ?
+                WHERE imp.profundidad < ?
+                  AND r.destino_id = imp.nodo_id
+                  AND r.tipo_relacion IN ('LLAMA_A', 'HEREDA_DE', 'IMPORTA', 'CONTIENE')
+                  AND INSTR(imp.visitados, '|' || r.origen_id || '|') = 0
+            )
+            SELECT
+                n.id_nodo,
+                n.tipo,
+                n.nombre,
+                n.ruta_archivo,
+                n.linea_inicio,
+                n.linea_fin,
+                n.resumen_sintactico,
+                MIN(imp.profundidad) AS profundidad,
+                GROUP_CONCAT(DISTINCT imp.tipo_relacion) AS relaciones
+            FROM impacto imp
+            JOIN nodos_ast_grafo n
+              ON n.proyecto_id = ? AND n.id_nodo = imp.nodo_id
+            WHERE imp.profundidad >= 1
+              AND n.id_nodo NOT IN ({placeholders})
+            GROUP BY n.id_nodo, n.tipo, n.nombre, n.ruta_archivo, n.linea_inicio, n.linea_fin, n.resumen_sintactico
+            ORDER BY profundidad ASC, n.ruta_archivo ASC, n.linea_inicio ASC
+            LIMIT ?;
+        """
+
+        with self.sesion_proyectos() as conexion:
+            afectados = [dict(f) for f in conexion.execute(sql, params).fetchall()]
+
+        modulos = sorted(
+            {str(a["ruta_archivo"]).replace("\\", "/") for a in afectados if a.get("ruta_archivo")}
+        )
+        tests = [
+            m for m in modulos
+            if m.startswith("tests/")
+            or "/tests/" in m
+            or Path(m).name.startswith("test_")
+        ]
+        n_mods = len(modulos)
+        nivel_riesgo = "alto" if n_mods >= 5 or len(afectados) >= 12 else ("medio" if n_mods >= 2 or len(afectados) >= 4 else "bajo")
+        return {
+            "semillas": semillas,
+            "total_afectados": len(afectados),
+            "nivel_riesgo": nivel_riesgo,
+            "modulos_afectados": modulos,
+            "tests_afectados": tests,
+            "simbolos_afectados": afectados,
+        }
+
+    def detectar_codigo_muerto(
+        self,
+        proyecto_id: str,
+        incluir_tests: bool = False,
+        limite: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Detecta simbolos (clases, funciones, metodos) sin referencias entrantes LLAMA_A/IMPORTA/HEREDA_DE."""
+        with self.sesion_proyectos() as conexion:
+            filas = conexion.execute(
+                """
+                SELECT n.id_nodo, n.tipo, n.nombre, n.ruta_archivo, n.linea_inicio, n.linea_fin, n.resumen_sintactico
+                FROM nodos_ast_grafo n
+                WHERE n.proyecto_id = ?
+                  AND n.tipo IN ('clase', 'funcion', 'metodo')
+                  AND n.nombre NOT LIKE '\\_\\_%\\_\\_' ESCAPE '\\'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM relaciones_ast_grafo r
+                      WHERE r.proyecto_id = n.proyecto_id
+                        AND r.destino_id = n.id_nodo
+                        AND r.tipo_relacion IN ('LLAMA_A', 'IMPORTA', 'HEREDA_DE')
+                        AND r.origen_id != n.id_nodo
+                  )
+                ORDER BY n.ruta_archivo ASC, n.linea_inicio ASC
+                LIMIT ?;
+                """,
+                (proyecto_id, max(1, int(limite) * 2)),
+            ).fetchall()
+
+        salida: list[dict[str, Any]] = []
+        for f in filas:
+            item = dict(f)
+            ruta = str(item.get("ruta_archivo", "")).replace("\\", "/")
+            es_test = ruta.startswith("tests/") or "/tests/" in ruta or Path(ruta).name.startswith("test_")
+            if not incluir_tests and es_test:
+                continue
+            salida.append(item)
+            if len(salida) >= limite:
+                break
+        return salida
+
+    def detectar_ciclos_ast(
+        self,
+        proyecto_id: str,
+        max_ciclos: int = 20,
+    ) -> list[list[str]]:
+        """Detecta ciclos de dependencias (IMPORTA, LLAMA_A, HEREDA_DE) en el grafo AST."""
+        with self.sesion_proyectos() as conexion:
+            aristas = conexion.execute(
+                """
+                SELECT origen_id, destino_id
+                FROM relaciones_ast_grafo
+                WHERE proyecto_id = ?
+                  AND tipo_relacion IN ('IMPORTA', 'LLAMA_A', 'HEREDA_DE')
+                  AND origen_id != destino_id;
+                """,
+                (proyecto_id,),
+            ).fetchall()
+
+        grafo: dict[str, list[str]] = {}
+        for orig, dest in aristas:
+            grafo.setdefault(str(orig), []).append(str(dest))
+
+        estado: dict[str, int] = {}  # 0=no visitado, 1=en pila, 2=cerrado
+        pila: list[str] = []
+        ciclos: list[list[str]] = []
+        vistos_norm: set[tuple[str, ...]] = set()
+
+        def _dfs(nodo: str) -> None:
+            if len(ciclos) >= max_ciclos:
+                return
+            estado[nodo] = 1
+            pila.append(nodo)
+            for nxt in grafo.get(nodo, []):
+                if len(ciclos) >= max_ciclos:
+                    break
+                st = estado.get(nxt, 0)
+                if st == 1 and nxt in pila:
+                    idx = pila.index(nxt)
+                    ciclo = pila[idx:] + [nxt]
+                    clave = tuple(sorted(ciclo[:-1]))
+                    if clave not in vistos_norm:
+                        vistos_norm.add(clave)
+                        ciclos.append(ciclo)
+                elif st == 0:
+                    _dfs(nxt)
+            pila.pop()
+            estado[nodo] = 2
+
+        for nodo in list(grafo.keys()):
+            if len(ciclos) >= max_ciclos:
+                break
+            if estado.get(nodo, 0) == 0:
+                _dfs(nodo)
+        return ciclos
+
     # --- Libro de 10 Fases y Preferencias del Búnker ---
 
     def obtener_estado_fases(self) -> dict[int, dict[str, Any]]:

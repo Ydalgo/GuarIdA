@@ -1,29 +1,35 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GuarIdA // Antigravity Bunker IDE</title>
+  <title>GuarIdA // Cuaderno Local IA</title>
+  <script>
+    try {
+      const savedTheme = localStorage.getItem("guarida_theme") || "light";
+      document.documentElement.setAttribute("data-theme", savedTheme === "dark" ? "dark" : "light");
+    } catch (_) {}
+  </script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
-<body>
+<body class="workspace-clean-mode">
   <div class="app-shell">
-    <!-- Barra Superior Limpia -->
+    <!-- Barra Superior Minimalista estilo Cuaderno -->
     <header class="command-bar">
       <div class="brand-cluster">
         <div class="brand-orb" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="4" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-28 12 12)" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(28 12 12)" />
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
           </svg>
         </div>
         <div class="brand-text">
-          <span class="brand-name">GuarIdA</span>
-          <span class="brand-badge">ANTIGRAVITY BUNKER</span>
+          <span id="notebook-title-display" class="notebook-title">Cuaderno sin título</span>
+          <span class="brand-name-sub">GuarIdA</span>
+          <span class="brand-badge sr-only">ANTIGRAVITY BUNKER</span>
         </div>
         <span class="pill pill-offline" title="100% local, sin telemetría ni salida a internet">
-          <span class="dot dot-emerald"></span> 100% OFFLINE
+          <span class="dot dot-emerald"></span> Local
         </span>
       </div>
 
@@ -33,23 +39,33 @@
       </div>
 
       <div class="telemetry-cluster">
-        <span id="server-status-pill" class="pill pill-muted">
+        <button id="btn-top-new-notebook" class="btn btn-ghost btn-sm btn-pill" type="button" title="Iniciar nueva conversación limpia">
+          + Nuevo cuaderno
+        </button>
+        <span id="server-status-pill" class="pill pill-muted" title="Estado del motor local llama-server">
           <span class="dot dot-muted"></span> MOTOR EN ESPERA
         </span>
-        <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm" type="button" title="Mostrar u ocultar monitor técnico de hardware">
-          Monitor HW
+        <button id="btn-toggle-theme" class="btn btn-ghost btn-sm btn-pill" type="button" title="Alternar entre modo blanco y skin oscura">
+          <span id="theme-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-label">Oscura</span>
         </button>
-        <button id="btn-close-web" class="btn btn-ghost btn-sm" type="button" title="Cerrar interfaz web y detener GuarIdA">
-          Cerrar Web
+        <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 10 fases">
+          &#9881; Configuración
+        </button>
+        <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Mostrar u ocultar monitor técnico de hardware" aria-label="Monitor HW">
+          HW
+        </button>
+        <button id="btn-close-web" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Cerrar interfaz web y detener GuarIdA" aria-label="Cerrar Web">
+          &#10005;
         </button>
       </div>
     </header>
 
-    <!-- Cuerpo Principal: Índice del Libro (Izquierda) + Página Activa (Centro) + Inspector Opcional (Derecha) -->
+    <!-- Cuerpo Principal: Índice de Configuración (Oculto en modo limpio) + Lienzo Central + Inspector Opcional -->
     <div class="workbench">
-      <nav class="book-rail" aria-label="Libro de 10 Fases de GuarIdA">
+      <nav class="book-rail hidden" aria-label="Configuración y 10 Fases de GuarIdA">
         <div class="book-rail-head">
-          <span>GUÍA DE 10 FASES</span>
+          <span>CONFIGURACIÓN (10 FASES)</span>
           <span id="book-progress-count" class="badge badge-indigo">0/10</span>
         </div>
         <div id="book-phases-list" class="book-phases-list"></div>
@@ -59,7 +75,7 @@
         <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
 
         <!-- FASE 1: DETECCIÓN DE HARDWARE -->
-        <section class="phase-page active" id="phase-1" data-phase="1">
+        <section class="phase-page" id="phase-1" data-phase="1">
           <div class="phase-header">
             <div>
               <span class="phase-kicker">PÁGINA 1 DE 10</span>
@@ -455,6 +471,27 @@
                 </div>
               </div>
             </section>
+            <div class="card card-subtle" style="margin: 12px 16px;">
+              <div class="row-between">
+                <div>
+                  <strong>Colabora con el proyecto (Opcional y 100% anónimo)</strong>
+                  <p class="muted-text" style="margin:4px 0 0;">
+                    Si quieres ayudar a hacer GuarIdA más rápido y universal, puedes compartir métricas anónimas de tu hardware, modelos y configuraciones óptimas. Sin datos personales, chats ni rutas; puedes revisar exactamente qué se envía y auditar <code>src/guarida_manager/contribucion_comunitaria.py</code>.
+                  </p>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="btn-community-preview" type="button">Ver datos y colaborar</button>
+              </div>
+              <div id="community-share-panel" class="hidden" style="margin-top:10px;">
+                <pre id="community-preview-json" class="code-preview" style="max-height:200px;overflow:auto;font-size:11px;"></pre>
+                <div class="row-between" style="margin-top:8px;">
+                  <span class="muted-text">Tu privacidad primero: nunca se envía nada sin pulsar confirmar.</span>
+                  <div style="display:flex;gap:8px;">
+                    <button class="btn btn-primary btn-xs" id="btn-community-confirm" type="button">Confirmar y generar reporte</button>
+                    <a class="btn btn-ghost btn-xs hidden" id="link-community-github" target="_blank" rel="noopener">Abrir en GitHub Issues</a>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="4" type="button">&larr; Volver a Fase 4</button>
@@ -552,98 +589,167 @@
           </div>
         </section>
 
-        <!-- FASE 8: CHAT LIMPIO ESTILO CHATGPT / ANTIGRAVITY -->
-        <section class="phase-page" id="phase-8" data-phase="8">
+        <!-- FASE 8: LIENZO LIMPIO ESTILO CUADERNO (VISTA PRINCIPAL POR DEFECTO) -->
+        <section class="phase-page active" id="phase-8" data-phase="8">
           <div class="phase8-layout">
+            <button id="btn-expand-sources" class="sources-reopen-btn hidden" type="button" title="Mostrar panel de Fuentes">
+              &#9776; Fuentes
+            </button>
+
             <aside class="chat-sidebar" id="chat-sidebar">
-              <button id="btn-new-session" class="btn btn-primary btn-sm full-width" type="button">+ Nuevo chat</button>
+              <div class="sources-card-header">
+                <span class="sources-card-title">Fuentes</span>
+                <button id="btn-collapse-sources" class="icon-btn icon-btn-plain" type="button" title="Contraer panel de fuentes" aria-label="Contraer fuentes">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="4" width="18" height="16" rx="3" />
+                    <line x1="9" y1="4" x2="9" y2="20" />
+                  </svg>
+                </button>
+              </div>
 
-              <div class="section-label">Conversaciones</div>
-              <div id="sessions-list" class="item-list chat-sessions-list"></div>
+              <div class="sources-action-pills">
+                <button id="btn-pick-files" class="source-pill-btn" type="button" title="Elegir uno o varios archivos con el explorador">
+                  + Añadir archivos
+                </button>
+                <button id="btn-pick-folder" class="source-pill-btn" type="button" title="Elegir carpeta completa">
+                  + Carpeta
+                </button>
+              </div>
 
-              <div class="section-label row-between">
-                <span>Carpetas / Documentos</span>
+              <div class="sources-project-box">
+                <div class="row-between">
+                  <span class="meta-label">Cuadernos / Proyectos</span>
+                  <button id="btn-toggle-new-project" class="btn-link" type="button" title="Introducir ruta manualmente">+ Ruta manual</button>
+                </div>
+
+                <form id="form-new-project" class="inline-form hidden">
+                  <input id="proj-name" type="text" placeholder="Nombre del cuaderno" required />
+                  <input id="proj-path" type="text" placeholder="Ruta absoluta (ej. D:\docs)" required />
+                  <input id="proj-desc" type="text" placeholder="Descripción (opcional)" />
+                  <div class="inline-form-actions">
+                    <button type="submit" class="btn btn-primary btn-xs">Crear e Indexar</button>
+                    <button type="button" id="btn-cancel-new-project" class="btn btn-ghost btn-xs">Cancelar</button>
+                  </div>
+                </form>
+
+                <div id="projects-list" class="item-list compact-projects-list"></div>
+              </div>
+
+              <div class="sources-files-header row-between">
+                <span class="meta-label">Documentos <span id="files-selection-count"></span></span>
                 <div class="panel-actions">
-                  <button id="btn-pick-folder" class="btn btn-outline btn-xs" type="button" title="Elegir carpeta con el explorador de Windows">+ Carpeta</button>
-                  <button id="btn-pick-files" class="btn btn-outline btn-xs" type="button" title="Elegir uno o varios archivos con el explorador">+ Archivos</button>
-                  <button id="btn-toggle-new-project" class="icon-btn" type="button" title="Introducir ruta manualmente">…</button>
+                  <button id="btn-toggle-all-files" class="btn-link" type="button" title="Seleccionar o deseleccionar todos los documentos para RAG">Ninguno</button>
+                  <button id="btn-reindex-active" class="btn-link" type="button">Reindexar</button>
                 </div>
               </div>
 
-              <form id="form-new-project" class="inline-form hidden">
-                <input id="proj-name" type="text" placeholder="Nombre del proyecto" required />
-                <input id="proj-path" type="text" placeholder="Ruta absoluta (ej. D:\repo)" required />
-                <input id="proj-desc" type="text" placeholder="Descripción (opcional)" />
-                <div class="inline-form-actions">
-                  <button type="submit" class="btn btn-primary btn-xs">Crear e Indexar</button>
-                  <button type="button" id="btn-cancel-new-project" class="btn btn-ghost btn-xs">Cancelar</button>
+              <div id="project-files-list" class="file-tree sources-files-body">
+                <div class="sources-empty-state">
+                  <div class="sources-empty-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="8" y1="13" x2="16" y2="13" />
+                      <line x1="8" y1="17" x2="13" y2="17" />
+                    </svg>
+                  </div>
+                  <strong>Las fuentes guardadas aparecerán aquí</strong>
+                  <p>Añade archivos o carpetas arriba para hacer preguntas con citas exactas o desmárcalas para conversar en modo general.</p>
                 </div>
-              </form>
-
-              <div id="projects-list" class="item-list"></div>
-
-              <div class="section-label row-between">
-                <span>Archivos indexados</span>
-                <button id="btn-reindex-active" class="btn-link" type="button">Reindexar</button>
               </div>
-              <div id="project-files-list" class="file-tree"></div>
+
+              <details class="sessions-drawer">
+                <summary class="sessions-drawer-summary">
+                  <span>Historial de chats</span>
+                  <button id="btn-new-session" class="btn-link" type="button">+ Nuevo</button>
+                </summary>
+                <div id="sessions-list" class="item-list chat-sessions-list"></div>
+              </details>
             </aside>
 
             <div class="chat-main">
-              <div class="chat-topbar-slim">
+              <div class="chat-topbar-slim hidden">
                 <span id="active-context-badge" class="context-pill">Sin proyecto activo</span>
                 <span id="active-session-pill" class="meta-label">Nueva sesión</span>
               </div>
 
               <div class="chat-scroll" id="chat-scroll">
-                <div id="chat-hero" class="chat-hero">
-                  <div class="hero-orb">
-                    <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6">
-                      <circle cx="12" cy="12" r="4" />
-                      <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-28 12 12)" />
-                      <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(28 12 12)" />
-                    </svg>
-                  </div>
-                  <h1>¿En qué trabajamos hoy?</h1>
+                <div id="chat-hero" class="chat-hero notebook-hero">
+                  <div class="notebook-wave" aria-hidden="true">&#128075;</div>
+                  <h1>Vamos a empezar con tu cuaderno...</h1>
                   <p class="hero-subtitle">
-                    Elige una carpeta o archivo a la izquierda, selecciona tu modelo abajo y pregunta directamente. El motor arranca solo al enviar.
+                    Este es tu lienzo en blanco 100 % local para entender, crear o profundizar en algo nuevo. Puedo ayudarte a empezar o puedes añadir tus propias fuentes a la izquierda.
                   </p>
-                  <div id="hero-tier-badges" class="hero-badges"></div>
-                  <div class="quick-prompts">
-                    <button class="chip-btn" type="button" data-prompt="Resume la arquitectura principal y módulos clave del proyecto.">Resumir arquitectura</button>
-                    <button class="chip-btn" type="button" data-prompt="/ficheros">/ficheros</button>
-                    <button class="chip-btn" type="button" data-prompt="/recall all">/recall all</button>
-                    <button class="chip-btn" type="button" data-prompt="/rgpd on">/rgpd on</button>
+                  <div id="hero-tier-badges" class="hero-badges hidden"></div>
+
+                  <p class="notebook-question">¿Qué te gustaría que te ayudara a hacer este cuaderno?</p>
+                  <div class="notebook-starter-cards">
+                    <button class="starter-card" type="button" data-prompt="Resume los puntos principales, conclusiones y referencias clave de las fuentes seleccionadas.">
+                      <span class="starter-card-text">Aprende o resume un tema de tus fuentes</span>
+                      <span class="starter-card-arrow" aria-hidden="true">&#8627;</span>
+                    </button>
+                    <button class="starter-card" type="button" data-prompt="Ayúdame a estructurar y redactar una propuesta clara paso a paso.">
+                      <span class="starter-card-text">Crea algo nuevo con IA local</span>
+                      <span class="starter-card-arrow" aria-hidden="true">&#8627;</span>
+                    </button>
+                    <button class="starter-card" type="button" data-prompt="Analiza la arquitectura principal, módulos clave y posibles mejoras del proyecto.">
+                      <span class="starter-card-text">Avanza en un proyecto o repositorio</span>
+                      <span class="starter-card-arrow" aria-hidden="true">&#8627;</span>
+                    </button>
                   </div>
                 </div>
                 <div id="chat-messages" class="chat-messages"></div>
               </div>
 
               <div class="composer-dock">
-                <div class="composer-shortcuts">
-                  <button class="cmd-chip" type="button" data-insert="/ficheros">/ficheros</button>
-                  <button class="cmd-chip" type="button" data-insert="/remember sujeto | predicado | objeto">/remember</button>
-                  <button class="cmd-chip" type="button" data-insert="/recall all">/recall all</button>
-                  <button class="cmd-chip" type="button" data-insert="/rgpd on">/rgpd on</button>
-                  <span class="shortcut-spacer"></span>
-                  <span id="composer-finetune-warn" class="badge badge-amber hidden" title="Temperatura o prompt madre modificados manualmente en Fase 4.">Ajuste fino manual activo</span>
+                <div id="composer-tools-drawer" class="composer-tools-drawer hidden">
+                  <div class="composer-tools-row">
+                    <label class="composer-model-wrap" title="Modelo activo en el chat (arranca automáticamente al enviar)">
+                      <span class="meta-label">Modelo:</span>
+                      <select id="pair-select" aria-label="Selector de modelo"></select>
+                    </label>
+                    <label class="composer-model-wrap" title="Modo de uso de los documentos seleccionados">
+                      <span class="meta-label">Modo:</span>
+                      <select id="rag-mode-select" aria-label="Modo RAG">
+                        <option value="exclusivo">Referencia exclusiva (cita completa)</option>
+                        <option value="complementario">Complementario (orienta sin limitar)</option>
+                        <option value="general">General (solo pesos LLM)</option>
+                      </select>
+                    </label>
+                    <span id="composer-finetune-warn" class="badge badge-amber hidden" title="Temperatura o prompt madre modificados manualmente en Fase 4.">Ajuste manual</span>
+                  </div>
+                  <div class="composer-shortcuts">
+                    <button class="cmd-chip" type="button" data-insert="/ficheros">/ficheros</button>
+                    <button class="cmd-chip" type="button" data-insert="/remember sujeto | predicado | objeto">/remember</button>
+                    <button class="cmd-chip" type="button" data-insert="/recall all">/recall all</button>
+                    <button class="cmd-chip" type="button" data-insert="/rgpd on">/rgpd on</button>
+                  </div>
                 </div>
-                <form id="chat-form" class="composer-box">
+
+                <form id="chat-form" class="composer-box composer-pill-box">
+                  <button id="btn-toggle-composer-tools" class="composer-sliders-btn" type="button" title="Elegir modelo, modo RAG (exclusivo / complementario / general) y comandos" aria-label="Opciones del modelo y RAG">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                      <line x1="4" y1="6" x2="20" y2="6" />
+                      <circle cx="9" cy="6" r="2" fill="currentColor" />
+                      <line x1="4" y1="12" x2="20" y2="12" />
+                      <circle cx="15" cy="12" r="2" fill="currentColor" />
+                      <line x1="4" y1="18" x2="20" y2="18" />
+                      <circle cx="10" cy="18" r="2" fill="currentColor" />
+                    </svg>
+                  </button>
                   <textarea
                     id="chat-input"
-                    rows="2"
-                    placeholder="Escribe tu pregunta sobre tus archivos o cualquier tema..."
+                    rows="1"
+                    placeholder="Haz una pregunta o crea algo"
                   ></textarea>
-                  <div class="composer-footer">
-                    <div class="composer-meta">
-                      <label class="composer-model-wrap" title="Modelo activo en el chat (arranca automáticamente al cambiar o enviar)">
-                        <select id="pair-select" aria-label="Selector de modelo"></select>
-                      </label>
-                      <span id="composer-project-tag" class="tag-chip">RAG: Inactivo</span>
-                    </div>
-                    <button id="btn-send-chat" class="btn btn-primary" type="submit">Enviar</button>
-                  </div>
+                  <span id="composer-project-tag" class="sources-count-pill" title="Fuentes seleccionadas y modo activo">0 fuentes</span>
+                  <button id="btn-send-chat" class="composer-send-circle" type="submit" title="Enviar mensaje" aria-label="Enviar">
+                    &#8593;
+                  </button>
                 </form>
+                <div class="composer-disclaimer">
+                  GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas.
+                </div>
               </div>
             </div>
           </div>
@@ -796,6 +902,27 @@
                 </div>
               </div>
             </section>
+            <div class="card card-subtle" style="margin: 12px 16px;">
+              <div class="row-between">
+                <div>
+                  <strong>Colabora con el proyecto (Opcional y 100% anónimo)</strong>
+                  <p class="muted-text" style="margin:4px 0 0;">
+                    Si quieres ayudar a hacer GuarIdA más rápido y universal, puedes compartir métricas anónimas de tu hardware, modelos y configuraciones óptimas. Sin datos personales, chats ni rutas; puedes revisar exactamente qué se envía y auditar <code>src/guarida_manager/contribucion_comunitaria.py</code>.
+                  </p>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="btn-community-preview" type="button">Ver datos y colaborar</button>
+              </div>
+              <div id="community-share-panel" class="hidden" style="margin-top:10px;">
+                <pre id="community-preview-json" class="code-preview" style="max-height:200px;overflow:auto;font-size:11px;"></pre>
+                <div class="row-between" style="margin-top:8px;">
+                  <span class="muted-text">Tu privacidad primero: nunca se envía nada sin pulsar confirmar.</span>
+                  <div style="display:flex;gap:8px;">
+                    <button class="btn btn-primary btn-xs" id="btn-community-confirm" type="button">Confirmar y generar reporte</button>
+                    <a class="btn btn-ghost btn-xs hidden" id="link-community-github" target="_blank" rel="noopener">Abrir en GitHub Issues</a>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="9" type="button">&larr; Volver a Fase 9</button>

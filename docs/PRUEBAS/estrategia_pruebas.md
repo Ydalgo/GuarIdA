@@ -71,13 +71,23 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 - Suites clave verificadas individualmente al 100 %:
   - `test_engine.py`: **`30/30 OK`** (`1.552s`, incluye `test_optimizaciones_cpu_pura_adr017`)
   - `test_indice_hibrido.py`: **`9/9 OK`** (`0.152s`, incluye cuantizacion `int8` y `GIVQ1` `mmap`)
-  - `test_downloader.py`: **`9/9 OK`** (`1.389s`)
+  - `test_downloader.py` (`2026-12-06`): **`10/10 OK`** (`1.940s`, incluye `test_cancelar_descarga_en_curso_y_en_cola`)
+  - `test_contribucion_comunitaria.py` (`2026-12-06`): **`2/2 OK`** (`0.787s`, paquete anonimo sin PII/rutas locales, consentimiento explicito y envio HTTPS/GitHub Issue).
+  - `test_json_estandar.py` (`2026-12-07`): **`6/6 OK`** (`0.268s`, reparacion determinista v2 con `<think>`, URLs/subcadenas `null`/`true` seguras, saltos literales en cadenas, claves sin comillas, coercion de tipos, `<tool_call>` universal y MCP compacto).
+  - `test_arnes_modelo.py` (`2026-12-07`): **`4/4 OK`** (`0.445s`, `ast-grep` en herramientas bunker, analisis de consulta y poda extractiva por frases, busqueda de patron AST, lectura quirurgica de lineas, calculadora AST segura y verificador de citas/cifras en MCP).
+  - `test_tools.py` (`2026-12-07`): **`2/2 OK`** (`1.087s`, incluye `ast-grep`).
+  - `test_acciones_so.py` (`2026-12-06`): **`3/3 OK`** (`0.385s`, lista blanca de acciones SO, bloqueo de `.env`/path traversal, aprobacion/denegacion previa en MCP y controlador web).
+  - `test_idea012_codegraph.py` (`2026-12-07`): **`5/5 OK`** (`1.339s`, AST poliglota JS, blast radius/codigo muerto/ciclos, MCP `guarida_explorar`/`guarida_analizar_impacto`, watcher con debounce e instalador MCP multi-agente).
+  - `test_proyectos.py` (`2026-12-07`): **`26/26 OK`** (`9.554s`, incluye `test_busqueda_hibrida_filtra_por_archivos_seleccionados`).
   - `test_tuning.py`: **`23/23 OK`** (`4.566s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
-  - `test_web.py`: **`23/23 OK`** (`52.807s`, incluye `test_multi_agent_orchestrator_endpoints`)
-  - `test_estructura_rutas.py`: **`11/11 OK`** (`5.402s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
+  - `test_web.py` (`2026-12-07`): **`24/24 OK`** (`35.384s`, incluye `test_multi_agent_orchestrator_endpoints`, `test_chat_selector_documentos_y_modo_llm_puro` y verificacion del lienzo limpio estilo cuaderno con modo blanco por defecto y skin oscura)
+  - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
   - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)
   - `test_coordinador_cpu.py`: **`3/3 OK`** (`0.460s`)
+  - `test_apoyo_clinico.py` (`2026-12-06`): **`10/10 OK`** (`2.885s`, incluye `test_bateria_afinamiento_clinico_diferenciado` con `razonamiento_clinico`).
+  - `test_rag_especialidades.py` (`2026-12-07`): **`4/4 OK`** (`8.734s`, curacion cientifica/vigencia/pais, auto-aprovisionamiento al seleccionar modelo clinico, conservar/desestimar/borrar/incorporar documentos propios, MCP y controlador web).
+  - `test_actualizaciones.py` (`2026-12-06`): **`5/5 OK`** (`5.404s`, deteccion de actualizaciones online de `llama.cpp` con `digest` SHA-256, respeto de `GUARIDA_MODO_OFFLINE=1`, promocion con flags nuevos, rollback automatico ante regresion/fallo y exposicion en `/api/status`).
   - `test_orquestador_agentes.py`: **`3/3 OK`** (`1.786s`)
 
 **Pendiente de verificar:**

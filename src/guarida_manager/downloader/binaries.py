@@ -1,9 +1,12 @@
+import json
 import os
 import platform
+import re
 import shutil
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from guarida_manager import (
     DIRECTORIO_BINARIOS_CPU,
@@ -165,3 +168,488 @@ class GestorBinariosLlama:
                     ruta_temporal.unlink()
                 except OSError:
                     pass
+
+    @staticmethod
+    def _respaldar_directorio(origen: Path, respaldo: Path) -> bool:
+        if not origen.exists():
+            return False
+        if respaldo.exists():
+            shutil.rmtree(respaldo, ignore_errors=True)
+        respaldo.mkdir(parents=True, exist_ok=True)
+        for item in origen.iterdir():
+            destino = respaldo / item.name
+            if item.is_dir():
+                shutil.copytree(item, destino, dirs_exist_ok=True)
+            elif item.is_file():
+                shutil.copy2(item, destino)
+        return True
+
+    @staticmethod
+    def _restaurar_respaldo(respaldo: Path, destino: Path) -> None:
+        if not respaldo.exists():
+            return
+        destino.mkdir(parents=True, exist_ok=True)
+        for item in destino.iterdir():
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            elif item.is_file():
+                item.unlink(missing_ok=True)
+        for item in respaldo.iterdir():
+            obj_dest = destino / item.name
+            if item.is_dir():
+                shutil.copytree(item, obj_dest, dirs_exist_ok=True)
+            elif item.is_file():
+                shutil.copy2(item, obj_dest)
+
+    @classmethod
+    def actualizar_con_validacion_y_rollback(
+        cls,
+        build_tag: str,
+        sha256_esperado: Optional[str] = None,
+        forzar_cpu: bool = False,
+        tolerancia_regresion_pct: float = 5.0,
+        gestor_cache: Optional[GestorCache] = None,
+        callback_progreso: Optional[Callable[[str, float], None]] = None,
+        callback_instalar: Optional[Callable[[Path, str], Path]] = None,
+        callback_smoke_test: Optional[Callable[[Path], bool]] = None,
+        callback_benchmark: Optional[Callable[[Path, dict[str, Any]], dict[str, Any]]] = None,
+        directorio_objetivo: Optional[Path] = None,
+    ) -> dict[str, Any]:
+        """Actualiza llama-server de forma transaccional: valida flags, rendimiento y revierte si empeora."""
+        from guarida_manager.tuning.capacidades import (
+            FLAGS_CANDIDATOS_EXPLORABLES,
+            DescubridorCapacidades,
+        )
+
+        perfil = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=build_tag)
+        dir_dest = Path(directorio_objetivo) if directorio_objetivo else perfil.directorio_destino
+        dir_dest.mkdir(parents=True, exist_ok=True)
+        nombre_ejecutable = "llama-server.exe" if perfil.sistema_operativo == "Windows" else "llama-server"
+        ruta_ejecutable = dir_dest / nombre_ejecutable
+        dir_rollback = dir_dest.parent / f".rollback_{dir_dest.name}"
+
+        cache = gestor_cache or GestorCache()
+        tiene_previo = ruta_ejecutable.exists()
+        caps_antes_dict: dict[str, Any] = {}
+        flags_antes: set[str] = set()
+        version_antes = "ninguna"
+        bench_antes: dict[str, Any] = {}
+
+        if tiene_previo:
+            try:
+                caps_antes = DescubridorCapacidades.descubrir(ruta_ejecutable, gestor_cache=cache)
+                version_antes = caps_antes.version_build
+                flags_antes = set(caps_antes.flags_soportados.keys())
+                caps_antes_dict = caps_antes.flags_soportados
+            except Exception:
+                version_antes = "desconocida"
+            if callback_benchmark is not None:
+                try:
+                    bench_antes = dict(callback_benchmark(ruta_ejecutable, caps_antes_dict) or {})
+                except Exception:
+                    bench_antes = {}
+            cls._respaldar_directorio(dir_dest, dir_rollback)
+
+        rollback_ejecutado = False
+        motivo_rollback = ""
+        flags_nuevos: list[str] = []
+        flags_eliminados: list[str] = []
+        flags_explorables_nuevos: list[str] = []
+        bench_despues: dict[str, Any] = {}
+        mejora_pct: Optional[float] = None
+        version_despues = build_tag
+
+        try:
+            if callback_instalar is not None:
+                ruta_ejecutable = callback_instalar(dir_dest, build_tag)
+            else:
+                cls.actualizar_a_release(
+                    build_tag=build_tag,
+                    sha256_esperado=sha256_esperado,
+                    forzar_cpu=forzar_cpu,
+                    callback_progreso=callback_progreso,
+                    gestor_cache=cache,
+                )
+
+            if not ruta_ejecutable.exists():
+                raise RuntimeError(f"Binario no encontrado tras actualizar: {ruta_ejecutable}")
+
+            # 1. Smoke test funcional + deteccion de capacidades/parametros nuevos y antiguos
+            if callback_smoke_test is not None and not callback_smoke_test(ruta_ejecutable):
+                raise RuntimeError("Fallo el smoke test funcional de la nueva version.")
+
+            caps_despues = DescubridorCapacidades.descubrir(ruta_ejecutable, gestor_cache=cache)
+            if callback_smoke_test is None and caps_despues.version_build == "desconocida":
+                raise RuntimeError("El nuevo binario no respondio correctamente a '--version'.")
+
+            version_despues = caps_despues.version_build
+            flags_despues = set(caps_despues.flags_soportados.keys())
+            flags_nuevos = sorted(flags_despues - flags_antes) if tiene_previo else sorted(flags_despues)
+            flags_eliminados = sorted(flags_antes - flags_despues) if tiene_previo else []
+            flags_explorables_nuevos = [f for f in flags_nuevos if f in FLAGS_CANDIDATOS_EXPLORABLES]
+
+            # 2. Benchmark comparativo (antiguos vs nuevos parametros)
+            if callback_benchmark is not None:
+                bench_despues = dict(
+                    callback_benchmark(ruta_ejecutable, caps_despues.flags_soportados) or {}
+                )
+                if not bench_despues.get("exito", True):
+                    raise RuntimeError(
+                        f"Benchmark fallido tras actualizacion: {bench_despues.get('error', 'error desconocido')}"
+                    )
+                tok_antes = float(bench_antes.get("tok_s") or 0.0)
+                tok_despues = float(bench_despues.get("tok_s") or 0.0)
+                if tok_antes > 0.0 and tok_despues > 0.0:
+                    mejora_pct = round(((tok_despues - tok_antes) / tok_antes) * 100.0, 2)
+                    if mejora_pct < -abs(tolerancia_regresion_pct):
+                        raise RuntimeError(
+                            f"Regresion de rendimiento detectada ({mejora_pct:+.2f}% < -{tolerancia_regresion_pct:.1f}%): "
+                            f"{tok_antes:.2f} -> {tok_despues:.2f} tok/s."
+                        )
+
+            return {
+                "promovida": True,
+                "rollback_ejecutado": False,
+                "build_tag": build_tag,
+                "version_anterior": version_antes,
+                "version_nueva": version_despues,
+                "flags_nuevos": flags_nuevos,
+                "flags_eliminados": flags_eliminados,
+                "flags_explorables_nuevos": flags_explorables_nuevos,
+                "requiere_reafinamiento": bool(flags_explorables_nuevos),
+                "benchmark_anterior": bench_antes,
+                "benchmark_nuevo": bench_despues,
+                "mejora_rendimiento_pct": mejora_pct,
+                "ruta": str(ruta_ejecutable),
+            }
+
+        except Exception as exc:
+            motivo_rollback = str(exc)
+            if tiene_previo and dir_rollback.exists():
+                cls._restaurar_respaldo(dir_rollback, dir_dest)
+                rollback_ejecutado = True
+            return {
+                "promovida": False,
+                "rollback_ejecutado": rollback_ejecutado,
+                "motivo_rollback": motivo_rollback,
+                "build_tag": build_tag,
+                "version_anterior": version_antes,
+                "version_intentada": version_despues,
+                "flags_nuevos": flags_nuevos,
+                "flags_eliminados": flags_eliminados,
+                "benchmark_anterior": bench_antes,
+                "benchmark_nuevo": bench_despues,
+                "mejora_rendimiento_pct": mejora_pct,
+                "ruta": str(ruta_ejecutable),
+            }
+        finally:
+            if dir_rollback.exists():
+                shutil.rmtree(dir_rollback, ignore_errors=True)
+
+    @classmethod
+    def _extraer_numero_build(cls, texto_version: Optional[str]) -> Optional[int]:
+        if not texto_version:
+            return None
+        m = re.search(r"\bb?(\d{4,6})\b", str(texto_version))
+        return int(m.group(1)) if m else None
+
+    @classmethod
+    def comprobar_actualizacion_online(
+        cls,
+        version_instalada: Optional[str] = None,
+        forzar_cpu: bool = False,
+        timeout_s: float = 4.0,
+        fetch_json: Optional[Callable[[str, float], dict[str, Any]]] = None,
+    ) -> dict[str, Any]:
+        """Consulta la ultima release oficial de llama.cpp en GitHub (modo no bunkerizado)."""
+        if os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() == "1":
+            return {
+                "herramienta": "llama-server",
+                "comprobado": False,
+                "motivo": "modo_offline",
+                "hay_actualizacion": False,
+                "version_actual": version_instalada or cls.BUILD_PREDETERMINADO,
+            }
+
+        url_api = f"https://api.github.com/repos/{cls.REPO_GITHUB}/releases/latest"
+
+        def _get_json(u: str, to: float) -> dict[str, Any]:
+            req = urllib.request.Request(
+                u,
+                headers={"User-Agent": "GuarIdA-Updater/1.0", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=to) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        lector = fetch_json or _get_json
+        try:
+            datos = lector(url_api, timeout_s)
+        except Exception as exc:
+            return {
+                "herramienta": "llama-server",
+                "comprobado": False,
+                "motivo": f"sin_conexion_o_error: {exc}",
+                "hay_actualizacion": False,
+                "version_actual": version_instalada or cls.BUILD_PREDETERMINADO,
+            }
+
+        tag_remoto = str(datos.get("tag_name") or "").strip()
+        perfil_base = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=tag_remoto or None)
+        sha_remoto: Optional[str] = None
+        url_asset: Optional[str] = None
+
+        for asset in datos.get("assets") or []:
+            nombre_a = str(asset.get("name") or "")
+            if nombre_a == perfil_base.nombre_archivo:
+                url_asset = str(asset.get("browser_download_url") or "") or None
+                digest = str(asset.get("digest") or "")
+                if digest.startswith("sha256:"):
+                    sha_remoto = digest.split("sha256:", 1)[1].strip()
+                break
+
+        ver_actual_str = version_instalada or cls.BUILD_PREDETERMINADO
+        n_actual = cls._extraer_numero_build(ver_actual_str)
+        n_remoto = cls._extraer_numero_build(tag_remoto)
+        hay_act = bool(
+            tag_remoto
+            and (
+                (n_actual is not None and n_remoto is not None and n_remoto > n_actual)
+                or (n_actual is None and tag_remoto != ver_actual_str)
+            )
+        )
+
+        return {
+            "herramienta": "llama-server",
+            "comprobado": True,
+            "hay_actualizacion": hay_act,
+            "version_actual": ver_actual_str,
+            "version_remota": tag_remoto or None,
+            "nombre_archivo": perfil_base.nombre_archivo,
+            "url_descarga": url_asset or perfil_base.url_descarga,
+            "sha256_remoto": sha_remoto,
+            "url_release": str(datos.get("html_url") or ""),
+        }
+
+    @classmethod
+    def actualizar_a_release(
+        cls,
+        build_tag: str,
+        sha256_esperado: Optional[str] = None,
+        forzar_cpu: bool = False,
+        callback_progreso: Optional[Callable[[str, float], None]] = None,
+        gestor_cache: Optional[GestorCache] = None,
+    ) -> Path:
+        """Descarga y despliega una version concreta de llama-server verificando SHA-256 si esta disponible."""
+        perfil = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=build_tag)
+        sha = sha256_esperado or perfil.sha256_esperado
+        nombre_ejecutable = "llama-server.exe" if perfil.sistema_operativo == "Windows" else "llama-server"
+        ruta_ejecutable_final = perfil.directorio_destino / nombre_ejecutable
+        ruta_temporal = perfil.directorio_destino / perfil.nombre_archivo
+
+        if callback_progreso:
+            callback_progreso(f"Actualizando llama-server a {build_tag}...", 0.0)
+        try:
+            DescargadorSeguro.descargar_archivo(
+                url=perfil.url_descarga,
+                ruta_destino=ruta_temporal,
+                sha256_esperado=sha,
+                callback_progreso=callback_progreso,
+                user_agent="GuarIdA-Bunker-Updater/1.0",
+            )
+            DescargadorSeguro.extraer_archivo_seguro(ruta_temporal, perfil.directorio_destino)
+            if perfil.sistema_operativo != "Windows" and ruta_ejecutable_final.exists():
+                os.chmod(ruta_ejecutable_final, 0o755)
+            if not ruta_ejecutable_final.exists():
+                candidatos = list(perfil.directorio_destino.rglob(nombre_ejecutable))
+                if candidatos:
+                    shutil.move(str(candidatos[0]), str(ruta_ejecutable_final))
+                else:
+                    raise FileNotFoundError(f"No se encontro {nombre_ejecutable} en {perfil.nombre_archivo}.")
+            cache = gestor_cache or GestorCache()
+            cache.registrar_modulo_instalado("llama-server-vulkan" if perfil.es_vulkan else "llama-server-cpu")
+            if callback_progreso:
+                callback_progreso(f"llama-server actualizado a {build_tag}", 100.0)
+            return ruta_ejecutable_final
+        finally:
+            if ruta_temporal.exists():
+                try:
+                    ruta_temporal.unlink()
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _respaldar_directorio(origen: Path, respaldo: Path) -> bool:
+        if not origen.exists():
+            return False
+        if respaldo.exists():
+            shutil.rmtree(respaldo, ignore_errors=True)
+        respaldo.mkdir(parents=True, exist_ok=True)
+        for item in origen.iterdir():
+            destino = respaldo / item.name
+            if item.is_dir():
+                shutil.copytree(item, destino, dirs_exist_ok=True)
+            elif item.is_file():
+                shutil.copy2(item, destino)
+        return True
+
+    @staticmethod
+    def _restaurar_respaldo(respaldo: Path, destino: Path) -> None:
+        if not respaldo.exists():
+            return
+        destino.mkdir(parents=True, exist_ok=True)
+        for item in destino.iterdir():
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            elif item.is_file():
+                item.unlink(missing_ok=True)
+        for item in respaldo.iterdir():
+            obj_dest = destino / item.name
+            if item.is_dir():
+                shutil.copytree(item, obj_dest, dirs_exist_ok=True)
+            elif item.is_file():
+                shutil.copy2(item, obj_dest)
+
+    @classmethod
+    def actualizar_con_validacion_y_rollback(
+        cls,
+        build_tag: str,
+        sha256_esperado: Optional[str] = None,
+        forzar_cpu: bool = False,
+        tolerancia_regresion_pct: float = 5.0,
+        gestor_cache: Optional[GestorCache] = None,
+        callback_progreso: Optional[Callable[[str, float], None]] = None,
+        callback_instalar: Optional[Callable[[Path, str], Path]] = None,
+        callback_smoke_test: Optional[Callable[[Path], bool]] = None,
+        callback_benchmark: Optional[Callable[[Path, dict[str, Any]], dict[str, Any]]] = None,
+        directorio_objetivo: Optional[Path] = None,
+    ) -> dict[str, Any]:
+        """Actualiza llama-server de forma transaccional: valida flags, rendimiento y revierte si empeora."""
+        from guarida_manager.tuning.capacidades import (
+            FLAGS_CANDIDATOS_EXPLORABLES,
+            DescubridorCapacidades,
+        )
+
+        perfil = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=build_tag)
+        dir_dest = Path(directorio_objetivo) if directorio_objetivo else perfil.directorio_destino
+        dir_dest.mkdir(parents=True, exist_ok=True)
+        nombre_ejecutable = "llama-server.exe" if perfil.sistema_operativo == "Windows" else "llama-server"
+        ruta_ejecutable = dir_dest / nombre_ejecutable
+        dir_rollback = dir_dest.parent / f".rollback_{dir_dest.name}"
+
+        cache = gestor_cache or GestorCache()
+        tiene_previo = ruta_ejecutable.exists()
+        caps_antes_dict: dict[str, Any] = {}
+        flags_antes: set[str] = set()
+        version_antes = "ninguna"
+        bench_antes: dict[str, Any] = {}
+
+        if tiene_previo:
+            try:
+                caps_antes = DescubridorCapacidades.descubrir(ruta_ejecutable, gestor_cache=cache)
+                version_antes = caps_antes.version_build
+                flags_antes = set(caps_antes.flags_soportados.keys())
+                caps_antes_dict = caps_antes.flags_soportados
+            except Exception:
+                version_antes = "desconocida"
+            if callback_benchmark is not None:
+                try:
+                    bench_antes = dict(callback_benchmark(ruta_ejecutable, caps_antes_dict) or {})
+                except Exception:
+                    bench_antes = {}
+            cls._respaldar_directorio(dir_dest, dir_rollback)
+
+        rollback_ejecutado = False
+        motivo_rollback = ""
+        flags_nuevos: list[str] = []
+        flags_eliminados: list[str] = []
+        flags_explorables_nuevos: list[str] = []
+        bench_despues: dict[str, Any] = {}
+        mejora_pct: Optional[float] = None
+        version_despues = build_tag
+
+        try:
+            if callback_instalar is not None:
+                ruta_ejecutable = callback_instalar(dir_dest, build_tag)
+            else:
+                cls.actualizar_a_release(
+                    build_tag=build_tag,
+                    sha256_esperado=sha256_esperado,
+                    forzar_cpu=forzar_cpu,
+                    callback_progreso=callback_progreso,
+                    gestor_cache=cache,
+                )
+
+            if not ruta_ejecutable.exists():
+                raise RuntimeError(f"Binario no encontrado tras actualizar: {ruta_ejecutable}")
+
+            # 1. Smoke test funcional + deteccion de capacidades/parametros nuevos y antiguos
+            if callback_smoke_test is not None and not callback_smoke_test(ruta_ejecutable):
+                raise RuntimeError("Fallo el smoke test funcional de la nueva version.")
+
+            caps_despues = DescubridorCapacidades.descubrir(ruta_ejecutable, gestor_cache=cache)
+            if callback_smoke_test is None and caps_despues.version_build == "desconocida":
+                raise RuntimeError("El nuevo binario no respondio correctamente a '--version'.")
+
+            version_despues = caps_despues.version_build
+            flags_despues = set(caps_despues.flags_soportados.keys())
+            flags_nuevos = sorted(flags_despues - flags_antes) if tiene_previo else sorted(flags_despues)
+            flags_eliminados = sorted(flags_antes - flags_despues) if tiene_previo else []
+            flags_explorables_nuevos = [f for f in flags_nuevos if f in FLAGS_CANDIDATOS_EXPLORABLES]
+
+            # 2. Benchmark comparativo (antiguos vs nuevos parametros)
+            if callback_benchmark is not None:
+                bench_despues = dict(
+                    callback_benchmark(ruta_ejecutable, caps_despues.flags_soportados) or {}
+                )
+                if not bench_despues.get("exito", True):
+                    raise RuntimeError(
+                        f"Benchmark fallido tras actualizacion: {bench_despues.get('error', 'error desconocido')}"
+                    )
+                tok_antes = float(bench_antes.get("tok_s") or 0.0)
+                tok_despues = float(bench_despues.get("tok_s") or 0.0)
+                if tok_antes > 0.0 and tok_despues > 0.0:
+                    mejora_pct = round(((tok_despues - tok_antes) / tok_antes) * 100.0, 2)
+                    if mejora_pct < -abs(tolerancia_regresion_pct):
+                        raise RuntimeError(
+                            f"Regresion de rendimiento detectada ({mejora_pct:+.2f}% < -{tolerancia_regresion_pct:.1f}%): "
+                            f"{tok_antes:.2f} -> {tok_despues:.2f} tok/s."
+                        )
+
+            return {
+                "promovida": True,
+                "rollback_ejecutado": False,
+                "build_tag": build_tag,
+                "version_anterior": version_antes,
+                "version_nueva": version_despues,
+                "flags_nuevos": flags_nuevos,
+                "flags_eliminados": flags_eliminados,
+                "flags_explorables_nuevos": flags_explorables_nuevos,
+                "requiere_reafinamiento": bool(flags_explorables_nuevos),
+                "benchmark_anterior": bench_antes,
+                "benchmark_nuevo": bench_despues,
+                "mejora_rendimiento_pct": mejora_pct,
+                "ruta": str(ruta_ejecutable),
+            }
+
+        except Exception as exc:
+            motivo_rollback = str(exc)
+            if tiene_previo and dir_rollback.exists():
+                cls._restaurar_respaldo(dir_rollback, dir_dest)
+                rollback_ejecutado = True
+            return {
+                "promovida": False,
+                "rollback_ejecutado": rollback_ejecutado,
+                "motivo_rollback": motivo_rollback,
+                "build_tag": build_tag,
+                "version_anterior": version_antes,
+                "version_intentada": version_despues,
+                "flags_nuevos": flags_nuevos,
+                "flags_eliminados": flags_eliminados,
+                "benchmark_anterior": bench_antes,
+                "benchmark_nuevo": bench_despues,
+                "mejora_rendimiento_pct": mejora_pct,
+                "ruta": str(ruta_ejecutable),
+            }
+        finally:
+            if dir_rollback.exists():
+                shutil.rmtree(dir_rollback, ignore_errors=True)

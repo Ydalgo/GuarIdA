@@ -19,7 +19,7 @@ from guarida_manager.downloader.compliance import (
     GestorCumplimientoNormativo,
     RegionNormativa,
 )
-from guarida_manager.downloader.core import DescargadorSeguro, calcular_sha256_archivo
+from guarida_manager.downloader.core import DescargaCanceladaError, DescargadorSeguro, calcular_sha256_archivo
 
 
 def validar_repo_hf(repo: str) -> str:
@@ -741,6 +741,94 @@ class CatalogoModelos:
             formato="gguf",
             mmproj_filename="mmproj-Qwen2-VL-2B-Instruct-f16.gguf",
         ),
+        # =========================================================================
+        # 7. ROL CLINICO Y SALUD MENTAL (APOYO A PSICOLOGIA Y PSIQUIATRIA)
+        # =========================================================================
+        "mmed-llama3-8b-q4": DefinicionModeloCatalogo(
+            id="mmed-llama3-8b-q4",
+            nombre_legible="MMed-Llama-3 8B (Q4_K_S - Clínico Español / Recomendado)",
+            categoria="clinico",
+            cuantizacion="Q4_K_S",
+            idiomas_destacados="es, en, multilingüe clínico",
+            repo_hf="QuantFactory/MMed-Llama-3-8B-GGUF",
+            filename="MMed-Llama-3-8B.Q4_K_S.gguf",
+            tamano_gb=4.66,
+            ram_minima_gb=8.0,
+            ram_recomendada_gb=16.0,
+            licencia="llama3",
+            training_summary_url="https://huggingface.co/Henrychur/MMed-Llama-3-8B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Recomendado para consultas clínicas en español. Modelo médico multilingüe sobre Llama 3 entrenado en corpus clínico MMedC.",
+        ),
+        "biomistral-7b-q4": DefinicionModeloCatalogo(
+            id="biomistral-7b-q4",
+            nombre_legible="BioMistral 7B (Q4_K_M - Biomédico Inglés / 32k)",
+            categoria="clinico",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en (principal), biomédico",
+            repo_hf="MaziyarPanahi/BioMistral-7B-GGUF",
+            filename="BioMistral-7B.Q4_K_M.gguf",
+            tamano_gb=4.37,
+            ram_minima_gb=8.0,
+            ram_recomendada_gb=16.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/BioMistral/BioMistral-7B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Modelo biomédico basado en Mistral 7B (enfocado principalmente a inglés y literatura PubMed; para español clínico usa MMed-Llama-3 8B).",
+        ),
+        "openbiollm-llama3-8b-q4": DefinicionModeloCatalogo(
+            id="openbiollm-llama3-8b-q4",
+            nombre_legible="OpenBioLLM-Llama3 8B (Q4_K_M - Razonamiento Clínico)",
+            categoria="clinico",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en, es, clínico",
+            repo_hf="bartowski/OpenBioLLM-Llama3-8B-GGUF",
+            filename="OpenBioLLM-Llama3-8B-Q4_K_M.gguf",
+            tamano_gb=4.92,
+            ram_minima_gb=8.0,
+            ram_recomendada_gb=16.0,
+            licencia="llama3",
+            training_summary_url="https://huggingface.co/aaditya/Llama3-OpenBioLLM-8B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Especializado en síntesis clínica, notas estructuradas y evaluación médica/psiquiátrica de apoyo.",
+        ),
+        "mentalhealth-chat-7b-q4": DefinicionModeloCatalogo(
+            id="mentalhealth-chat-7b-q4",
+            nombre_legible="MentalHealthChat (Q4_K_M - Apoyo Salud Mental)",
+            categoria="clinico",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en, es, psicología",
+            repo_hf="mradermacher/MentalHealthChat-GGUF",
+            filename="MentalHealthChat.Q4_K_M.gguf",
+            tamano_gb=4.37,
+            ram_minima_gb=8.0,
+            ram_recomendada_gb=16.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/mradermacher/MentalHealthChat-GGUF",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Ajustado específicamente para apoyo conversacional en salud mental, empatía terapéutica y seguimiento psicoeducativo.",
+        ),
+        "mentallama-chat-7b-q4": DefinicionModeloCatalogo(
+            id="mentallama-chat-7b-q4",
+            nombre_legible="MentaLLaMA-chat 7B (Q4_K_M - Estrés y Salud Mental Interpretable)",
+            categoria="clinico",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en, es, estrés, salud mental",
+            repo_hf="QuantFactory/MentaLLaMA-chat-7B-GGUF",
+            filename="MentaLLaMA-chat-7B.Q4_K_M.gguf",
+            tamano_gb=4.08,
+            ram_minima_gb=8.0,
+            ram_recomendada_gb=16.0,
+            licencia="llama2",
+            training_summary_url="https://huggingface.co/YangLinyi/MentaLLaMA-chat-7B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Modelo entrenado en el conjunto IMHI para análisis interpretable de estrés, depresión e indicadores de salud mental en texto.",
+        ),
     }
 
     @classmethod
@@ -1134,6 +1222,7 @@ class DescargadorModelos:
         region: RegionNormativa = RegionNormativa.ES_EU,
         callback_progreso: Optional[Callable[[str, float], None]] = None,
         permitir_inseguro: bool = False,
+        debe_cancelar: Optional[Callable[[], bool]] = None,
     ) -> Path:
         if isinstance(modelo, str):
             def_mod = CatalogoModelos.obtener_modelo(modelo)
@@ -1191,7 +1280,10 @@ class DescargadorModelos:
                     permitir_inseguro=permitir_inseguro,
                     callback_progreso=callback_progreso,
                     user_agent="GuarIdA-Bunker-Downloader/1.0",
+                    debe_cancelar=debe_cancelar,
                 )
+            except DescargaCanceladaError:
+                raise
             except Exception as err_primario:
                 if "404" in str(err_primario) and not modelo.sha256_esperado:
                     url_alt = self._resolver_url_hf_fallback(modelo)

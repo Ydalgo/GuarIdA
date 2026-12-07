@@ -12,6 +12,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 
+class DescargaCanceladaError(RuntimeError):
+    """Error controlado cuando el usuario cancela manualmente una descarga en curso."""
+
+
 def extraer_zip_seguro(archivo_zip: Path, destino: Path) -> None:
     """Extrae un archivo ZIP validando que ninguna ruta sufra Zip Slip / Path Traversal."""
     destino = destino.resolve()
@@ -64,6 +68,7 @@ class DescargadorSeguro:
         user_agent: str = "GuarIdA-Bunker-Downloader/1.0",
         max_reintentos: int = 3,
         reintento_backoff: float = 1.0,
+        debe_cancelar: Optional[Callable[[], bool]] = None,
     ) -> Path:
         """Descarga un archivo remoto con reintentos exponenciales, de forma atómica y verifica obligatoriamente su hash."""
         if not sha256_esperado and not permitir_inseguro:
@@ -114,9 +119,13 @@ class DescargadorSeguro:
 
                     with open(ruta_parcial, modo_apertura) as f_out:
                         while True:
+                            if debe_cancelar and debe_cancelar():
+                                raise DescargaCanceladaError(f"Descarga cancelada por el usuario: {ruta_destino.name}")
                             fragmento = respuesta.read(cls.CHUNK_SIZE)
                             if not fragmento:
                                 break
+                            if debe_cancelar and debe_cancelar():
+                                raise DescargaCanceladaError(f"Descarga cancelada por el usuario: {ruta_destino.name}")
                             f_out.write(fragmento)
                             descargado += len(fragmento)
 
@@ -188,6 +197,13 @@ class DescargadorSeguro:
                 espera = reintento_backoff * (2 ** intento)
                 log(f"Error HTTP transitorio {err.code} en descarga. Reintentando en {espera:.1f}s...", 0.0)
                 time.sleep(espera)
+            except DescargaCanceladaError:
+                if ruta_parcial.exists():
+                    try:
+                        ruta_parcial.unlink()
+                    except OSError:
+                        pass
+                raise
             except ValueError:
                 # No reintentar fallos de hash o errores de validación
                 raise

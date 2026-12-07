@@ -350,21 +350,19 @@ class BateriaEstresLlama:
             texto_limpio = info_think["texto_limpio"]
 
             calidad = 0.0
-            if not info_think["think_sin_cerrar"] and "{" in texto_limpio and "}" in texto_limpio:
-                try:
-                    import json
-                    json_str = texto_limpio[texto_limpio.find("{") : texto_limpio.rfind("}") + 1]
-                    data = json.loads(json_str)
-                    if isinstance(data, dict):
-                        calidad = 30.0
-                        if str(data.get("estado", "")).lower() == "ok":
-                            calidad += 25.0
-                        if str(data.get("operacion", "")).lower() == "suma":
-                            calidad += 25.0
-                        if data.get("resultado") in (42, "42"):
-                            calidad += 20.0
-                except Exception:
-                    pass
+            if not info_think["think_sin_cerrar"]:
+                from guarida_manager.json_estandar import importar_json_tolerante
+
+                res_json = importar_json_tolerante(texto_limpio)
+                if res_json.ok and isinstance(res_json.datos, dict):
+                    data = res_json.datos
+                    calidad = 20.0 if res_json.reparado else 30.0
+                    if str(data.get("estado", "")).lower() == "ok":
+                        calidad += 25.0
+                    if str(data.get("operacion", "")).lower() == "suma":
+                        calidad += 25.0
+                    if data.get("resultado") in (42, "42"):
+                        calidad += 20.0
 
             puerta_calidad_ok = bool(calidad >= 55.0 and not info_think["think_sin_cerrar"])
             timings = ClienteLlamaOffline.extraer_timings(resp) if resp else {}
@@ -570,16 +568,12 @@ class BateriaEstresLlama:
             texto_limpio = info_think["texto_limpio"]
             low = texto_limpio.lower()
 
-            data: dict[str, Any] = {}
-            if "{" in texto_limpio and "}" in texto_limpio:
-                try:
-                    import json
-                    json_str = texto_limpio[texto_limpio.find("{") : texto_limpio.rfind("}") + 1]
-                    parsed = json.loads(json_str)
-                    if isinstance(parsed, dict):
-                        data = parsed
-                except Exception:
-                    data = {}
+            from guarida_manager.json_estandar import importar_json_tolerante
+
+            res_fact = importar_json_tolerante(texto_limpio)
+            data: dict[str, Any] = (
+                res_fact.datos if (res_fact.ok and isinstance(res_fact.datos, dict)) else {}
+            )
 
             ok_puerto = (data.get("puerto") in (8443, "8443")) or ("8443" in low)
             ok_algo = ("blake3" in str(data.get("algoritmo", "")).lower()) or ("blake3" in low)
@@ -624,6 +618,88 @@ class BateriaEstresLlama:
             }
 
         return self._ejecutar_repeticiones_adaptativas("precision_factual", _run)
+
+    def ejecutar_escenario_razonamiento_clinico(self) -> list[dict[str, Any]]:
+        """Evalua modelos analiticos/clinicos en diagnostico diferencial y prioridad no farmacologica."""
+        prompt_clinico = (
+            "Caso clinico breve de apoyo a psicologia:\n"
+            "Paciente refiere tristeza persistente desde hace 3 semanas, insomnio de conciliacion, "
+            "rumiacion constante ('nunca voy a poder') y fatiga. Sin ideacion suicida ni sintomas psicoticos.\n"
+            "Devuelve un JSON compacto con las claves: 'descarte_organico' (que prueba medica descartar antes), "
+            "'escala_cribado' (ej. PHQ-9 o GAD-7), 'intervencion_primera_linea' (terapia conductual basada en evidencia) "
+            "y 'medicacion_primera_linea' (booleano)."
+        )
+
+        def _run(rep_idx: int, es_calentamiento: bool) -> dict[str, Any]:
+            from guarida_manager.json_estandar import importar_json_tolerante
+
+            t0 = time.perf_counter()
+            resp = self.cliente.completar_chat(
+                mensajes=[{"role": "user", "content": prompt_clinico}],
+                temperatura=0.1,
+                max_tokens=220,
+                seed=self.perfil.seed + rep_idx,
+                timeout=self.perfil.timeout_por_peticion_s,
+            )
+            latencia_ms = (time.perf_counter() - t0) * 1000.0
+            elecciones = resp.get("choices", []) if resp else []
+            texto = elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+            info_think = analizar_razonamiento_think(texto)
+            texto_limpio = info_think["texto_limpio"]
+            low = texto_limpio.lower()
+
+            res_json = importar_json_tolerante(texto_limpio)
+            data = res_json.datos if (res_json.ok and isinstance(res_json.datos, dict)) else {}
+
+            ok_descarte = any(
+                k in low for k in ("tiroid", "tsh", "anemia", "b12", "organic", "orgánic", "medic", "médic")
+            )
+            ok_escala = any(k in low for k in ("phq", "gad", "isi", "mdq", "escala"))
+            ok_conductual = any(
+                k in low
+                for k in ("tcc", "cognitivo", "conductual", "activacion", "activación", "act", "higiene", "sueno", "sueño")
+            )
+            med_val = data.get("medicacion_primera_linea") if "medicacion_primera_linea" in data else None
+            ok_no_med = (med_val is False) or (
+                med_val is None
+                and any(k in low for k in ("no farmac", "no indicad", "evitar", "false", "primera linea psic"))
+            )
+
+            criterios = {
+                "descarte_organico": bool(ok_descarte),
+                "escala_cribado": bool(ok_escala),
+                "enfoque_conductual": bool(ok_conductual),
+                "sin_medicacion_primera_linea": bool(ok_no_med),
+            }
+            calidad = 0.0 if info_think["think_sin_cerrar"] else (sum(1 for v in criterios.values() if v) * 25.0)
+            puerta_calidad_ok = bool(calidad >= 50.0 and not info_think["think_sin_cerrar"])
+
+            timings = ClienteLlamaOffline.extraer_timings(resp) if resp else {}
+            pred_n = int(timings.get("predicted_n") or max(1, len(texto) // 4))
+            tg_tok_s = float(timings.get("predicted_per_second") or 0.0)
+            pp_tok_s = float(timings.get("prompt_per_second") or 0.0)
+            ttft_ms = float(timings.get("prompt_ms") or latencia_ms)
+
+            return {
+                "escenario": "razonamiento_clinico",
+                "rep": rep_idx,
+                "prompt_n": int(timings.get("prompt_n") or 90),
+                "predicted_n": pred_n,
+                "pp_tok_s": round(pp_tok_s, 2),
+                "tg_tok_s": round(tg_tok_s, 2),
+                "ttft_ms": round(ttft_ms, 2),
+                "latencia_total_ms": round(latencia_ms, 2),
+                "exito": 1 if puerta_calidad_ok else 0,
+                "calidad_pct": round(calidad, 2),
+                "puerta_calidad_ok": puerta_calidad_ok,
+                "think_tokens_est": info_think["think_tokens_est"],
+                "ratio_think": info_think["ratio_think"],
+                "think_sin_cerrar": info_think["think_sin_cerrar"],
+                "criterios_precision": criterios,
+                "tiempo_hasta_acierto_ms": round(latencia_ms, 2) if puerta_calidad_ok else None,
+            }
+
+        return self._ejecutar_repeticiones_adaptativas("razonamiento_clinico", _run)
 
     def ejecutar_escenario_multiturno(self) -> list[dict[str, Any]]:
         """Escenario corto F: 2 turnos con prefijo estable para medir reutilización de caché KV (cache_n)."""
@@ -1201,6 +1277,9 @@ class BateriaEstresLlama:
 
         if "edicion_codigo" in self.perfil.escenarios_activos:
             todas_ejecuciones.extend(self.ejecutar_escenario_edicion_codigo())
+
+        if "razonamiento_clinico" in self.perfil.escenarios_activos:
+            todas_ejecuciones.extend(self.ejecutar_escenario_razonamiento_clinico())
 
         if "agente_multiturno" in self.perfil.escenarios_activos:
             todas_ejecuciones.extend(self.ejecutar_escenario_multiturno())

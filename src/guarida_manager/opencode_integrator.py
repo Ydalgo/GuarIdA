@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -176,6 +177,7 @@ def sincronizar_config_opencode(
     version_esquema: Optional[str] = None,
     ctx_size: Optional[int] = None,
     hacer_backup: bool = True,
+    incluir_mcp: bool = True,
 ) -> dict[str, Any]:
     """Fusiona de forma no destructiva el proveedor 'guarida' dentro de opencode.json."""
     destino = Path(ruta_config)
@@ -221,6 +223,17 @@ def sincronizar_config_opencode(
     if activar_como_modelo:
         data["model"] = modelo_opencode
 
+    if incluir_mcp:
+        mcp_actual = data.get("mcp")
+        if not isinstance(mcp_actual, dict):
+            mcp_actual = {}
+        mcp_actual["guarida-mcp"] = {
+            "type": "local",
+            "command": [sys.executable, "-m", "guarida_manager.mcp"],
+            "enabled": True,
+        }
+        data["mcp"] = mcp_actual
+
     destino.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = destino.with_suffix(destino.suffix + ".tmp")
     tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -233,4 +246,78 @@ def sincronizar_config_opencode(
         "esquema": esquema,
         "modelo_opencode": modelo_opencode,
         "base_url": str(base_url).rstrip("/") if str(base_url).endswith("/v1") else f"{str(base_url).rstrip('/')}/v1",
+        "mcp_registrado": bool(incluir_mcp),
     }
+
+
+def _resolver_rutas_clientes_mcp(home: Optional[Path] = None) -> dict[str, Path]:
+    base = home or Path.home()
+    return {
+        "opencode": resolver_ruta_config_global_opencode(),
+        "claude_code": base / ".claude.json",
+        "codex": base / ".codex" / "mcp.json",
+        "cursor": base / ".cursor" / "mcp.json",
+        "gemini_cli": base / ".gemini" / "settings.json",
+    }
+
+
+def instalar_mcp_multi_agente(
+    clientes: Optional[list[str]] = None,
+    rutas_override: Optional[dict[str, Path]] = None,
+    python_exe: Optional[str] = None,
+    hacer_backup: bool = True,
+) -> dict[str, Any]:
+    """Registra de forma no destructiva `guarida-mcp` en clientes CLI/IDE locales con backup .bak."""
+    rutas = _resolver_rutas_clientes_mcp()
+    if rutas_override:
+        for k, v in rutas_override.items():
+            rutas[k] = Path(v)
+
+    objetivos = list(clientes) if clientes else list(rutas.keys())
+    cmd_py = python_exe or sys.executable
+    resultados: dict[str, dict[str, Any]] = {}
+
+    for cliente in objetivos:
+        if cliente not in rutas:
+            resultados[cliente] = {"ok": False, "error": f"Cliente desconocido: '{cliente}'"}
+            continue
+        destino = Path(rutas[cliente])
+        backup_path: Optional[Path] = None
+        data: dict[str, Any] = {}
+        if destino.exists():
+            data = _leer_json_seguro(destino)
+            if hacer_backup:
+                backup_path = destino.with_suffix(destino.suffix + ".bak")
+                shutil.copy2(destino, backup_path)
+
+        if cliente == "opencode":
+            mcp_map = data.get("mcp")
+            if not isinstance(mcp_map, dict):
+                mcp_map = {}
+            mcp_map["guarida-mcp"] = {
+                "type": "local",
+                "command": [cmd_py, "-m", "guarida_manager.mcp"],
+                "enabled": True,
+            }
+            data["mcp"] = mcp_map
+        else:
+            mcp_map = data.get("mcpServers")
+            if not isinstance(mcp_map, dict):
+                mcp_map = {}
+            mcp_map["guarida-mcp"] = {
+                "command": cmd_py,
+                "args": ["-m", "guarida_manager.mcp"],
+            }
+            data["mcpServers"] = mcp_map
+
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = destino.with_suffix(destino.suffix + ".tmp")
+        tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp_path.replace(destino)
+        resultados[cliente] = {
+            "ok": True,
+            "ruta_config": str(destino),
+            "backup": str(backup_path) if backup_path else None,
+        }
+
+    return {"ok": all(r.get("ok") for r in resultados.values()), "clientes": resultados}

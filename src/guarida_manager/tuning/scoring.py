@@ -6,6 +6,7 @@ from guarida_manager.tuning.bateria import calcular_estadisticas_serie
 ESCENARIOS_PRECISION = (
     "calidad_json",
     "edicion_codigo",
+    "razonamiento_clinico",
     "precision_factual",
     "arbol_nodos_comparativa",
 )
@@ -49,6 +50,7 @@ class EvaluadorScoring:
         desglose = {
             "json_pct": _media_esc("calidad_json"),
             "codigo_pct": _media_esc("edicion_codigo"),
+            "clinico_pct": _media_esc("razonamiento_clinico"),
             "factual_pct": _media_esc("precision_factual"),
             "ast_pct": _media_esc("arbol_nodos_comparativa"),
             "muestras": len(ejecs_prec),
@@ -63,7 +65,7 @@ class EvaluadorScoring:
         fallos_calidad = [
             e for e in no_calentamiento
             if (
-                e.get("escenario") in ("calidad_json", "edicion_codigo", "precision_factual")
+                e.get("escenario") in ("calidad_json", "edicion_codigo", "razonamiento_clinico", "precision_factual")
                 or "puerta_calidad_ok" in e
             )
             and (e.get("puerta_calidad_ok") is False or e.get("exito", 0) == 0)

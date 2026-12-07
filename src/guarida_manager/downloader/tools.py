@@ -77,6 +77,16 @@ class GestorHerramientasBunker:
             sha256_win_x64="d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
             sha256_linux_x64="4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e",
         ),
+        "ast-grep": DefinicionHerramienta(
+            id="ast-grep",
+            nombre="ast-grep (Búsqueda y Edición Estructural AST Multi-Lenguaje)",
+            descripcion="Motor AST externo basado en Tree-sitter con salida JSON compacta para consultas estructurales de modelos.",
+            es_critica=False,
+            comando_comprobacion=["--version"],
+            nombre_binario_final="ast-grep.exe" if platform.system() == "Windows" else "ast-grep",
+            url_win_x64="https://github.com/ast-grep/ast-grep/releases/latest/download/app-x86_64-pc-windows-msvc.zip",
+            url_linux_x64="https://github.com/ast-grep/ast-grep/releases/latest/download/app-x86_64-unknown-linux-gnu.zip",
+        ),
         "cloudflared": DefinicionHerramienta(
             id="cloudflared",
             nombre="cloudflared (Túnel HTTPS Open Source)",
@@ -112,6 +122,13 @@ class GestorHerramientasBunker:
                 dir_herramienta / binario_nombre,
                 DIRECTORIO_HERRAMIENTAS / binario_nombre,
             ])
+        elif herramienta_id == "ast-grep":
+            alt_sg = "sg.exe" if platform.system() == "Windows" else "sg"
+            rutas_preferidas.extend([
+                dir_herramienta / binario_nombre,
+                dir_herramienta / alt_sg,
+                DIRECTORIO_HERRAMIENTAS / binario_nombre,
+            ])
         elif herramienta_id == "llama-server":
             rutas_preferidas.extend([
                 DIRECTORIO_BINARIOS_GPU / binario_nombre,
@@ -141,6 +158,10 @@ class GestorHerramientasBunker:
         en_path = shutil.which(binario_nombre.replace(".exe", ""))
         if en_path:
             return Path(en_path)
+        if herramienta_id == "ast-grep":
+            en_path_sg = shutil.which("sg")
+            if en_path_sg:
+                return Path(en_path_sg)
 
         return None
 
@@ -276,6 +297,32 @@ class GestorHerramientasBunker:
                     ruta_temporal.unlink()
                 except OSError:
                     pass
+
+    @classmethod
+    def comprobar_actualizaciones_herramientas(
+        cls,
+        timeout_s: float = 4.0,
+        fetch_json: Optional[Callable[[str, float], dict]] = None,
+    ) -> dict:
+        """Comprueba actualizaciones disponibles en modo online para las herramientas instaladas."""
+        estados = {e.id: e for e in cls.verificar_todas_herramientas()}
+        resultados: list[dict] = []
+
+        est_llama = estados.get("llama-server")
+        if est_llama and est_llama.instalada:
+            res_llama = GestorBinariosLlama.comprobar_actualizacion_online(
+                version_instalada=est_llama.version or GestorBinariosLlama.BUILD_PREDETERMINADO,
+                timeout_s=timeout_s,
+                fetch_json=fetch_json,
+            )
+            resultados.append(res_llama)
+
+        hay_actualizaciones = any(bool(r.get("hay_actualizacion")) for r in resultados)
+        return {
+            "comprobado": any(bool(r.get("comprobado")) for r in resultados),
+            "hay_actualizaciones": hay_actualizaciones,
+            "herramientas": resultados,
+        }
 
 
 if __name__ == "__main__":

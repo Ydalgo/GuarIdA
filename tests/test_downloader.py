@@ -345,6 +345,61 @@ class TestDownloader(unittest.TestCase):
             opt_db = cache.obtener_configuracion_optima("qwen2.5-coder-14b-q4", "hw_test")
             self.assertIsNone(opt_db["precision_pct"])
 
+    def test_cancelar_descarga_en_curso_y_en_cola(self) -> None:
+        from unittest.mock import patch
+        from guarida_manager.downloader.core import DescargaCanceladaError, DescargadorSeguro
+        from guarida_manager.web.server import ControladorWebGuarida
+
+        class _FakeRespCancel:
+            headers = {"Content-Length": "1024"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, n: int = -1) -> bytes:
+                return b"x" * 64
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            dest = tmp_path / "cancelado.gguf"
+            with patch(
+                "guarida_manager.downloader.core.urllib.request.urlopen",
+                return_value=_FakeRespCancel(),
+            ):
+                with self.assertRaises(DescargaCanceladaError):
+                    DescargadorSeguro.descargar_archivo(
+                        url="https://huggingface.co/test/cancelado.gguf",
+                        ruta_destino=dest,
+                        permitir_inseguro=True,
+                        debe_cancelar=lambda: True,
+                    )
+            self.assertFalse(dest.exists())
+            self.assertFalse((tmp_path / "cancelado.gguf.part").exists())
+
+            cache = GestorCache(
+                ruta_base_datos=tmp_path / "cfg.db",
+                ruta_db_proyectos=tmp_path / "proy.db",
+                ruta_db_sesiones=tmp_path / "ses.db",
+            )
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+            ctrl._registrar_trabajo_descarga(
+                job_id="qwen2.5-3b-chat-q4",
+                nombre="Qwen 2.5 3B",
+                tipo="modelo",
+                estado="en_cola",
+                pct=0.0,
+                mensaje="En cola...",
+                reiniciar_si_inactivo=True,
+            )
+            res_c = ctrl.cancelar_descarga("qwen2.5-3b-chat-q4")
+            self.assertTrue(res_c["ok"])
+            self.assertEqual(res_c["estado"], "cancelado")
+            res_exec = ctrl._ejecutar_descarga_modelo_sync("qwen2.5-3b-chat-q4")
+            self.assertTrue(res_exec["cancelado"])
+
 
 if __name__ == "__main__":
     unittest.main()
