@@ -10,7 +10,14 @@ import urllib.request
 from typing import Any, Callable, Optional
 
 _RE_TAGS = re.compile(r"<[^>]+>")
-_RE_SCRIPT_STYLE = re.compile(r"<(?:script|style|noscript|svg)[^>]*>.*?</(?:script|style|noscript|svg)>", re.IGNORECASE | re.DOTALL)
+_RE_NOISE_BLOCKS = re.compile(
+    r"<(?:script|style|noscript|svg|nav|header|footer|aside)[^>]*>.*?</(?:script|style|noscript|svg|nav|header|footer|aside)>",
+    re.IGNORECASE | re.DOTALL,
+)
+_RE_TABLE = re.compile(r"<table[^>]*>(.*?)</table>", re.IGNORECASE | re.DOTALL)
+_RE_TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.IGNORECASE | re.DOTALL)
+_RE_CELL = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>", re.IGNORECASE | re.DOTALL)
+_RE_TEXT_BLOCK = re.compile(r"<(?:p|h1|h2|h3|li)[^>]*>(.*?)</(?:p|h1|h2|h3|li)>", re.IGNORECASE | re.DOTALL)
 _RE_ANCHOR_TAG = re.compile(r"<a\b([^>]*)>(.*?)</a>", re.IGNORECASE | re.DOTALL)
 _RE_HREF_ATTR = re.compile(r'href\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 _RE_CLASS_ATTR = re.compile(r'class\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
@@ -18,13 +25,19 @@ _RE_DDG_SNIPPET = re.compile(
     r'class\s*=\s*["\'][^"\']*result[-_]+snippet[^"\']*["\'][^>]*>(.*?)</(?:a|div|span|td)>',
     re.IGNORECASE | re.DOTALL,
 )
+_RE_URL_TEXTO = re.compile(r"https?://[^\s<>\"'\)\]]+", re.IGNORECASE)
 
 
 def _limpiar_html(texto: str) -> str:
-    sin_scripts = _RE_SCRIPT_STYLE.sub(" ", texto or "")
-    sin_tags = _RE_TAGS.sub(" ", sin_scripts)
+    sin_ruido = _RE_NOISE_BLOCKS.sub(" ", texto or "")
+    sin_tags = _RE_TAGS.sub(" ", sin_ruido)
     desescapado = html.unescape(sin_tags)
     return re.sub(r"\s+", " ", desescapado).strip()
+
+
+def _limpiar_celda(texto: str) -> str:
+    sin_tags = _RE_TAGS.sub(" ", texto or "")
+    return re.sub(r"\s+", " ", html.unescape(sin_tags)).strip()
 
 
 def _desenvolver_url_ddg(href: str) -> str:
@@ -68,27 +81,95 @@ def _extraer_resultados_ddg(html_resp: str, limite: int) -> list[tuple[str, str,
     return salida
 
 
-def _leer_extracto_pagina(url: str, timeout_s: float = 3.5, max_chars: int = 750) -> str:
-    """Lee un extracto limpio de texto de la pagina principal para enriquecer el snippet."""
+def extraer_contenido_estructurado_html(
+    html_raw: str,
+    consulta: str = "",
+    max_chars: int = 2200,
+) -> str:
+    """Extrae tablas HTML compactas y bloques textuales relevantes, descartando menus/scripts."""
+    sin_ruido = _RE_NOISE_BLOCKS.sub(" ", html_raw or "")
+    terminos_q = {
+        t for t in re.findall(r"[a-zA-Z0-9_áéíóúÁÉÍÓÚñÑ]{3,}", (consulta or "").lower())
+        if t not in {"para", "como", "cual", "sobre", "tiene", "mira", "busca", "internet"}
+    }
+
+    partes: list[str] = []
+    # 1. Extraer tablas reales (datos estructurados: clasificaciones, precios, estadisticas)
+    tablas_encontradas: list[tuple[int, str]] = []
+    for t_html in _RE_TABLE.findall(sin_ruido):
+        filas_txt: list[str] = []
+        for tr_html in _RE_TR.findall(t_html)[:25]:
+            celdas = [_limpiar_celda(c) for c in _RE_CELL.findall(tr_html)]
+            celdas = [c for c in celdas if c]
+            if len(celdas) >= 2:
+                filas_txt.append(" | ".join(celdas[:10]))
+        if len(filas_txt) >= 3:
+            bloque_tabla = "\n".join(filas_txt)
+            low_t = bloque_tabla.lower()
+            score = sum(2 for term in terminos_q if term in low_t) + min(10, len(filas_txt))
+            tablas_encontradas.append((score, bloque_tabla))
+
+    if tablas_encontradas:
+        tablas_encontradas.sort(key=lambda x: x[0], reverse=True)
+        partes.append("[Tabla extraída]:\n" + tablas_encontradas[0][1])
+
+    # 2. Extraer bloques textuales relevantes si queda presupuesto
+    usado = sum(len(p) for p in partes)
+    if usado < max_chars * 0.75:
+        bloques_txt: list[tuple[float, int, str]] = []
+        for idx, b_raw in enumerate(_RE_TEXT_BLOCK.findall(sin_ruido)[:140]):
+            txt = _limpiar_celda(b_raw)
+            if len(txt) < 35 or len(txt) > 500:
+                continue
+            low_b = txt.lower()
+            if any(ruido in low_b for ruido in ("cookies", "política de privacidad", "suscríbete", "iniciar sesión")):
+                continue
+            solape = sum(1.0 for term in terminos_q if term in low_b)
+            score = solape * 2.0 + (0.3 if re.search(r"\d", txt) else 0.0)
+            if score > 0 or not partes:
+                bloques_txt.append((score, idx, txt))
+        bloques_txt.sort(key=lambda x: (-x[0], x[1]))
+        seleccion = [t for _, _, t in sorted(bloques_txt[:8], key=lambda x: x[1])]
+        if seleccion:
+            partes.append("\n".join(seleccion))
+
+    resultado = "\n\n".join(partes).strip()
+    if len(resultado) > max_chars:
+        resultado = resultado[:max_chars].rsplit("\n", 1)[0] + "\n..."
+    return resultado
+
+
+def _leer_pagina_web(
+    url: str,
+    consulta: str = "",
+    timeout_s: float = 5.0,
+    max_chars: int = 2200,
+    fetcher: Optional[Callable[[str, float], str]] = None,
+) -> str:
+    """Descarga una URL y extrae tablas y contenido estructurado relevante."""
     try:
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GuarIdA/1.0",
-                "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            ct = (resp.headers.get("Content-Type") or "").lower()
-            if "text/html" not in ct and "text/plain" not in ct:
-                return ""
-            raw = resp.read(120_000).decode("utf-8", errors="replace")
-        texto = _limpiar_html(raw)
-        if len(texto) > max_chars:
-            texto = texto[:max_chars].rsplit(" ", 1)[0] + "..."
-        return texto
+        if fetcher is not None:
+            raw = fetcher(url, timeout_s)
+        else:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GuarIdA/1.0",
+                    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                ct = (resp.headers.get("Content-Type") or "").lower()
+                if "text/html" not in ct and "text/plain" not in ct:
+                    return ""
+                raw = resp.read(650_000).decode("utf-8", errors="replace")
+        return extraer_contenido_estructurado_html(raw, consulta=consulta, max_chars=max_chars)
     except Exception:
         return ""
+
+
+def extraer_urls_en_texto(texto: str) -> list[str]:
+    return [m.group(0).rstrip(".,;:") for m in _RE_URL_TEXTO.finditer(texto or "")]
 
 
 def buscar_en_internet(
@@ -97,14 +178,45 @@ def buscar_en_internet(
     timeout_s: float = 8.0,
     fetcher: Optional[Callable[[str, float], str]] = None,
 ) -> dict[str, Any]:
-    """Consulta DuckDuckGo (Lite y HTML) y devuelve resultados limpios y estructurados."""
+    """Consulta DuckDuckGo o URLs explicitas y devuelve tablas/extractos estructurados."""
     q = (consulta or "").strip()
     if not q:
         raise ValueError("Se requiere una consulta para buscar en internet.")
     if fetcher is None and os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() == "1":
         raise ValueError("No se puede consultar a internet mientras el Modo Búnker esté activo.")
 
-    q_enc = urllib.parse.quote_plus(q)
+    urls_explicitas = extraer_urls_en_texto(q)
+    consulta_sin_url = _RE_URL_TEXTO.sub("", q).strip() or q
+
+    resultados: list[dict[str, str]] = []
+    fuentes: list[dict[str, Any]] = []
+    bloques: list[str] = []
+
+    # 1. Si el usuario dio una URL explicita, leerla directamente primero
+    for u in urls_explicitas[:2]:
+        extracto_url = _leer_pagina_web(u, consulta=consulta_sin_url, max_chars=2400, fetcher=fetcher)
+        if extracto_url:
+            resultados.append({"titulo": u, "url": u, "resumen": extracto_url[:240]})
+            fuentes.append({"tipo": "web_internet", "archivo": u, "titulo": u, "relevancia": 1.0})
+            bloques.append(f"[Contenido directo de {u}]:\n{extracto_url}")
+
+    # Si con lectura directa ya obtuvimos tabla/datos, devolver; si no (ej. web JS-only), buscar alternativas
+    if bloques and "[Tabla extraída]:" in bloques[0]:
+        return {
+            "consulta": q,
+            "total": len(resultados),
+            "resultados": resultados,
+            "fuentes": fuentes,
+            "contexto": "\n\n".join(bloques),
+        }
+
+    q_busqueda = consulta_sin_url
+    if urls_explicitas and len(consulta_sin_url.split()) <= 2:
+        parsed_u = urllib.parse.urlparse(urls_explicitas[0])
+        slug = parsed_u.path.replace("/", " ").replace("-", " ").replace(".shtml", "").replace(".html", "").strip()
+        q_busqueda = f"{consulta_sin_url} {slug}".strip()
+
+    q_enc = urllib.parse.quote_plus(q_busqueda)
     urls_motores = [
         f"https://lite.duckduckgo.com/lite/?q={q_enc}",
         f"https://html.duckduckgo.com/html/?q={q_enc}",
@@ -137,17 +249,18 @@ def buscar_en_internet(
             if fetcher is not None:
                 break
 
-    if not pares and ultimo_error is not None:
+    if not pares and not bloques and ultimo_error is not None:
         raise RuntimeError(f"No se pudo completar la búsqueda web: {ultimo_error}")
 
-    resultados: list[dict[str, str]] = []
-    fuentes: list[dict[str, Any]] = []
-    bloques: list[str] = []
-
+    chars_extraidos = 0
+    tiene_tabla = False
     for idx, (titulo, url_limpia, resumen) in enumerate(pares):
         extracto = ""
-        if fetcher is None and idx == 0:
-            extracto = _leer_extracto_pagina(url_limpia)
+        if fetcher is None and idx < 6 and (not tiene_tabla and chars_extraidos < 2600):
+            extracto = _leer_pagina_web(url_limpia, consulta=q_busqueda, max_chars=2200)
+            if "[Tabla extraída]:" in extracto:
+                tiene_tabla = True
+            chars_extraidos += len(extracto)
         resultados.append({
             "titulo": titulo,
             "url": url_limpia,
@@ -161,7 +274,7 @@ def buscar_en_internet(
         })
         bloque = f"[Resultado Web {len(resultados)}: {titulo}]\nURL: {url_limpia}\nResumen: {resumen or 'Sin extracto'}"
         if extracto:
-            bloque += f"\nExtracto: {extracto}"
+            bloque += f"\nDatos extraídos:\n{extracto}"
         bloques.append(bloque)
 
     return {

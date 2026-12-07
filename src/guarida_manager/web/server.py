@@ -3356,7 +3356,7 @@ class ControladorWebGuarida:
             raise ValueError("No se puede consultar a internet mientras el Modo Búnker esté activo.")
         if not autorizado:
             raise ValueError("La consulta a internet requiere autorización o solicitud explícita del usuario.")
-        res = buscar_en_internet(consulta, max_resultados=4, fetcher=fetcher)
+        res = buscar_en_internet(consulta, max_resultados=6, fetcher=fetcher)
         self._consola(
             f"Consulta a internet autorizada: '{consulta[:50]}' ({res.get('total', 0)} resultado(s)).",
             "WEB",
@@ -3966,7 +3966,7 @@ class ControladorWebGuarida:
         solicita_web_cmd = msg_low.startswith("/web ") or msg_low.startswith("/internet ")
         solicita_web_natural = bool(
             re.search(
-                r"\b(?:busca(?:r)?|consulta(?:r)?|investiga(?:r)?)\s+(?:en\s+)?internet\b",
+                r"\b(?:busca(?:r)?|consulta(?:r)?|investiga(?:r)?)\s+(?:en\s+)?internet\b|https?://",
                 msg_low,
             )
         )
@@ -4265,8 +4265,8 @@ class ControladorWebGuarida:
                     prompt_usuario_final = (
                         f"{prompt_usuario_final}\n\n"
                         "[Información Actualizada de Internet (autorizada por el usuario)]:\n"
-                        "Usa estos resultados reales obtenidos ahora mismo de internet para responder con precisión "
-                        "(no digas que no tienes acceso a internet ni a bases de datos externas).\n\n"
+                        "Usa estos datos reales obtenidos ahora mismo de internet para responder directamente con la información completa "
+                        "(tablas, posiciones, cifras o hechos). No invites al usuario a consultar enlaces externos por su cuenta si los datos figuran abajo.\n\n"
                         f"{res_web['contexto']}"
                     )
                     fuentes_turno.extend(res_web.get("fuentes") or [])
