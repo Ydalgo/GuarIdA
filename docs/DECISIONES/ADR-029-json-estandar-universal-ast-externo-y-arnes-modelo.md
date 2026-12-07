@@ -64,5 +64,5 @@ Python 3.12 estandar (`ast`, `json`, `re`, `subprocess`, `operator`) + binario o
 
 ## 10. Referencias y trazabilidad
 
-- **Ideas relacionadas:** [`IDEA-078`](../IDEAS/PENDIENTES/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md), [`IDEA-079`](../IDEAS/PENDIENTES/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md), [`IDEA-012`](../IDEAS/IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md)
+- **Ideas relacionadas:** [`IDEA-078`](../IDEAS/IMPLEMENTADAS/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md), [`IDEA-079`](../IDEAS/IMPLEMENTADAS/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md), [`IDEA-012`](../IDEAS/IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md)
 - **Modulos relacionados:** [`docs/MODULOS/arnes_modelo_y_json_estandar.md`](../MODULOS/arnes_modelo_y_json_estandar.md), [`docs/MODULOS/proyectos_rag_y_grafo_ast.md`](../MODULOS/proyectos_rag_y_grafo_ast.md)

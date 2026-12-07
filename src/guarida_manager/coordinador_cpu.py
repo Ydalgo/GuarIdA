@@ -196,3 +196,188 @@ class CoordinadorCPU:
             "n_gpu_layers": 0,
             "vram_especialista_libre_pct": 100,
         }
+
+    def asistente_fases_lenguaje_natural(
+        self,
+        consulta: str,
+        hw_info: Any = None,
+        modelos_catalogo: Optional[list[dict[str, Any]]] = None,
+        fases_info: Optional[dict[str, Any]] = None,
+        privacidad_modo: str = "estandar",
+        bunker_cerrado: bool = True,
+        cliente_cpu: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Asistente copiloto determinista/CPU (IDEA-077) que traduce lenguaje natural a acciones confirmables."""
+        q = (consulta or "").strip()
+        if not q:
+            raise ValueError("Se requiere una consulta para el asistente de fases.")
+        q_low = q.lower()
+        catalogo = list(modelos_catalogo or [])
+        acciones: list[dict[str, Any]] = []
+        modelos_sugeridos: list[dict[str, Any]] = []
+
+        # 1. Intencion de seguridad / privacidad / búnker / OpenCode
+        if any(p in q_low for p in ("seguro", "rgpd", "privacidad", "bunker", "búnker", "offline", "opencode")):
+            intencion = "configuracion_seguridad"
+            partes_resp: list[str] = []
+            if any(p in q_low for p in ("seguro", "rgpd", "privacidad", "estricto")):
+                acciones.append({
+                    "id": "priv_rgpd",
+                    "titulo": "Activar privacidad RGPD estricta",
+                    "endpoint": "/api/privacy",
+                    "metodo": "POST",
+                    "payload": {"modo": "rgpd_estricto"},
+                })
+                partes_resp.append(f"Privacidad actual: `{privacidad_modo}`. Propongo activar `rgpd_estricto`.")
+            if "abrir" in q_low and ("bunker" in q_low or "búnker" in q_low):
+                acciones.append({
+                    "id": "bunker_open",
+                    "titulo": "Abrir búnker (modo desarrollo/red)",
+                    "endpoint": "/api/bunker/mode",
+                    "metodo": "POST",
+                    "payload": {"cerrado": False},
+                })
+                partes_resp.append("Propongo abrir el búnker temporalmente para desarrollo.")
+            elif "cerrar" in q_low or "offline" in q_low:
+                acciones.append({
+                    "id": "bunker_close",
+                    "titulo": "Cerrar búnker (100% offline)",
+                    "endpoint": "/api/bunker/mode",
+                    "metodo": "POST",
+                    "payload": {"cerrado": True},
+                })
+                partes_resp.append(
+                    f"Estado búnker actual: {'cerrado' if bunker_cerrado else 'abierto'}. Propongo cerrarlo (100% offline)."
+                )
+            if "opencode" in q_low:
+                acciones.append({
+                    "id": "sync_opencode",
+                    "titulo": "Sincronizar OpenCode con GuarIdA",
+                    "endpoint": "/api/opencode/sync",
+                    "metodo": "POST",
+                    "payload": {"destino": "global"},
+                })
+                partes_resp.append("Propongo sincronizar la configuración local de OpenCode.")
+            respuesta = " ".join(partes_resp) or "Puedo ajustar privacidad RGPD, estado del búnker o OpenCode si lo confirmas."
+
+        # 2. Intencion de busqueda/recomendacion de modelos reales del catalogo
+        elif any(p in q_low for p in ("modelo", "modelos", "descargar", "código", "codigo", "médico", "medico", "rápido", "rapido", "ligero", "vram", "ram")):
+            intencion = "filtrar_modelos"
+            quiere_codigo = any(k in q_low for k in ("código", "codigo", "programar", "coder", "python"))
+            quiere_ligero = any(k in q_low for k in ("ligero", "rápido", "rapido", "cpu", "pequeño", "pequeno", "poca ram"))
+            quiere_emb = "embedding" in q_low or "rag" in q_low
+
+            candidatos = [m for m in catalogo if m.get("categoria") != "embedding" or quiere_emb]
+            if quiere_codigo:
+                coders = [m for m in candidatos if "coder" in str(m.get("id", "")).lower() or "code" in str(m.get("rol", "")).lower()]
+                if coders:
+                    candidatos = coders
+            compatibles = [m for m in candidatos if m.get("compatible", True) and m.get("cabe_en_memoria", True)]
+            if compatibles:
+                candidatos = compatibles
+            candidatos = sorted(
+                candidatos,
+                key=lambda m: float(m.get("tamano_gb") or 99.0),
+                reverse=not quiere_ligero,
+            )
+            if quiere_ligero:
+                candidatos = sorted(candidatos, key=lambda m: float(m.get("tamano_gb") or 99.0))
+            else:
+                candidatos = sorted(
+                    candidatos,
+                    key=lambda m: (bool(m.get("en_disco")), -abs(float(m.get("tamano_gb") or 4.0) - 4.5)),
+                    reverse=True,
+                )
+
+            top = candidatos[:3]
+            for m in top:
+                mid = str(m.get("id") or "")
+                modelos_sugeridos.append({
+                    "id": mid,
+                    "nombre": m.get("nombre_legible") or mid,
+                    "tamano_gb": m.get("tamano_gb"),
+                    "en_disco": bool(m.get("en_disco")),
+                })
+                if m.get("en_disco"):
+                    acciones.append({
+                        "id": f"usar_{mid}",
+                        "titulo": f"Cargar {mid} en el motor",
+                        "endpoint": "/api/engine/start",
+                        "metodo": "POST",
+                        "payload": {"modelo_id": mid},
+                    })
+                else:
+                    acciones.append({
+                        "id": f"dl_{mid}",
+                        "titulo": f"Descargar {mid} ({m.get('tamano_gb', '?')} GB)",
+                        "endpoint": "/api/models/download-selected",
+                        "metodo": "POST",
+                        "payload": {"modelos": [mid], "async": True},
+                    })
+
+            if top:
+                nombres = ", ".join(f"{m['id']} ({m.get('tamano_gb', '?')} GB)" for m in top)
+                respuesta = f"Según tu hardware real y el catálogo verificado, te recomiendo: {nombres}."
+            else:
+                respuesta = "No he encontrado modelos compatibles en el catálogo actual para ese criterio."
+
+        # 3. Explicacion de fases o hardware detectado
+        else:
+            intencion = "explicar_fase_o_hardware"
+            ram_gb = float(getattr(hw_info, "ram_total_gb", 0.0) or 0.0) if hw_info else 0.0
+            gpu = str(getattr(hw_info, "nombre_gpu_principal", "") or "CPU local") if hw_info else "CPU local"
+            gtt_gb = float(getattr(hw_info, "gtt_disponible_gb", 0.0) or 0.0) if hw_info else 0.0
+            m_fase = re.search(r"fase\s*(\d{1,2})", q_low)
+            fases = (fases_info or {}).get("fases") or []
+            if m_fase and fases:
+                num = int(m_fase.group(1))
+                f_obj = next((f for f in fases if int(f.get("num", 0)) == num), None)
+                if f_obj:
+                    respuesta = (
+                        f"Fase {num} ({f_obj.get('titulo')}): {f_obj.get('descripcion')} "
+                        f"Estado actual: {f_obj.get('resumen_vivo') or ('Completada' if f_obj.get('completada') else 'Pendiente')}."
+                    )
+                else:
+                    respuesta = f"GuarIdA tiene 10 fases (de Hardware en Fase 1 a Entorno IDE en Fase 10). Tu equipo tiene {ram_gb:.1f} GB RAM y {gpu}."
+            else:
+                fase_act = (fases_info or {}).get("fase_actual", 1)
+                respuesta = (
+                    f"Equipo detectado: {ram_gb:.1f} GB RAM, GPU/iGPU {gpu} ({gtt_gb:.1f} GB VRAM/GTT). "
+                    f"Estás en la Fase {fase_act} de 10. Puedes preguntarme por cualquier fase, pedir un modelo compatible o ajustar privacidad/búnker."
+                )
+
+        fuente = "determinista_cpu"
+        if cliente_cpu is not None and getattr(cliente_cpu, "esta_disponible", lambda: False)():
+            try:
+                resp_llm = cliente_cpu.completar_chat(
+                    mensajes=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "Eres el asistente rapido de GuarIdA en CPU. Resume en 1-2 frases claras en espanol "
+                                "solo usando los datos verificados que se te pasan, sin inventar modelos ni cifras."
+                            ),
+                        },
+                        {"role": "user", "content": f"Pregunta: {q}\nDatos verificados: {respuesta}"},
+                    ],
+                    temperature=0.1,
+                    max_tokens=140,
+                )
+                txt_llm = (
+                    ((resp_llm.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                ).strip()
+                if txt_llm:
+                    respuesta = txt_llm
+                    fuente = "coordinador_cpu_llm"
+            except Exception:
+                pass
+
+        return {
+            "intencion": intencion,
+            "respuesta": respuesta,
+            "modelos_sugeridos": modelos_sugeridos,
+            "acciones_propuestas": acciones,
+            "requiere_confirmacion": bool(acciones),
+            "aplicado": False,
+            "fuente_datos": fuente,
+        }

@@ -65,6 +65,16 @@ from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, Llama
 from guarida_manager.engine.server import asegurar_puerto_disponible, puerto_esta_disponible
 from guarida_manager.acciones_so import GestorAccionesSO
 from guarida_manager.hardware import obtener_informacion_hardware
+from guarida_manager.arnes_modelo import (
+    ejecutar_herramienta_arnes,
+    extraer_llamadas_herramienta_universal,
+    pre_inferencia_zero_turn,
+    verificar_anclas_respuesta,
+)
+from guarida_manager.motor_contexto_hibrido import (
+    calcular_prevision_capacidad_hardware,
+    determinar_perfil_hardware_rag,
+)
 from guarida_manager.apoyo_clinico import (
     GestorApoyoClinico,
     analizar_lenguaje_y_emocion,
@@ -86,6 +96,12 @@ from guarida_manager.logger import inicializar_logging, obtener_logger
 from guarida_manager.proyectos import GestorProyectos
 from guarida_manager.rag_especialidades import GestorRagsEspecialidad
 from guarida_manager.reporte_fallos import guardar_reporte_usuario, listar_reportes_usuario
+from guarida_manager.integracion_gtm import (
+    configurar_gtm_automatico,
+    ejecutar_comando_gtm,
+    es_comando_remoto_github,
+    obtener_estado_gtm,
+)
 from guarida_manager.telemetry import MetricasTelemetria, MonitorTelemetriaHardware
 from guarida_manager.web.tunnel import GestorTunelRemoto
 
@@ -250,6 +266,14 @@ class ControladorWebGuarida:
         self.acciones_so = gestor_acciones_so or GestorAccionesSO(
             resolvedor_proyecto=self.proyectos.obtener_proyecto
         )
+        pref_bunker = self.cache.obtener_preferencia("modo_bunker", None)
+        if pref_bunker in ("abierto", False):
+            self.modo_bunker_cerrado = False
+        elif pref_bunker in ("cerrado", True):
+            self.modo_bunker_cerrado = True
+        else:
+            env_off = os.environ.get("GUARIDA_MODO_OFFLINE", "").strip()
+            self.modo_bunker_cerrado = env_off != "0"
 
     @staticmethod
     def _consola(msg: str, categoria: str = "INFO") -> None:
@@ -291,10 +315,63 @@ class ControladorWebGuarida:
         firma_esperada = self.firma_cookie_remota(token_real)
         return hmac.compare_digest(firma_candidata.strip(), firma_esperada)
 
+    def obtener_estado_bunker(self) -> dict[str, Any]:
+        """Devuelve el estado actual del Modo Búnker (cerrado/offline por defecto u abierto)."""
+        cerrado = bool(self.modo_bunker_cerrado)
+        return {
+            "cerrado": cerrado,
+            "abierto": not cerrado,
+            "modo": "cerrado" if cerrado else "abierto",
+            "etiqueta": (
+                "Búnker cerrado (100% Offline)"
+                if cerrado
+                else "Búnker abierto (Desarrollo / Red)"
+            ),
+            "offline_forzado": cerrado,
+        }
+
+    def configurar_modo_bunker(
+        self,
+        cerrado: Optional[bool] = None,
+        modo: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Activa o abre opcionalmente el Modo Búnker, persistiendo la preferencia."""
+        if modo is not None and str(modo).strip():
+            m = str(modo).strip().lower()
+            if m in ("cerrado", "offline", "bunker", "1", "true"):
+                nuevo_cerrado = True
+            elif m in ("abierto", "desarrollo", "online", "dev", "0", "false"):
+                nuevo_cerrado = False
+            else:
+                raise ValueError(f"Modo de búnker no válido: '{modo}'. Usa 'cerrado' o 'abierto'.")
+        elif cerrado is not None:
+            nuevo_cerrado = bool(cerrado)
+        else:
+            nuevo_cerrado = not bool(self.modo_bunker_cerrado)
+
+        self.modo_bunker_cerrado = nuevo_cerrado
+        self.cache.guardar_preferencia("modo_bunker", "cerrado" if nuevo_cerrado else "abierto")
+        os.environ["GUARIDA_MODO_OFFLINE"] = "1" if nuevo_cerrado else "0"
+
+        if nuevo_cerrado:
+            if self.gestor_tunel.estado().get("activo"):
+                self.detener_tunel_remoto()
+            self._consola("Modo Búnker CERRADO (aislamiento 100% offline activo).", "SISTEMA")
+        else:
+            self._consola(
+                "Modo Búnker ABIERTO (modo desarrollo/red habilitado). Recuerda cerrarlo al terminar.",
+                "SISTEMA",
+            )
+        return self.obtener_estado_bunker()
+
     def estado_tunel_remoto(self) -> dict[str, Any]:
         return self.gestor_tunel.estado()
 
     def iniciar_tunel_remoto(self, puerto: Optional[int] = None) -> dict[str, Any]:
+        if self.modo_bunker_cerrado:
+            raise ValueError(
+                "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente desde la barra superior o Fase 7 para abrir un túnel remoto."
+            )
         puerto_objetivo = puerto or self.puerto_web_activo or 8080
         self._consola(f"Abriendo túnel HTTPS remoto hacia 127.0.0.1:{puerto_objetivo}...", "TUNEL")
         info = self.gestor_tunel.iniciar(puerto_local=int(puerto_objetivo))
@@ -775,6 +852,8 @@ class ControladorWebGuarida:
                 "modo": self.proyectos.sanitizador.modo,
                 "eventos_hmac": len(self.proyectos.sanitizador.historial_auditoria),
             },
+            "bunker": self.obtener_estado_bunker(),
+            "perfil_rag": determinar_perfil_hardware_rag(hw).a_dict(),
         }
 
     def comprobar_actualizaciones_sistema(
@@ -782,6 +861,13 @@ class ControladorWebGuarida:
         fetch_json: Optional[Callable[[str, float], dict[str, Any]]] = None,
     ) -> dict[str, Any]:
         """Comprueba actualizaciones online de llama-server y herramientas instaladas."""
+        if self.modo_bunker_cerrado and fetch_json is None:
+            return {
+                "herramientas": [],
+                "comprobado": False,
+                "motivo": "bunker_cerrado",
+                "hay_actualizacion": False,
+            }
         res = GestorHerramientasBunker.comprobar_actualizaciones_herramientas(
             timeout_s=4.0,
             fetch_json=fetch_json,
@@ -798,7 +884,7 @@ class ControladorWebGuarida:
 
     def iniciar_comprobacion_actualizaciones_asincrona(self) -> None:
         """Lanza en segundo plano la comprobacion de actualizaciones al arrancar en modo online."""
-        if os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() == "1":
+        if self.modo_bunker_cerrado or os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() == "1":
             return
         threading.Thread(
             target=self.comprobar_actualizaciones_sistema,
@@ -812,6 +898,10 @@ class ControladorWebGuarida:
         sha256_esperado: Optional[str] = None,
     ) -> dict[str, Any]:
         """Actualiza el binario de llama-server a la ultima release verificada o a un tag concreto."""
+        if self.modo_bunker_cerrado:
+            raise ValueError(
+                "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente desde la barra superior o Fase 7 para actualizar llama-server."
+            )
         tag = str(build_tag or "").strip()
         sha = sha256_esperado
         if not tag:
@@ -2174,7 +2264,7 @@ class ControladorWebGuarida:
             (4, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (JSON, código y datos).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
             (5, "Informes", "Revisa gráficos de rendimiento, Pareto y exporta el informe.", True, "", "Comparativa lista"),
             (6, "Descartes y Limpieza", "Archiva modelos descartados en SQLite y libera espacio en disco.", len(locales) >= 1, "Debes conservar al menos 1 modelo en disco.", f"{len(locales)} activo(s) en disco"),
-            (7, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"Privacidad: {self.proyectos.sanitizador.modo}"),
+            (7, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"{'Búnker cerrado' if self.modo_bunker_cerrado else 'Búnker abierto'} · Privacidad: {self.proyectos.sanitizador.modo}"),
             (8, "Chat con Repositorio", "Chatea en local con selector integrado y tus carpetas/archivos.", True, "", f"{len(self.proyectos.listar_proyectos())} proyecto(s)"),
             (9, "Agentes y Utilidades", "Memoria declarativa inmutable, roles y permisos fuera del modelo.", True, "", "Roles y memoria activos"),
             (10, "Entorno IDE", "Explora el grafo AST, dependencias y estructura del código.", True, "", "Grafo AST listo"),
@@ -2316,6 +2406,11 @@ class ControladorWebGuarida:
                         callback_progreso=_make_cb(est.id, est.nombre),
                         gestor_cache=self.cache,
                     )
+                    if est.id == "github-token-manager":
+                        try:
+                            configurar_gtm_automatico()
+                        except Exception:
+                            pass
                     self._registrar_trabajo_descarga(
                         job_id=est.id,
                         nombre=est.nombre,
@@ -3200,6 +3295,71 @@ class ControladorWebGuarida:
         )
         return res
 
+    def obtener_estado_gtm(self) -> dict[str, Any]:
+        return obtener_estado_gtm()
+
+    def configurar_gtm(
+        self,
+        directorio_proyecto: Optional[str] = None,
+        perfil: Optional[str] = None,
+    ) -> dict[str, Any]:
+        res = configurar_gtm_automatico(
+            directorio_proyecto=directorio_proyecto,
+            perfil=perfil,
+        )
+        self._consola("GitHub Token Manager configurado en el búnker.", "SISTEMA")
+        return res
+
+    def obtener_prevision_capacidad_proyecto(
+        self,
+        proyecto_id: Optional[str] = None,
+        archivos_seleccionados: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Calcula la prevision de capacidad RAG del equipo para el proyecto/seleccion actual (IDEA-078)."""
+        hw = self._obtener_hw()
+        docs: list[dict[str, Any]] = []
+        if proyecto_id:
+            try:
+                docs = self.proyectos.listar_documentos_proyecto(proyecto_id)
+                if archivos_seleccionados is not None:
+                    sel = {str(a).replace("\\", "/") for a in archivos_seleccionados}
+                    docs = [d for d in docs if str(d.get("ruta_relativa") or "").replace("\\", "/") in sel]
+            except Exception:
+                docs = []
+        estado_srv = self.gestor_server.obtener_estado()
+        ctx_srv = estado_srv.get("ctx_size")
+        return calcular_prevision_capacidad_hardware(hw, docs, ctx_size=ctx_srv)
+
+    def consultar_asistente_fases(self, consulta: str) -> dict[str, Any]:
+        """Asistente copiloto en CPU (IDEA-077) para guiar y proponer acciones sobre las 10 fases."""
+        hw = self._obtener_hw()
+        catalogo = self.listar_catalogo_modelos()
+        fases = self.obtener_libro_fases()
+        return self.coordinador_cpu.asistente_fases_lenguaje_natural(
+            consulta=consulta,
+            hw_info=hw,
+            modelos_catalogo=catalogo,
+            fases_info=fases,
+            privacidad_modo=self.proyectos.sanitizador.modo,
+            bunker_cerrado=self.modo_bunker_cerrado,
+        )
+
+    def ejecutar_gtm(
+        self,
+        args_comando: list[str],
+        directorio_proyecto: Optional[str] = None,
+        revoke_after: bool = False,
+    ) -> dict[str, Any]:
+        if self.modo_bunker_cerrado and es_comando_remoto_github(args_comando):
+            raise ValueError(
+                "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente para operar con GitHub vía GTM."
+            )
+        return ejecutar_comando_gtm(
+            args_comando=args_comando,
+            directorio_proyecto=directorio_proyecto,
+            revoke_after=revoke_after,
+        )
+
     def listar_reportes_usuario(self) -> list[dict[str, Any]]:
         return listar_reportes_usuario()
 
@@ -4032,6 +4192,20 @@ class ControladorWebGuarida:
             except Exception:
                 pass
 
+        ctx_doc_verificacion = (
+            ctx_doc if (proy_activo is not None and "ctx_doc" in locals() and ctx_doc) else ""
+        )
+        ruta_proy_activa = (
+            (proy_activo.get("ruta_raiz") or proy_activo.get("ruta_directorio") or proy_activo.get("ruta"))
+            if proy_activo
+            else None
+        )
+        zero_turn = pre_inferencia_zero_turn(msg, raiz_proyecto=ruta_proy_activa)
+        if zero_turn.get("activo") and zero_turn.get("contexto_inyectado"):
+            prompt_usuario_final = (
+                f"{prompt_usuario_final}\n\n[Datos Verificados Pre-Inferencia]:\n{zero_turn['contexto_inyectado']}"
+            )
+
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
         )
@@ -4084,6 +4258,10 @@ class ControladorWebGuarida:
             "hechos_detectados": hechos_detectados,
             "redacciones_privacidad": redacciones_privacidad,
             "modo_clinico": modo_clinico_turno,
+            "modo_rag": modo_rag_norm if "modo_rag_norm" in locals() else "general",
+            "ruta_proyecto_activa": ruta_proy_activa,
+            "ctx_doc_verificacion": ctx_doc_verificacion,
+            "arnes_zero_turn": zero_turn.get("herramientas") or [],
         }
 
     def _finalizar_turno_chat(
@@ -4181,6 +4359,22 @@ class ControladorWebGuarida:
             except Exception:
                 pass
 
+        verificacion_arnes: Optional[dict[str, Any]] = None
+        if prep.get("fuentes_turno") and prep.get("ctx_doc_verificacion"):
+            archivos_validos = [
+                str(f.get("archivo") or "")
+                for f in prep["fuentes_turno"]
+                if f.get("archivo")
+            ]
+            verificacion_arnes = verificar_anclas_respuesta(
+                contenido_asistente,
+                prep["ctx_doc_verificacion"],
+                archivos_validos=archivos_validos,
+            )
+            metricas["verificacion_arnes"] = verificacion_arnes
+        if prep.get("arnes_zero_turn"):
+            metricas["arnes_zero_turn"] = prep["arnes_zero_turn"]
+
         self._consola(
             f"Respuesta lista ({metricas.get('tokens_generados', 0)} tok · "
             f"{metricas.get('tg_tok_s', 0):.1f} tok/s · {metricas.get('latencia_s', 0):.2f}s · "
@@ -4196,6 +4390,7 @@ class ControladorWebGuarida:
             "cache_sesion": estado_cache.a_dict(),
             "hechos_detectados": prep["hechos_detectados"],
             "redacciones_privacidad": prep["redacciones_privacidad"],
+            "verificacion_arnes": verificacion_arnes,
             "comando": False,
         }
 
@@ -4263,6 +4458,43 @@ class ControladorWebGuarida:
                         "content": f"[RESULTADO HERRAMIENTA {nom_tool}]:\n{obs_txt}\n\nElabora ahora la respuesta clinica completa para el profesional.",
                     }
                 )
+                resp = self.cliente.completar_chat(
+                    mensajes=mensajes_loop,
+                    temperatura=temp_turno,
+                    max_tokens=prep["max_tokens"],
+                    timeout=300.0,
+                    id_slot=0,
+                    cache_prompt=True,
+                )
+                elecciones = resp.get("choices", [])
+                contenido_asistente = (
+                    elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+                )
+
+        # Bucle autonomo universal del Arnes Cognitivo (IDEA-079, max 2 rondas)
+        else:
+            mensajes_loop = list(prep["mensajes_envio"])
+            for _ in range(2):
+                llamadas = extraer_llamadas_herramienta_universal(contenido_asistente)
+                if not llamadas:
+                    break
+                resultados_ronda: list[dict[str, Any]] = []
+                for ll in llamadas[:3]:
+                    try:
+                        res_ll = ejecutar_herramienta_arnes(
+                            ll["name"],
+                            ll.get("arguments"),
+                            raiz_proyecto=prep["ruta_proyecto_activa"],
+                        )
+                        resultados_ronda.append({"tool": ll["name"], "ok": True, "data": res_ll})
+                    except Exception as exc_ll:
+                        resultados_ronda.append({"tool": ll["name"], "ok": False, "error": str(exc_ll)})
+                obs_compacto = exportar_json_estandar(resultados_ronda, compacto=True)
+                mensajes_loop.append({"role": "assistant", "content": contenido_asistente})
+                mensajes_loop.append({
+                    "role": "user",
+                    "content": f"[RESULTADO ARNES]:\n{obs_compacto}\n\nResponde de forma directa usando estos datos verificados.",
+                })
                 resp = self.cliente.completar_chat(
                     mensajes=mensajes_loop,
                     temperatura=temp_turno,
@@ -4356,6 +4588,43 @@ class ControladorWebGuarida:
                 if ttft_s is None:
                     ttft_s = time.perf_counter() - t_inicio
                 yield {"tipo": "delta", "texto": contenido_asistente}
+
+        # Bucle autonomo universal del Arnes Cognitivo (IDEA-079, max 2 rondas)
+        else:
+            mensajes_loop = list(prep["mensajes_envio"])
+            for _ in range(2):
+                llamadas = extraer_llamadas_herramienta_universal(contenido_asistente)
+                if not llamadas:
+                    break
+                resultados_ronda: list[dict[str, Any]] = []
+                for ll in llamadas[:3]:
+                    try:
+                        res_ll = ejecutar_herramienta_arnes(
+                            ll["name"],
+                            ll.get("arguments"),
+                            raiz_proyecto=prep["ruta_proyecto_activa"],
+                        )
+                        resultados_ronda.append({"tool": ll["name"], "ok": True, "data": res_ll})
+                    except Exception as exc_ll:
+                        resultados_ronda.append({"tool": ll["name"], "ok": False, "error": str(exc_ll)})
+                obs_compacto = exportar_json_estandar(resultados_ronda, compacto=True)
+                mensajes_loop.append({"role": "assistant", "content": contenido_asistente})
+                mensajes_loop.append({
+                    "role": "user",
+                    "content": f"[RESULTADO ARNES]:\n{obs_compacto}\n\nResponde de forma directa usando estos datos verificados.",
+                })
+                resp = self.cliente.completar_chat(
+                    mensajes=mensajes_loop,
+                    temperatura=temp_turno,
+                    max_tokens=prep["max_tokens"],
+                    timeout=300.0,
+                    id_slot=0,
+                    cache_prompt=True,
+                )
+                elecciones = resp.get("choices", [])
+                contenido_asistente = (
+                    elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+                )
 
         tiempo_total_s = time.perf_counter() - t_inicio
         payload = self._finalizar_turno_chat(
@@ -4780,6 +5049,18 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, {"rags": ctrl.listar_rags_guardados()})
             elif ruta == "/api/feedback":
                 self._enviar_json(HTTPStatus.OK, {"reportes": ctrl.listar_reportes_usuario()})
+            elif ruta == "/api/gtm/status":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_gtm())
+            elif ruta == "/api/bunker/mode":
+                self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_bunker())
+            elif ruta == "/api/rag/capacity":
+                pid = (qs.get("proyecto_id") or [None])[0]
+                sel_raw = (qs.get("archivos") or [""])[0]
+                sel = [s for s in sel_raw.split(",") if s] if sel_raw else None
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    ctrl.obtener_prevision_capacidad_proyecto(proyecto_id=pid, archivos_seleccionados=sel),
+                )
             elif ruta == "/api/projects/files":
                 pid = (qs.get("proyecto_id") or [""])[0]
                 if not pid:
@@ -4886,6 +5167,15 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, ctrl.iniciar_tunel_remoto())
             elif ruta == "/api/tunnel/stop":
                 self._enviar_json(HTTPStatus.OK, ctrl.detener_tunel_remoto())
+            elif ruta == "/api/bunker/mode":
+                res = ctrl.configurar_modo_bunker(
+                    cerrado=body.get("cerrado"),
+                    modo=body.get("modo"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/asistente_fases":
+                res = ctrl.consultar_asistente_fases(str(body.get("consulta") or ""))
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/opencode/sync":
                 res = ctrl.sincronizar_opencode(
                     destino=str(body.get("destino") or "global"),
@@ -5052,6 +5342,22 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     incluir_contexto_tecnico=bool(body.get("incluir_contexto_tecnico", True)),
                 )
                 self._enviar_json(HTTPStatus.CREATED, {"reporte": res})
+            elif ruta == "/api/gtm/configure":
+                res = ctrl.configurar_gtm(
+                    directorio_proyecto=body.get("directorio_proyecto"),
+                    perfil=body.get("perfil"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/gtm/exec":
+                args_cmd = body.get("args") or body.get("comando") or []
+                if isinstance(args_cmd, str):
+                    args_cmd = args_cmd.split()
+                res = ctrl.ejecutar_gtm(
+                    args_comando=[str(a) for a in args_cmd],
+                    directorio_proyecto=body.get("directorio_proyecto"),
+                    revoke_after=bool(body.get("revoke_after", False)),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/projects/index":
                 res = ctrl.indexar_proyecto(str(body.get("proyecto_id") or ""))
                 self._enviar_json(HTTPStatus.OK, {"resumen": res})

@@ -28,9 +28,9 @@
           <span class="brand-name-sub">GuarIdA</span>
           <span class="brand-badge sr-only">ANTIGRAVITY BUNKER</span>
         </div>
-        <span class="pill pill-offline" title="100% local, sin telemetría ni salida a internet">
-          <span class="dot dot-emerald"></span> Local
-        </span>
+        <button id="btn-bunker-toggle-top" class="pill pill-offline bunker-pill-btn" type="button" title="Búnker cerrado (100% offline por defecto). Clic para abrir en modo desarrollo.">
+          <span class="dot dot-emerald"></span> <span id="bunker-top-label">Búnker cerrado</span>
+        </button>
       </div>
 
       <div class="book-progress-cluster">
@@ -72,6 +72,15 @@
           <span id="book-progress-count" class="badge badge-indigo">0/10</span>
         </div>
         <div id="book-phases-list" class="book-phases-list"></div>
+        <div id="phase-copilot-box" class="card" style="margin:10px 8px 8px;padding:10px;font-size:12px;">
+          <div style="font-weight:700;margin-bottom:6px;">Asistente Rápido (CPU)</div>
+          <div style="display:flex;gap:4px;">
+            <input id="phase-copilot-input" type="text" placeholder="Ej: ¿qué modelo cabe en mi PC?" style="flex:1;min-width:0;padding:5px 7px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
+            <button id="btn-phase-copilot-ask" class="btn btn-primary btn-xs" type="button">Ir</button>
+          </div>
+          <div id="phase-copilot-reply" class="muted-text" style="margin-top:6px;line-height:1.35;"></div>
+          <div id="phase-copilot-actions" style="display:flex;flex-direction:column;gap:4px;margin-top:6px;"></div>
+        </div>
       </nav>
 
       <main class="book-stage">
@@ -554,9 +563,14 @@
           <div class="phase-body">
             <div class="phase7-grid">
               <div class="card analytics-card">
-                <h3>1. Aislamiento Local (Loopback)</h3>
-                <p class="muted-text">Toda la inferencia y tus documentos permanecen en <code>127.0.0.1</code> sin telemetría ni envío a la nube.</p>
-                <span class="badge badge-emerald">Activo · 100% Offline</span>
+                <h3>1. Modo Búnker (Aislamiento Local)</h3>
+                <p class="muted-text">Por defecto el búnker está <strong>cerrado</strong> (100% offline en <code>127.0.0.1</code>). Puedes abrirlo temporalmente para desarrollo, actualizaciones o túnel remoto y volverlo a cerrar cuando quieras.</p>
+                <div class="toolbar-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span id="phase7-bunker-badge" class="badge badge-emerald">Búnker cerrado · 100% Offline</span>
+                  <button id="btn-bunker-toggle-phase7" class="btn btn-outline btn-sm" type="button">
+                    Estado: <strong id="bunker-mode-label">Cerrado (Offline)</strong>
+                  </button>
+                </div>
               </div>
               <div class="card analytics-card">
                 <h3>2. Protección de Datos (RGPD / PII)</h3>

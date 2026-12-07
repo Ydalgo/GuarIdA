@@ -53,4 +53,4 @@ Reutilizar y extender `CoordinadorCPU` (`coordinador_cpu.py`, `0.5B–1.5B` en `
   3. Validar con tests que el asistente no inventa modelos fuera de `config.db` ni ejecuta cambios sin confirmación.
 - **Referencias vinculadas:**
   - Módulos relacionados: `src/guarida_manager/coordinador_cpu.py`, `src/guarida_manager/web/server.py`, `src/guarida_manager/hardware.py`.
-  - Ideas relacionadas: [`IDEA-001`](../IMPLEMENTADAS/IDEA-001-coordinador-cpu-y-backend-llm-asm.md), [`IDEA-061`](IDEA-061-guarida-security-core-independiente.md), [`IDEA-076`](IDEA-076-catalogo-dinamico-filtros-ens-y-descatalogacion-modelos.md).
+  - Ideas relacionadas: [`IDEA-001`](IDEA-001-coordinador-cpu-y-backend-llm-asm.md), [`IDEA-061`](../PENDIENTES/IDEA-061-guarida-security-core-independiente.md), [`IDEA-076`](../PENDIENTES/IDEA-076-catalogo-dinamico-filtros-ens-y-descatalogacion-modelos.md).

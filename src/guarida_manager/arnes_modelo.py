@@ -20,7 +20,7 @@ from typing import Any, Optional
 
 from guarida_manager.arbol_nodos import ArbolNodosCodigo
 from guarida_manager.downloader.tools import GestorHerramientasBunker
-from guarida_manager.json_estandar import importar_json_tolerante
+from guarida_manager.json_estandar import exportar_json_estandar, importar_json_tolerante
 
 _DIRECTORIOS_EXCLUIDOS = {
     ".git", "__pycache__", "node_modules", ".venv", "venv", "env",
@@ -38,6 +38,15 @@ _RE_IDENTIFICADOR_CODIGO = re.compile(r"\b(?:[a-z]+_[a-z0-9_]+|[a-z]+[A-Z][A-Za-
 _RE_COMILLAS = re.compile(r'"([^"]{3,80})"|\'([^\']{3,80})\'')
 _RE_CIFRA = re.compile(r"\b\d+(?:[.,]\d+)?(?:\s*%|\s*ms|\s*gb|\s*mb|\s*kb|\s*tok/s)?\b", re.IGNORECASE)
 _RE_FRASE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ0-9\-•])|\n+")
+_RE_CONECTOR_CONDICIONAL = re.compile(
+    r"\b(?:salvo|excepto|no obstante|siempre que|sin embargo|a menos que|con la excepcion)\b",
+    re.IGNORECASE,
+)
+_RE_RANGO_LINEAS = re.compile(
+    r"\b([\w./\\-]+\.(?:py|js|ts|tsx|jsx|go|rs|java|c|cpp|h|md|json|yaml|yml|toml|sql|txt)):(\d+)(?:-(\d+))?\b"
+)
+_RE_EXPR_MATE = re.compile(r"(?:calcula(?:r)?|cuanto es|cuánto es|resultado de)\s+([0-9+\-*/().,\s%^]{3,60})", re.IGNORECASE)
+_RE_TOOL_CALL_TAG = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL | re.IGNORECASE)
 
 
 @dataclass
@@ -165,6 +174,14 @@ def podar_fragmento_por_frases(
         nucleos += 1
         for vecino in range(max(0, idx - ventana_vecina), min(len(frases), idx + ventana_vecina + 1)):
             indices_elegidos.add(vecino)
+
+    # Mitigacion IDEA-078: conservar frases adyacentes con conectores condicionales/adversativos
+    extras_cond = set()
+    for i in sorted(indices_elegidos):
+        for adj in (i - 1, i + 1):
+            if 0 <= adj < len(frases) and _RE_CONECTOR_CONDICIONAL.search(frases[adj]):
+                extras_cond.add(adj)
+    indices_elegidos.update(extras_cond)
 
     ordenados = sorted(indices_elegidos)
     piezas: list[str] = []
@@ -477,3 +494,135 @@ def verificar_anclas_respuesta(
         "cifras_confirmadas": cifras_confirmadas,
         "cifras_sin_respaldo": cifras_sin_respaldo,
     }
+
+
+def extraer_llamadas_herramienta_universal(texto_modelo: str) -> list[dict[str, Any]]:
+    """Extrae bloques `<tool_call>...</tool_call>` con tolerancia a JSON imperfecto o `clave: valor`."""
+    if not texto_modelo:
+        return []
+    llamadas: list[dict[str, Any]] = []
+    for raw in _RE_TOOL_CALL_TAG.findall(texto_modelo):
+        bloque = raw.strip()
+        if not bloque:
+            continue
+        try:
+            obj = importar_json_tolerante(bloque)
+            if isinstance(obj, dict) and obj.get("name"):
+                args = obj.get("arguments") or obj.get("args") or {}
+                llamadas.append({
+                    "name": str(obj["name"]).strip(),
+                    "arguments": args if isinstance(args, dict) else {},
+                })
+                continue
+        except Exception:
+            pass
+        try:
+            obj_lit = ast.literal_eval(bloque)
+            if isinstance(obj_lit, dict) and obj_lit.get("name"):
+                args = obj_lit.get("arguments") or obj_lit.get("args") or {}
+                llamadas.append({
+                    "name": str(obj_lit["name"]).strip(),
+                    "arguments": args if isinstance(args, dict) else {},
+                })
+                continue
+        except Exception:
+            pass
+        # Fallback clave: valor
+        parsed: dict[str, Any] = {}
+        for linea in bloque.splitlines():
+            if ":" in linea:
+                k, _, v = linea.partition(":")
+                k = k.strip().strip("\"'").lower()
+                v = v.strip().strip(",").strip("\"'")
+                if k:
+                    parsed[k] = v
+        if parsed.get("name") or parsed.get("tool"):
+            nombre = str(parsed.pop("name", None) or parsed.pop("tool", "")).strip()
+            llamadas.append({"name": nombre, "arguments": parsed})
+    return llamadas
+
+
+def ejecutar_herramienta_arnes(
+    nombre: str,
+    argumentos: Optional[dict[str, Any]] = None,
+    raiz_proyecto: Optional[Path | str] = None,
+) -> dict[str, Any]:
+    """Despachador determinista para herramientas ligeras del Arnes Cognitivo (IDEA-079)."""
+    args = dict(argumentos or {})
+    nom = (nombre or "").strip().lower()
+    if nom in ("calcular", "calcular_expresion", "calculadora"):
+        expr = str(args.get("expresion") or args.get("expr") or "")
+        return evaluar_calculo_seguro(expr)
+    if nom in ("inspeccionar_lineas", "leer_lineas"):
+        if not raiz_proyecto:
+            raise ValueError("Se requiere raiz del proyecto para leer lineas.")
+        ruta = str(args.get("ruta") or args.get("archivo") or "")
+        ini = int(args.get("linea_inicio") or args.get("inicio") or 1)
+        fin = int(args.get("linea_fin") or args.get("fin") or (ini + 40))
+        return leer_ventana_lineas_segura(Path(raiz_proyecto), ruta, ini, fin)
+    if nom in ("buscar_patron_ast", "ast_grep", "buscar_exacto"):
+        if not raiz_proyecto:
+            raise ValueError("Se requiere raiz del proyecto para buscar en codigo.")
+        patron = str(args.get("patron") or args.get("query") or "")
+        lenguaje = str(args.get("lenguaje") or "python")
+        return buscar_patron_ast_externo(Path(raiz_proyecto), patron, lenguaje=lenguaje)
+    raise ValueError(f"Herramienta de arnes no reconocida: '{nombre}'.")
+
+
+def pre_inferencia_zero_turn(
+    consulta: str,
+    raiz_proyecto: Optional[Path | str] = None,
+) -> dict[str, Any]:
+    """Ejecuta herramientas deterministicas antes de llamar al LLM si la consulta tiene datos exactos."""
+    q = (consulta or "").strip()
+    resultados: list[dict[str, Any]] = []
+    bloques_ctx: list[str] = []
+
+    m_calc = _RE_EXPR_MATE.search(q)
+    if m_calc:
+        expr = m_calc.group(1).strip().replace("^", "**")
+        try:
+            res_c = evaluar_calculo_seguro(expr)
+            resultados.append({"herramienta": "calcular_expresion", "resultado": res_c})
+            bloques_ctx.append(
+                f"[Zero-Turn Calculadora]: {res_c['expresion']} = {res_c['resultado']}"
+            )
+        except Exception:
+            pass
+
+    if raiz_proyecto:
+        raiz = Path(raiz_proyecto)
+        for m_lin in _RE_RANGO_LINEAS.finditer(q):
+            ruta, ini_s, fin_s = m_lin.group(1), m_lin.group(2), m_lin.group(3)
+            ini = int(ini_s)
+            fin = int(fin_s) if fin_s else ini + 30
+            try:
+                res_l = leer_ventana_lineas_segura(raiz, ruta, ini, fin)
+                resultados.append({"herramienta": "inspeccionar_lineas", "resultado": res_l})
+                bloques_ctx.append(
+                    f"[Zero-Turn Lectura {res_l['archivo']}:{res_l['linea_inicio']}-{res_l['linea_fin']}]:\n"
+                    f"{res_l['contenido']}"
+                )
+            except Exception:
+                pass
+
+    return {
+        "activo": bool(bloques_ctx),
+        "herramientas": [r["herramienta"] for r in resultados],
+        "resultados": resultados,
+        "contexto_inyectado": "\n\n".join(bloques_ctx),
+        "json_compacto": exportar_json_estandar(resultados, compacto=True) if resultados else "[]",
+    }
+
+
+def construir_gramatica_gbnf_json_estandar() -> str:
+    """Devuelve una gramatica GBNF ligera para restringir salidas JSON estrictas en llama-server."""
+    return (
+        'root   ::= object\n'
+        'value  ::= object | array | string | number | ("true" | "false" | "null") ws\n'
+        'object ::= "{" ws ( string ":" ws value ("," ws string ":" ws value)* )? "}" ws\n'
+        'array  ::= "[" ws ( value ("," ws value)* )? "]" ws\n'
+        'string ::= "\\"" ( [^"\\\\\\x7F\\x00-\\x1F] | "\\\\" (["\\\\/bfnrt] | "u" [0-9a-fA-F]{4}) )* "\\"" ws\n'
+        'number ::= ("-"? ([0-9] | [1-9] [0-9]*)) ("." [0-9]+)? ([eE] [-+]? [0-9]+)? ws\n'
+        'ws     ::= ([ \\t\\n] ws)?\n'
+    )

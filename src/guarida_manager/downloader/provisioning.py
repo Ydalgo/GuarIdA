@@ -129,6 +129,13 @@ class OrquestadorAprovisionamiento:
                     herramientas_listas.append(h.id)
                 except Exception as e:
                     log(f"Advertencia: no se pudo desplegar automáticamente {h.nombre}: {e}", 24.0)
+            if h.id == "github-token-manager" and h.id in herramientas_listas:
+                try:
+                    from guarida_manager.integracion_gtm import configurar_gtm_automatico
+
+                    configurar_gtm_automatico()
+                except Exception as e_gtm:
+                    log(f"Aviso: configuración inicial de GitHub Token Manager omitida ({e_gtm}).", 24.5)
 
         # 4. Resolver lista de modelos a descargar
         ids_a_descargar = modelos_ids_lote or [

@@ -51,4 +51,4 @@ Integrado en `proyectos.py`, `mcp/server.py`, `web/server.py`, `apoyo_clinico.py
 ## 10. Referencias y trazabilidad
 
 - **Decisiones relacionadas:** [`ADR-029`](../DECISIONES/ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md), [`ADR-028`](../DECISIONES/ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md)
-- **Ideas relacionadas:** [`IDEA-078`](../IDEAS/PENDIENTES/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md), [`IDEA-079`](../IDEAS/PENDIENTES/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md)
+- **Ideas relacionadas:** [`IDEA-078`](../IDEAS/IMPLEMENTADAS/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md), [`IDEA-079`](../IDEAS/IMPLEMENTADAS/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md)

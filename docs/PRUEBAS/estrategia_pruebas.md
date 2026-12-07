@@ -75,12 +75,13 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_contribucion_comunitaria.py` (`2026-12-06`): **`2/2 OK`** (`0.787s`, paquete anonimo sin PII/rutas locales, consentimiento explicito y envio HTTPS/GitHub Issue).
   - `test_json_estandar.py` (`2026-12-07`): **`6/6 OK`** (`0.268s`, reparacion determinista v2 con `<think>`, URLs/subcadenas `null`/`true` seguras, saltos literales en cadenas, claves sin comillas, coercion de tipos, `<tool_call>` universal y MCP compacto).
   - `test_arnes_modelo.py` (`2026-12-07`): **`4/4 OK`** (`0.445s`, `ast-grep` en herramientas bunker, analisis de consulta y poda extractiva por frases, busqueda de patron AST, lectura quirurgica de lineas, calculadora AST segura y verificador de citas/cifras en MCP).
-  - `test_tools.py` (`2026-12-07`): **`2/2 OK`** (`1.087s`, incluye `ast-grep`).
+  - `test_tools.py` (`2026-12-07`): **`3/3 OK`** (`0.660s`, incluye `ast-grep`, `github-token-manager` e integracion automatica `integracion_gtm.py`).
   - `test_acciones_so.py` (`2026-12-06`): **`3/3 OK`** (`0.385s`, lista blanca de acciones SO, bloqueo de `.env`/path traversal, aprobacion/denegacion previa en MCP y controlador web).
   - `test_idea012_codegraph.py` (`2026-12-07`): **`5/5 OK`** (`1.339s`, AST poliglota JS, blast radius/codigo muerto/ciclos, MCP `guarida_explorar`/`guarida_analizar_impacto`, watcher con debounce e instalador MCP multi-agente).
   - `test_proyectos.py` (`2026-12-07`): **`26/26 OK`** (`9.554s`, incluye `test_busqueda_hibrida_filtra_por_archivos_seleccionados`).
   - `test_tuning.py`: **`23/23 OK`** (`4.566s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
-  - `test_web.py` (`2026-12-07`): **`25/25 OK`** (`35.797s`, incluye `test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats`, `test_chat_selector_documentos_y_modo_llm_puro` y lienzo limpio claro/oscuro)
+  - `test_web.py` (`2026-12-07`): **`27/27 OK`** (`45.058s`, incluye `test_modo_bunker_optativo_cerrado_por_defecto_y_toggle`, `test_reporte_fallos_y_sugerencias_con_captura`, `test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats`, `test_chat_selector_documentos_y_modo_llm_puro` y lienzo limpio claro/oscuro)
+  - `test_ideas_077_078_079.py` (`2026-12-07`): **`3/3 OK`** (`2.249s`, motor hibrido de contexto por perfil hardware `IDEA-078`, arnes *Zero-Turn* + `<tool_call>` + GBNF `IDEA-079` y asistente copiloto de fases en CPU `IDEA-077`)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
   - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)

@@ -92,8 +92,8 @@
 | **IDEA-074** | `PENDIENTES` | Pack de herramientas de apoyo clinico para medicos, psicologos y psiquiatras | Salud / MCP / RGPD | [`IDEA-074`](PENDIENTES/IDEA-074-herramientas-apoyo-clinico-medico-psicologo-psiquiatra.md) |
 | **IDEA-075** | `PENDIENTES` | Expansion de `CatalogoModelos` con GGUF especializados (Medicina, Derecho, Mates, Finanzas) | Modelos / Roles / Fase 2 | [`IDEA-075`](PENDIENTES/IDEA-075-catalogo-modelos-gguf-especializados-por-dominio.md) |
 | **IDEA-076** | `PENDIENTES` | Catalogo dinamico en SQLite con filtros, auditoria ENS/IA, tools y descatalogacion | Modelos / Compliance / Fase 2 | [`IDEA-076`](PENDIENTES/IDEA-076-catalogo-dinamico-filtros-ens-y-descatalogacion-modelos.md) |
-| **IDEA-077** | `PENDIENTES` | Asistente hiperrapido en CPU (`0.5B-1.5B`) para configurar las 10 fases en lenguaje natural | Coordinador / Web UI / UX | [`IDEA-077`](PENDIENTES/IDEA-077-asistente-rapido-lenguaje-natural-configuracion-fases.md) |
-| **IDEA-078** | `PENDIENTES` | Motor hibrido integral de sintetizacion, indexacion, recuperacion y envio de contexto por perfil hardware | RAG / Hardware / Web UI | [`IDEA-078`](PENDIENTES/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md) |
-| **IDEA-079** | `PENDIENTES` | Arnes Cognitivo Programatico universal para elevar precision y recuperacion activa de cualquier modelo | Arnes / Motor / MCP / Chat | [`IDEA-079`](PENDIENTES/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md) |
+| **IDEA-077** | `IMPLEMENTADAS` | Asistente hiperrapido en CPU (`0.5B-1.5B`) para configurar las 10 fases en lenguaje natural | Coordinador / Web UI / UX | [`IDEA-077`](IMPLEMENTADAS/IDEA-077-asistente-rapido-lenguaje-natural-configuracion-fases.md) |
+| **IDEA-078** | `IMPLEMENTADAS` | Motor hibrido integral de sintetizacion, indexacion, recuperacion y envio de contexto por perfil hardware | RAG / Hardware / Web UI | [`IDEA-078`](IMPLEMENTADAS/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md) |
+| **IDEA-079** | `IMPLEMENTADAS` | Arnes Cognitivo Programatico universal para elevar precision y recuperacion activa de cualquier modelo | Arnes / Motor / MCP / Chat | [`IDEA-079`](IMPLEMENTADAS/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md) |
 
 [Volver al indice principal de documentacion](../README.md)

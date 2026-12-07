@@ -87,6 +87,16 @@ class GestorHerramientasBunker:
             url_win_x64="https://github.com/ast-grep/ast-grep/releases/latest/download/app-x86_64-pc-windows-msvc.zip",
             url_linux_x64="https://github.com/ast-grep/ast-grep/releases/latest/download/app-x86_64-unknown-linux-gnu.zip",
         ),
+        "github-token-manager": DefinicionHerramienta(
+            id="github-token-manager",
+            nombre="GitHub Token Manager (Autenticación Git/GH)",
+            descripcion="Gestor seguro de sesiones OAuth y GitHub Apps para autenticar git y gh sin exponer tokens PAT.",
+            es_critica=False,
+            comando_comprobacion=["--help"],
+            nombre_binario_final="lanzador.cmd" if platform.system() == "Windows" else "lanzador.sh",
+            url_win_x64="https://github.com/Ydalgo/GitHub-Token-Manager/archive/refs/heads/main.zip",
+            url_linux_x64="https://github.com/Ydalgo/GitHub-Token-Manager/archive/refs/heads/main.zip",
+        ),
         "cloudflared": DefinicionHerramienta(
             id="cloudflared",
             nombre="cloudflared (Túnel HTTPS Open Source)",
@@ -129,6 +139,12 @@ class GestorHerramientasBunker:
                 dir_herramienta / alt_sg,
                 DIRECTORIO_HERRAMIENTAS / binario_nombre,
             ])
+        elif herramienta_id == "github-token-manager":
+            rutas_preferidas.extend([
+                dir_herramienta / binario_nombre,
+                dir_herramienta / "GitHub-Token-Manager-main" / binario_nombre,
+                DIRECTORIO_HERRAMIENTAS / "github-token-manager" / binario_nombre,
+            ])
         elif herramienta_id == "llama-server":
             rutas_preferidas.extend([
                 DIRECTORIO_BINARIOS_GPU / binario_nombre,
@@ -162,6 +178,10 @@ class GestorHerramientasBunker:
             en_path_sg = shutil.which("sg")
             if en_path_sg:
                 return Path(en_path_sg)
+        if herramienta_id == "github-token-manager":
+            en_path_gtm = shutil.which("gtm")
+            if en_path_gtm:
+                return Path(en_path_gtm)
 
         return None
 

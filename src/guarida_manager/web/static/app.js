@@ -495,6 +495,33 @@
       $("privacy-mode-label").textContent = priv.modo || "estandar";
     }
 
+    const bunker = status.bunker || { cerrado: true };
+    const bunkerCerrado = bunker.cerrado !== false;
+    const topBunkerBtn = $("btn-bunker-toggle-top");
+    if (topBunkerBtn) {
+      topBunkerBtn.className = bunkerCerrado
+        ? "pill pill-offline bunker-pill-btn"
+        : "pill pill-bunker-open bunker-pill-btn";
+      topBunkerBtn.title = bunkerCerrado
+        ? "Búnker cerrado (100% offline por defecto). Clic para abrir en modo desarrollo."
+        : "Búnker abierto (modo desarrollo/red activo). Clic para volver a cerrar.";
+      topBunkerBtn.innerHTML = bunkerCerrado
+        ? `<span class="dot dot-emerald"></span> <span id="bunker-top-label">Búnker cerrado</span>`
+        : `<span class="dot dot-amber"></span> <span id="bunker-top-label">Búnker abierto</span>`;
+    }
+    const p7Badge = $("phase7-bunker-badge");
+    if (p7Badge) {
+      p7Badge.className = bunkerCerrado ? "badge badge-emerald" : "badge badge-amber";
+      p7Badge.textContent = bunkerCerrado
+        ? "Búnker cerrado · 100% Offline"
+        : "Búnker abierto · Desarrollo / Red";
+    }
+    if ($("bunker-mode-label")) {
+      $("bunker-mode-label").textContent = bunkerCerrado
+        ? "Cerrado (Offline)"
+        : "Abierto (Desarrollo)";
+    }
+
     const activo = Boolean(srv.activo || srv.disponible_http);
     const pill = $("server-status-pill");
     const inspBadge = $("inspector-srv-badge");
@@ -2934,6 +2961,85 @@
       const opt = sel.selectedOptions[0];
       const emb = opt ? opt.getAttribute("data-emb") : null;
       startEngine(sel.value, emb);
+    });
+
+    async function toggleBunkerMode() {
+      const topBtn = $("btn-bunker-toggle-top");
+      const p7Btn = $("btn-bunker-toggle-phase7");
+      const currentCerrado = state.status?.bunker?.cerrado !== false;
+      const nextCerrado = !currentCerrado;
+      if (topBtn) topBtn.disabled = true;
+      if (p7Btn) p7Btn.disabled = true;
+      try {
+        const res = await api("/api/bunker/mode", {
+          method: "POST",
+          body: JSON.stringify({ cerrado: nextCerrado }),
+        });
+        showToast(
+          res.cerrado
+            ? "Búnker cerrado: aislamiento 100% offline restaurado."
+            : "Búnker abierto: modo desarrollo y acceso de red habilitados.",
+          res.cerrado ? "ok" : "info"
+        );
+        await Promise.all([refreshStatus(), refreshTunnelStatus(), loadBook(false)]);
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        if (topBtn) topBtn.disabled = false;
+        if (p7Btn) p7Btn.disabled = false;
+      }
+    }
+
+    $("btn-bunker-toggle-top")?.addEventListener("click", toggleBunkerMode);
+    $("btn-bunker-toggle-phase7")?.addEventListener("click", toggleBunkerMode);
+
+    async function askPhaseCopilot() {
+      const inp = $("phase-copilot-input");
+      const replyEl = $("phase-copilot-reply");
+      const actionsEl = $("phase-copilot-actions");
+      const q = inp?.value?.trim() || "";
+      if (!q || !replyEl || !actionsEl) return;
+      replyEl.textContent = "Consultando asistente...";
+      actionsEl.innerHTML = "";
+      try {
+        const res = await api("/api/asistente_fases", {
+          method: "POST",
+          body: JSON.stringify({ consulta: q }),
+        });
+        replyEl.textContent = res.respuesta || "";
+        (res.acciones_propuestas || []).forEach((acc) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn btn-outline btn-xs";
+          b.textContent = `Confirmar: ${acc.titulo}`;
+          b.addEventListener("click", async () => {
+            b.disabled = true;
+            try {
+              await api(acc.endpoint, {
+                method: acc.metodo || "POST",
+                body: JSON.stringify(acc.payload || {}),
+              });
+              showToast(`Aplicado: ${acc.titulo}`, "ok");
+              await Promise.all([refreshStatus(), loadCatalog(), loadBook(false)]);
+            } catch (err) {
+              showToast(err.message, "err");
+            } finally {
+              b.disabled = false;
+            }
+          });
+          actionsEl.appendChild(b);
+        });
+      } catch (err) {
+        replyEl.textContent = err.message;
+      }
+    }
+
+    $("btn-phase-copilot-ask")?.addEventListener("click", askPhaseCopilot);
+    $("phase-copilot-input")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        askPhaseCopilot();
+      }
     });
 
     $("btn-privacy-toggle")?.addEventListener("click", async () => {

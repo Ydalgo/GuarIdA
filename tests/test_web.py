@@ -1271,6 +1271,63 @@ class TestServidorWebGuarida(unittest.TestCase):
                 self.assertEqual(len(reps), 1)
                 self.assertEqual(reps[0]["capturas_count"], 1)
 
+    def test_modo_bunker_optativo_cerrado_por_defecto_y_toggle(self):
+        import os
+        import urllib.error
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=False):
+            # 1. Por defecto el bunker esta cerrado (100% offline)
+            code_b, raw_b, _ = self._get("/api/bunker/mode")
+            self.assertEqual(code_b, 200)
+            b_info = json.loads(raw_b)
+            self.assertTrue(b_info["cerrado"])
+            self.assertFalse(b_info["abierto"])
+            self.assertEqual(b_info["modo"], "cerrado")
+
+            # 2. En /api/status y en la UI HTML aparecen los controles del bunker
+            _, raw_st, _ = self._get("/api/status")
+            st = json.loads(raw_st)
+            self.assertTrue(st["bunker"]["cerrado"])
+            _, html, _ = self._get("/")
+            self.assertIn("btn-bunker-toggle-top", html)
+            self.assertIn("btn-bunker-toggle-phase7", html)
+
+            # 3. Con el bunker cerrado se bloquean salidas de red (tunel remoto y actualizaciones)
+            with self.assertRaises(urllib.error.HTTPError) as ctx_tun:
+                self._post("/api/tunnel/start", {})
+            self.assertEqual(ctx_tun.exception.code, 400)
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx_upd:
+                self._post("/api/updates/apply", {})
+            self.assertEqual(ctx_upd.exception.code, 400)
+
+            # 4. Abrir el bunker a peticion (modo desarrollo)
+            code_open, res_open = self._post("/api/bunker/mode", {"cerrado": False})
+            self.assertEqual(code_open, 200)
+            self.assertFalse(res_open["cerrado"])
+            self.assertTrue(res_open["abierto"])
+            self.assertEqual(res_open["modo"], "abierto")
+            self.assertEqual(os.environ.get("GUARIDA_MODO_OFFLINE"), "0")
+            self.assertEqual(self.cache.obtener_preferencia("modo_bunker"), "abierto")
+
+            # 5. Volver a cerrar el bunker facilmente (y si hubiera un tunel activo, se detiene)
+            proc_fake = MagicMock()
+            proc_fake.poll.return_value = None
+            proc_fake.pid = 88888
+            with self.ctrl.gestor_tunel._lock:
+                self.ctrl.gestor_tunel._proceso = proc_fake
+                self.ctrl.gestor_tunel._url_publica = "https://dev-open.trycloudflare.com"
+                self.ctrl.gestor_tunel._token_acceso = "tok_dev"
+                self.ctrl.gestor_tunel._puerto_local = self.ctrl.puerto_web_activo
+
+            code_close, res_close = self._post("/api/bunker/mode", {"cerrado": True})
+            self.assertEqual(code_close, 200)
+            self.assertTrue(res_close["cerrado"])
+            self.assertEqual(res_close["modo"], "cerrado")
+            self.assertEqual(os.environ.get("GUARIDA_MODO_OFFLINE"), "1")
+            self.assertFalse(self.ctrl.gestor_tunel.estado()["activo"])
+
 
 if __name__ == "__main__":
     unittest.main()

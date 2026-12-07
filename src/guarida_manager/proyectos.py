@@ -1823,12 +1823,17 @@ class GestorProyectos:
         todos_bloques = bloques_ast_items + bloques_dep_items + bloques_doc_items
         if presupuesto_efectivo is not None and todos_bloques:
             from guarida_manager.contexto_adaptativo import ControladorPresupuestoContexto
+            from guarida_manager.motor_contexto_hibrido import ordenar_lost_in_the_middle
 
             ctrl_ctx = ControladorPresupuestoContexto()
             seleccionados, _ = ctrl_ctx.recortar_bloques_rag(todos_bloques, presupuesto_efectivo)
-            bloques_ast_items = [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "ast_nodo"]
+            bloques_ast_items = ordenar_lost_in_the_middle(
+                [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "ast_nodo"]
+            )
             bloques_dep_items = [b for b in seleccionados if b.get("es_dep")]
-            bloques_doc_items = [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "documento_chunk"]
+            bloques_doc_items = ordenar_lost_in_the_middle(
+                [b for b in seleccionados if b.get("fuente") and b["fuente"]["tipo"] == "documento_chunk"]
+            )
 
         bloques_contexto: list[str] = []
         if bloques_ast_items:

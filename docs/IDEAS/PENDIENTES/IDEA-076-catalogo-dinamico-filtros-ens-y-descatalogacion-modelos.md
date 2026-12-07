@@ -57,4 +57,4 @@ Sustituir/ampliar el catálogo estático actual con una tabla indexada en `confi
   3. Cubrir con tests unitarios de filtrado, viabilidad hardware, ENS/AI Act y descatalogación.
 - **Referencias vinculadas:**
   - Módulos relacionados: `src/guarida_manager/downloader/models.py`, `src/guarida_manager/downloader/compliance.py`, `src/guarida_manager/hardware.py`, `src/guarida_manager/cache.py`.
-  - Ideas relacionadas: [`IDEA-045`](IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md), [`IDEA-075`](IDEA-075-catalogo-modelos-gguf-especializados-por-dominio.md), [`IDEA-077`](IDEA-077-asistente-rapido-lenguaje-natural-configuracion-fases.md).
+  - Ideas relacionadas: [`IDEA-045`](IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md), [`IDEA-075`](IDEA-075-catalogo-modelos-gguf-especializados-por-dominio.md), [`IDEA-077`](../IMPLEMENTADAS/IDEA-077-asistente-rapido-lenguaje-natural-configuracion-fases.md).

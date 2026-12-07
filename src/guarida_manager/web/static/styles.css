@@ -208,6 +208,25 @@ html, body {
   border-color: rgba(16, 185, 129, 0.28);
 }
 
+.pill-bunker-open {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+}
+[data-theme="dark"] .pill-bunker-open {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+.bunker-pill-btn {
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+.bunker-pill-btn:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
 .pill-active {
   color: var(--accent-emerald);
   background: rgba(16, 185, 129, 0.14);
@@ -226,6 +245,18 @@ html, body {
 .dot-emerald {
   background: var(--accent-emerald);
   box-shadow: 0 0 8px var(--accent-emerald);
+}
+.dot-amber {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+}
+.badge-amber {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+}
+[data-theme="dark"] .badge-amber {
+  color: #fbbf24;
 }
 .dot-muted {
   background: var(--text-muted);
