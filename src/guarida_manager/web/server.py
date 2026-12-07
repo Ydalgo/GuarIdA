@@ -75,6 +75,7 @@ from guarida_manager.motor_contexto_hibrido import (
     calcular_prevision_capacidad_hardware,
     determinar_perfil_hardware_rag,
 )
+from guarida_manager.busqueda_web import buscar_en_internet
 from guarida_manager.apoyo_clinico import (
     GestorApoyoClinico,
     analizar_lenguaje_y_emocion,
@@ -3344,6 +3345,24 @@ class ControladorWebGuarida:
             bunker_cerrado=self.modo_bunker_cerrado,
         )
 
+    def consultar_internet(
+        self,
+        consulta: str,
+        autorizado: bool = False,
+        fetcher: Optional[Callable[[str, float], str]] = None,
+    ) -> dict[str, Any]:
+        """Consulta informacion actualizada en internet solo si el bunker esta abierto y hay autorizacion."""
+        if self.modo_bunker_cerrado:
+            raise ValueError("No se puede consultar a internet mientras el Modo Búnker esté activo.")
+        if not autorizado:
+            raise ValueError("La consulta a internet requiere autorización o solicitud explícita del usuario.")
+        res = buscar_en_internet(consulta, max_resultados=4, fetcher=fetcher)
+        self._consola(
+            f"Consulta a internet autorizada: '{consulta[:50]}' ({res.get('total', 0)} resultado(s)).",
+            "WEB",
+        )
+        return res
+
     def ejecutar_gtm(
         self,
         args_comando: list[str],
@@ -3936,11 +3955,25 @@ class ControladorWebGuarida:
         motor_emb_id: Optional[str] = None,
         archivos_seleccionados: Optional[list[str]] = None,
         modo_rag: Optional[str] = None,
+        autorizar_internet: bool = False,
     ) -> dict[str, Any]:
         """Prepara contexto RAG/M3/M4, memoria L1 y mensajes para un turno (síncrono o streaming)."""
         msg = (mensaje or "").strip()
         if not msg:
             raise ValueError("El mensaje no puede estar vacío.")
+
+        msg_low = msg.lower()
+        solicita_web_cmd = msg_low.startswith("/web ") or msg_low.startswith("/internet ")
+        if solicita_web_cmd:
+            consulta_web = msg.split(" ", 1)[1].strip()
+            msg = consulta_web or msg
+        else:
+            consulta_web = msg
+
+        if (autorizar_internet or solicita_web_cmd) and self.modo_bunker_cerrado:
+            raise ValueError(
+                "No se puede consultar a internet mientras el Modo Búnker esté activo. Ábrelo primero si deseas autorizar la consulta."
+            )
 
         proy_id = proyecto_id or None
         proy_activo = self.proyectos.obtener_proyecto(proy_id) if proy_id else None
@@ -4206,6 +4239,17 @@ class ControladorWebGuarida:
                 f"{prompt_usuario_final}\n\n[Datos Verificados Pre-Inferencia]:\n{zero_turn['contexto_inyectado']}"
             )
 
+        if (autorizar_internet or solicita_web_cmd) and not self.modo_bunker_cerrado:
+            try:
+                res_web = self.consultar_internet(consulta_web, autorizado=True)
+                if res_web.get("contexto"):
+                    prompt_usuario_final = (
+                        f"{prompt_usuario_final}\n\n[Información Actualizada de Internet]:\n{res_web['contexto']}"
+                    )
+                    fuentes_turno.extend(res_web.get("fuentes") or [])
+            except Exception as exc_web:
+                self._consola(f"Consulta web sin resultados ({exc_web})", "WEB")
+
         ctx_memoria = self.proyectos.formatear_contexto_memoria_canonica(
             proyecto_id=proy_id, sesion_id=sesion_id_activa
         )
@@ -4403,6 +4447,7 @@ class ControladorWebGuarida:
         motor_emb_id: Optional[str] = None,
         archivos_seleccionados: Optional[list[str]] = None,
         modo_rag: Optional[str] = None,
+        autorizar_internet: bool = False,
     ) -> dict[str, Any]:
         """Procesa un comando o turno conversacional con RAG local, memoria declarativa y métricas."""
         prep = self._preparar_turno_chat(
@@ -4413,6 +4458,7 @@ class ControladorWebGuarida:
             motor_emb_id=motor_emb_id,
             archivos_seleccionados=archivos_seleccionados,
             modo_rag=modo_rag,
+            autorizar_internet=autorizar_internet,
         )
         if prep["comando_resultado"] is not None:
             return prep["comando_resultado"]
@@ -4520,6 +4566,7 @@ class ControladorWebGuarida:
         motor_emb_id: Optional[str] = None,
         archivos_seleccionados: Optional[list[str]] = None,
         modo_rag: Optional[str] = None,
+        autorizar_internet: bool = False,
     ):
         """Genera eventos SSE (`delta` y `fin`) para el turno conversacional web."""
         prep = self._preparar_turno_chat(
@@ -4530,6 +4577,7 @@ class ControladorWebGuarida:
             motor_emb_id=motor_emb_id,
             archivos_seleccionados=archivos_seleccionados,
             modo_rag=modo_rag,
+            autorizar_internet=autorizar_internet,
         )
         if prep["comando_resultado"] is not None:
             yield {"tipo": "fin", "payload": prep["comando_resultado"]}
@@ -5176,6 +5224,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/asistente_fases":
                 res = ctrl.consultar_asistente_fases(str(body.get("consulta") or ""))
                 self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/web/search":
+                res = ctrl.consultar_internet(
+                    consulta=str(body.get("consulta") or ""),
+                    autorizado=bool(body.get("autorizado", False)),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/opencode/sync":
                 res = ctrl.sincronizar_opencode(
                     destino=str(body.get("destino") or "global"),
@@ -5455,6 +5509,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     motor_emb_id=body.get("motor_emb_id"),
                     archivos_seleccionados=body.get("archivos_seleccionados"),
                     modo_rag=body.get("modo_rag"),
+                    autorizar_internet=bool(body.get("autorizar_internet", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/chat/stream":
@@ -5472,6 +5527,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                         motor_emb_id=body.get("motor_emb_id"),
                         archivos_seleccionados=body.get("archivos_seleccionados"),
                         modo_rag=body.get("modo_rag"),
+                        autorizar_internet=bool(body.get("autorizar_internet", False)),
                     ):
                         linea = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
                         self.wfile.write(linea)

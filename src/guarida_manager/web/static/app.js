@@ -521,6 +521,20 @@
         ? "Cerrado (Offline)"
         : "Abierto (Desarrollo)";
     }
+    const chkWeb = $("chk-web-search");
+    if (chkWeb) {
+      chkWeb.disabled = bunkerCerrado;
+      if (bunkerCerrado) chkWeb.checked = false;
+      chkWeb.title = bunkerCerrado
+        ? "No se puede consultar a internet mientras el Modo Búnker esté activo."
+        : "Autorizar consulta a internet para obtener información actualizada";
+    }
+    const discEl = $("composer-disclaimer");
+    if (discEl) {
+      discEl.textContent = bunkerCerrado
+        ? "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. No se podrá consultar a internet mientras el búnker esté activo."
+        : "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. Búnker abierto: puedes autorizar consultas a internet desde las opciones del chat o con /web.";
+    }
 
     const activo = Boolean(srv.activo || srv.disponible_http);
     const pill = $("server-status-pill");
@@ -2398,6 +2412,7 @@
         ? getSelectedFilesForProject(state.activeProjectId)
         : null,
       modo_rag: $("rag-mode-select")?.value || state.ragMode || "exclusivo",
+      autorizar_internet: Boolean($("chk-web-search")?.checked),
     };
 
     try {

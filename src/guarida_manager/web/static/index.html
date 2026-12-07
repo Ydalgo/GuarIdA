@@ -738,9 +738,14 @@
                         <option value="general">General (solo pesos LLM)</option>
                       </select>
                     </label>
+                    <label class="composer-model-wrap" title="Autorizar consulta puntual a internet (requiere Modo Búnker desactivado)">
+                      <input id="chk-web-search" type="checkbox" disabled />
+                      <span class="meta-label">Internet (si búnker abierto)</span>
+                    </label>
                     <span id="composer-finetune-warn" class="badge badge-amber hidden" title="Temperatura o prompt madre modificados manualmente en Fase 4.">Ajuste manual</span>
                   </div>
                   <div class="composer-shortcuts">
+                    <button class="cmd-chip" type="button" data-insert="/web ">/web</button>
                     <button class="cmd-chip" type="button" data-insert="/ficheros">/ficheros</button>
                     <button class="cmd-chip" type="button" data-insert="/remember sujeto | predicado | objeto">/remember</button>
                     <button class="cmd-chip" type="button" data-insert="/recall all">/recall all</button>
@@ -769,8 +774,8 @@
                     &#8593;
                   </button>
                 </form>
-                <div class="composer-disclaimer">
-                  GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas.
+                <div id="composer-disclaimer" class="composer-disclaimer">
+                  GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. No se podrá consultar a internet mientras el búnker esté activo.
                 </div>
               </div>
             </div>

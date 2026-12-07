@@ -1328,6 +1328,55 @@ class TestServidorWebGuarida(unittest.TestCase):
             self.assertEqual(os.environ.get("GUARIDA_MODO_OFFLINE"), "1")
             self.assertFalse(self.ctrl.gestor_tunel.estado()["activo"])
 
+    def test_consulta_internet_requiere_bunker_abierto_y_autorizacion(self):
+        import urllib.error
+        from unittest.mock import patch
+
+        _, html, _ = self._get("/")
+        self.assertIn("composer-disclaimer", html)
+        self.assertIn("No se podrá consultar a internet mientras el búnker esté activo.", html)
+        self.assertIn("chk-web-search", html)
+
+        # 1. Con bunker cerrado (por defecto), se bloquea /api/web/search y /api/chat con autorizar_internet
+        with self.assertRaises(urllib.error.HTTPError) as ctx1:
+            self._post("/api/web/search", {"consulta": "precio bitcoin hoy", "autorizado": True})
+        self.assertEqual(ctx1.exception.code, 400)
+
+        with self.assertRaises(urllib.error.HTTPError) as ctx2:
+            self._post("/api/chat", {"mensaje": "noticias hoy", "autorizar_internet": True})
+        self.assertEqual(ctx2.exception.code, 400)
+
+        # 2. Con bunker abierto pero sin autorizacion del usuario, tambien se bloquea
+        self._post("/api/bunker/mode", {"cerrado": False})
+        with self.assertRaises(urllib.error.HTTPError) as ctx3:
+            self._post("/api/web/search", {"consulta": "noticias hoy", "autorizado": False})
+        self.assertEqual(ctx3.exception.code, 400)
+
+        # 3. Con bunker abierto Y autorizacion/solicitud (/web o autorizar_internet=True), consulta e inyecta fuentes
+        html_ddg = (
+            '<a class="result__a" href="https://ejemplo.org/noticia">Noticia Actualizada</a>'
+            '<div class="result__snippet">Resumen actualizado en tiempo real.</div>'
+        )
+        with patch("guarida_manager.busqueda_web.urllib.request.urlopen") as mock_open:
+            mock_resp = MagicMock()
+            mock_resp.read.return_value = html_ddg.encode("utf-8")
+            mock_resp.__enter__.return_value = mock_resp
+            mock_resp.__exit__.return_value = False
+            mock_open.return_value = mock_resp
+
+            code_ok, res_chat = self._post(
+                "/api/chat",
+                {"mensaje": "/web estado del clima hoy", "autorizar_internet": False},
+            )
+            self.assertEqual(code_ok, 200)
+            self.assertTrue(
+                any(f.get("tipo") == "web_internet" for f in (res_chat.get("fuentes") or []))
+            )
+            args_llamada = self.mock_cli.completar_chat.call_args.kwargs["mensajes"]
+            self.assertIn("Noticia Actualizada", args_llamada[-1]["content"])
+
+        self._post("/api/bunker/mode", {"cerrado": True})
+
 
 if __name__ == "__main__":
     unittest.main()
