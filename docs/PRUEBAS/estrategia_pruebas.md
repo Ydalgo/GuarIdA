@@ -80,7 +80,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_idea012_codegraph.py` (`2026-12-07`): **`5/5 OK`** (`1.339s`, AST poliglota JS, blast radius/codigo muerto/ciclos, MCP `guarida_explorar`/`guarida_analizar_impacto`, watcher con debounce e instalador MCP multi-agente).
   - `test_proyectos.py` (`2026-12-07`): **`26/26 OK`** (`9.554s`, incluye `test_busqueda_hibrida_filtra_por_archivos_seleccionados`).
   - `test_tuning.py`: **`23/23 OK`** (`4.566s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
-  - `test_web.py` (`2026-12-07`): **`24/24 OK`** (`35.384s`, incluye `test_multi_agent_orchestrator_endpoints`, `test_chat_selector_documentos_y_modo_llm_puro` y verificacion del lienzo limpio estilo cuaderno con modo blanco por defecto y skin oscura)
+  - `test_web.py` (`2026-12-07`): **`25/25 OK`** (`35.797s`, incluye `test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats`, `test_chat_selector_documentos_y_modo_llm_puro` y lienzo limpio claro/oscuro)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
   - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)

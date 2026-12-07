@@ -1148,6 +1148,129 @@ class TestServidorWebGuarida(unittest.TestCase):
             self.assertNotIn("MODO COMPLEMENTARIO / ORIENTATIVO", sys_gen)
             self.assertEqual(prep_gen["fuentes_turno"], [])
 
+    def test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats(self):
+        _, html, _ = self._get("/")
+        self.assertIn("btn-save-rag", html)
+        self.assertIn("btn-toggle-load-rag", html)
+        _, js, _ = self._get("/app.js")
+        self.assertIn("startEmptyNotebook", js)
+        self.assertIn("data-delete-file", js)
+        self.assertIn("data-delete-session", js)
+
+        with tempfile.TemporaryDirectory() as tmp_src:
+            src_dir = Path(tmp_src)
+            f1 = src_dir / "uno.txt"
+            f2 = src_dir / "dos.txt"
+            f1.write_text("Contenido del documento uno sobre energia solar.", encoding="utf-8")
+            f2.write_text("Contenido del documento dos sobre energia eolica.", encoding="utf-8")
+
+            # 1. Crear cuaderno desde archivo f1
+            code_c, res_c = self._post(
+                "/api/projects/from-files",
+                {"nombre": "MiCuaderno", "archivos": [str(f1)]},
+            )
+            self.assertEqual(code_c, 201)
+            pid = res_c["proyecto"]["id"]
+
+            # 2. Añadir f2 al cuaderno existente
+            code_add, res_add = self._post(
+                "/api/projects/files/add",
+                {"proyecto_id": pid, "archivos": [str(f2)]},
+            )
+            self.assertEqual(code_add, 200)
+            self.assertEqual(res_add["archivos_anadidos"], 1)
+
+            _, raw_files, _ = self._get(f"/api/projects/files?proyecto_id={pid}")
+            nombres = [d["ruta_relativa"] for d in json.loads(raw_files)["documentos"]]
+            self.assertEqual(sorted(nombres), ["dos.txt", "uno.txt"])
+
+            # 3. Guardar RAG con su indexación
+            code_save, res_save = self._post("/api/rags/save", {"proyecto_id": pid})
+            self.assertEqual(code_save, 200)
+            self.assertTrue(res_save["ok"])
+            archivo_rag = res_save["archivo"]
+
+            _, raw_saved, _ = self._get("/api/rags/saved")
+            rags = json.loads(raw_saved)["rags"]
+            self.assertTrue(any(r["archivo"] == archivo_rag for r in rags))
+
+            # 4. Eliminar archivo uno.txt del RAG
+            req_del_f = urllib.request.Request(
+                f"{self.base_url}/api/projects/files",
+                data=json.dumps({"proyecto_id": pid, "ruta_relativa": "uno.txt"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="DELETE",
+            )
+            with self._opener.open(req_del_f, timeout=5) as resp_df:
+                self.assertEqual(resp_df.status, 200)
+            _, raw_files2, _ = self._get(f"/api/projects/files?proyecto_id={pid}")
+            nombres2 = [d["ruta_relativa"] for d in json.loads(raw_files2)["documentos"]]
+            self.assertEqual(nombres2, ["dos.txt"])
+
+            # 5. Cargar RAG guardado y verificar que restaura ambos documentos
+            code_load, res_load = self._post("/api/rags/load", {"archivo": archivo_rag})
+            self.assertEqual(code_load, 200)
+            self.assertEqual(res_load["documentos_count"], 2)
+            _, raw_files3, _ = self._get(f"/api/projects/files?proyecto_id={pid}")
+            nombres3 = [d["ruta_relativa"] for d in json.loads(raw_files3)["documentos"]]
+            self.assertEqual(sorted(nombres3), ["dos.txt", "uno.txt"])
+
+            # 6. Crear y eliminar sesión del historial
+            code_s, res_s = self._post("/api/sessions", {"titulo": "Chat temporal"})
+            self.assertEqual(code_s, 201)
+            sid = res_s["sesion"]["id"]
+            req_del_s = urllib.request.Request(
+                f"{self.base_url}/api/sessions",
+                data=json.dumps({"sesion_id": sid}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="DELETE",
+            )
+            with self._opener.open(req_del_s, timeout=5) as resp_ds:
+                self.assertEqual(resp_ds.status, 200)
+                self.assertTrue(json.loads(resp_ds.read().decode("utf-8"))["eliminado"])
+
+    def test_reporte_fallos_y_sugerencias_con_captura(self):
+        import base64
+        from unittest.mock import patch
+
+        _, html, _ = self._get("/")
+        self.assertIn("btn-open-feedback", html)
+        self.assertIn("feedback-modal", html)
+
+        # PNG 1x1 minimo valido
+        png_1x1 = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00\x00\x04\x00\x01"
+            b"\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        data_url = "data:image/png;base64," + base64.b64encode(png_1x1).decode("ascii")
+
+        with tempfile.TemporaryDirectory() as tmp_rep:
+            with patch("guarida_manager.reporte_fallos.DIRECTORIO_REPORTES", Path(tmp_rep)):
+                code_p, res_p = self._post(
+                    "/api/feedback",
+                    {
+                        "tipo": "fallo",
+                        "titulo": "Error visual en tabla",
+                        "descripcion": "Se solapa el texto al cambiar tema.",
+                        "pasos_reproducir": "1. Abrir chat 2. Cambiar a oscura",
+                        "capturas": [{"nombre": "error_tabla.png", "data_url": data_url}],
+                        "incluir_contexto_tecnico": True,
+                    },
+                )
+                self.assertEqual(code_p, 201)
+                rep = res_p["reporte"]
+                self.assertEqual(rep["tipo"], "fallo")
+                self.assertEqual(len(rep["capturas"]), 1)
+                self.assertTrue(Path(rep["capturas"][0]["ruta"]).is_file())
+                self.assertIn("github.com/Ydalgo/GuarIdA/issues/new", rep["url_github_issue"])
+
+                code_g, raw_g, _ = self._get("/api/feedback")
+                self.assertEqual(code_g, 200)
+                reps = json.loads(raw_g)["reportes"]
+                self.assertEqual(len(reps), 1)
+                self.assertEqual(reps[0]["capturas_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

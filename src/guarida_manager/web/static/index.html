@@ -52,6 +52,9 @@
         <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 10 fases">
           &#9881; Configuración
         </button>
+        <button id="btn-open-feedback" class="btn btn-ghost btn-sm btn-pill" type="button" title="Reportar un fallo o enviar una sugerencia con capturas">
+          &#9998; Reportar
+        </button>
         <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Mostrar u ocultar monitor técnico de hardware" aria-label="Monitor HW">
           HW
         </button>
@@ -618,9 +621,14 @@
 
               <div class="sources-project-box">
                 <div class="row-between">
-                  <span class="meta-label">Cuadernos / Proyectos</span>
-                  <button id="btn-toggle-new-project" class="btn-link" type="button" title="Introducir ruta manualmente">+ Ruta manual</button>
+                  <span class="meta-label">Cuadernos / RAG</span>
+                  <div class="panel-actions">
+                    <button id="btn-save-rag" class="btn-link" type="button" title="Guardar este RAG con su indexación en disco">Guardar</button>
+                    <button id="btn-toggle-load-rag" class="btn-link" type="button" title="Cargar un RAG guardado con su indexación">Cargar</button>
+                    <button id="btn-toggle-new-project" class="btn-link" type="button" title="Introducir ruta manualmente">+ Ruta</button>
+                  </div>
                 </div>
+                <div id="saved-rags-drawer" class="saved-rags-drawer hidden"></div>
 
                 <form id="form-new-project" class="inline-form hidden">
                   <input id="proj-name" type="text" placeholder="Nombre del cuaderno" required />
@@ -992,6 +1000,71 @@
           <div id="inspector-memory-list" class="compact-memory-list"></div>
         </div>
       </aside>
+    </div>
+  </div>
+
+  <div id="feedback-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="feedback-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="feedback-modal-title">Reportar fallo o sugerencia</h2>
+          <p class="muted-text">Guarda el reporte con capturas del error en local y ábrelo en GitHub Issues en un clic.</p>
+        </div>
+        <button id="btn-close-feedback" class="icon-btn icon-btn-plain" type="button" aria-label="Cerrar">&#10005;</button>
+      </div>
+
+      <form id="form-feedback" class="modal-form">
+        <div class="modal-row-2">
+          <label class="filter-field">
+            <span>Tipo</span>
+            <select id="fb-type">
+              <option value="fallo">Fallo / Error</option>
+              <option value="sugerencia">Sugerencia / Mejora</option>
+            </select>
+          </label>
+          <label class="filter-field">
+            <span>Título breve</span>
+            <input id="fb-title" type="text" placeholder="Ej. Error al cargar PDF grande o idea de mejora" required />
+          </label>
+        </div>
+
+        <label class="filter-field">
+          <span>Descripción</span>
+          <textarea id="fb-desc" rows="3" placeholder="Explica qué ocurrió o qué mejora propones..." required></textarea>
+        </label>
+
+        <label class="filter-field">
+          <span>Pasos para reproducir (opcional)</span>
+          <textarea id="fb-steps" rows="2" placeholder="1. Ir a... 2. Pulsar... 3. Aparece..."></textarea>
+        </label>
+
+        <div class="fb-dropzone" id="fb-dropzone">
+          <div class="row-between">
+            <span><strong>Capturas de pantalla (opcional, máx. 4)</strong> — adjunta archivos o pulsa <code>Ctrl+V</code></span>
+            <label class="btn btn-outline btn-xs" style="cursor:pointer;">
+              + Adjuntar imagen
+              <input id="fb-screenshots-input" type="file" accept="image/*" multiple class="hidden" />
+            </label>
+          </div>
+          <div id="fb-previews" class="fb-previews"></div>
+        </div>
+
+        <label class="checkbox-inline">
+          <input id="fb-include-ctx" type="checkbox" checked />
+          <span>Adjuntar contexto técnico (SO, RAM/GPU, modelo activo; sin rutas privadas ni documentos)</span>
+        </label>
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-submit-feedback" class="btn btn-primary btn-sm">Guardar reporte</button>
+          <a id="fb-github-link" class="btn btn-outline btn-sm hidden" href="#" target="_blank" rel="noopener">Abrir en GitHub Issues &rarr;</a>
+        </div>
+        <div id="fb-result-note" class="muted-text hidden"></div>
+      </form>
+
+      <div class="fb-history-section">
+        <div class="section-label">Reportes guardados localmente</div>
+        <div id="fb-history-list" class="fb-history-list"></div>
+      </div>
     </div>
   </div>
 

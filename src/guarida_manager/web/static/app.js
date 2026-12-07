@@ -40,6 +40,8 @@
         return "exclusivo";
       }
     })(),
+    startedEmptyNotebook: false,
+    feedbackScreenshots: [],
     downloadsModelFilter: "all",
     sending: false,
     astData: { nodos_ast: [], relaciones_ast: [], expansion: [] },
@@ -1780,15 +1782,86 @@
     }
   }
 
+  function renderEmptyFilesState() {
+    if ($("project-files-list")) {
+      $("project-files-list").innerHTML = `
+        <div class="sources-empty-state">
+          <strong>Las fuentes guardadas aparecerán aquí</strong>
+          <p>Añade archivos o carpetas arriba para hacer preguntas con citas exactas o conversa libremente.</p>
+        </div>
+      `;
+    }
+  }
+
+  async function startEmptyNotebook() {
+    state.activeProjectId = null;
+    state.activeSessionId = null;
+    $("active-session-pill").textContent = "Nueva sesión";
+    $("chat-messages").innerHTML = "";
+    $("chat-hero").classList.remove("hidden");
+    renderProjects();
+    renderEmptyFilesState();
+    updateRagSelectionStatus();
+    await Promise.all([loadSessions(), loadMemory()]);
+  }
+
+  async function loadSavedRagsList() {
+    const drawer = $("saved-rags-drawer");
+    if (!drawer) return;
+    try {
+      const data = await api("/api/rags/saved");
+      const rags = data.rags || [];
+      drawer.innerHTML = rags.length
+        ? rags
+            .map(
+              (r) => `
+                <div class="saved-rag-row">
+                  <div class="saved-rag-info">
+                    <span class="saved-rag-name" title="${esc(r.archivo)}">${esc(r.nombre)}</span>
+                    <span class="saved-rag-meta">${r.documentos_count || 0} docs · ${r.chunks_count || 0} frag.</span>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-xs" data-load-rag="${esc(r.archivo)}">Cargar</button>
+                </div>
+              `
+            )
+            .join("")
+        : `<div class="muted-text">Aún no hay RAGs guardados.</div>`;
+
+      drawer.querySelectorAll("[data-load-rag]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const archivo = btn.getAttribute("data-load-rag");
+          if (!archivo) return;
+          try {
+            const res = await api("/api/rags/load", {
+              method: "POST",
+              body: JSON.stringify({ archivo }),
+            });
+            showToast(`RAG '${res.proyecto.nombre}' cargado al instante`, "ok");
+            drawer.classList.add("hidden");
+            await loadProjects();
+            await selectProject(res.proyecto.id);
+          } catch (err) {
+            showToast(err.message, "err");
+          }
+        });
+      });
+    } catch (err) {
+      drawer.innerHTML = `<div class="muted-text">${esc(err.message)}</div>`;
+    }
+  }
+
   async function loadProjects() {
     const data = await api("/api/projects");
     state.projects = data.proyectos || [];
-    if (!state.activeProjectId && state.projects.length) {
+    if (!state.activeProjectId && state.projects.length && !state.startedEmptyNotebook) {
       state.activeProjectId = state.projects[0].id;
     }
     renderProjects();
     if (state.activeProjectId) {
       await loadProjectFilesAndAst(state.activeProjectId);
+    } else {
+      renderEmptyFilesState();
+      updateRagSelectionStatus();
     }
   }
 
@@ -1809,7 +1882,10 @@
           <div class="list-card ${active}" data-project-id="${esc(p.id)}">
             <div class="list-card-top">
               <span>${esc(p.nombre)}</span>
-              <span class="badge badge-indigo">${p.documentos_count ?? 0} docs</span>
+              <span class="panel-actions">
+                <span class="badge badge-indigo">${p.documentos_count ?? 0} docs</span>
+                <button type="button" class="card-delete-btn" data-delete-project="${esc(p.id)}" title="Eliminar cuaderno">&#10005;</button>
+              </span>
             </div>
             <div class="list-card-sub" title="${esc(p.ruta_directorio)}">${esc(p.ruta_directorio)}</div>
           </div>
@@ -1818,12 +1894,36 @@
       .join("");
 
     list.querySelectorAll("[data-project-id]").forEach((el) => {
-      el.addEventListener("click", () => selectProject(el.getAttribute("data-project-id")));
+      el.addEventListener("click", () => {
+        state.startedEmptyNotebook = false;
+        selectProject(el.getAttribute("data-project-id"));
+      });
+    });
+
+    list.querySelectorAll("[data-delete-project]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const pid = btn.getAttribute("data-delete-project");
+        if (!pid) return;
+        try {
+          await api("/api/projects", { method: "DELETE", body: JSON.stringify({ proyecto_id: pid }) });
+          if (state.activeProjectId === pid) {
+            state.activeProjectId = null;
+          }
+          showToast("Cuaderno eliminado", "ok");
+          await loadProjects();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
     });
 
     const activo = state.projects.find((p) => p.id === state.activeProjectId);
     if (activo) {
       $("active-context-badge").textContent = `Proyecto: ${activo.nombre}`;
+      updateRagSelectionStatus();
+    } else {
+      $("active-context-badge").textContent = "Cuaderno vacío (sin RAG)";
       updateRagSelectionStatus();
     }
     renderAstProjectsSelect();
@@ -1887,7 +1987,10 @@
                     <input type="checkbox" class="file-selector-cb" data-file-path="${esc(d.ruta_relativa)}" ${checked ? "checked" : ""} />
                     <span class="file-name">${esc(d.ruta_relativa)}</span>
                   </span>
-                  <span class="badge badge-muted">${d.nodos_ast_count || 0} AST</span>
+                  <span class="panel-actions">
+                    <span class="badge badge-muted">${d.nodos_ast_count || 0} AST</span>
+                    <button type="button" class="file-delete-btn" data-delete-file="${esc(d.ruta_relativa)}" title="Eliminar archivo del RAG">&#10005;</button>
+                  </span>
                 </label>
               `;
             })
@@ -1898,6 +2001,27 @@
               <p>Añade archivos o carpetas arriba para hacer preguntas con citas exactas o conversa libremente.</p>
             </div>
           `;
+
+      $("project-files-list").querySelectorAll(".file-delete-btn").forEach((btn) => {
+        btn.addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const rel = btn.getAttribute("data-delete-file");
+          if (!rel) return;
+          try {
+            await api("/api/projects/files", {
+              method: "DELETE",
+              body: JSON.stringify({ proyecto_id: projectId, ruta_relativa: rel }),
+            });
+            const excl = getExcludedFilesSet(projectId);
+            if (excl.delete(rel)) saveExcludedFilesSet(projectId, excl);
+            showToast(`Archivo '${rel}' eliminado del RAG`, "ok");
+            await loadProjects();
+          } catch (err) {
+            showToast(err.message, "err");
+          }
+        });
+      });
 
       $("project-files-list").querySelectorAll(".file-selector-cb").forEach((cb) => {
         cb.addEventListener("change", () => {
@@ -2000,7 +2124,10 @@
               <div class="list-card ${act}" data-session-id="${esc(s.id)}">
                 <div class="list-card-top">
                   <span>${esc(s.titulo || "Sesión " + s.id)}</span>
-                  <span class="badge">${esc(s.modelo_id || "local")}</span>
+                  <span class="panel-actions">
+                    <span class="badge">${esc(s.modelo_id || "local")}</span>
+                    <button type="button" class="card-delete-btn" data-delete-session="${esc(s.id)}" title="Eliminar chat del historial">&#10005;</button>
+                  </span>
                 </div>
                 <div class="list-card-sub">ID ${esc(s.id)}</div>
               </div>
@@ -2011,6 +2138,27 @@
 
     list.querySelectorAll("[data-session-id]").forEach((el) => {
       el.addEventListener("click", () => openSession(el.getAttribute("data-session-id")));
+    });
+
+    list.querySelectorAll("[data-delete-session]").forEach((btn) => {
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const sid = btn.getAttribute("data-delete-session");
+        if (!sid) return;
+        try {
+          await api("/api/sessions", { method: "DELETE", body: JSON.stringify({ sesion_id: sid }) });
+          if (state.activeSessionId === sid) {
+            state.activeSessionId = null;
+            $("active-session-pill").textContent = "Nueva sesión";
+            $("chat-messages").innerHTML = "";
+            $("chat-hero").classList.remove("hidden");
+          }
+          showToast("Chat eliminado del historial", "ok");
+          await loadSessions();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
     });
   }
 
@@ -2314,6 +2462,33 @@
       });
       if (res.cancelado || !res.ok) return;
 
+      if (modo === "files" && Array.isArray(res.archivos_rutas) && res.archivos_rutas.length) {
+        if (state.activeProjectId) {
+          const added = await api("/api/projects/files/add", {
+            method: "POST",
+            body: JSON.stringify({
+              proyecto_id: state.activeProjectId,
+              archivos: res.archivos_rutas,
+            }),
+          });
+          showToast(`Añadido(s) ${added.archivos_anadidos} archivo(s) al RAG actual`, "ok");
+          await loadProjects();
+          return;
+        }
+        const created = await api("/api/projects/from-files", {
+          method: "POST",
+          body: JSON.stringify({
+            nombre: res.nombre_sugerido || "Cuaderno",
+            archivos: res.archivos_rutas,
+          }),
+        });
+        state.startedEmptyNotebook = false;
+        showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");
+        await loadProjects();
+        await selectProject(created.proyecto.id);
+        return;
+      }
+
       const created = await api("/api/projects", {
         method: "POST",
         body: JSON.stringify({
@@ -2322,6 +2497,7 @@
           descripcion: modo === "files" ? `Archivos: ${(res.archivos || []).join(", ")}` : "",
         }),
       });
+      state.startedEmptyNotebook = false;
       showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");
       await loadProjects();
       await selectProject(created.proyecto.id);
@@ -2377,12 +2553,186 @@
       $("btn-toggle-composer-tools")?.classList.toggle("active", !hidden);
     });
 
-    $("btn-top-new-notebook")?.addEventListener("click", () => {
+    $("btn-top-new-notebook")?.addEventListener("click", async () => {
       if (!document.body.classList.contains("workspace-clean-mode")) {
         setPhasesRailVisible(false);
         openPhase(8, true, true);
       }
-      $("btn-new-session")?.click();
+      state.startedEmptyNotebook = true;
+      await startEmptyNotebook();
+      showToast("Cuaderno nuevo con RAG vacío listo", "info");
+    });
+
+    $("btn-save-rag")?.addEventListener("click", async () => {
+      if (!state.activeProjectId) {
+        showToast("Selecciona o añade archivos a un cuaderno antes de guardar su RAG.", "info");
+        return;
+      }
+      try {
+        const res = await api("/api/rags/save", {
+          method: "POST",
+          body: JSON.stringify({ proyecto_id: state.activeProjectId }),
+        });
+        showToast(`RAG guardado: ${res.archivo} (${res.documentos_count} docs)`, "ok");
+        const drawer = $("saved-rags-drawer");
+        if (drawer && !drawer.classList.contains("hidden")) {
+          await loadSavedRagsList();
+        }
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+
+    $("btn-toggle-load-rag")?.addEventListener("click", async () => {
+      const drawer = $("saved-rags-drawer");
+      if (!drawer) return;
+      const hidden = drawer.classList.toggle("hidden");
+      if (!hidden) {
+        await loadSavedRagsList();
+      }
+    });
+
+    function renderFeedbackPreviews() {
+      const box = $("fb-previews");
+      if (!box) return;
+      box.innerHTML = state.feedbackScreenshots
+        .map(
+          (cap, idx) => `
+            <div class="fb-preview-item" title="${esc(cap.nombre)}">
+              <img src="${esc(cap.data_url)}" alt="${esc(cap.nombre)}" />
+              <button type="button" class="fb-preview-remove" data-rm-cap="${idx}" title="Quitar captura">&#10005;</button>
+            </div>
+          `
+        )
+        .join("");
+      box.querySelectorAll("[data-rm-cap]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.getAttribute("data-rm-cap"));
+          state.feedbackScreenshots.splice(idx, 1);
+          renderFeedbackPreviews();
+        });
+      });
+    }
+
+    function addFeedbackImageFile(file) {
+      if (!file || !file.type || !file.type.startsWith("image/")) return;
+      if (state.feedbackScreenshots.length >= 4) {
+        showToast("Máximo 4 capturas por reporte.", "info");
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        showToast("La imagen supera el máximo de 5 MB.", "err");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          state.feedbackScreenshots.push({
+            nombre: file.name || `captura_${Date.now()}.png`,
+            data_url: reader.result,
+          });
+          renderFeedbackPreviews();
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function loadFeedbackHistory() {
+      const list = $("fb-history-list");
+      if (!list) return;
+      try {
+        const data = await api("/api/feedback");
+        const reps = data.reportes || [];
+        list.innerHTML = reps.length
+          ? reps
+              .map((r) => {
+                const badgeCls = r.tipo === "sugerencia" ? "badge-cyan" : "badge-amber";
+                return `
+                  <div class="fb-history-row">
+                    <div>
+                      <span class="badge ${badgeCls}">${esc(r.tipo)}</span>
+                      <strong>${esc(r.titulo)}</strong>
+                      <span class="meta-label"> · ${r.capturas_count || 0} captura(s)</span>
+                    </div>
+                    ${r.url_github_issue ? `<a class="btn-link" href="${esc(r.url_github_issue)}" target="_blank" rel="noopener">GitHub &rarr;</a>` : ""}
+                  </div>
+                `;
+              })
+              .join("")
+          : `<div class="muted-text">Aún no hay reportes guardados.</div>`;
+      } catch (err) {
+        list.innerHTML = `<div class="muted-text">${esc(err.message)}</div>`;
+      }
+    }
+
+    $("btn-open-feedback")?.addEventListener("click", async () => {
+      $("feedback-modal")?.classList.remove("hidden");
+      await loadFeedbackHistory();
+    });
+
+    $("btn-close-feedback")?.addEventListener("click", () => {
+      $("feedback-modal")?.classList.add("hidden");
+    });
+
+    $("feedback-modal")?.addEventListener("click", (ev) => {
+      if (ev.target === $("feedback-modal")) {
+        $("feedback-modal")?.classList.add("hidden");
+      }
+    });
+
+    $("fb-screenshots-input")?.addEventListener("change", (ev) => {
+      const files = Array.from(ev.target?.files || []);
+      files.forEach(addFeedbackImageFile);
+      if (ev.target) ev.target.value = "";
+    });
+
+    $("feedback-modal")?.addEventListener("paste", (ev) => {
+      const items = Array.from(ev.clipboardData?.items || []);
+      for (const item of items) {
+        if (item.type && item.type.startsWith("image/")) {
+          const f = item.getAsFile();
+          if (f) addFeedbackImageFile(f);
+        }
+      }
+    });
+
+    $("form-feedback")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const btn = $("btn-submit-feedback");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api("/api/feedback", {
+          method: "POST",
+          body: JSON.stringify({
+            tipo: $("fb-type")?.value || "fallo",
+            titulo: $("fb-title")?.value || "",
+            descripcion: $("fb-desc")?.value || "",
+            pasos_reproducir: $("fb-steps")?.value || "",
+            capturas: state.feedbackScreenshots,
+            incluir_contexto_tecnico: Boolean($("fb-include-ctx")?.checked),
+          }),
+        });
+        const rep = res.reporte;
+        const ghLink = $("fb-github-link");
+        if (ghLink && rep.url_github_issue) {
+          ghLink.href = rep.url_github_issue;
+          ghLink.classList.remove("hidden");
+        }
+        const note = $("fb-result-note");
+        if (note) {
+          note.textContent = `Guardado en ${rep.ruta_carpeta} (${(rep.capturas || []).length} captura(s)).`;
+          note.classList.remove("hidden");
+        }
+        $("form-feedback").reset();
+        state.feedbackScreenshots = [];
+        renderFeedbackPreviews();
+        showToast("Reporte guardado correctamente", "ok");
+        await loadFeedbackHistory();
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
 
     $("btn-toggle-inspector")?.addEventListener("click", () => {

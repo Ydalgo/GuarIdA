@@ -1081,6 +1081,34 @@ class GestorCache:
         with self.sesion_proyectos() as conexion:
             conexion.execute("DELETE FROM documentos_proyecto WHERE proyecto_id = ?;", (proyecto_id,))
 
+    def eliminar_documento_proyecto(self, proyecto_id: str, ruta_relativa: str) -> bool:
+        """Elimina un documento especifico del proyecto y sus nodos/aristas AST asociados."""
+        ruta_norm = (ruta_relativa or "").strip()
+        ruta_alt = ruta_norm.replace("/", "\\") if "/" in ruta_norm else ruta_norm.replace("\\", "/")
+        with self.sesion_proyectos() as conexion:
+            cur = conexion.execute(
+                "DELETE FROM documentos_proyecto WHERE proyecto_id = ? AND ruta_relativa IN (?, ?);",
+                (proyecto_id, ruta_norm, ruta_alt),
+            )
+            nodos_ids = [
+                r[0]
+                for r in conexion.execute(
+                    "SELECT id_nodo FROM nodos_ast_grafo WHERE proyecto_id = ? AND ruta_archivo IN (?, ?);",
+                    (proyecto_id, ruta_norm, ruta_alt),
+                ).fetchall()
+            ]
+            if nodos_ids:
+                ph = ", ".join("?" for _ in nodos_ids)
+                conexion.execute(
+                    f"DELETE FROM relaciones_ast_grafo WHERE proyecto_id = ? AND (origen_id IN ({ph}) OR destino_id IN ({ph}));",
+                    [proyecto_id, *nodos_ids, *nodos_ids],
+                )
+                conexion.execute(
+                    f"DELETE FROM nodos_ast_grafo WHERE proyecto_id = ? AND id_nodo IN ({ph});",
+                    [proyecto_id, *nodos_ids],
+                )
+            return cur.rowcount > 0
+
     # --- Caché persistente de embeddings (indexación incremental) ---
 
     def guardar_embedding(self, clave: str, modelo_emb_id: str, vector: list[float]) -> None:

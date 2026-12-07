@@ -16,7 +16,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -706,6 +706,8 @@ class GestorProyectos:
             from guarida_manager import DIRECTORIO_CACHE_PROYECTOS
 
             self.dir_cache_snapshots = DIRECTORIO_CACHE_PROYECTOS
+        self.dir_cuadernos = self.dir_cache_snapshots.parent / "cuadernos"
+        self.dir_rags = self.dir_cache_snapshots.parent / "rags"
         self.sanitizador = SanitizadorPrivacidad(modo=modo_privacidad)
         self.funcion_vlm = funcion_vlm
         # Árboles AST cargados en memoria por proyecto {proyecto_id: ArbolNodosCodigo}
@@ -765,10 +767,32 @@ class GestorProyectos:
     def obtener_proyecto(self, proyecto_id: str) -> Optional[dict[str, Any]]:
         return self.cache.obtener_proyecto(proyecto_id)
 
-    def eliminar_proyecto(self, proyecto_id: str) -> bool:
-        self._arboles_codigo.pop(proyecto_id, None)
-        self._chunks_texto.pop(proyecto_id, None)
-        self._motores_hibridos.pop(proyecto_id, None)
+    def _reconstruir_motor_hibrido(self, proyecto_id: str) -> None:
+        """Construye o actualiza el motor de busqueda hibrida BM25 + vectorial en memoria."""
+        try:
+            from guarida_manager.indice_hibrido import MotorBusquedaHibrida
+
+            arbol = self._arboles_codigo.get(proyecto_id)
+            chunks_docs = self._chunks_texto.get(proyecto_id, [])
+            motor_hibrido = MotorBusquedaHibrida(k_rrf=RRF_K)
+            elementos_todos: list[Any] = []
+            if arbol:
+                for n in arbol.nodos.values():
+                    if n.tipo != TipoNodoAST.MODULO:
+                        elementos_todos.append(n)
+            elementos_todos.extend(chunks_docs)
+
+            motor_hibrido.indexar_elementos(
+                elementos=elementos_todos,
+                obtener_texto=lambda e: getattr(e, "texto", None) or getattr(e, "codigo", "") or str(e),
+                obtener_vector=lambda e: getattr(e, "embedding", None),
+                obtener_id=lambda e: getattr(e, "id_chunk", None) or getattr(e, "id_nodo", str(id(e))),
+            )
+            self._motores_hibridos[proyecto_id] = motor_hibrido
+        except Exception as e_mh:
+            logger.debug(f"No se pudo inicializar motor híbrido acelerado: {e_mh}")
+
+    def _invalidar_snapshots_proyecto(self, proyecto_id: str) -> None:
         try:
             if self.dir_cache_snapshots.exists():
                 for f_snap in self.dir_cache_snapshots.glob(f"{proyecto_id}_*.pkl"):
@@ -778,7 +802,353 @@ class GestorProyectos:
                         pass
         except OSError:
             pass
+
+    def eliminar_proyecto(self, proyecto_id: str) -> bool:
+        self._arboles_codigo.pop(proyecto_id, None)
+        self._chunks_texto.pop(proyecto_id, None)
+        self._motores_hibridos.pop(proyecto_id, None)
+        self._invalidar_snapshots_proyecto(proyecto_id)
         return self.cache.eliminar_proyecto(proyecto_id)
+
+    def crear_proyecto_desde_archivos(
+        self,
+        nombre: str,
+        rutas_archivos: list[str | Path],
+        descripcion: str = "",
+        modelo_emb_id: str = "",
+    ) -> dict[str, Any]:
+        """Crea un cuaderno gestionado copiando unicamente los archivos seleccionados y los indexa."""
+        import shutil
+
+        p_id = str(uuid.uuid4())[:8]
+        carpeta = self.dir_cuadernos / p_id
+        carpeta.mkdir(parents=True, exist_ok=True)
+        copiados = 0
+        for r in rutas_archivos:
+            src = Path(r)
+            if src.is_file():
+                shutil.copy2(src, carpeta / src.name)
+                copiados += 1
+        if copiados == 0:
+            raise ValueError("No se proporciono ningun archivo valido.")
+        reg = self.crear_proyecto(nombre, carpeta, descripcion=descripcion, proyecto_id=p_id)
+        resumen = self.escanear_e_indexar_proyecto(reg.id, modelo_emb_id=modelo_emb_id)
+        return {"proyecto": reg, "indexacion": resumen}
+
+    def agregar_archivos_a_proyecto(
+        self,
+        proyecto_id: str,
+        rutas_archivos: list[str | Path],
+        modelo_emb_id: str = "",
+    ) -> dict[str, Any]:
+        """Incorpora archivos adicionales a un proyecto/cuaderno existente y reindexa."""
+        import shutil
+
+        proy = self.obtener_proyecto(proyecto_id)
+        if not proy:
+            raise ValueError(f"Proyecto '{proyecto_id}' no encontrado.")
+        ruta_base = Path(proy["ruta_directorio"]).resolve()
+        ruta_base.mkdir(parents=True, exist_ok=True)
+
+        anadidos = 0
+        for r in rutas_archivos:
+            src = Path(r).resolve()
+            if not src.is_file():
+                continue
+            if src == ruta_base or ruta_base in src.parents:
+                anadidos += 1
+                continue
+            shutil.copy2(src, ruta_base / src.name)
+            anadidos += 1
+        if anadidos == 0:
+            raise ValueError("No se selecciono ningun archivo valido para anadir.")
+
+        self._invalidar_snapshots_proyecto(proyecto_id)
+        resumen = self.escanear_e_indexar_proyecto(proyecto_id, modelo_emb_id=modelo_emb_id)
+        return {"ok": True, "archivos_anadidos": anadidos, "indexacion": resumen}
+
+    def eliminar_archivo_de_proyecto(self, proyecto_id: str, ruta_relativa: str) -> dict[str, Any]:
+        """Elimina un archivo del indice RAG/AST del proyecto (y su copia si es cuaderno gestionado)."""
+        proy = self.obtener_proyecto(proyecto_id)
+        if not proy:
+            raise ValueError(f"Proyecto '{proyecto_id}' no encontrado.")
+        rel_norm = str(ruta_relativa or "").strip().replace("\\", "/")
+        if not rel_norm:
+            raise ValueError("Se requiere 'ruta_relativa'.")
+
+        eliminado_db = self.cache.eliminar_documento_proyecto(proyecto_id, rel_norm)
+
+        chunks_prev = self._chunks_texto.get(proyecto_id, [])
+        self._chunks_texto[proyecto_id] = [
+            ch for ch in chunks_prev
+            if str(ch.ruta_archivo).replace("\\", "/") != rel_norm
+        ]
+
+        arbol = self._arboles_codigo.get(proyecto_id)
+        if arbol:
+            ids_borrar = [
+                nid for nid, n in arbol.nodos.items()
+                if str(n.ruta_archivo).replace("\\", "/") == rel_norm
+            ]
+            for nid in ids_borrar:
+                arbol.nodos.pop(nid, None)
+            if ids_borrar:
+                ids_set = set(ids_borrar)
+                arbol.relaciones = [
+                    r for r in arbol.relaciones
+                    if r.origen_id not in ids_set and r.destino_id not in ids_set
+                ]
+
+        self._reconstruir_motor_hibrido(proyecto_id)
+        self._invalidar_snapshots_proyecto(proyecto_id)
+
+        # Si es un cuaderno gestionado en datos/cuadernos/, borrar tambien la copia local
+        try:
+            ruta_base = Path(proy["ruta_directorio"]).resolve()
+            dir_cuad = self.dir_cuadernos.resolve()
+            if dir_cuad in ruta_base.parents:
+                objetivo = (ruta_base / rel_norm).resolve()
+                if ruta_base in objetivo.parents and objetivo.is_file():
+                    objetivo.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+        return {"ok": True, "eliminado": eliminado_db, "ruta_relativa": rel_norm}
+
+    def guardar_rag_indexado(
+        self,
+        proyecto_id: str,
+        nombre_archivo: Optional[str] = None,
+        ruta_destino: Optional[str | Path] = None,
+    ) -> dict[str, Any]:
+        """Guarda un RAG completo con su indexacion (docs, chunks, AST y embeddings) en .guarida-rag.json.gz."""
+        import gzip
+        import json
+
+        proy = self.obtener_proyecto(proyecto_id)
+        if not proy:
+            raise ValueError(f"Proyecto '{proyecto_id}' no encontrado.")
+        if proyecto_id not in self._chunks_texto and proyecto_id not in self._arboles_codigo:
+            self.escanear_e_indexar_proyecto(proyecto_id)
+
+        docs = self.cache.listar_documentos_proyecto(proyecto_id)
+        chunks = self._chunks_texto.get(proyecto_id, [])
+        arbol = self._arboles_codigo.get(proyecto_id)
+
+        nodos_ser = []
+        rels_ser = []
+        if arbol:
+            for n in arbol.nodos.values():
+                nodos_ser.append({
+                    "id_nodo": n.id_nodo,
+                    "tipo": n.tipo.value,
+                    "nombre": n.nombre,
+                    "ruta_archivo": n.ruta_archivo,
+                    "linea_inicio": n.linea_inicio,
+                    "linea_fin": n.linea_fin,
+                    "codigo": n.codigo,
+                    "docstring": n.docstring,
+                    "resumen_sintactico": n.resumen_sintactico,
+                    "padre_id": n.padre_id,
+                    "simbolos": sorted(n.simbolos),
+                    "embedding": n.embedding,
+                })
+            for r in arbol.relaciones:
+                rels_ser.append({
+                    "origen_id": r.origen_id,
+                    "destino_id": r.destino_id,
+                    "tipo_relacion": r.tipo_relacion,
+                })
+
+        chunks_ser = [
+            {
+                "id_chunk": ch.id_chunk,
+                "ruta_archivo": ch.ruta_archivo,
+                "linea_inicio": ch.linea_inicio,
+                "linea_fin": ch.linea_fin,
+                "seccion": ch.seccion,
+                "texto": ch.texto,
+                "simbolos": sorted(ch.simbolos),
+                "embedding": ch.embedding,
+            }
+            for ch in chunks
+        ]
+
+        paquete = {
+            "formato": "guarida-rag-v1",
+            "fecha_guardado": datetime.now(timezone.utc).isoformat(),
+            "proyecto": proy,
+            "documentos": docs,
+            "chunks": chunks_ser,
+            "nodos_ast": nodos_ser,
+            "relaciones_ast": rels_ser,
+        }
+
+        self.dir_rags.mkdir(parents=True, exist_ok=True)
+        if ruta_destino:
+            destino = Path(ruta_destino)
+            destino.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            slug = re.sub(r"[^\w\-]+", "_", (nombre_archivo or proy["nombre"]).strip()).strip("_") or "rag"
+            destino = self.dir_rags / f"{slug}_{proyecto_id}.guarida-rag.json.gz"
+
+        raw = json.dumps(paquete, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        with gzip.open(destino, "wb") as gz:
+            gz.write(raw)
+
+        return {
+            "ok": True,
+            "archivo": destino.name,
+            "ruta": str(destino),
+            "proyecto_id": proyecto_id,
+            "nombre": proy["nombre"],
+            "documentos_count": len(docs),
+            "chunks_count": len(chunks_ser),
+            "nodos_count": len(nodos_ser),
+            "tamano_bytes": destino.stat().st_size,
+        }
+
+    def listar_rags_guardados(self) -> list[dict[str, Any]]:
+        """Lista los paquetes RAG indexados guardados en disco."""
+        import gzip
+        import json
+
+        if not self.dir_rags.is_dir():
+            return []
+        salida: list[dict[str, Any]] = []
+        for f in sorted(self.dir_rags.glob("*.guarida-rag.json.gz"), key=lambda p: p.stat().st_mtime, reverse=True):
+            meta: dict[str, Any] = {
+                "archivo": f.name,
+                "ruta": str(f),
+                "tamano_bytes": f.stat().st_size,
+                "nombre": f.stem.replace(".guarida-rag.json", ""),
+                "documentos_count": 0,
+                "chunks_count": 0,
+                "nodos_count": 0,
+                "fecha_guardado": "",
+            }
+            try:
+                with gzip.open(f, "rb") as gz:
+                    paquete = json.loads(gz.read().decode("utf-8"))
+                meta["nombre"] = (paquete.get("proyecto") or {}).get("nombre") or meta["nombre"]
+                meta["documentos_count"] = len(paquete.get("documentos") or [])
+                meta["chunks_count"] = len(paquete.get("chunks") or [])
+                meta["nodos_count"] = len(paquete.get("nodos_ast") or [])
+                meta["fecha_guardado"] = paquete.get("fecha_guardado") or ""
+            except Exception:
+                pass
+            salida.append(meta)
+        return salida
+
+    def cargar_rag_indexado(
+        self,
+        ruta_o_archivo: str | Path,
+        nuevo_nombre: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Carga un RAG previamente guardado con su indexacion sin recalcular embeddings."""
+        import gzip
+        import json
+
+        cand = Path(ruta_o_archivo)
+        if not cand.is_file():
+            cand = self.dir_rags / Path(ruta_o_archivo).name
+        if not cand.is_file():
+            raise FileNotFoundError(f"Archivo RAG no encontrado: {ruta_o_archivo}")
+
+        with gzip.open(cand, "rb") as gz:
+            paquete = json.loads(gz.read().decode("utf-8"))
+        if paquete.get("formato") != "guarida-rag-v1":
+            raise ValueError("Formato de archivo RAG no compatible.")
+
+        proy_raw = paquete.get("proyecto") or {}
+        p_id = str(proy_raw.get("id") or str(uuid.uuid4())[:8])
+        nombre = (nuevo_nombre or proy_raw.get("nombre") or "RAG Cargado").strip()
+        ruta_dir = str(proy_raw.get("ruta_directorio") or (self.dir_cuadernos / p_id))
+        reg = ProyectoRegistro(
+            id=p_id,
+            nombre=nombre,
+            descripcion=str(proy_raw.get("descripcion") or ""),
+            ruta_directorio=ruta_dir,
+            fecha_creacion=str(proy_raw.get("fecha_creacion") or datetime.now(timezone.utc).isoformat()),
+        )
+        self.cache.guardar_proyecto(reg)
+        self.cache.eliminar_documentos_proyecto(p_id)
+
+        docs_raw = paquete.get("documentos") or []
+        for d in docs_raw:
+            self.cache.guardar_documento_proyecto(
+                DocumentoProyectoRegistro(
+                    id=None,
+                    proyecto_id=p_id,
+                    ruta_relativa=str(d["ruta_relativa"]),
+                    ruta_absoluta=str(d.get("ruta_absoluta") or d["ruta_relativa"]),
+                    tipo_documento=str(d.get("tipo_documento") or "documento_texto"),
+                    sha256=str(d.get("sha256") or ""),
+                    nodos_ast_count=int(d.get("nodos_ast_count") or 0),
+                    n_tokens_est=int(d.get("n_tokens_est") or 0),
+                    fecha_indexacion=str(d.get("fecha_indexacion") or datetime.now(timezone.utc).isoformat()),
+                )
+            )
+
+        arbol = ArbolNodosCodigo(ruta_raiz=ruta_dir)
+        nodos_db: list[dict[str, Any]] = []
+        for n in (paquete.get("nodos_ast") or []):
+            nodo_obj = NodoAST(
+                id_nodo=str(n["id_nodo"]),
+                tipo=TipoNodoAST(str(n.get("tipo") or "funcion")),
+                nombre=str(n.get("nombre") or ""),
+                ruta_archivo=str(n.get("ruta_archivo") or ""),
+                linea_inicio=int(n.get("linea_inicio") or 1),
+                linea_fin=int(n.get("linea_fin") or 1),
+                codigo=str(n.get("codigo") or ""),
+                docstring=str(n.get("docstring") or ""),
+                resumen_sintactico=str(n.get("resumen_sintactico") or ""),
+                padre_id=n.get("padre_id"),
+                simbolos=set(n.get("simbolos") or []),
+                embedding=n.get("embedding"),
+            )
+            arbol.agregar_nodo(nodo_obj)
+            nodos_db.append({
+                "id_nodo": nodo_obj.id_nodo,
+                "tipo": nodo_obj.tipo.value,
+                "nombre": nodo_obj.nombre,
+                "ruta_archivo": nodo_obj.ruta_archivo,
+                "linea_inicio": nodo_obj.linea_inicio,
+                "linea_fin": nodo_obj.linea_fin,
+                "resumen_sintactico": nodo_obj.resumen_sintactico,
+            })
+
+        rels_db: list[tuple[str, str, str]] = []
+        for r in (paquete.get("relaciones_ast") or []):
+            arbol.agregar_relacion(str(r["origen_id"]), str(r["destino_id"]), str(r["tipo_relacion"]))
+            rels_db.append((str(r["origen_id"]), str(r["destino_id"]), str(r["tipo_relacion"])))
+        self.cache.guardar_grafo_ast_proyecto(p_id, nodos_db, rels_db)
+
+        chunks_objs: list[ChunkDocumento] = [
+            ChunkDocumento(
+                id_chunk=str(ch["id_chunk"]),
+                ruta_archivo=str(ch["ruta_archivo"]),
+                linea_inicio=int(ch.get("linea_inicio") or 1),
+                linea_fin=int(ch.get("linea_fin") or 1),
+                seccion=str(ch.get("seccion") or ""),
+                texto=str(ch.get("texto") or ""),
+                simbolos=set(ch.get("simbolos") or []),
+                embedding=ch.get("embedding"),
+            )
+            for ch in (paquete.get("chunks") or [])
+        ]
+
+        self._arboles_codigo[p_id] = arbol
+        self._chunks_texto[p_id] = chunks_objs
+        self._reconstruir_motor_hibrido(p_id)
+
+        return {
+            "ok": True,
+            "proyecto": asdict(reg),
+            "documentos_count": len(docs_raw),
+            "chunks_count": len(chunks_objs),
+            "nodos_count": len(nodos_db),
+        }
 
     def escanear_e_indexar_proyecto(
         self,
@@ -1131,26 +1501,7 @@ class GestorProyectos:
         except Exception as e_grafo:
             logger.debug(f"No se pudo persistir grafo AST en SQLite: {e_grafo}")
 
-        try:
-            from guarida_manager.indice_hibrido import MotorBusquedaHibrida
-
-            motor_hibrido = MotorBusquedaHibrida(k_rrf=RRF_K)
-            elementos_todos: list[Any] = []
-            if arbol:
-                for n in arbol.nodos.values():
-                    if n.tipo != TipoNodoAST.MODULO:
-                        elementos_todos.append(n)
-            elementos_todos.extend(chunks_docs)
-
-            motor_hibrido.indexar_elementos(
-                elementos=elementos_todos,
-                obtener_texto=lambda e: getattr(e, "texto", None) or getattr(e, "codigo", "") or str(e),
-                obtener_vector=lambda e: getattr(e, "embedding", None),
-                obtener_id=lambda e: getattr(e, "id_chunk", None) or getattr(e, "id_nodo", str(id(e))),
-            )
-            self._motores_hibridos[proyecto_id] = motor_hibrido
-        except Exception as e_mh:
-            logger.debug(f"No se pudo inicializar motor híbrido acelerado: {e_mh}")
+        self._reconstruir_motor_hibrido(proyecto_id)
 
         resumen = {
             "total_archivos": total_archivos,

@@ -85,6 +85,7 @@ from guarida_manager.json_estandar import (
 from guarida_manager.logger import inicializar_logging, obtener_logger
 from guarida_manager.proyectos import GestorProyectos
 from guarida_manager.rag_especialidades import GestorRagsEspecialidad
+from guarida_manager.reporte_fallos import guardar_reporte_usuario, listar_reportes_usuario
 from guarida_manager.telemetry import MetricasTelemetria, MonitorTelemetriaHardware
 from guarida_manager.web.tunnel import GestorTunelRemoto
 
@@ -2145,6 +2146,7 @@ class ControladorWebGuarida:
             "modo": "files",
             "ruta": str(dest_dir),
             "archivos": copiados,
+            "archivos_rutas": [str(dest_dir / n) for n in copiados],
             "nombre_sugerido": archivos_validos[0].stem if len(archivos_validos) == 1 else f"Colección ({len(copiados)} archivos)",
         }
 
@@ -3136,6 +3138,125 @@ class ControladorWebGuarida:
         ok = self.proyectos.eliminar_proyecto(proyecto_id)
         self._consola(f"Proyecto '{proyecto_id}' eliminado.", "RAG")
         return ok
+
+    def crear_proyecto_desde_archivos(
+        self,
+        nombre: str,
+        archivos: list[str],
+        descripcion: str = "",
+    ) -> dict[str, Any]:
+        nombre_limpio = (nombre or "").strip() or "Cuaderno"
+        if not archivos:
+            raise ValueError("Se requiere al menos un archivo.")
+        res = self.proyectos.crear_proyecto_desde_archivos(
+            nombre=nombre_limpio,
+            rutas_archivos=archivos,
+            descripcion=descripcion,
+            modelo_emb_id=self.motor_emb_id or "",
+        )
+        reg = res["proyecto"]
+        self._consola(
+            f"Cuaderno '{reg.nombre}' creado con {len(archivos)} archivo(s).",
+            "RAG",
+        )
+        return {"proyecto": asdict(reg), "indexacion": res["indexacion"]}
+
+    def agregar_archivos_proyecto(
+        self,
+        proyecto_id: str,
+        archivos: list[str],
+    ) -> dict[str, Any]:
+        if not proyecto_id or not archivos:
+            raise ValueError("Se requieren 'proyecto_id' y 'archivos'.")
+        res = self.proyectos.agregar_archivos_a_proyecto(
+            proyecto_id=proyecto_id,
+            rutas_archivos=archivos,
+            modelo_emb_id=self.motor_emb_id or "",
+        )
+        self._consola(
+            f"Añadido(s) {res['archivos_anadidos']} archivo(s) al cuaderno '{proyecto_id}'.",
+            "RAG",
+        )
+        return res
+
+    def eliminar_archivo_proyecto(self, proyecto_id: str, ruta_relativa: str) -> dict[str, Any]:
+        if not proyecto_id or not ruta_relativa:
+            raise ValueError("Se requieren 'proyecto_id' y 'ruta_relativa'.")
+        res = self.proyectos.eliminar_archivo_de_proyecto(proyecto_id, ruta_relativa)
+        self._consola(f"Archivo '{ruta_relativa}' eliminado del cuaderno '{proyecto_id}'.", "RAG")
+        return res
+
+    def guardar_rag_proyecto(
+        self,
+        proyecto_id: str,
+        nombre_archivo: Optional[str] = None,
+    ) -> dict[str, Any]:
+        if not proyecto_id:
+            raise ValueError("Se requiere 'proyecto_id'.")
+        res = self.proyectos.guardar_rag_indexado(proyecto_id, nombre_archivo=nombre_archivo)
+        self._consola(
+            f"RAG '{res['nombre']}' guardado con indexación en '{res['archivo']}'.",
+            "RAG",
+        )
+        return res
+
+    def listar_reportes_usuario(self) -> list[dict[str, Any]]:
+        return listar_reportes_usuario()
+
+    def crear_reporte_usuario(
+        self,
+        tipo: str,
+        titulo: str,
+        descripcion: str,
+        pasos_reproducir: str = "",
+        capturas: Optional[list[dict[str, str]]] = None,
+        incluir_contexto_tecnico: bool = True,
+    ) -> dict[str, Any]:
+        ctx_tecnico: Optional[dict[str, Any]] = None
+        if incluir_contexto_tecnico:
+            try:
+                hw = self._obtener_hw()
+                ctx_tecnico = {
+                    "so": platform.system(),
+                    "modelo_activo": self.modelo_activo_id or "ninguno",
+                    "motor_emb": self.motor_emb_id or "ninguno",
+                    "cpu": hw.nombre_cpu,
+                    "ram_gb": round(hw.ram_total_gb, 1),
+                    "gpu": hw.nombre_gpu or "CPU",
+                }
+            except Exception:
+                ctx_tecnico = {"modelo_activo": self.modelo_activo_id or "ninguno"}
+
+        reg = guardar_reporte_usuario(
+            tipo=tipo,
+            titulo=titulo,
+            descripcion=descripcion,
+            pasos_reproducir=pasos_reproducir,
+            capturas=capturas,
+            contexto_sistema=ctx_tecnico,
+        )
+        self._consola(
+            f"Reporte [{reg['tipo']}] guardado ({reg['id']}, {len(reg['capturas'])} captura(s)).",
+            "SISTEMA",
+        )
+        return reg
+
+    def listar_rags_guardados(self) -> list[dict[str, Any]]:
+        return self.proyectos.listar_rags_guardados()
+
+    def cargar_rag_guardado(
+        self,
+        ruta_o_archivo: str,
+        nuevo_nombre: Optional[str] = None,
+    ) -> dict[str, Any]:
+        if not ruta_o_archivo:
+            raise ValueError("Se requiere 'archivo' o 'ruta'.")
+        res = self.proyectos.cargar_rag_indexado(ruta_o_archivo, nuevo_nombre=nuevo_nombre)
+        self._consola(
+            f"RAG '{res['proyecto']['nombre']}' cargado ({res['documentos_count']} docs, {res['chunks_count']} fragmentos).",
+            "RAG",
+        )
+        return res
 
     def obtener_archivos_y_grafo_proyecto(
         self,
@@ -4534,14 +4655,14 @@ document.getElementById('f').addEventListener('submit', async (e) => {
 </html>"""
         self._enviar_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html.encode("utf-8"))
 
-    def _leer_json_body(self) -> dict[str, Any]:
+    def _leer_json_body(self, max_bytes: int = 2_000_000) -> dict[str, Any]:
         try:
             longitud = int(self.headers.get("Content-Length") or "0")
         except ValueError as exc:
             raise ValueError("Content-Length inválido.") from exc
         if longitud <= 0:
             return {}
-        if longitud > 2_000_000:
+        if longitud > max_bytes:
             raise ValueError("Cuerpo JSON demasiado grande.")
         crudo = self.rfile.read(longitud).decode("utf-8", errors="replace")
         if not crudo.strip():
@@ -4655,6 +4776,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 )
             elif ruta == "/api/projects":
                 self._enviar_json(HTTPStatus.OK, {"proyectos": ctrl.listar_proyectos()})
+            elif ruta == "/api/rags/saved":
+                self._enviar_json(HTTPStatus.OK, {"rags": ctrl.listar_rags_guardados()})
+            elif ruta == "/api/feedback":
+                self._enviar_json(HTTPStatus.OK, {"reportes": ctrl.listar_reportes_usuario()})
             elif ruta == "/api/projects/files":
                 pid = (qs.get("proyecto_id") or [""])[0]
                 if not pid:
@@ -4730,7 +4855,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         with ctrl._lock_web:
             ctrl.peticiones_activas += 1
         try:
-            body = self._leer_json_body()
+            body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
             if ruta == "/api/auth/login":
                 token = str(body.get("token") or "")
                 if not ctrl.validar_token_remoto(token):
@@ -4892,6 +5017,41 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     descripcion=str(body.get("descripcion") or ""),
                 )
                 self._enviar_json(HTTPStatus.CREATED, res)
+            elif ruta == "/api/projects/from-files":
+                res = ctrl.crear_proyecto_desde_archivos(
+                    nombre=str(body.get("nombre") or ""),
+                    archivos=list(body.get("archivos") or []),
+                    descripcion=str(body.get("descripcion") or ""),
+                )
+                self._enviar_json(HTTPStatus.CREATED, res)
+            elif ruta == "/api/projects/files/add":
+                res = ctrl.agregar_archivos_proyecto(
+                    proyecto_id=str(body.get("proyecto_id") or ""),
+                    archivos=list(body.get("archivos") or []),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/rags/save":
+                res = ctrl.guardar_rag_proyecto(
+                    proyecto_id=str(body.get("proyecto_id") or ""),
+                    nombre_archivo=body.get("nombre"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/rags/load":
+                res = ctrl.cargar_rag_guardado(
+                    ruta_o_archivo=str(body.get("archivo") or body.get("ruta") or ""),
+                    nuevo_nombre=body.get("nombre"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/feedback":
+                res = ctrl.crear_reporte_usuario(
+                    tipo=str(body.get("tipo") or "fallo"),
+                    titulo=str(body.get("titulo") or ""),
+                    descripcion=str(body.get("descripcion") or ""),
+                    pasos_reproducir=str(body.get("pasos_reproducir") or ""),
+                    capturas=body.get("capturas"),
+                    incluir_contexto_tecnico=bool(body.get("incluir_contexto_tecnico", True)),
+                )
+                self._enviar_json(HTTPStatus.CREATED, {"reporte": res})
             elif ruta == "/api/projects/index":
                 res = ctrl.indexar_proyecto(str(body.get("proyecto_id") or ""))
                 self._enviar_json(HTTPStatus.OK, {"resumen": res})
@@ -5047,6 +5207,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             if ruta == "/api/projects":
                 pid = str(body.get("proyecto_id") or (qs.get("proyecto_id") or [""])[0])
                 self._enviar_json(HTTPStatus.OK, {"eliminado": ctrl.eliminar_proyecto(pid)})
+            elif ruta == "/api/projects/files":
+                pid = str(body.get("proyecto_id") or (qs.get("proyecto_id") or [""])[0])
+                rel = str(body.get("ruta_relativa") or (qs.get("ruta_relativa") or [""])[0])
+                self._enviar_json(HTTPStatus.OK, ctrl.eliminar_archivo_proyecto(pid, rel))
             elif ruta == "/api/sessions":
                 sid = str(body.get("sesion_id") or (qs.get("sesion_id") or [""])[0])
                 self._enviar_json(HTTPStatus.OK, {"eliminado": ctrl.eliminar_sesion(sid)})
