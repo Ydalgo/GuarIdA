@@ -79,11 +79,12 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_acciones_so.py` (`2026-12-06`): **`3/3 OK`** (`0.385s`, lista blanca de acciones SO, bloqueo de `.env`/path traversal, aprobacion/denegacion previa en MCP y controlador web).
   - `test_idea012_codegraph.py` (`2026-12-07`): **`5/5 OK`** (`1.339s`, AST poliglota JS, blast radius/codigo muerto/ciclos, MCP `guarida_explorar`/`guarida_analizar_impacto`, watcher con debounce e instalador MCP multi-agente).
   - `test_proyectos.py` (`2026-12-07`): **`26/26 OK`** (`9.554s`, incluye `test_busqueda_hibrida_filtra_por_archivos_seleccionados`).
-  - `test_tuning.py` (`2026-12-08`): **`23/23 OK`** (`3.896s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
+  - `test_tuning.py` (`2026-12-08`): **`26/26 OK`** (`3.689s`, incluye `test_oleada1_benchmark_multidimensional_y_corpus_ampliado`, `test_oleada2_codigo_funcional_instrucciones_y_herramientas`, `test_oleada3_perfil_capacidades_selector_tarea_y_registro_extensible` y `test_subetapa_ab_flags_avanzados_idea002`)
   - `test_cache.py` (`2026-12-08`): **`12/12 OK`** (`2.940s`, incluye `test_aislamiento_configuracion_optima_por_hardware`)
-  - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`2.139s`, incluye `test_catalogo_nuevos_modelos_y_validacion_safetensors`)
+  - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`5.704s`, incluye `qwen3-embedding-0.6b-q5`, `nomic-embed-text-v2-moe-q4` y `validar_archivo_safetensors`)
+  - `test_actualizaciones.py` (`2026-12-08`): **`6/6 OK`** (`1.481s`, incluye `test_comprueba_todas_herramientas_y_radar_tecnologico`, rollback y exposicion en `/api/status`)
   - `test_hardware.py` (`2026-12-08`): **`12/12 OK`** (`0.675s`)
-  - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`56.062s`, incluye calibracion, embeddings, selector RAG, reporte de fallos y rutas personalizadas)
+  - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`43.476s`, incluye corpus ampliado de embeddings, calibracion, selector RAG, reporte de fallos y rutas personalizadas)
   - `test_ideas_077_078_079.py` (`2026-12-07`): **`3/3 OK`** (`2.249s`, motor hibrido de contexto por perfil hardware `IDEA-078`, arnes *Zero-Turn* + `<tool_call>` + GBNF `IDEA-079` y asistente copiloto de fases en CPU `IDEA-077`)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
   - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)

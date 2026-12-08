@@ -642,6 +642,8 @@
         : "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. Búnker abierto: puedes autorizar consultas a internet desde las opciones del chat o con /web.";
     }
 
+    renderUpdatesBanner(status.actualizaciones, bunkerCerrado);
+
     const activo = Boolean(srv.activo || srv.disponible_http);
     const pill = $("server-status-pill");
     const inspBadge = $("inspector-srv-badge");
@@ -901,16 +903,95 @@
     renderPhase3Tools();
   }
 
+  function renderUpdatesBanner(actualizaciones, bunkerCerrado) {
+    const banner = $("updates-live-banner");
+    if (!banner) return;
+    if (bunkerCerrado || state.updatesBannerDismissed) {
+      banner.classList.add("hidden");
+      return;
+    }
+    const lista = (actualizaciones?.herramientas || []).filter((h) => h.hay_actualizacion);
+    const radar = actualizaciones?.novedades_tecnologicas || [];
+    if (!lista.length && !radar.length) {
+      banner.classList.add("hidden");
+      return;
+    }
+    const llamaUpd = lista.find((h) => h.herramienta === "llama-server");
+    const otrasUpd = lista.filter((h) => h.herramienta !== "llama-server");
+    const resumen = lista
+      .map((h) => `${h.herramienta} (${h.version_actual || "?"} → ${h.version_remota || "nueva"})`)
+      .join(" · ");
+    const radarHtml = radar.length
+      ? `<div class="muted-text" style="font-size:11.5px;margin-top:4px;">Radar de estrategias activas: ${radar.map((n) => `<a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.nombre)}</a>`).join(" · ")}</div>`
+      : "";
+    banner.classList.remove("hidden");
+    banner.innerHTML = `
+      <div class="row-between" style="gap:10px;flex-wrap:wrap;">
+        <div>
+          <span>&#9889; <strong>${lista.length ? "Actualizaciones detectadas:" : "Radar tecnológico online:"}</strong> ${esc(resumen || "Herramientas al día")}</span>
+          ${radarHtml}
+        </div>
+        <div class="row-actions">
+          ${llamaUpd ? `<button id="btn-apply-llama-update" class="btn btn-primary btn-xs" type="button">Actualizar llama-server (${esc(llamaUpd.version_remota || "")})</button>` : ""}
+          ${otrasUpd.length ? `<button id="btn-apply-other-tools-update" class="btn btn-outline btn-xs" type="button">Actualizar herramientas (${otrasUpd.length})</button>` : ""}
+          <button id="btn-dismiss-updates-banner" class="btn btn-ghost btn-xs" type="button">Ocultar</button>
+        </div>
+      </div>
+    `;
+    $("btn-dismiss-updates-banner")?.addEventListener("click", () => {
+      state.updatesBannerDismissed = true;
+      banner.classList.add("hidden");
+    });
+    $("btn-apply-other-tools-update")?.addEventListener("click", async () => {
+      const btn = $("btn-apply-other-tools-update");
+      if (btn) btn.disabled = true;
+      showToast("Actualizando herramientas del búnker...", "info");
+      try {
+        await api("/api/tools/download", { method: "POST", body: JSON.stringify({}) });
+        showToast("Herramientas actualizadas.", "ok");
+        await Promise.all([refreshStatus(), loadCatalog()]);
+      } catch (err) {
+        showToast(err.message, "err");
+        if (btn) btn.disabled = false;
+      }
+    });
+    $("btn-apply-llama-update")?.addEventListener("click", async () => {
+      const btn = $("btn-apply-llama-update");
+      if (btn) btn.disabled = true;
+      showToast("Descargando y validando nuevo motor llama-server...", "info");
+      try {
+        const res = await api("/api/updates/apply", { method: "POST", body: JSON.stringify({}) });
+        if (res.promovida) {
+          showToast(`llama-server actualizado a ${res.version_nueva || "nueva versión"}`, "ok");
+        } else {
+          showToast(`Actualización revertida: ${res.motivo_rollback || "rollback"}`, "err");
+        }
+        await Promise.all([refreshStatus(), loadCatalog()]);
+      } catch (err) {
+        showToast(err.message, "err");
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
   function renderPhase3Tools() {
     const grid = $("phase3-tools-grid");
     if (!grid) return;
+    const updMap = new Map(
+      ((state.status?.actualizaciones?.herramientas) || []).map((u) => [u.herramienta, u])
+    );
     grid.innerHTML = state.tools
       .map((t) => {
+        const upd = updMap.get(t.id);
         const badge = t.instalada
-          ? `<span class="badge badge-emerald">Instalada</span>`
+          ? (upd?.hay_actualizacion
+            ? `<span class="badge badge-amber">Nueva: ${esc(upd.version_remota || "")}</span>`
+            : `<span class="badge badge-emerald">Instalada</span>`)
           : `<span class="badge ${t.es_critica ? "badge-amber" : "badge-muted"}">${t.es_critica ? "Requerida" : "Opcional"}</span>`;
         const btn = t.instalada
-          ? `<span class="muted-text">${esc(t.version || "Lista en búnker")}</span>`
+          ? (upd?.hay_actualizacion && t.id === "llama-server"
+            ? `<button class="btn btn-primary btn-xs btn-upd-llama-tool" type="button">Actualizar</button>`
+            : `<span class="muted-text">${esc(t.version || "Lista en búnker")}</span>`)
           : `<button class="btn btn-primary btn-xs btn-dl-tool" data-tool="${esc(t.id)}" type="button">Descargar</button>`;
         return `
           <div class="dl-card">
@@ -927,6 +1008,24 @@
         `;
       })
       .join("");
+
+    grid.querySelectorAll(".btn-upd-llama-tool").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        showToast("Actualizando llama-server...", "info");
+        try {
+          const res = await api("/api/updates/apply", { method: "POST", body: JSON.stringify({}) });
+          showToast(
+            res.promovida ? `llama-server actualizado a ${res.version_nueva}` : `Rollback: ${res.motivo_rollback}`,
+            res.promovida ? "ok" : "err"
+          );
+          await Promise.all([refreshStatus(), loadCatalog()]);
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
 
     grid.querySelectorAll(".btn-dl-tool").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1108,7 +1207,9 @@
         ? `<span class="badge badge-indigo">Descargando ${Number(job.pct || 0).toFixed(0)}%</span>`
         : queued
           ? `<span class="badge badge-cyan">En cola</span>`
-          : `<span class="badge badge-muted">Pendiente</span>`;
+          : m.descartado
+            ? `<span class="badge badge-amber" title="${esc(m.motivo_descarte || "Descartado previamente")}">Descartado</span>`
+            : `<span class="badge badge-muted">Pendiente</span>`;
     const detailLine = downloading
       ? [
           job.tamano_total_mb > 0
@@ -1127,12 +1228,16 @@
         ? `<div class="muted-text">En cola esperando su turno...</div>`
         : job && job.estado === "error"
           ? `<div class="muted-text" style="color:#fda4af;">Error: ${esc(job.mensaje || "")}</div>`
-          : "";
+          : m.descartado
+            ? `<div class="muted-text" style="color:#b45309;">Ya probado y descartado${m.motivo_descarte ? `: ${esc(m.motivo_descarte)}` : ""}</div>`
+            : "";
     const btn = busy
       ? `<button class="btn btn-danger btn-xs btn-cancel-dl-tab" data-cancel-id="${esc(m.id)}" type="button">✕ Cancelar</button>`
       : m.en_disco
         ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Verificar</button>`
-        : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Descargar</button>`;
+        : m.descartado
+          ? `<button class="btn btn-outline btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Redescargar</button>`
+          : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Descargar</button>`;
     return `
       <div class="dl-card">
         <div class="dl-card-head">
@@ -1466,10 +1571,11 @@
             ${liveProgress}
             <div class="phase4-scores">
               <div>Formato JSON: <strong>${desg.json_pct != null ? `${desg.json_pct}%` : "--"}</strong></div>
-              <div>Código AST: <strong>${desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--"}</strong></div>
+              <div>${m.categoria === "clinico" ? "Razonamiento clínico" : "Código AST"}: <strong>${m.categoria === "clinico" ? (desg.clinico_pct != null ? `${desg.clinico_pct}%` : "--") : (desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--")}</strong></div>
               <div>Fidelidad datos: <strong>${desg.factual_pct != null ? `${desg.factual_pct}%` : "--"}</strong></div>
               <div>Score General: <strong>${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
             </div>
+            ${desg.calidad_pct != null ? `<div class="muted-text" style="font-size:11.5px;">Calidad: <strong>${desg.calidad_pct}%</strong> · Rendimiento: <strong>${desg.rendimiento_pct ?? "--"}%</strong> · Eficiencia: <strong>${desg.eficiencia_pct ?? "--"}%</strong>${desg.instrucciones_pct != null ? ` · Inst/Raz: <strong>${desg.instrucciones_pct}%</strong>` : ""}${desg.herramientas_pct != null ? ` · Tools: <strong>${desg.herramientas_pct}%</strong>` : ""}${desg.ttft_p95_ms ? ` · TTFT P95: ${desg.ttft_p95_ms} ms` : ""}</div>` : ""}
             <div class="muted-text">Configuración: ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · ${af.tok_s_medido ? `${Number(af.tok_s_medido).toFixed(1)} tok/s` : "sin medir"}</div>
             <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
               ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : prec != null ? "Repetir Tests de Precisión" : "Ejecutar Tests y Medir Precisión"}
@@ -1485,9 +1591,10 @@
         btn.disabled = true;
         showToast(`Iniciando tests de '${mid}'...`, "info");
         try {
+          const nivel = $("phase4-benchmark-level")?.value || "quick";
           await api("/api/models/calibrate-precision", {
             method: "POST",
-            body: JSON.stringify({ modelos: [mid], async: true }),
+            body: JSON.stringify({ modelos: [mid], async: true, nivel }),
           });
           startCalibrationPolling();
         } catch (err) {
@@ -1583,6 +1690,7 @@
               <div>MRR: <strong>${hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--"}</strong></div>
               <div>Score General: <strong>${hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
             </div>
+            ${hasScores && desg.ndcg5_pct != null ? `<div class="muted-text" style="font-size:11.5px;">nDCG@5: <strong>${desg.ndcg5_pct}%</strong> · Recall@5: <strong>${desg.recall5_pct ?? "--"}%</strong> · Robustez: <strong>${desg.robustez_pct ?? "--"}%</strong> · Calidad/Rend/Ef: ${desg.calidad_pct ?? "--"}/${desg.rendimiento_pct ?? "--"}/${desg.eficiencia_pct ?? "--"}%${desg.latencia_p95_ms ? ` · P95: ${desg.latencia_p95_ms} ms` : ""}</div>` : ""}
             <div class="muted-text">Idioma: ${hasScores ? `${desg.idioma_pct ?? "--"}%` : "--"} · Código AST: ${hasScores ? `${desg.codigo_pct ?? "--"}%` : "--"} · ${hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s` : "sin medir"}${hasScores && desg.dimensiones ? ` · ${desg.dimensiones}d` : ""}</div>
             <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
               ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : hasScores ? "Repetir Tests de Embedding" : "Ejecutar Tests de Embedding"}
@@ -1598,9 +1706,10 @@
         btn.disabled = true;
         showToast(`Iniciando tests RAG de '${mid}'...`, "info");
         try {
+          const nivel = $("phase4-benchmark-level")?.value || "quick";
           await api("/api/embeddings/calibrate", {
             method: "POST",
-            body: JSON.stringify({ modelos: [mid], async: true }),
+            body: JSON.stringify({ modelos: [mid], async: true, nivel }),
           });
           startCalibrationPolling();
         } catch (err) {

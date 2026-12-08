@@ -369,6 +369,7 @@ class ControladorWebGuarida:
                 "Modo Búnker ABIERTO (modo desarrollo/red habilitado). Recuerda cerrarlo al terminar.",
                 "SISTEMA",
             )
+            self.iniciar_comprobacion_actualizaciones_asincrona()
         return self.obtener_estado_bunker()
 
     def estado_tunel_remoto(self) -> dict[str, Any]:
@@ -888,6 +889,13 @@ class ControladorWebGuarida:
                     f"{h.get('version_actual')} -> {h.get('version_remota')} ({h.get('url_release')})",
                     "SISTEMA",
                 )
+        novedades = res.get("novedades_tecnologicas") or []
+        if novedades:
+            resumen_rad = ", ".join(f"{n['nombre']} ({n['idea_ref']})" for n in novedades[:4])
+            self._consola(
+                f"Radar tecnologico online ({len(novedades)}): {resumen_rad}.",
+                "SISTEMA",
+            )
         return res
 
     def iniciar_comprobacion_actualizaciones_asincrona(self) -> None:
@@ -947,10 +955,14 @@ class ControladorWebGuarida:
         """Lista todos los modelos del catálogo con evaluación hardware, cumplimiento legal y afinamiento."""
         if self._catalogo_cache is not None:
             return self._catalogo_cache
+        from guarida_manager.tuning.scoring import EvaluadorScoring
         hw = self._obtener_hw()
         loc_cfg = self.obtener_config_idioma_normativa()
         region_str = loc_cfg["region_normativa"]
         locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
+        with self.cache.sesion() as conn:
+            filas_reg = conn.execute("SELECT id, estado, motivo_descarte FROM modelos;").fetchall()
+        estados_reg = {r["id"]: dict(r) for r in filas_reg}
         catalogo = []
         for mod in CatalogoModelos.MODELOS.values():
             ev = ComparadorModelosHardware.evaluar_modelo_completo(
@@ -958,7 +970,27 @@ class ControladorWebGuarida:
             )
             opt = self.cache.obtener_configuracion_optima(mod.id, hw.hash_hardware)
             loc = locales.get(mod.id)
+            reg_m = estados_reg.get(mod.id) or {}
+            es_descartado = (
+                loc is None
+                and str(reg_m.get("estado") or "").lower() in ("descartado", "archivado")
+            )
             cump = self._evaluar_cumplimiento_modelo(mod, region_str)
+            desglose_opt = (
+                json.loads(opt["precision_desglose_json"])
+                if opt and opt.get("precision_desglose_json")
+                else None
+            )
+            perfil_cap = (
+                EvaluadorScoring.construir_perfil_capacidades(
+                    desglose_opt,
+                    score_general=opt.get("score_general"),
+                    tok_s=opt.get("tok_s_medido"),
+                    ttft_ms=(desglose_opt or {}).get("ttft_p50_ms"),
+                )
+                if opt
+                else None
+            )
             catalogo.append(
                 {
                     "id": mod.id,
@@ -972,6 +1004,8 @@ class ControladorWebGuarida:
                     "cumplimiento": cump,
                     "descripcion": mod.descripcion,
                     "en_disco": loc is not None,
+                    "descartado": es_descartado,
+                    "motivo_descarte": str(reg_m.get("motivo_descarte") or ""),
                     "ruta_local": loc.get("ruta_local", "") if loc else "",
                     "tamano_mb": loc.get("tamano_mb") if loc else None,
                     "tok_s_estimado": ev.tok_s_estimado,
@@ -980,6 +1014,7 @@ class ControladorWebGuarida:
                     "clasificacion_coding": ev.clasificacion_coding,
                     "estrategia_vram": ev.estrategia_vram,
                     "vram_requerida_4k_gb": ev.vram_requerida_4k_gb,
+                    "perfil_capacidades": perfil_cap,
                     "afinamiento": (
                         {
                             "n_gpu_layers": opt.get("n_gpu_layers", 0),
@@ -990,11 +1025,7 @@ class ControladorWebGuarida:
                             "threads": opt.get("threads"),
                             "precision_pct": opt.get("precision_pct"),
                             "score_general": opt.get("score_general"),
-                            "precision_desglose": (
-                                json.loads(opt["precision_desglose_json"])
-                                if opt.get("precision_desglose_json")
-                                else None
-                            ),
+                            "precision_desglose": desglose_opt,
                         }
                         if opt
                         else None
@@ -1003,6 +1034,19 @@ class ControladorWebGuarida:
             )
         self._catalogo_cache = catalogo
         return catalogo
+
+    def seleccionar_mejor_modelo_tarea(self, tarea: str = "general") -> dict[str, Any]:
+        """Selecciona el mejor modelo local disponible segun su perfil de capacidades para la tarea."""
+        from guarida_manager.tuning.scoring import EvaluadorScoring
+
+        catalogo = self.listar_catalogo_modelos()
+        locales_gen = [m for m in catalogo if m.get("en_disco") and m.get("categoria") != "embedding"]
+        elegido = EvaluadorScoring.seleccionar_modelo_por_tarea(locales_gen, tarea=tarea)
+        return {
+            "tarea": str(tarea or "general").strip().lower(),
+            "modelo_recomendado": elegido,
+            "total_evaluados": len(locales_gen),
+        }
 
     def redetectar_hardware(self) -> dict[str, Any]:
         """Fuerza una nueva detección completa de CPU, RAM, GPU/GTT y disco."""
@@ -1278,12 +1322,15 @@ class ControladorWebGuarida:
         }
 
     def calibrar_precision_modelo_activo(
-        self, modelo_id: Optional[str] = None
+        self, modelo_id: Optional[str] = None, nivel: str = "quick"
     ) -> dict[str, Any]:
-        """Ejecuta una calibración rápida de precisión (JSON, código AST y factual) y la persiste."""
+        """Ejecuta una calibración de precisión (JSON, código AST/clínico y factual) con niveles y dimensiones."""
         target_id = str(modelo_id or self.modelo_activo_id or "").strip()
         if not target_id:
             raise ValueError("No hay ningún modelo activo para calibrar.")
+
+        nivel_norm = str(nivel or "quick").strip().lower()
+        reps = 5 if nivel_norm == "deep" else (3 if nivel_norm == "standard" else 1)
 
         mod_def = CatalogoModelos.obtener_modelo(target_id)
         nombre_mod = mod_def.nombre_legible if mod_def else target_id
@@ -1307,10 +1354,10 @@ class ControladorWebGuarida:
             from guarida_manager.tuning.scoring import EvaluadorScoring
 
             perfil = PerfilBateria(
-                nombre="calibracion_rapida_web",
-                descripcion="Calibración rápida de precisión (JSON, código AST y fidelidad factual)",
-                repeticiones_min=1,
-                repeticiones_max=1,
+                nombre=f"calibracion_{nivel_norm}_web",
+                descripcion="Calibración multidimensional de precisión (JSON, código AST/clínico y fidelidad factual)",
+                repeticiones_min=reps,
+                repeticiones_max=reps,
                 calentamientos_descartados=0,
                 enfriamiento_segundos=0.0,
                 timeout_por_peticion_s=45.0,
@@ -1336,28 +1383,59 @@ class ControladorWebGuarida:
                 self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
                 ejecuciones.extend(bateria.ejecutar_escenario_edicion_codigo())
             self._actualizar_progreso_calibracion(
-                target_id, nombre_mod, "probando", 4, 4, "Test 3/3: Fidelidad factual..."
+                target_id, nombre_mod, "probando", 4, 4, "Test 3/5: Fidelidad factual..."
             )
-            self._consola(f"[{target_id}] Escenario 3/3: Fidelidad factual...", "TESTS")
+            self._consola(f"[{target_id}] Escenario 3/5: Fidelidad factual...", "TESTS")
             ejecuciones.extend(bateria.ejecutar_escenario_precision_factual())
+
+            if hasattr(bateria, "ejecutar_escenario_instrucciones_razonamiento"):
+                res_inst = bateria.ejecutar_escenario_instrucciones_razonamiento()
+                if isinstance(res_inst, list):
+                    ejecuciones.extend(res_inst)
+            if hasattr(bateria, "ejecutar_escenario_herramientas"):
+                res_tools = bateria.ejecutar_escenario_herramientas()
+                if isinstance(res_tools, list):
+                    ejecuciones.extend(res_tools)
 
             resumen = EvaluadorScoring.extraer_metricas_resumen(ejecuciones)
             precision_pct = round(float(resumen.get("precision_pct", 0.0)), 1)
             desglose = dict(resumen.get("precision_desglose") or {})
 
+            tg_stats = resumen.get("tg_stats") or {}
+            ttft_stats = resumen.get("ttft_stats") or {}
             tg_mediana = float(
-                (resumen.get("tg_stats") or {}).get("mediana")
+                tg_stats.get("mediana")
                 or resumen.get("tg_mediana")
                 or 0.0
             )
+            tg_p95 = float(tg_stats.get("p95") or tg_mediana)
             ttft_ms = float(
-                (resumen.get("ttft_stats") or {}).get("mediana")
+                ttft_stats.get("mediana")
                 or resumen.get("ttft_ms")
                 or 1000.0
             )
-            vel_norm = min(100.0, (tg_mediana / 30.0) * 100.0)
-            lat_norm = max(0.0, min(100.0, 100.0 - ((ttft_ms - 300.0) / 40.0)))
-            score_general = round((precision_pct * 0.65) + (vel_norm * 0.25) + (lat_norm * 0.10), 1)
+            ttft_p95 = float(ttft_stats.get("p95") or ttft_ms)
+            tam_mod = float(mod_def.tamano_gb) if mod_def else 0.0
+            dims = EvaluadorScoring.calcular_dimensiones_generativas(
+                precision_pct=precision_pct,
+                tg_mediana=tg_mediana,
+                ttft_ms=ttft_ms,
+                tamano_gb=tam_mod,
+                ttft_p95_ms=ttft_p95,
+            )
+            score_general = float(dims["score_general"])
+            desglose.update({
+                "calidad_pct": dims["calidad_pct"],
+                "rendimiento_pct": dims["rendimiento_pct"],
+                "eficiencia_pct": dims["eficiencia_pct"],
+                "umbral_calidad_ok": dims["umbral_calidad_ok"],
+                "tg_p50": round(tg_mediana, 2),
+                "tg_p95": round(tg_p95, 2),
+                "ttft_p50_ms": round(ttft_ms, 1),
+                "ttft_p95_ms": round(ttft_p95, 1),
+                "nivel_benchmark": nivel_norm,
+                "version_benchmark": "2.0",
+            })
             desglose_json = json.dumps(desglose, ensure_ascii=False)
         except Exception as exc:
             msg_err = self._traducir_error_modelo(exc)
@@ -1636,11 +1714,12 @@ class ControladorWebGuarida:
             return val
         return {"global": None, "idioma": None, "codigo": None, "total_evaluados": 0}
 
-    def calibrar_embedding(self, modelo_id: str) -> dict[str, Any]:
-        """Evalúa un motor de embeddings (Top-1, Recall@3, MRR, idioma, código y velocidad) y actualiza ganadores."""
+    def calibrar_embedding(self, modelo_id: str, nivel: str = "quick") -> dict[str, Any]:
+        """Evalúa un motor de embeddings (Recall@1/3/5, MRR, nDCG@5, robustez y velocidad) y actualiza ganadores."""
         target_id = str(modelo_id or "").strip()
         if not target_id:
             raise ValueError("Se requiere 'modelo_id' del embedding.")
+        nivel_norm = str(nivel or "quick").strip().lower()
 
         mod_def = CatalogoModelos.obtener_modelo(target_id)
         nombre_mod = mod_def.nombre_legible if mod_def else target_id
@@ -1666,7 +1745,12 @@ class ControladorWebGuarida:
                 target_id, nombre_mod, "probando", 2, 3, "Vectorizando corpus (Idioma + Código AST)..."
             )
             bateria = BateriaEstresLlama(cliente=self.cliente)
-            res_emb = bateria.ejecutar_escenario_embedding_rag(idioma=loc_cfg["idioma"])
+            tam_emb = float(mod_def.tamano_gb) if mod_def else 0.0
+            res_emb = bateria.ejecutar_escenario_embedding_rag(
+                idioma=loc_cfg["idioma"],
+                nivel=nivel_norm,
+                tamano_modelo_gb=tam_emb,
+            )
             self._actualizar_progreso_calibracion(
                 target_id, nombre_mod, "probando", 3, 3, "Calculando Top-1, Recall@3, MRR y ganador..."
             )
@@ -1683,15 +1767,27 @@ class ControladorWebGuarida:
         desglose = {
             "tipo": "embedding",
             "top1_pct": res_emb["top1_pct"],
+            "recall1_pct": res_emb.get("recall1_pct", res_emb["top1_pct"]),
             "recall3_pct": res_emb["recall3_pct"],
+            "recall5_pct": res_emb.get("recall5_pct", res_emb["recall3_pct"]),
             "mrr_pct": res_emb["mrr_pct"],
+            "ndcg5_pct": res_emb.get("ndcg5_pct", res_emb["mrr_pct"]),
+            "robustez_pct": res_emb.get("robustez_pct", res_emb["mrr_pct"]),
             "idioma_pct": res_emb["idioma_pct"],
             "codigo_pct": res_emb["codigo_pct"],
+            "calidad_pct": res_emb.get("calidad_pct", precision_pct),
+            "rendimiento_pct": res_emb.get("rendimiento_pct", 0.0),
+            "eficiencia_pct": res_emb.get("eficiencia_pct", 85.0),
             "margen_coseno": res_emb["margen_coseno"],
             "emb_por_s": emb_por_s,
             "latencia_ms": res_emb["latencia_ms"],
+            "latencia_p50_ms": res_emb.get("latencia_p50_ms", res_emb["latencia_ms"]),
+            "latencia_p95_ms": res_emb.get("latencia_p95_ms", res_emb["latencia_ms"]),
             "dimensiones": res_emb["dimensiones"],
             "muestras": res_emb["muestras"],
+            "docs_evaluados": res_emb.get("docs_evaluados", 0),
+            "nivel_benchmark": res_emb.get("nivel_benchmark", nivel_norm),
+            "version_benchmark": "2.0",
         }
         desglose_json = json.dumps(desglose, ensure_ascii=False)
 
@@ -5150,6 +5246,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/models/recommendations":
                 obj = (qs.get("objetivo") or ["equilibrado"])[0]
                 self._enviar_json(HTTPStatus.OK, ctrl.obtener_recomendaciones_por_hardware(objetivo=obj))
+            elif ruta == "/api/models/recommend-for-task":
+                tarea = (qs.get("tarea") or ["general"])[0]
+                self._enviar_json(HTTPStatus.OK, ctrl.seleccionar_mejor_modelo_tarea(tarea=tarea))
             elif ruta == "/api/tunnel/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.estado_tunel_remoto())
             elif ruta == "/api/opencode/status":
@@ -5375,7 +5474,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                         en_segundo_plano=bool(body.get("async", True)),
                     )
                 else:
-                    res = ctrl.calibrar_precision_modelo_activo(modelo_id=body.get("modelo_id"))
+                    res = ctrl.calibrar_precision_modelo_activo(
+                        modelo_id=body.get("modelo_id"),
+                        nivel=str(body.get("nivel") or "quick"),
+                    )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/embeddings/calibrate":
                 if (

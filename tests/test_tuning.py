@@ -669,6 +669,131 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
                 buscador._crear_hash_config({"ctx_shift": True}),
             )
 
+    def test_oleada1_benchmark_multidimensional_y_corpus_ampliado(self):
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.scoring import EvaluadorScoring
+
+        corpus_q = BateriaEstresLlama._obtener_corpus_embedding_rag("es", nivel="quick")
+        self.assertGreaterEqual(len(corpus_q["docs"]), 30)
+        self.assertGreaterEqual(len(corpus_q["queries"]), 20)
+
+        corpus_std = BateriaEstresLlama._obtener_corpus_embedding_rag("es", nivel="standard")
+        self.assertGreater(len(corpus_std["docs"]), len(corpus_q["docs"]))
+
+        # Curva suave sin empate 30 vs 60 tok/s y umbral minimo de calidad
+        d30 = EvaluadorScoring.calcular_dimensiones_generativas(85.0, 30.0, 250.0, tamano_gb=4.0)
+        d60 = EvaluadorScoring.calcular_dimensiones_generativas(85.0, 60.0, 250.0, tamano_gb=4.0)
+        self.assertGreater(d60["rendimiento_pct"], d30["rendimiento_pct"])
+
+        mala_calidad = EvaluadorScoring.calcular_dimensiones_generativas(35.0, 120.0, 50.0, tamano_gb=1.0)
+        self.assertFalse(mala_calidad["umbral_calidad_ok"])
+        self.assertEqual(mala_calidad["score_general"], 35.0)
+
+    def test_oleada2_codigo_funcional_instrucciones_y_herramientas(self):
+        from unittest.mock import MagicMock
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.perfiles import PerfilBateria
+        from guarida_manager.tuning.scoring import EvaluadorScoring
+
+        cli = MagicMock()
+        perfil = PerfilBateria(nombre="oleada2", descripcion="test", repeticiones_min=1, repeticiones_max=1, calentamientos_descartados=0, enfriamiento_segundos=0.0)
+        bat = BateriaEstresLlama(cliente=cli, perfil=perfil)
+
+        # 1. Codigo sintacticamente valido pero funcionalmente roto (no lanza ZeroDivisionError) -> falla puerta
+        cli.completar_texto.return_value = {
+            "content": "```python\ndef dividir(a: float, b: float) -> float:\n    return a + b\n```",
+            "timings": {"predicted_per_second": 20.0, "prompt_per_second": 100.0, "prompt_ms": 150.0},
+        }
+        res_buggy = bat.ejecutar_escenario_edicion_codigo()
+        self.assertFalse(res_buggy[0]["puerta_calidad_ok"])
+
+        # 2. Instrucciones + razonamiento matematico
+        cli.completar_texto.return_value = {
+            "content": '{"unidades": 36, "total_eur": 136, "contradiccion_detectada": false}',
+            "timings": {"predicted_per_second": 22.0, "prompt_per_second": 100.0, "prompt_ms": 120.0},
+        }
+        res_inst = bat.ejecutar_escenario_instrucciones_razonamiento()
+        self.assertTrue(res_inst[0]["puerta_calidad_ok"])
+        self.assertEqual(res_inst[0]["calidad_pct"], 100.0)
+
+        # 3. Uso de herramientas (<tool_call>)
+        cli.completar_texto.return_value = {
+            "content": '<tool_call>{"name": "calcular_expresion", "arguments": {"expresion": "(48 * 7) + 15"}}</tool_call>',
+            "timings": {"predicted_per_second": 24.0, "prompt_per_second": 100.0, "prompt_ms": 110.0},
+        }
+        res_tools = bat.ejecutar_escenario_herramientas()
+        self.assertTrue(res_tools[0]["puerta_calidad_ok"])
+        self.assertEqual(res_tools[0]["calidad_pct"], 100.0)
+
+        resumen = EvaluadorScoring.extraer_metricas_resumen(res_inst + res_tools)
+        self.assertEqual(resumen["precision_desglose"]["instrucciones_pct"], 100.0)
+        self.assertEqual(resumen["precision_desglose"]["herramientas_pct"], 100.0)
+
+    def test_oleada3_perfil_capacidades_selector_tarea_y_registro_extensible(self):
+        from guarida_manager.tuning.escenarios import listar_escenarios_registrados, registrar_escenario
+        from guarida_manager.tuning.scoring import EvaluadorScoring
+
+        registrar_escenario("escenario_custom_seg", "seguridad", "coder")
+        regs = listar_escenarios_registrados("coder")
+        self.assertTrue(any(r["nombre"] == "escenario_custom_seg" for r in regs))
+
+        cand_coder = {
+            "id": "modelo-coder",
+            "afinamiento": {
+                "score_general": 82.0,
+                "precision_pct": 85.0,
+                "tok_s_medido": 28.0,
+                "precision_desglose": {
+                    "calidad_pct": 85.0,
+                    "codigo_pct": 95.0,
+                    "herramientas_pct": 88.0,
+                    "instrucciones_pct": 80.0,
+                    "factual_pct": 78.0,
+                },
+            },
+        }
+        cand_agente_rapido_malo = {
+            "id": "modelo-rapido-malo",
+            "afinamiento": {
+                "score_general": 40.0,
+                "precision_pct": 40.0,
+                "tok_s_medido": 90.0,
+                "precision_desglose": {
+                    "calidad_pct": 40.0,
+                    "codigo_pct": 99.0,
+                    "herramientas_pct": 99.0,
+                    "factual_pct": 30.0,
+                },
+            },
+        }
+        cand_analitico = {
+            "id": "modelo-analitico",
+            "afinamiento": {
+                "score_general": 84.0,
+                "precision_pct": 88.0,
+                "tok_s_medido": 20.0,
+                "precision_desglose": {
+                    "calidad_pct": 88.0,
+                    "codigo_pct": 60.0,
+                    "herramientas_pct": 70.0,
+                    "instrucciones_pct": 94.0,
+                    "factual_pct": 92.0,
+                },
+            },
+        }
+
+        elegido_cod = EvaluadorScoring.seleccionar_modelo_por_tarea(
+            [cand_agente_rapido_malo, cand_analitico, cand_coder],
+            tarea="codigo",
+        )
+        self.assertEqual(elegido_cod["id"], "modelo-coder")
+
+        elegido_ana = EvaluadorScoring.seleccionar_modelo_por_tarea(
+            [cand_agente_rapido_malo, cand_coder, cand_analitico],
+            tarea="analisis",
+        )
+        self.assertEqual(elegido_ana["id"], "modelo-analitico")
+
 
 if __name__ == "__main__":
     unittest.main()

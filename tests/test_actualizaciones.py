@@ -197,6 +197,52 @@ class TestActualizacionesOnline(unittest.TestCase):
             self.assertIn("Regresion de rendimiento", res["motivo_rollback"])
             self.assertEqual(ruta_bin.read_bytes(), b"BIN_V1_12823")
 
+    def test_comprueba_todas_herramientas_y_radar_tecnologico(self) -> None:
+        from guarida_manager.downloader.tools import EstadoHerramienta, GestorHerramientasBunker
+
+        estados_simulados = [
+            EstadoHerramienta(
+                id="llama-server",
+                nombre="llama-server",
+                instalada=True,
+                es_critica=True,
+                ruta=Path("/bin/llama-server"),
+                version="version: 12823",
+                descripcion="llama",
+            ),
+            EstadoHerramienta(
+                id="ripgrep",
+                nombre="ripgrep",
+                instalada=True,
+                es_critica=False,
+                ruta=Path("/bin/rg"),
+                version="ripgrep 14.1.1",
+                descripcion="rg",
+            ),
+        ]
+
+        def _fake_fetch(url: str, _timeout: float) -> dict:
+            if "llama.cpp" in url:
+                return {"tag_name": "b13999", "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13999", "assets": []}
+            if "ripgrep" in url:
+                return {"tag_name": "14.2.0", "html_url": "https://github.com/BurntSushi/ripgrep/releases/tag/14.2.0"}
+            return {"html_url": "https://github.com/test/repo", "pushed_at": "2026-12-08T00:00:00Z", "stargazers_count": 1200}
+
+        with patch.object(GestorHerramientasBunker, "verificar_todas_herramientas", return_value=estados_simulados):
+            res = GestorHerramientasBunker.comprobar_actualizaciones_herramientas(
+                fetch_json=_fake_fetch,
+                incluir_radar=True,
+            )
+
+        self.assertTrue(res["comprobado"])
+        self.assertTrue(res["hay_actualizaciones"])
+        por_id = {h["herramienta"]: h for h in res["herramientas"]}
+        self.assertIn("llama-server", por_id)
+        self.assertIn("ripgrep", por_id)
+        self.assertTrue(por_id["ripgrep"]["hay_actualizacion"])
+        self.assertEqual(por_id["ripgrep"]["version_remota"], "14.2.0")
+        self.assertGreaterEqual(len(res["novedades_tecnologicas"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

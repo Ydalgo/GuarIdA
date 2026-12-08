@@ -8,6 +8,8 @@ ESCENARIOS_PRECISION = (
     "edicion_codigo",
     "razonamiento_clinico",
     "precision_factual",
+    "instrucciones_razonamiento",
+    "uso_herramientas",
     "arbol_nodos_comparativa",
 )
 
@@ -52,10 +54,143 @@ class EvaluadorScoring:
             "codigo_pct": _media_esc("edicion_codigo"),
             "clinico_pct": _media_esc("razonamiento_clinico"),
             "factual_pct": _media_esc("precision_factual"),
+            "instrucciones_pct": _media_esc("instrucciones_razonamiento"),
+            "herramientas_pct": _media_esc("uso_herramientas"),
             "ast_pct": _media_esc("arbol_nodos_comparativa"),
             "muestras": len(ejecs_prec),
         }
         return precision_pct, desglose
+
+    @staticmethod
+    def calcular_dimensiones_generativas(
+        precision_pct: float,
+        tg_mediana: float,
+        ttft_ms: float,
+        tamano_gb: float = 0.0,
+        ttft_p95_ms: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Separa Calidad, Rendimiento (curva suave sin topes fijos) y Eficiencia con umbral minimo de calidad."""
+        calidad_pct = round(max(0.0, min(100.0, float(precision_pct))), 1)
+        tg_val = max(0.0, float(tg_mediana or 0.0))
+        ttft_ref = float(ttft_p95_ms if ttft_p95_ms is not None and ttft_p95_ms > 0 else ttft_ms or 1000.0)
+        ttft_ref = max(1.0, ttft_ref)
+
+        # Curva saturante suave: evita que 30 tok/s y 60 tok/s empaten en 100 puntos
+        vel_score = (100.0 * (tg_val / (tg_val + 15.0))) if tg_val > 0 else 0.0
+        lat_score = 100.0 * (400.0 / (400.0 + ttft_ref))
+        rendimiento_pct = round((0.70 * vel_score) + (0.30 * lat_score), 1)
+
+        eficiencia_pct = (
+            round(max(25.0, min(100.0, 100.0 - (float(tamano_gb) * 3.5))), 1)
+            if tamano_gb and tamano_gb > 0
+            else 80.0
+        )
+
+        umbral_calidad_ok = calidad_pct >= 50.0
+        if not umbral_calidad_ok:
+            score_general = calidad_pct
+        else:
+            score_general = round(
+                (0.65 * calidad_pct) + (0.25 * rendimiento_pct) + (0.10 * eficiencia_pct),
+                1,
+            )
+
+        return {
+            "calidad_pct": calidad_pct,
+            "rendimiento_pct": rendimiento_pct,
+            "eficiencia_pct": eficiencia_pct,
+            "umbral_calidad_ok": umbral_calidad_ok,
+            "score_general": score_general,
+        }
+
+    @staticmethod
+    def construir_perfil_capacidades(
+        desglose: Optional[dict[str, Any]],
+        score_general: Optional[float] = None,
+        tok_s: Optional[float] = None,
+        ttft_ms: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Construye un perfil de capacidades por dimension (0-100) para seleccion operativa."""
+        d = dict(desglose or {})
+
+        def _val(k: str, fallback: Optional[float] = None) -> Optional[float]:
+            v = d.get(k)
+            if v is not None:
+                return round(float(v), 1)
+            return round(float(fallback), 1) if fallback is not None else None
+
+        json_v = _val("json_pct")
+        inst_v = _val("instrucciones_pct", json_v)
+        cod_v = _val("codigo_pct", _val("ast_pct"))
+        clin_v = _val("clinico_pct")
+        fact_v = _val("factual_pct")
+        tools_v = _val("herramientas_pct")
+        raz_v = inst_v if inst_v is not None else (clin_v if clin_v is not None else fact_v)
+
+        return {
+            "score_referencia": round(float(score_general), 1) if score_general is not None else None,
+            "comprension": inst_v,
+            "razonamiento": raz_v,
+            "programacion": cod_v,
+            "clinico": clin_v,
+            "fiabilidad": fact_v,
+            "estructurado": json_v,
+            "herramientas": tools_v,
+            "calidad": _val("calidad_pct"),
+            "rendimiento": _val("rendimiento_pct"),
+            "eficiencia": _val("eficiencia_pct"),
+            "tok_s": round(float(tok_s), 1) if tok_s is not None else None,
+            "ttft_ms": round(float(ttft_ms), 1) if ttft_ms is not None else None,
+        }
+
+    @classmethod
+    def seleccionar_modelo_por_tarea(
+        cls,
+        candidatos: list[dict[str, Any]],
+        tarea: str = "general",
+        umbral_calidad_min: float = 50.0,
+    ) -> Optional[dict[str, Any]]:
+        """Selecciona el mejor modelo local para una tarea exigiendo umbral minimo de calidad."""
+        if not candidatos:
+            return None
+        t_norm = str(tarea or "general").strip().lower()
+
+        def _puntuacion_tarea(m: dict[str, Any]) -> tuple[int, float, float]:
+            af = m.get("afinamiento") or {}
+            desg = af.get("precision_desglose") or m.get("precision_desglose") or {}
+            perfil = m.get("perfil_capacidades") or cls.construir_perfil_capacidades(
+                desg,
+                score_general=af.get("score_general"),
+                tok_s=af.get("tok_s_medido"),
+                ttft_ms=desg.get("ttft_p50_ms"),
+            )
+            calidad = perfil.get("calidad")
+            if calidad is None:
+                calidad = af.get("precision_pct")
+            pasa_umbral = 1 if (calidad is None or float(calidad) >= umbral_calidad_min) else 0
+
+            def _g(k: str) -> float:
+                v = perfil.get(k)
+                return float(v) if v is not None else 0.0
+
+            if t_norm in ("codigo", "coder", "programacion"):
+                score_t = (0.60 * _g("programacion")) + (0.25 * _g("herramientas")) + (0.15 * _g("comprension"))
+            elif t_norm in ("agente", "agentes", "tools"):
+                score_t = (0.45 * _g("herramientas")) + (0.35 * _g("fiabilidad")) + (0.20 * _g("comprension"))
+            elif t_norm in ("analisis", "razonamiento"):
+                score_t = (0.50 * _g("razonamiento")) + (0.35 * _g("fiabilidad")) + (0.15 * _g("comprension"))
+            elif t_norm in ("clasificacion", "estructurado", "json"):
+                score_t = (0.55 * _g("estructurado")) + (0.45 * _g("comprension"))
+            elif t_norm in ("clinico", "salud"):
+                score_t = (0.60 * _g("clinico")) + (0.40 * _g("fiabilidad"))
+            else:
+                score_t = float(perfil.get("score_referencia") or af.get("score_general") or 0.0)
+
+            ref = float(perfil.get("score_referencia") or af.get("score_general") or 0.0)
+            return (pasa_umbral, round(score_t, 2), round(ref, 2))
+
+        ordenados = sorted(candidatos, key=_puntuacion_tarea, reverse=True)
+        return ordenados[0]
 
     @classmethod
     def extraer_metricas_resumen(cls, ejecuciones: list[dict[str, Any]]) -> dict[str, Any]:

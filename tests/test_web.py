@@ -937,27 +937,24 @@ class TestServidorWebGuarida(unittest.TestCase):
             self.ctrl.modelo_activo_id = modelo_id
             return {"activo": True, "modelo_id": modelo_id}
 
-        # Vectores deterministas por tema para que bge-m3-q4 acierte 100% y mini acierte menos
-        temas = [
-            ("rgpd", ["privacidad", "personales", "secretos", "dni"]),
-            ("sha", ["sha-256", "corrupta", "descarga", "tensores"]),
-            ("vram", ["vram", "gráfica", "gpu", "tarjeta"]),
-            ("fact", ["iva", "impuestos", "facturación", "europea"]),
-            ("retry", ["backoff", "retries", "exponential", "delay"]),
-            ("lru", ["lru", "evict", "oldest", "capacity"]),
-            ("ast", ["ast", "parse", "classes", "functions"]),
-            ("port", ["socket", "port", "available", "tcp"]),
-        ]
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+
+        corpus_q = BateriaEstresLlama._obtener_corpus_embedding_rag("es", "quick")
+        doc_idx = {txt: i for i, (_, txt) in enumerate(corpus_q["docs"])}
+        id_to_idx = {did: i for i, (did, _) in enumerate(corpus_q["docs"])}
+        q_idx = {qtxt: id_to_idx[gid] for qtxt, gid, _ in corpus_q["queries"]}
+        n_dims = len(corpus_q["docs"])
 
         def fake_embed(texto: str):
-            low = texto.lower()
             if self.ctrl.modelo_activo_id == "all-minilm-l6-v2-q8":
                 # Modelo débil: casi ortogonal uniforme (poca separación)
                 return [1.0, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]
-            vec = [0.05] * len(temas)
-            for idx, (_, kws) in enumerate(temas):
-                if any(kw in low for kw in kws):
-                    vec[idx] = 1.0
+            vec = [0.05] * n_dims
+            idx = doc_idx.get(texto)
+            if idx is None:
+                idx = q_idx.get(texto)
+            if idx is not None:
+                vec[idx] = 1.0
             return vec
 
         with (

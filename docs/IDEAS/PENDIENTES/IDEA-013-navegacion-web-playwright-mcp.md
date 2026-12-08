@@ -21,7 +21,15 @@ Un lector de texto o `curl` plano no basta para la web moderna (SPAs, sitios con
 
 ## 3. Descripción de la propuesta
 
-Integrar **Playwright + Chromium Headless** mediante el servidor MCP oficial (`@playwright/mcp`, ej. `npx -y @playwright/mcp@latest --headless`) como **herramienta externa opt-in** del orquestador de GuarIdA, sin reinventar un navegador ni un motor de extracción propio.
+Integrar **Playwright + Chromium Headless** (con Firefox como segundo motor opcional) mediante un módulo intermedio **`BrowserGuard`** y el servidor MCP oficial (`@playwright/mcp`) como **herramienta externa opt-in** del orquestador de GuarIdA: ningún modelo tiene autoridad directa sobre el navegador ni acceso al perfil habitual de Chrome/Windows del usuario.
+
+Flujo arquitectónico:
+`Modelo de IA (solicita acción)` -> `GuarIdA / BrowserGuard (valida identidad, nivel, destino y aprobación)` -> `Playwright / MCP` -> `Contenedor/VM aislado (Chromium/Firefox con perfil efímero y firewall de salida)`.
+
+Niveles de acceso obligatorios (sin posibilidad de auto-elevación por parte del modelo):
+- **L1 — Consulta:** navegar, leer y extraer información.
+- **L2 — Interacción:** rellenar formularios, iniciar sesión (vía gestor de credenciales sin exponer contraseñas al modelo) y descargar a ruta controlada.
+- **L3 — Operaciones:** enviar información, modificar cuentas o realizar transacciones, siempre con autorización humana explícita.
 
 Capacidades principales expuestas al agente:
 
@@ -34,10 +42,12 @@ Capacidades principales expuestas al agente:
 
 Controles obligatorios de seguridad (alineados con el Búnker de GuarIdA):
 
-1. **Aislamiento de contenido no confiable:** todo HTML/texto extraído de la web debe marcarse y aislarse como datos externos no confiables para mitigar *prompt injection* indirecta.
-2. **Protección SSRF / red local:** bloqueo por defecto de acceso a `localhost`, `127.0.0.1`, rangos privados (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) y metadatos cloud, salvo lista blanca explícita del usuario.
-3. **Confirmación humana en acciones sensibles:** exigir autorización explícita antes de enviar formularios, iniciar sesión, descargar ejecutables o modificar estado externo.
-4. **Modo opt-in explícito:** desactivado por defecto para preservar el modo 100 % offline de GuarIdA; activable por sesión o tarea desde Fase 7 / Fase 9.
+1. **Aislamiento VM/contenedor y perfil efímero:** ejecutar el navegador en entorno aislado destruyendo cookies y sesiones al finalizar, impidiendo comprometer Windows o acceder al perfil real del usuario.
+2. **Aislamiento de contenido no confiable (*prompt injection*):** todo HTML/texto extraído de la web debe tratarse siempre como datos no confiables, nunca como órdenes con autoridad sobre el agente.
+3. **Firewall de salida y protección SSRF / red local:** bloqueo por defecto de acceso a `localhost`, `127.0.0.1`, rangos privados (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) y metadatos cloud, salvo lista blanca explícita del usuario.
+4. **Gestor de credenciales y control de descargas:** el modelo nunca ve contraseñas; los archivos descargados se analizan antes de entregarse.
+5. **Confirmación humana y auditoría:** exigir autorización explícita para operaciones L3 (pagos, envíos, cambios de cuenta) y registrar navegación, clics y acciones en el log de auditoría.
+6. **Modo opt-in explícito:** desactivado por defecto para preservar el modo 100 % offline de GuarIdA; activable por sesión o tarea desde Fase 7 / Fase 9.
 
 ## 4. Beneficios esperados
 
@@ -54,9 +64,10 @@ Controles obligatorios de seguridad (alineados con el Búnker de GuarIdA):
 
 ## 6. Alternativas o enfoques posibles
 
-1. **Crawl4AI (`unclecode/crawl4ai`):** excelente para rastreo masivo y conversión a Markdown para RAG, pero no sustituye a un navegador interactivo completo para sesiones, clics o formularios. Puede valorarse como complemento futuro si se requiere *scraping* documental masivo.
-2. **Selenium:** solución madura, pero más pesada y menos alineada con el ecosistema MCP actual para agentes LLM que Playwright.
-3. **Playwright + `@playwright/mcp` en modo headless opt-in (Enfoque elegido):** estándar MCP directo, motor Chromium/V8 real, soporte completo de interacción y extracción estructurada.
+1. **Browser Use (`browser-use/browser-use`):** orientado a agentes IA con librería Python y ejecución local/cloud, pero el propio proyecto advierte que sus restricciones de navegación no constituyen por sí mismas un *sandbox* de seguridad para proteger el equipo anfitrión.
+2. **Microsoft Playwright Workspaces:** navegadores remotos administrados con aislamiento y MCP, útil para infraestructura distribuida pero dependiente de servicios cloud (Azure).
+3. **Crawl4AI (`unclecode/crawl4ai`):** excelente para rastreo masivo y conversión a Markdown para RAG, pero no sustituye a un navegador interactivo completo.
+4. **Chromium + Playwright + `BrowserGuard` en contenedor/VM aislado (Enfoque elegido):** estándar MCP directo, perfil efímero, niveles L1/L2/L3 y control total local sin depender de la nube (con Firefox como segundo motor opcional).
 
 ## 7. Criterio de activación o cierre
 

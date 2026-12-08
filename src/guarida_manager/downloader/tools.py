@@ -318,13 +318,74 @@ class GestorHerramientasBunker:
                 except OSError:
                     pass
 
+    REPOS_GITHUB_HERRAMIENTAS: dict[str, str] = {
+        "git": "git-for-windows/git",
+        "ripgrep": "BurntSushi/ripgrep",
+        "ast-grep": "ast-grep/ast-grep",
+        "github-token-manager": "Ydalgo/GitHub-Token-Manager",
+        "cloudflared": "cloudflare/cloudflared",
+    }
+
+    RADAR_TECNOLOGIAS_EMERGENTES: list[dict[str, str]] = [
+        {
+            "id": "ternary-bonsai",
+            "nombre": "Ternary Bonsai (Prism ML)",
+            "repo": "PrismML-Eng/Bonsai-demo",
+            "estrategia": "Cuantización ternaria (-1/0/+1) para ejecutar 27B en ~6 GB CPU",
+            "idea_ref": "IDEA-080",
+        },
+        {
+            "id": "qwen3-embedding-reranker",
+            "nombre": "Qwen3-Embedding & Reranker",
+            "repo": "QwenLM/Qwen3-Embedding",
+            "estrategia": "Embeddings 32K + Reranker 0.6B híbrido para RAG y código",
+            "idea_ref": "IDEA-089",
+        },
+        {
+            "id": "cli-anything",
+            "nombre": "CLI-Anything (HKUDS)",
+            "repo": "HKUDS/CLI-Anything",
+            "estrategia": "Conversión de apps locales a CLI/MCP auditados",
+            "idea_ref": "IDEA-082",
+        },
+        {
+            "id": "auto-ontology",
+            "nombre": "Auto Ontology (NVIDIA)",
+            "repo": "NVIDIA/auto-ontology",
+            "estrategia": "Capa semántica certificable para herramientas y datos",
+            "idea_ref": "IDEA-083",
+        },
+    ]
+
+    @staticmethod
+    def _normalizar_version(ver: Optional[str]) -> str:
+        import re
+
+        txt = str(ver or "").strip().lower()
+        m = re.search(r"(\d+\.\d+(?:\.\d+)*)", txt)
+        return m.group(1) if m else txt.lstrip("v")
+
     @classmethod
     def comprobar_actualizaciones_herramientas(
         cls,
         timeout_s: float = 4.0,
         fetch_json: Optional[Callable[[str, float], dict]] = None,
+        incluir_radar: bool = True,
     ) -> dict:
-        """Comprueba actualizaciones disponibles en modo online para las herramientas instaladas."""
+        """Comprueba actualizaciones online para todas las tecnologías/herramientas instaladas y radar de estrategias."""
+        import json
+        import urllib.request
+
+        def _leer_json(url: str) -> dict:
+            if fetch_json is not None:
+                return fetch_json(url, timeout_s)
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "GuarIdA-Tech-Radar/1.0", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
         estados = {e.id: e for e in cls.verificar_todas_herramientas()}
         resultados: list[dict] = []
 
@@ -337,11 +398,66 @@ class GestorHerramientasBunker:
             )
             resultados.append(res_llama)
 
+        for hid, repo in cls.REPOS_GITHUB_HERRAMIENTAS.items():
+            est = estados.get(hid)
+            if not est or not est.instalada:
+                continue
+            url_api = f"https://api.github.com/repos/{repo}/releases/latest"
+            try:
+                datos = _leer_json(url_api)
+                tag = str(datos.get("tag_name") or "").strip()
+                ver_act_norm = cls._normalizar_version(est.version)
+                ver_rem_norm = cls._normalizar_version(tag)
+                hay_act = bool(ver_rem_norm and ver_act_norm and ver_rem_norm != ver_act_norm)
+                resultados.append(
+                    {
+                        "herramienta": hid,
+                        "comprobado": True,
+                        "version_actual": est.version or "",
+                        "version_remota": tag or None,
+                        "hay_actualizacion": hay_act,
+                        "url_release": datos.get("html_url") or f"https://github.com/{repo}/releases",
+                    }
+                )
+            except Exception as exc:
+                resultados.append(
+                    {
+                        "herramienta": hid,
+                        "comprobado": False,
+                        "version_actual": est.version or "",
+                        "version_remota": None,
+                        "hay_actualizacion": False,
+                        "error": str(exc),
+                    }
+                )
+
+        novedades_radar: list[dict] = []
+        if incluir_radar:
+            for item in cls.RADAR_TECNOLOGIAS_EMERGENTES:
+                repo = item["repo"]
+                try:
+                    info = _leer_json(f"https://api.github.com/repos/{repo}")
+                    novedades_radar.append(
+                        {
+                            "id": item["id"],
+                            "nombre": item["nombre"],
+                            "estrategia": item["estrategia"],
+                            "idea_ref": item["idea_ref"],
+                            "repo": repo,
+                            "url": info.get("html_url") or f"https://github.com/{repo}",
+                            "actualizado_en": info.get("pushed_at") or info.get("updated_at") or "",
+                            "estrellas": int(info.get("stargazers_count") or 0),
+                        }
+                    )
+                except Exception:
+                    continue
+
         hay_actualizaciones = any(bool(r.get("hay_actualizacion")) for r in resultados)
         return {
             "comprobado": any(bool(r.get("comprobado")) for r in resultados),
             "hay_actualizaciones": hay_actualizaciones,
             "herramientas": resultados,
+            "novedades_tecnologicas": novedades_radar,
         }
 
 

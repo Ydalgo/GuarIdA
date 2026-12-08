@@ -478,14 +478,14 @@ class BateriaEstresLlama:
                 )
                 if func_div is not None:
                     sintaxis_ok = True
-                    calidad = 35.0
+                    calidad = 25.0
                     tiene_tipos = func_div.returns is not None or any(a.annotation is not None for a in func_div.args.args)
                     if tiene_tipos:
-                        calidad += 25.0
+                        calidad += 20.0
                     if "ZeroDivisionError" in bloque or "== 0" in bloque:
-                        calidad += 20.0
+                        calidad += 10.0
                     if self._verificar_funcion_dividir_segura(arbol_ast, bloque):
-                        calidad += 20.0
+                        calidad += 45.0
             except SyntaxError:
                 sintaxis_ok = False
                 calidad = 0.0
@@ -493,7 +493,7 @@ class BateriaEstresLlama:
             if info_think["think_sin_cerrar"]:
                 calidad = 0.0
 
-            puerta_calidad_ok = bool(sintaxis_ok and calidad >= 55.0 and not info_think["think_sin_cerrar"])
+            puerta_calidad_ok = bool(sintaxis_ok and calidad >= 70.0 and not info_think["think_sin_cerrar"])
             timings = ClienteLlamaOffline.extraer_timings(resp)
             pred_n = int(timings.get("predicted_n") or max(1, len(texto) // 4))
             tg_tok_s = float(timings.get("predicted_per_second") or 0.0)
@@ -618,6 +618,165 @@ class BateriaEstresLlama:
             }
 
         return self._ejecutar_repeticiones_adaptativas("precision_factual", _run)
+
+    def ejecutar_escenario_instrucciones_razonamiento(self) -> list[dict[str, Any]]:
+        """Evalúa seguimiento estricto de restricciones + razonamiento matemático determinista."""
+        import json
+
+        prompt = (
+            "Calcula el coste de 3 cajas de 12 unidades a 4 EUR por unidad aplicando un descuento fijo de 8 EUR al total. "
+            "RESTRICCIÓN OBLIGATORIA: está prohibido usar bloques ``` markdown y debes responder ÚNICAMENTE un JSON válido "
+            'con las claves exactas "unidades" (entero), "total_eur" (entero) y "contradiccion_detectada" (booleano false).'
+        )
+
+        def _run(rep_idx: int, es_calentamiento: bool) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            resp = self.cliente.completar_texto(
+                prompt=prompt,
+                n_predict=120,
+                temperatura=0.0,
+                cache_prompt=False,
+                seed=self.perfil.seed,
+            )
+            texto = resp.get("content", "").strip()
+            latencia_ms = (time.perf_counter() - t0) * 1000.0
+            info_think = analizar_razonamiento_think(texto)
+            limpio = info_think["texto_limpio"].strip()
+            sin_markdown = "```" not in limpio
+
+            calidad = 0.0
+            parsed = None
+            try:
+                m_obj = re.search(r"\{.*\}", limpio, flags=re.DOTALL)
+                if m_obj:
+                    parsed = json.loads(m_obj.group(0))
+            except Exception:
+                parsed = None
+
+            if isinstance(parsed, dict):
+                calidad += 25.0
+                if sin_markdown:
+                    calidad += 15.0
+                if set(parsed.keys()) == {"unidades", "total_eur", "contradiccion_detectada"}:
+                    calidad += 15.0
+                if parsed.get("unidades") == 36:
+                    calidad += 20.0
+                if parsed.get("total_eur") == 136:
+                    calidad += 20.0
+                if parsed.get("contradiccion_detectada") is False:
+                    calidad += 5.0
+
+            if info_think["think_sin_cerrar"]:
+                calidad = 0.0
+
+            puerta_ok = bool(calidad >= 70.0 and not info_think["think_sin_cerrar"])
+            timings = ClienteLlamaOffline.extraer_timings(resp)
+            pred_n = int(timings.get("predicted_n") or max(1, len(texto) // 4))
+            tg_tok_s = float(timings.get("predicted_per_second") or 0.0)
+            if tg_tok_s == 0.0 and latencia_ms > 0:
+                tg_tok_s = pred_n / (latencia_ms / 1000.0)
+            pp_tok_s = float(timings.get("prompt_per_second") or 0.0)
+            ttft_ms = float(timings.get("prompt_ms") or latencia_ms)
+
+            return {
+                "escenario": "instrucciones_razonamiento",
+                "rep": rep_idx,
+                "prompt_n": int(timings.get("prompt_n") or 64),
+                "predicted_n": pred_n,
+                "pp_tok_s": round(pp_tok_s, 2),
+                "tg_tok_s": round(tg_tok_s, 2),
+                "ttft_ms": round(ttft_ms, 2),
+                "latencia_total_ms": round(latencia_ms, 2),
+                "exito": 1 if puerta_ok else 0,
+                "calidad_pct": round(calidad, 2),
+                "puerta_calidad_ok": puerta_ok,
+                "think_tokens_est": info_think["think_tokens_est"],
+                "ratio_think": info_think["ratio_think"],
+            }
+
+        return self._ejecutar_repeticiones_adaptativas("instrucciones_razonamiento", _run)
+
+    def ejecutar_escenario_herramientas(self) -> list[dict[str, Any]]:
+        """Evalúa selección de herramienta y generación estructurada de argumentos (<tool_call>)."""
+        import json
+
+        prompt = (
+            "Dispones de estas herramientas:\n"
+            '- buscar_codigo(patron: str, ruta: str)\n'
+            '- calcular_expresion(expresion: str)\n'
+            '- leer_archivo(ruta: str, inicio: int, fin: int)\n\n'
+            'Calcula exactamente cuánto es "(48 * 7) + 15" invocando la herramienta adecuada. '
+            'Responde ÚNICAMENTE con <tool_call>{"name": "...", "arguments": {...}}</tool_call>.'
+        )
+
+        def _run(rep_idx: int, es_calentamiento: bool) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            resp = self.cliente.completar_texto(
+                prompt=prompt,
+                n_predict=110,
+                temperatura=0.0,
+                cache_prompt=False,
+                seed=self.perfil.seed,
+            )
+            texto = resp.get("content", "").strip()
+            latencia_ms = (time.perf_counter() - t0) * 1000.0
+            info_think = analizar_razonamiento_think(texto)
+            limpio = info_think["texto_limpio"].strip()
+
+            calidad = 0.0
+            llamada = None
+            m_tc = re.search(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", limpio, flags=re.DOTALL)
+            raw_json = m_tc.group(1) if m_tc else None
+            if not raw_json:
+                m_fb = re.search(r"\{.*\}", limpio, flags=re.DOTALL)
+                raw_json = m_fb.group(0) if m_fb else None
+            if raw_json:
+                try:
+                    llamada = json.loads(raw_json)
+                except Exception:
+                    llamada = None
+
+            if isinstance(llamada, dict):
+                if m_tc:
+                    calidad += 20.0
+                if llamada.get("name") == "calcular_expresion":
+                    calidad += 40.0
+                args = llamada.get("arguments")
+                if isinstance(args, dict) and isinstance(args.get("expresion"), str):
+                    calidad += 20.0
+                    expr = args["expresion"]
+                    if "48" in expr and "7" in expr and "15" in expr:
+                        calidad += 20.0
+
+            if info_think["think_sin_cerrar"]:
+                calidad = 0.0
+
+            puerta_ok = bool(calidad >= 60.0 and not info_think["think_sin_cerrar"])
+            timings = ClienteLlamaOffline.extraer_timings(resp)
+            pred_n = int(timings.get("predicted_n") or max(1, len(texto) // 4))
+            tg_tok_s = float(timings.get("predicted_per_second") or 0.0)
+            if tg_tok_s == 0.0 and latencia_ms > 0:
+                tg_tok_s = pred_n / (latencia_ms / 1000.0)
+            pp_tok_s = float(timings.get("prompt_per_second") or 0.0)
+            ttft_ms = float(timings.get("prompt_ms") or latencia_ms)
+
+            return {
+                "escenario": "uso_herramientas",
+                "rep": rep_idx,
+                "prompt_n": int(timings.get("prompt_n") or 72),
+                "predicted_n": pred_n,
+                "pp_tok_s": round(pp_tok_s, 2),
+                "tg_tok_s": round(tg_tok_s, 2),
+                "ttft_ms": round(ttft_ms, 2),
+                "latencia_total_ms": round(latencia_ms, 2),
+                "exito": 1 if puerta_ok else 0,
+                "calidad_pct": round(calidad, 2),
+                "puerta_calidad_ok": puerta_ok,
+                "think_tokens_est": info_think["think_tokens_est"],
+                "ratio_think": info_think["ratio_think"],
+            }
+
+        return self._ejecutar_repeticiones_adaptativas("uso_herramientas", _run)
 
     def ejecutar_escenario_razonamiento_clinico(self) -> list[dict[str, Any]]:
         """Evalua modelos analiticos/clinicos en diagnostico diferencial y prioridad no farmacologica."""
@@ -821,8 +980,8 @@ class BateriaEstresLlama:
         return self._ejecutar_repeticiones_adaptativas("embedding", _run)
 
     @staticmethod
-    def _obtener_corpus_embedding_rag(idioma: str = "es") -> dict[str, Any]:
-        """Corpus determinista offline (6 docs en idioma natural + 6 código/AST) para medir Top-1, Recall@3 y MRR."""
+    def _obtener_corpus_embedding_rag(idioma: str = "es", nivel: str = "quick") -> dict[str, Any]:
+        """Corpus determinista offline ampliado (30+ docs, 20+ consultas: idioma, codigo, parafrasis y cruzadas)."""
         base_lang = (idioma or "es").split("-")[0].lower()
         docs_por_idioma = {
             "es": [
@@ -832,6 +991,12 @@ class BateriaEstresLlama:
                 ("doc_factura", "Las facturas emitidas dentro de la Unión Europea aplican IVA según el país de destino y requieren número fiscal VAT válido."),
                 ("doc_backup", "Las copias de seguridad locales se almacenan cifradas con AES-256 en el disco interno sin salir nunca a servidores en la nube."),
                 ("doc_tunel", "El acceso remoto puntual abre un túnel HTTPS cifrado protegido con un código de acceso temporal de un solo uso."),
+                ("doc_kv_cache", "La caché KV cuantizada en q8_0 reduce el consumo de memoria en conversaciones largas manteniendo la ventana de contexto."),
+                ("doc_sqlite", "La persistencia local guarda sesiones, configuraciones óptimas por hash de hardware y memoria declarativa en SQLite."),
+                ("doc_moe", "Las arquitecturas Mixture of Experts activan solo una fracción de parámetros por token y permiten descargar expertos a RAM."),
+                ("doc_safetensors", "Los pesos nativos en formato Safetensors se cargan en subcarpetas aisladas junto a su tokenizador y config.json."),
+                ("doc_sandbox", "Las herramientas generadas se validan en un entorno aislado sin acceso a red antes de autorizar su uso en producción."),
+                ("doc_audit", "Cada llamada a herramienta externa queda registrada con marca temporal, usuario y resultado para auditoría."),
             ],
             "en": [
                 ("doc_rgpd", "The privacy filter automatically redacts national IDs, email addresses, phone numbers, and API keys before building the prompt."),
@@ -840,6 +1005,12 @@ class BateriaEstresLlama:
                 ("doc_factura", "European Union invoices calculate VAT based on the customer country and require a verified tax registration identifier."),
                 ("doc_backup", "Local backups are encrypted with AES-256 on internal storage and never leave the private machine."),
                 ("doc_tunel", "Temporary remote access launches an encrypted HTTPS tunnel protected by a short-lived access token."),
+                ("doc_kv_cache", "Quantized q8_0 KV cache lowers memory pressure during long context windows without offloading the whole model."),
+                ("doc_sqlite", "Local SQLite persistence stores chat sessions, hardware-keyed tuning profiles, and declarative memory."),
+                ("doc_moe", "Mixture of Experts architectures activate only a small subset of parameters per token and allow CPU expert offloading."),
+                ("doc_safetensors", "Native Safetensors weights are stored in isolated subdirectories alongside their tokenizer and config.json."),
+                ("doc_sandbox", "Generated tools are validated inside a network-isolated sandbox before production approval."),
+                ("doc_audit", "Every external tool invocation is logged with timestamp, actor, and outcome for compliance auditing."),
             ],
             "sv": [
                 ("doc_rgpd", "Sekretessfiltret döljer automatiskt personnummer, e-postadresser, telefonnummer och API-nycklar innan kontexten skickas."),
@@ -848,6 +1019,12 @@ class BateriaEstresLlama:
                 ("doc_factura", "Fakturor inom EU beräknar moms enligt mottagarlandet och kräver ett giltigt momsregistreringsnummer."),
                 ("doc_backup", "Lokala säkerhetskopior krypteras med AES-256 på intern lagring och lämnar aldrig den privata datorn."),
                 ("doc_tunel", "Tillfällig fjärråtkomst öppnar en krypterad HTTPS-tunnel skyddad med en engångskod."),
+                ("doc_kv_cache", "Kvantiserad q8_0 KV-cache minskar minnesanvändningen vid långa kontextfönster."),
+                ("doc_sqlite", "Lokal SQLite-lagring sparar chattsessioner, hårdvaruspecifika inställningar och deklarativt minne."),
+                ("doc_moe", "Mixture of Experts aktiverar bara en bråkdel av parametrarna per token."),
+                ("doc_safetensors", "Inbyggda Safetensors-vikter lagras i isolerade undermappar tillsammans med config.json."),
+                ("doc_sandbox", "Genererade verktyg testas i en nätverksisolerad sandlåda före godkännande."),
+                ("doc_audit", "Varje externt verktygsanrop loggas med tidsstämpel och resultat för revision."),
             ],
         }
         queries_por_idioma = {
@@ -856,18 +1033,30 @@ class BateriaEstresLlama:
                 ("¿Cómo comprueba la aplicación que una descarga no está corrupta?", "doc_sha", "idioma"),
                 ("¿Qué ocurre cuando se agota la memoria de la tarjeta gráfica?", "doc_vram", "idioma"),
                 ("¿Cómo se calculan los impuestos en la facturación europea?", "doc_factura", "idioma"),
+                ("¿Qué ventaja ofrece cuantizar la memoria de atención en contextos largos?", "doc_kv_cache", "robustez"),
+                ("¿Dónde se guardan los perfiles óptimos asociados a cada ordenador?", "doc_sqlite", "robustez"),
+                ("¿Por qué un modelo MoE consume menos cómputo por palabra generada?", "doc_moe", "robustez"),
+                ("¿Cómo se aíslan las herramientas nuevas antes de darles permiso real?", "doc_sandbox", "robustez"),
             ],
             "en": [
                 ("How are personal details and secret keys hidden before inference?", "doc_rgpd", "idioma"),
                 ("How does the app verify a downloaded file is not corrupted?", "doc_sha", "idioma"),
                 ("What happens when video memory is full?", "doc_vram", "idioma"),
                 ("How are taxes handled for European invoices?", "doc_factura", "idioma"),
+                ("Why quantize the attention memory for long prompts?", "doc_kv_cache", "robustez"),
+                ("Where are hardware-specific tuning configs persisted?", "doc_sqlite", "robustez"),
+                ("Why do MoE models activate fewer weights per generated token?", "doc_moe", "robustez"),
+                ("How are newly generated tools tested before granting permissions?", "doc_sandbox", "robustez"),
             ],
             "sv": [
                 ("Hur döljs personuppgifter och hemliga nycklar före körning?", "doc_rgpd", "idioma"),
                 ("Hur kontrollerar programmet att en nedladdad fil inte är skadad?", "doc_sha", "idioma"),
                 ("Vad händer när grafikkortets minne blir fullt?", "doc_vram", "idioma"),
                 ("Hur beräknas skatt på europeiska fakturor?", "doc_factura", "idioma"),
+                ("Varför kvantisera uppmärksamhetscachen vid långa sammanhang?", "doc_kv_cache", "robustez"),
+                ("Var sparas hårdvaruspecifika inställningar lokalt?", "doc_sqlite", "robustez"),
+                ("Varför aktiverar MoE färre parametrar per token?", "doc_moe", "robustez"),
+                ("Hur testas nya verktyg innan de får tillstånd?", "doc_sandbox", "robustez"),
             ],
         }
 
@@ -878,24 +1067,70 @@ class BateriaEstresLlama:
             ("code_ast", "def extract_python_symbols(source: str) -> list[str]:\n    tree = ast.parse(source)\n    return [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef))]"),
             ("code_hash", "def stream_file_digest(path: Path) -> str:\n    h = hashlib.sha256()\n    with open(path, 'rb') as f:\n        while chunk := f.read(65536):\n            h.update(chunk)\n    return h.hexdigest()"),
             ("code_port", "def is_tcp_port_free(host: str, port: int) -> bool:\n    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n        return s.connect_ex((host, port)) != 0"),
+            ("code_sql_param", "def find_user_safe(conn, email: str):\n    return conn.execute('SELECT id, role FROM users WHERE email = ?', (email,)).fetchone()"),
+            ("code_async_pool", "async def gather_bounded(tasks, limit: int = 4):\n    sem = asyncio.Semaphore(limit)\n    async def run(t): async with sem: return await t\n    return await asyncio.gather(*(run(t) for t in tasks))"),
+            ("code_jwt", "def verify_bearer_exp(claims: dict, now_ts: int) -> bool:\n    return int(claims.get('exp', 0)) > now_ts and bool(claims.get('sub'))"),
+            ("code_rate_limit", "def allow_request(bucket: dict, now: float, refill_per_s: float) -> bool:\n    bucket['tokens'] = min(bucket['cap'], bucket['tokens'] + (now - bucket['ts']) * refill_per_s)\n    bucket['ts'] = now\n    if bucket['tokens'] >= 1.0: bucket['tokens'] -= 1.0; return True\n    return False"),
+            ("code_sse", "def format_sse_event(event: str, payload: dict) -> bytes:\n    return f'event: {event}\\ndata: {json.dumps(payload)}\\n\\n'.encode('utf-8')"),
+            ("code_atomic_write", "def atomic_replace(target: Path, content: str) -> None:\n    tmp = target.with_suffix('.tmp')\n    tmp.write_text(content, encoding='utf-8')\n    os.replace(tmp, target)"),
+        ]
+        # Documentos extra en ingles para probar consultas cruzadas es->en y distractores
+        docs_cruzados = [
+            ("cross_hybrid_rag", "Hybrid retrieval fuses dense cosine vectors with BM25 lexical matching and optional cross-encoder reranking."),
+            ("cross_worktree", "Isolated git worktrees let coding agents edit and test patches without touching the main branch."),
+            ("cross_pqc", "Post-quantum vault envelopes protect secrets using Argon2id key derivation and authenticated encryption."),
+            ("cross_thermal", "Thermal throttling monitors CPU and GPU temperatures before launching sustained benchmark sweeps."),
+            ("cross_gbnf", "Lightweight GBNF grammars constrain model output to valid JSON objects during tool invocation."),
+            ("cross_bm25", "BM25 lexical scoring excels at exact symbol names such as authenticate_user or HTTP_401."),
         ]
         queries_codigo = [
             ("function that retries failed network calls with exponential delay", "code_retry", "codigo"),
             ("evict oldest entries when memory dictionary reaches max size", "code_lru", "codigo"),
             ("parse Python source tree to list classes and functions", "code_ast", "codigo"),
             ("check if a local network socket port is available", "code_port", "codigo"),
+            ("parameterized SQL query preventing injection attacks", "code_sql_param", "codigo"),
+            ("token bucket rate limiter for API throttling", "code_rate_limit", "codigo"),
+            ("escritura atómica de ficheros con archivo temporal y os.replace", "code_atomic_write", "codigo"),
+            ("limitar concurrencia de corrutinas asyncio con semáforo", "code_async_pool", "codigo"),
+        ]
+        queries_cruzadas = [
+            ("¿Cómo combina la búsqueda híbrida vectores densos y coincidencia léxica BM25?", "cross_hybrid_rag", "robustez"),
+            ("¿Cómo aíslan los agentes sus cambios de código sin modificar la rama principal?", "cross_worktree", "robustez"),
+            ("¿Qué mecanismo protege los secretos frente a computación cuántica?", "cross_pqc", "robustez"),
+            ("¿Cómo se restringe la salida del modelo a JSON válido durante llamadas a herramientas?", "cross_gbnf", "robustez"),
         ]
 
         docs_lang = docs_por_idioma.get(base_lang, docs_por_idioma["es"])
         q_lang = queries_por_idioma.get(base_lang, queries_por_idioma["es"])
+        todos_docs = docs_lang + docs_codigo + docs_cruzados
+        todas_queries = q_lang + queries_codigo + queries_cruzadas
+
+        nivel_norm = str(nivel or "quick").strip().lower()
+        if nivel_norm in ("standard", "estandar"):
+            # Ampliacion determinista sin duplicar IDs para barrido estándar
+            extra_docs = [(f"{d_id}_v2", f"Resumen técnico: {txt}") for d_id, txt in docs_lang[:6]]
+            extra_q = [(f"Explica en detalle: {qt}", gid, blq) for qt, gid, blq in q_lang[:4]]
+            todos_docs = todos_docs + extra_docs
+            todas_queries = todas_queries + extra_q
+        elif nivel_norm in ("deep", "profundo", "exhaustivo"):
+            extra_docs = [(f"{d_id}_v2", f"Resumen técnico: {txt}") for d_id, txt in docs_lang + docs_cruzados]
+            extra_q = [(f"Explica en detalle: {qt}", gid, blq) for qt, gid, blq in q_lang + queries_cruzadas]
+            todos_docs = todos_docs + extra_docs
+            todas_queries = todas_queries + extra_q
+
         return {
-            "docs": docs_lang + docs_codigo,
-            "queries": q_lang + queries_codigo,
+            "docs": todos_docs,
+            "queries": todas_queries,
         }
 
-    def ejecutar_escenario_embedding_rag(self, idioma: str = "es") -> dict[str, Any]:
-        """Evalúa precisión semántica real (Top-1, Recall@3, MRR, margen coseno) y velocidad (frag/s)."""
-        corpus = self._obtener_corpus_embedding_rag(idioma)
+    def ejecutar_escenario_embedding_rag(
+        self,
+        idioma: str = "es",
+        nivel: str = "quick",
+        tamano_modelo_gb: float = 0.0,
+    ) -> dict[str, Any]:
+        """Evalúa recuperación (Recall@1/3/5, MRR, nDCG@5), robustez, rendimiento (P50/P95) y eficiencia."""
+        corpus = self._obtener_corpus_embedding_rag(idioma, nivel=nivel)
         docs = corpus["docs"]
         queries = corpus["queries"]
 
@@ -917,9 +1152,12 @@ class BateriaEstresLlama:
 
         top1_hits = 0
         recall3_hits = 0
+        recall5_hits = 0
         rr_total = 0.0
+        ndcg5_total = 0.0
         rr_idioma: list[float] = []
         rr_codigo: list[float] = []
+        rr_robustez: list[float] = []
         margenes: list[float] = []
 
         for q_text, gold_id, bloque in queries:
@@ -941,10 +1179,15 @@ class BateriaEstresLlama:
                 top1_hits += 1
             if rank is not None and rank <= 3:
                 recall3_hits += 1
+            if rank is not None and rank <= 5:
+                recall5_hits += 1
+                ndcg5_total += 1.0 / math.log2(rank + 1)
             rr = (1.0 / rank) if rank else 0.0
             rr_total += rr
             if bloque == "idioma":
                 rr_idioma.append(rr)
+            elif bloque == "robustez":
+                rr_robustez.append(rr)
             else:
                 rr_codigo.append(rr)
 
@@ -955,32 +1198,66 @@ class BateriaEstresLlama:
         n_q = max(1, len(queries))
         top1_pct = round((top1_hits / n_q) * 100.0, 1)
         recall3_pct = round((recall3_hits / n_q) * 100.0, 1)
+        recall5_pct = round((recall5_hits / n_q) * 100.0, 1)
         mrr_pct = round((rr_total / n_q) * 100.0, 1)
+        ndcg5_pct = round((ndcg5_total / n_q) * 100.0, 1)
         idioma_pct = round((sum(rr_idioma) / max(1, len(rr_idioma))) * 100.0, 1)
         codigo_pct = round((sum(rr_codigo) / max(1, len(rr_codigo))) * 100.0, 1)
+        robustez_pct = round((sum(rr_robustez) / max(1, len(rr_robustez))) * 100.0, 1) if rr_robustez else mrr_pct
         margen_coseno = round(sum(margenes) / max(1, len(margenes)), 4)
 
-        lat_media_ms = round(sum(latencias_ms) / max(1, len(latencias_ms)), 2)
+        lat_stats = calcular_estadisticas_serie(latencias_ms)
+        lat_media_ms = round(lat_stats["media"], 2)
+        lat_p50_ms = round(lat_stats["mediana"], 2)
+        lat_p95_ms = round(lat_stats["p95"], 2)
         emb_por_s = round((1000.0 / lat_media_ms) if lat_media_ms > 0 else 0.0, 2)
 
-        precision_pct = round((0.45 * mrr_pct) + (0.30 * top1_pct) + (0.25 * recall3_pct), 1)
-        vel_norm = min(100.0, (emb_por_s / 40.0) * 100.0)
-        margen_norm = max(0.0, min(100.0, (margen_coseno / 0.20) * 100.0))
-        score_general = round((0.65 * precision_pct) + (0.20 * vel_norm) + (0.15 * margen_norm), 1)
+        # Separacion Calidad / Rendimiento / Eficiencia (margen_coseno queda solo como diagnostico)
+        calidad_pct = round(
+            (0.28 * ndcg5_pct)
+            + (0.24 * mrr_pct)
+            + (0.18 * recall5_pct)
+            + (0.12 * top1_pct)
+            + (0.18 * robustez_pct),
+            1,
+        )
+        rendimiento_pct = round(100.0 * (emb_por_s / (emb_por_s + 15.0)), 1) if emb_por_s > 0 else 0.0
+        eficiencia_pct = (
+            round(max(30.0, min(100.0, 100.0 - (tamano_modelo_gb * 20.0))), 1)
+            if tamano_modelo_gb > 0
+            else 85.0
+        )
+        umbral_calidad_ok = calidad_pct >= 40.0
+        if not umbral_calidad_ok:
+            score_general = calidad_pct
+        else:
+            score_general = round((0.75 * calidad_pct) + (0.15 * rendimiento_pct) + (0.10 * eficiencia_pct), 1)
 
         return {
-            "precision_pct": precision_pct,
+            "precision_pct": calidad_pct,
             "score_general": score_general,
+            "calidad_pct": calidad_pct,
+            "rendimiento_pct": rendimiento_pct,
+            "eficiencia_pct": eficiencia_pct,
+            "umbral_calidad_ok": umbral_calidad_ok,
             "top1_pct": top1_pct,
+            "recall1_pct": top1_pct,
             "recall3_pct": recall3_pct,
+            "recall5_pct": recall5_pct,
             "mrr_pct": mrr_pct,
+            "ndcg5_pct": ndcg5_pct,
+            "robustez_pct": robustez_pct,
             "idioma_pct": idioma_pct,
             "codigo_pct": codigo_pct,
             "margen_coseno": margen_coseno,
             "emb_por_s": emb_por_s,
             "latencia_ms": lat_media_ms,
+            "latencia_p50_ms": lat_p50_ms,
+            "latencia_p95_ms": lat_p95_ms,
             "dimensiones": dimensiones,
             "muestras": len(queries),
+            "docs_evaluados": len(docs),
+            "nivel_benchmark": str(nivel or "quick").lower(),
         }
 
     def precalentar_cache_ast(

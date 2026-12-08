@@ -417,6 +417,8 @@ class TestDownloader(unittest.TestCase):
             "qwen3-coder-next-80b-a3b-q4",
             "gemma-4-12b-q4",
             "qwen3-1.7b-safetensors",
+            "qwen3-embedding-0.6b-q5",
+            "nomic-embed-text-v2-moe-q4",
         ]
         for mid in esperados:
             self.assertIsNotNone(
