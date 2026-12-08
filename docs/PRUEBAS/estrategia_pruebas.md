@@ -83,7 +83,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_evaluacion.py` (`2026-12-08`): **`5/5 OK`** (`3.124s`, banco Ground-Truth `D1-D5` con particion `TRAIN/VALIDATION/TEST`, bloqueo de errores criticos/alucinaciones, matriz `Embedding x Generativo`, ablacion RAG, Benchmark Agentico `BCA-01..10`, runner funcional multiarchivo `B4` con ejecucion real `unittest`, categorias NORMA y endpoints `B2`/`B3`/`B4`)
   - `test_cam.py` (`2026-12-08`): **`4/4 OK`** (`6.526s`, filtrado de capacidades, creatividad util, limites, Lost in the Middle, Reflection/Self-Consistency, Successive Halving, seguridad adversarial, gestor de perfiles e invalidacion, 7 fases CAM con hold-out, chat adaptativo y endpoint web)
   - `test_tuning.py` (`2026-12-08`): **`26/26 OK`** (`3.693s`, incluye `test_oleada1_benchmark_multidimensional_y_corpus_ampliado`, `test_oleada2_codigo_funcional_instrucciones_y_herramientas`, `test_oleada3_perfil_capacidades_selector_tarea_y_registro_extensible` y `test_subetapa_ab_flags_avanzados_idea002`)
-  - `test_orquestador_agentes.py` (`2026-12-08`): **`3/3 OK`** (`1.839s`, worktree aislado, seguridad de rutas/comandos, deteccion de secretos en diff y perfil CAM)
+  - `test_orquestador_agentes.py` (`2026-12-08`): **`3/3 OK`** (`1.730s`, worktree aislado, bloqueo de symlinks en ruta/padres, entorno saneado en `ejecutar_tester`, seguridad de rutas/comandos, deteccion de secretos en diff y perfil CAM)
   - `test_cache.py` (`2026-12-08`): **`13/13 OK`** (`test_metricas_globales_modelos_fusion_y_markdown`, `test_aislamiento_configuracion_optima_por_hardware`)
   - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`5.704s`, incluye `qwen3-embedding-0.6b-q5`, `nomic-embed-text-v2-moe-q4` y `validar_archivo_safetensors`)
   - `test_actualizaciones.py` (`2026-12-08`): **`6/6 OK`** (`1.481s`, incluye `test_comprueba_todas_herramientas_y_radar_tecnologico`, rollback y exposicion en `/api/status`)
@@ -91,7 +91,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`43.476s`, incluye corpus ampliado de embeddings, calibracion, selector RAG, reporte de fallos y rutas personalizadas)
   - `test_ideas_077_078_079.py` (`2026-12-07`): **`3/3 OK`** (`2.249s`, motor hibrido de contexto por perfil hardware `IDEA-078`, arnes *Zero-Turn* + `<tool_call>` + GBNF `IDEA-079` y asistente copiloto de fases en CPU `IDEA-077`)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
-  - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
+  - `test_security_critical.py` (`2026-12-08`): **`14/14 OK`** (`3.842s`, incluye `test_p0_seguridad_lan_rate_limit_y_bloqueo_rce_agentes`: origen real TCP, auth obligatoria LAN/tunel, rate limit `429`, bloqueo RCE `403` en `/api/agents/run` y saneamiento `_entorno_limpio_tester`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)
   - `test_coordinador_cpu.py`: **`3/3 OK`** (`0.460s`)
   - `test_apoyo_clinico.py` (`2026-12-06`): **`10/10 OK`** (`2.885s`, incluye `test_bateria_afinamiento_clinico_diferenciado` con `razonamiento_clinico`).

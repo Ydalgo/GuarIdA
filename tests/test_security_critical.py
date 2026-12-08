@@ -384,6 +384,90 @@ class TestSecurityCritical(unittest.TestCase):
             # Probar estado de caché sin excepción
             menu_actions.mostrar_estado_cache(cache)
 
+    def test_p0_seguridad_lan_rate_limit_y_bloqueo_rce_agentes(self):
+        """P0: Bloqueo de acceso LAN sin token, rate-limit, bloqueo RCE /api/agents/run y entorno limpio Tester."""
+        import json
+        import os
+        import threading
+        import urllib.error
+        import urllib.request
+        from unittest.mock import MagicMock
+
+        from guarida_manager.orquestador_agentes import OrquestadorMultiAgente
+        from guarida_manager.web.server import ControladorWebGuarida, crear_servidor_web
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "p0.db")
+            cli = MagicMock()
+            cli.esta_disponible.return_value = False
+            ctrl = ControladorWebGuarida(gestor_cache=cache, cliente=cli)
+            ctrl.expuesto_en_red = True
+
+            srv = crear_servidor_web("127.0.0.1", 0, controlador=ctrl)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                # 1. Petición externa simulada con cabecera X-Forwarded-For y Host spoofed -> 401
+                req_ext = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/status",
+                    headers={"Host": "127.0.0.1", "X-Forwarded-For": "192.168.1.99"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_401:
+                    opener.open(req_ext, timeout=5)
+                self.assertEqual(ctx_401.exception.code, 401)
+
+                # 2. Petición externa autenticada intentando inyectar codigo en /api/agents/run -> 403
+                req_rce = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/agents/run",
+                    data=json.dumps({
+                        "tarea": "inyectar",
+                        "cambios": [{"archivo": "tests/test_evil.py", "contenido": "import os"}],
+                    }).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {ctrl._token_acceso_lan}",
+                        "X-Forwarded-For": "192.168.1.99",
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_403:
+                    opener.open(req_rce, timeout=5)
+                self.assertEqual(ctx_403.exception.code, 403)
+
+                # 3. Rate limit en /api/auth/login tras 10 fallos -> 429
+                for _ in range(10):
+                    req_bad = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/auth/login",
+                        data=json.dumps({"token": "malo"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with self.assertRaises(urllib.error.HTTPError):
+                        opener.open(req_bad, timeout=5)
+                req_429 = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/auth/login",
+                    data=json.dumps({"token": "malo"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_429:
+                    opener.open(req_429, timeout=5)
+                self.assertEqual(ctx_429.exception.code, 429)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+        # 4. Entorno limpio en Tester no filtra secretos del host
+        os.environ["GUARIDA_TEST_SECRET_PAT"] = "ghp_secreto_no_filtrar"
+        try:
+            env_limpio = OrquestadorMultiAgente._entorno_limpio_tester()
+            self.assertNotIn("GUARIDA_TEST_SECRET_PAT", env_limpio)
+            self.assertEqual(env_limpio.get("PYTHONNOUSERSITE"), "1")
+        finally:
+            os.environ.pop("GUARIDA_TEST_SECRET_PAT", None)
+
 
 if __name__ == "__main__":
     unittest.main()

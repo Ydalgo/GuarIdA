@@ -266,6 +266,9 @@ class ControladorWebGuarida:
         self._calibracion_eventos: deque[str] = deque(maxlen=12)
         self._tel_progreso_cache_ts: float = 0.0
         self._tel_progreso_cache: Optional[dict[str, Any]] = None
+        self._token_acceso_lan: str = secrets.token_urlsafe(18)
+        self.expuesto_en_red: bool = False
+        self._auth_fallos_por_ip: dict[str, list[float]] = {}
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
         self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
@@ -306,10 +309,32 @@ class ControladorWebGuarida:
 
     def _token_tunel_activo(self) -> Optional[str]:
         estado = self.gestor_tunel.estado()
-        if not estado.get("activo"):
-            return None
-        tok = estado.get("token_acceso")
-        return str(tok) if tok else None
+        if estado.get("activo"):
+            tok = estado.get("token_acceso")
+            return str(tok) if tok else None
+        if self.expuesto_en_red:
+            return self._token_acceso_lan
+        return None
+
+    def permite_intento_auth(self, ip_origen: str, max_fallos: int = 10, ventana_s: float = 60.0) -> bool:
+        """Limita intentos fallidos de autenticacion por IP (proteccion fuerza bruta)."""
+        ahora = time.monotonic()
+        ip_key = str(ip_origen or "desconocida")
+        with self._lock_web:
+            recientes = [ts for ts in self._auth_fallos_por_ip.get(ip_key, []) if (ahora - ts) <= ventana_s]
+            self._auth_fallos_por_ip[ip_key] = recientes
+            return len(recientes) < max_fallos
+
+    def registrar_resultado_auth(self, ip_origen: str, exito: bool) -> None:
+        ip_key = str(ip_origen or "desconocida")
+        with self._lock_web:
+            if exito:
+                self._auth_fallos_por_ip.pop(ip_key, None)
+            else:
+                lista = self._auth_fallos_por_ip.setdefault(ip_key, [])
+                lista.append(time.monotonic())
+                if len(lista) > 30:
+                    self._auth_fallos_por_ip[ip_key] = lista[-30:]
 
     def firma_cookie_remota(self, token: str) -> str:
         return hmac.new(self._secreto_cookie, token.encode("utf-8"), hashlib.sha256).hexdigest()
@@ -5798,8 +5823,15 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         cuerpo = json.dumps(_serializar_json(payload), ensure_ascii=False).encode("utf-8")
         self._enviar_bytes(codigo, "application/json; charset=utf-8", cuerpo, cabeceras_extra=cabeceras_extra)
 
+    def _es_peticion_loopback_real(self) -> bool:
+        """Comprueba la IP real del socket TCP (no la cabecera Host controlable por el cliente)."""
+        ip = str((self.client_address or ("",))[0] or "").strip().lower()
+        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
     def _es_peticion_externa(self) -> bool:
-        """Detecta si la petición llega desde fuera de localhost/túnel."""
+        """Detecta si la petición llega desde fuera de loopback real o atravesando proxy/túnel."""
+        if not self._es_peticion_loopback_real():
+            return True
         if (
             self.headers.get("Cf-Connecting-Ip")
             or self.headers.get("X-Forwarded-For")
@@ -5812,6 +5844,15 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         host_sin_puerto = host.split(":", 1)[0]
         return host_sin_puerto not in ("127.0.0.1", "localhost", "::1", "[::1]")
 
+    def _es_peticion_https(self) -> bool:
+        proto = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+        cf_vis = (self.headers.get("Cf-Visitor") or "").strip().lower()
+        return proto == "https" or "https" in cf_vis or self.controlador.gestor_tunel.esta_activo()
+
+    def _construir_cookie_auth(self, firma: str) -> str:
+        base = f"guarida_auth={firma}; HttpOnly; SameSite=Lax; Path=/"
+        return f"{base}; Secure" if self._es_peticion_https() else base
+
     def _leer_cookie(self, nombre: str) -> Optional[str]:
         cruda = self.headers.get("Cookie") or ""
         for parte in cruda.split(";"):
@@ -5821,18 +5862,27 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         return None
 
     def _esta_autenticado(self, qs: dict[str, list[str]]) -> tuple[bool, Optional[str]]:
-        """Verifica acceso remoto cuando el túnel está activo y la petición es externa."""
+        """Verifica acceso remoto o LAN cuando el túnel está activo o la petición no es loopback local."""
         ctrl = self.controlador
-        if not ctrl.gestor_tunel.esta_activo() or not self._es_peticion_externa():
+        externa = self._es_peticion_externa()
+        if not externa and not ctrl.gestor_tunel.esta_activo():
             return True, None
+        if not ctrl.gestor_tunel.esta_activo() and not ctrl.expuesto_en_red and not externa:
+            return True, None
+
+        ip_cli = str((self.client_address or ("",))[0] or "")
+        if not ctrl.permite_intento_auth(ip_cli):
+            return False, None
 
         token_qs = (qs.get("token") or [""])[0]
         if token_qs and ctrl.validar_token_remoto(token_qs):
+            ctrl.registrar_resultado_auth(ip_cli, True)
             return True, ctrl.firma_cookie_remota(token_qs)
 
         auth_hdr = self.headers.get("Authorization") or ""
         if auth_hdr.lower().startswith("bearer "):
             if ctrl.validar_token_remoto(auth_hdr[7:]):
+                ctrl.registrar_resultado_auth(ip_cli, True)
                 return True, None
 
         cookie_val = self._leer_cookie("guarida_auth") or ""
@@ -5933,7 +5983,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self.send_response(HTTPStatus.FOUND)
                 self.send_header(
                     "Set-Cookie",
-                    f"guarida_auth={cookie_nueva}; HttpOnly; SameSite=Lax; Path=/",
+                    self._construir_cookie_auth(cookie_nueva),
                 )
                 self.send_header("Location", "/")
                 self.end_headers()
@@ -6111,16 +6161,25 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         try:
             body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
             if ruta == "/api/auth/login":
+                ip_cli = str((self.client_address or ("",))[0] or "")
+                if not ctrl.permite_intento_auth(ip_cli):
+                    self._enviar_json(
+                        HTTPStatus.TOO_MANY_REQUESTS,
+                        {"error": "Demasiados intentos fallidos. Espera 60 segundos."},
+                    )
+                    return
                 token = str(body.get("token") or "")
                 if not ctrl.validar_token_remoto(token):
+                    ctrl.registrar_resultado_auth(ip_cli, False)
                     self._enviar_json(HTTPStatus.UNAUTHORIZED, {"error": "Código de acceso incorrecto."})
                     return
+                ctrl.registrar_resultado_auth(ip_cli, True)
                 firma = ctrl.firma_cookie_remota(token.strip())
                 self._enviar_json(
                     HTTPStatus.OK,
                     {"autenticado": True},
                     cabeceras_extra=[
-                        ("Set-Cookie", f"guarida_auth={firma}; HttpOnly; SameSite=Lax; Path=/")
+                        ("Set-Cookie", self._construir_cookie_auth(firma))
                     ],
                 )
                 return
@@ -6180,6 +6239,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/agents/run":
+                if self._es_peticion_externa() and body.get("cambios") is not None:
+                    self._enviar_json(
+                        HTTPStatus.FORBIDDEN,
+                        {"error": "Por seguridad, no se permite inyectar cambios de código vía API desde red externa/LAN."},
+                    )
+                    return
                 res = ctrl.ejecutar_orquestador_agentes(
                     tarea=str(body.get("tarea") or ""),
                     proyecto_id=body.get("proyecto_id"),
@@ -6741,6 +6806,7 @@ def iniciar_servidor_web(
     """Arranca el servidor web autoalojado de GuarIdA y abre opcionalmente el navegador."""
     inicializar_logging()
     ctrl = ControladorWebGuarida(gestor_cache=gestor_cache)
+    ctrl.expuesto_en_red = host not in ("127.0.0.1", "localhost", "::1")
     ctrl.iniciar_comprobacion_actualizaciones_asincrona()
     servidor = crear_servidor_web(host=host, port=port, controlador=ctrl)
     puerto_real = int(servidor.server_address[1])
@@ -6762,6 +6828,7 @@ def iniciar_servidor_web(
     print(f"  URL local soberana:  {url}", flush=True)
     if ip_lan:
         print(f"  URL red local (LAN): http://{ip_lan}:{puerto_real}", flush=True)
+        print(f"  Código acceso LAN:   {ctrl._token_acceso_lan}", flush=True)
     print(
         "  Modo:                "
         + ("Servicio LAN (0.0.0.0)" if host == "0.0.0.0" else "100% offline / loopback local"),

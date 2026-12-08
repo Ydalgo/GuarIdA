@@ -41,11 +41,19 @@ def resolver_git_ejecutable() -> Optional[str]:
 
 
 def validar_ruta_relativa_segura(raiz_worktree: Path, ruta_relativa: str) -> Path:
-    """Valida que la ruta destino permanezca dentro del worktree y no toque secretos ni .git."""
+    """Valida que la ruta destino permanezca dentro del worktree y no toque secretos, symlinks ni .git."""
     raw = str(ruta_relativa or "").strip().replace("\\", "/")
     if not raw or raw.startswith("/") or ":" in raw:
         raise ValueError(f"Ruta inválida para edición agéntica: '{ruta_relativa}'")
-    objetivo = (raiz_worktree / raw).resolve()
+    objetivo_sin_resolver = raiz_worktree / raw
+    if objetivo_sin_resolver.is_symlink():
+        raise ValueError(f"Enlace simbólico bloqueado por política de seguridad: '{ruta_relativa}'")
+    for padre in objetivo_sin_resolver.parents:
+        if padre == raiz_worktree:
+            break
+        if padre.is_symlink():
+            raise ValueError(f"Ruta con enlace simbólico bloqueada: '{ruta_relativa}'")
+    objetivo = objetivo_sin_resolver.resolve()
     raiz_res = raiz_worktree.resolve()
     if raiz_res != objetivo and raiz_res not in objetivo.parents:
         raise ValueError(f"Intento de path traversal bloqueado: '{ruta_relativa}'")
@@ -249,6 +257,17 @@ class OrquestadorMultiAgente:
             escritos.append(rel.replace("\\", "/"))
         return escritos
 
+    @staticmethod
+    def _entorno_limpio_tester() -> dict[str, str]:
+        """Construye un entorno minimo sin tokens, credenciales ni claves del host."""
+        import os
+
+        claves_seguras = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL")
+        env = {k: os.environ[k] for k in claves_seguras if k in os.environ}
+        env["PYTHONNOUSERSITE"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        return env
+
     def ejecutar_tester(
         self,
         raiz_worktree: Path,
@@ -259,6 +278,7 @@ class OrquestadorMultiAgente:
         proc = subprocess.run(
             cmd,
             cwd=str(raiz_worktree),
+            env=self._entorno_limpio_tester(),
             capture_output=True,
             text=True,
             timeout=timeout,
