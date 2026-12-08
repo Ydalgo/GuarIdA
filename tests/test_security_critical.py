@@ -499,8 +499,9 @@ class TestSecurityCritical(unittest.TestCase):
             )
             self.assertEqual(sha_resuelto, sha_mock)
 
+            bin_cf = GestorHerramientasBunker.HERRAMIENTAS["cloudflared"].nombre_binario_final
             with patch("guarida_manager.downloader.tools.DIRECTORIO_HERRAMIENTAS", tmp_path), \
-                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", side_effect=[None, tmp_path / "cloudflared" / "cloudflared.exe"]), \
+                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", side_effect=[None, tmp_path / "cloudflared" / bin_cf]), \
                  patch.object(GestorHerramientasBunker, "_resolver_sha256_remoto_github", return_value=sha_mock), \
                  patch.object(DescargadorSeguro, "descargar_archivo") as mock_dl:
                 def _crear_bin(**kwargs):
