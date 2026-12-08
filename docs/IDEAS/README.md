@@ -95,5 +95,14 @@
 | **IDEA-077** | `IMPLEMENTADAS` | Asistente hiperrapido en CPU (`0.5B-1.5B`) para configurar las 10 fases en lenguaje natural | Coordinador / Web UI / UX | [`IDEA-077`](IMPLEMENTADAS/IDEA-077-asistente-rapido-lenguaje-natural-configuracion-fases.md) |
 | **IDEA-078** | `IMPLEMENTADAS` | Motor hibrido integral de sintetizacion, indexacion, recuperacion y envio de contexto por perfil hardware | RAG / Hardware / Web UI | [`IDEA-078`](IMPLEMENTADAS/IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md) |
 | **IDEA-079** | `IMPLEMENTADAS` | Arnes Cognitivo Programatico universal para elevar precision y recuperacion activa de cualquier modelo | Arnes / Motor / MCP / Chat | [`IDEA-079`](IMPLEMENTADAS/IDEA-079-arnes-cognitivo-herramientas-programaticas-mejora-modelos.md) |
+| **IDEA-080** | `PENDIENTES` | Modelos ternarios de alta compresion (`Ternary Bonsai 2.5 27B / 4B`, Apache 2.0) | Modelos / Tuning / CPU | [`IDEA-080`](PENDIENTES/IDEA-080-modelos-ternarios-alta-compresion-bonsai.md) |
+| **IDEA-081** | `PENDIENTES` | Modelos `Abliterated` / `Heretic` (`Qwen3.5-9B / 4B / Qwen3-8B`) y herramienta local | Modelos / Sin censura / I+D | [`IDEA-081`](PENDIENTES/IDEA-081-modelos-abliterated-y-herramienta-heretic-local.md) |
+| **IDEA-082** | `PENDIENTES` | Adaptacion autonoma de software a CLI/MCP auditados (metodologia `CLI-Anything`) | Capability Factory / MCP | [`IDEA-082`](PENDIENTES/IDEA-082-adaptacion-autonoma-software-cli-auditados-cli-anything.md) |
+| **IDEA-083** | `PENDIENTES` | Capa semantica de ontologia y certificacion de capacidades (`NVIDIA Auto Ontology`) | RAG / Capacidades / MCP | [`IDEA-083`](PENDIENTES/IDEA-083-capa-semantica-ontologia-y-certificacion-capacidades.md) |
+| **IDEA-084** | `PENDIENTES` | Revision autonoma de codigo y seguridad Git con bajo consumo de tokens (`Open Code Review`) | Agentes / AST / Calidad | [`IDEA-084`](PENDIENTES/IDEA-084-revision-autonoma-codigo-bajo-consumo-open-code-review.md) |
+| **IDEA-085** | `PENDIENTES` | Jerarquia de agentes especialistas, hooks automaticos y Quality Gates | Orquestador / Roles | [`IDEA-085`](PENDIENTES/IDEA-085-jerarquia-agentes-hooks-y-quality-gates.md) |
+| **IDEA-086** | `DESCARTADAS` | Adopcion de `tensorfish/squid5090` como motor de inferencia (sin licencia OSI y solo RTX 5090) | Motor / Inferencia | [`IDEA-086`](DESCARTADAS/IDEA-086-adopcion-motor-squid5090.md) |
+| **IDEA-087** | `DESCARTADAS` | Servicios cloud `Heretics.fun` y despliegue completo de `NVIDIA Auto Ontology` | Seguridad / Bunker | [`IDEA-087`](DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md) |
+| **IDEA-088** | `DESCARTADAS` | Integracion en nucleo de listas genericas (`awesome`) y skills visuales/VFX (`logo-design`, `pixelfx`) | Skills / Alcance | [`IDEA-088`](DESCARTADAS/IDEA-088-listas-genericas-y-skills-diseno-visual-videojuegos.md) |
 
 [Volver al indice principal de documentacion](../README.md)
