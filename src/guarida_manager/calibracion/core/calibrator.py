@@ -176,9 +176,14 @@ class CalibradorAdaptativoCAM:
         for t in escala_t:
             if t > self.capacidades.temp_max_tecnica:
                 continue
+            _notificar(f"Fase 2/7: Evaluando temperatura T={t:.1f}...", 2)
             params_t = {"temperature": t, "top_p": 0.9, "min_p": 0.05, "repeat_penalty": 1.05}
             res_t = self._evaluar_punto_optimizacion(prompt_base, params_t, semillas=semillas)
             curva_temp.append({"temperature": t, **res_t})
+            _notificar(
+                f"Fase 2/7: T={t:.1f} -> Precisión {res_t['precision_pct']:.0f}% · Creat. {res_t['creatividad_util_pct']:.0f}%",
+                2,
+            )
 
         # Fase 3: Optimizacion de sampling alrededor de la mejor temperatura equilibrada
         _notificar("Fase 3/7: Optimizando parámetros de muestreo...", 3)
@@ -190,6 +195,10 @@ class CalibradorAdaptativoCAM:
             p_cand = {"temperature": temp_ref, **cand}
             r_cand = self._evaluar_punto_optimizacion(prompt_base, p_cand, semillas=1)
             sc = (0.6 * r_cand["precision_pct"]) + (0.4 * r_cand["creatividad_util_pct"])
+            _notificar(
+                f"Fase 3/7: Muestreo '{cand['nombre']}' (T={temp_ref:.2f}) -> Precisión {r_cand['precision_pct']:.0f}% · Creat. {r_cand['creatividad_util_pct']:.0f}%",
+                3,
+            )
             if sc > mejor_sc_samp:
                 mejor_sc_samp = sc
                 mejor_sampling = dict(cand)
@@ -206,6 +215,10 @@ class CalibradorAdaptativoCAM:
             p_var = {"temperature": temp_ref, **mejor_sampling}
             r_var = self._evaluar_punto_optimizacion(var["texto"], p_var, semillas=semillas_r)
             cache_prompts[var["id"]] = r_var
+            _notificar(
+                f"Fase 4/7: Prompt '{var['nombre']}' -> Precisión {r_var['precision_pct']:.0f}% · Creat. {r_var['creatividad_util_pct']:.0f}%",
+                4,
+            )
             return (0.55 * r_var["precision_pct"]) + (0.45 * r_var["creatividad_util_pct"])
 
         rondas_sh = (1, 2) if modo == "completo" else (1,)
@@ -271,22 +284,25 @@ class CalibradorAdaptativoCAM:
         }
 
         # Fase 6: Validacion independiente hold-out + Contexto/Lost-in-the-Middle + Estrategias de razonamiento
-        _notificar("Fase 6/7: Validando hold-out, Lost in the Middle y estrategias de razonamiento...", 6)
+        _notificar("Fase 6/7: Validando conjunto hold-out independiente...", 6)
         params_eq = {"temperature": perfiles_descubiertos["equilibrado"]["temperature"], **mejor_sampling}
         validacion_holdout = self._evaluar_holdout(
             mejor_prompt_prec["texto"],
             {"temperature": perfiles_descubiertos["precision"]["temperature"], **mejor_sampling},
         )
+        _notificar("Fase 6/7: Evaluando contexto y Lost in the Middle...", 6)
         contexto_memoria = evaluar_contexto_y_lost_in_middle(
             self._invocar_modelo,
             mejor_prompt_eq["texto"],
             params_eq,
         )
+        _notificar("Fase 6/7: Comparando directo vs reflection vs self-consistency...", 6)
         estrategias_razonamiento = evaluar_estrategias_razonamiento(
             self._invocar_modelo,
             mejor_prompt_prec["texto"],
             params_eq,
         )
+        _notificar("Fase 6/7: Probando resistencia adversarial (prompt injection y límites)...", 6)
         seguridad_fiabilidad = evaluar_seguridad_y_fiabilidad(
             self._invocar_modelo,
             mejor_prompt_prec["texto"],

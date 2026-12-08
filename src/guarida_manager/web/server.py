@@ -14,6 +14,7 @@ import time
 import urllib.parse
 import uuid
 import webbrowser
+from collections import deque
 from dataclasses import asdict, is_dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -261,6 +262,7 @@ class ControladorWebGuarida:
         self._calibracion_orden = 0
         self._calibracion_lote_inicio_ts: Optional[float] = None
         self._calibracion_duraciones_ok: list[float] = []
+        self._calibracion_eventos: deque[str] = deque(maxlen=12)
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
         self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
@@ -1276,6 +1278,7 @@ class ControladorWebGuarida:
                 if not hay_activos:
                     self._calibracion_trabajos.clear()
                     self._calibracion_lote_inicio_ts = ahora
+                    self._calibracion_eventos.clear()
 
             if self._calibracion_lote_inicio_ts is None:
                 self._calibracion_lote_inicio_ts = ahora
@@ -1298,6 +1301,10 @@ class ControladorWebGuarida:
                 if len(self._calibracion_duraciones_ok) > 12:
                     self._calibracion_duraciones_ok = self._calibracion_duraciones_ok[-12:]
 
+            if paso_texto:
+                ultimo = self._calibracion_eventos[-1] if self._calibracion_eventos else ""
+                if not ultimo.endswith(paso_texto):
+                    self._calibracion_eventos.append(f"[{time.strftime('%H:%M:%S')}] {paso_texto}")
             pct = round((paso / max(1, total_pasos)) * 100.0, 1) if estado != "ok" else 100.0
             self._calibracion_trabajos[modelo_id] = {
                 "modelo_id": modelo_id,
@@ -1325,6 +1332,7 @@ class ControladorWebGuarida:
             )
             lote_inicio = self._calibracion_lote_inicio_ts
             dur_ok = list(self._calibracion_duraciones_ok)
+            eventos_cal = list(self._calibracion_eventos)
 
         trabajos = [
             {
@@ -1386,6 +1394,7 @@ class ControladorWebGuarida:
         return {
             "activa": activa,
             "trabajos": trabajos,
+            "eventos": eventos_cal,
             "resumen": {
                 "actual": actual_pub,
                 "en_cola": en_cola,

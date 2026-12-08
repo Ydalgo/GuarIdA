@@ -1483,12 +1483,41 @@
       return;
     }
 
+    const pasoAct = Number(actual?.paso || 0);
+    const totalPasos = Number(actual?.total_pasos || 4);
+    const camStepsHtml =
+      totalPasos === 7
+        ? `<div class="cal-steps-row">${[
+            "1. Recon.",
+            "2. Temp.",
+            "3. Muestreo",
+            "4. Prompt",
+            "5. Perfiles",
+            "6. Hold-out",
+            "7. Ficha",
+          ]
+            .map((lbl, i) => {
+              const idx = i + 1;
+              const cls = idx < pasoAct ? "is-done" : idx === pasoAct ? "is-active" : "";
+              const ico = idx < pasoAct ? "✓" : idx === pasoAct ? "⚙" : "○";
+              return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
+            })
+            .join("")}</div>`
+        : "";
+    const eventos = calData?.eventos || [];
+    const feedHtml = eventos.length
+      ? `<div class="cal-live-feed">${eventos
+          .slice(-7)
+          .map((ev) => `<div class="cal-live-feed-line">${esc(ev)}</div>`)
+          .join("")}</div>`
+      : "";
+
     const calHtml = `
       <div class="dl-live-grid">
         <div class="dl-live-col">
           <div class="dl-live-head">
             <strong>Proceso actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
-            <span class="badge badge-indigo">Paso ${actual?.paso || 0}/${actual?.total_pasos || 4}</span>
+            <span class="badge badge-indigo">Paso ${pasoAct}/${totalPasos}</span>
           </div>
           <div class="dl-progress-track dl-progress-track-lg">
             <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(5, actualPct))}%"></div>
@@ -1497,6 +1526,7 @@
             <span>${esc(actual?.paso_texto || "Preparando...")}</span>
             <span class="dl-live-eta">Restante modelo: ${esc(formatEta(res.eta_actual_s))}</span>
           </div>
+          ${camStepsHtml}
         </div>
         <div class="dl-live-col">
           <div class="dl-live-head">
@@ -1513,6 +1543,7 @@
           <div class="muted-text">Transcurrido: ${esc(formatEta(res.transcurrido_s))}</div>
         </div>
       </div>
+      ${feedHtml}
       <div class="dl-live-queue">${chipsHtml}</div>
     `;
     banners.forEach((b) => {
