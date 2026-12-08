@@ -35,10 +35,11 @@ class TestSecurityAuthAndOrigin(unittest.TestCase):
         self.assertTrue(es_peticion_externa(("127.0.0.1", 1), {"Host": "localhost:8080", "X-Forwarded-For": "1.2.3.4"}))
         self.assertFalse(es_peticion_externa(("127.0.0.1", 1), {"Host": "127.0.0.1:8080"}))
 
-        # CSRF: cross-site y null rechazados; mismo host permitido
+        # CSRF: cross-site y null rechazados; mismo host permitido; cookie sin Origin/Referer rechazada
         self.assertFalse(validar_origen_csrf({"Sec-Fetch-Site": "cross-site", "Host": "127.0.0.1:8080"}))
         self.assertFalse(validar_origen_csrf({"Origin": "null", "Host": "127.0.0.1:8080"}))
         self.assertFalse(validar_origen_csrf({"Origin": "https://evil.example", "Host": "127.0.0.1:8080"}))
+        self.assertFalse(validar_origen_csrf({"Host": "127.0.0.1:8080"}, requerir_origen_en_cookie=True))
         self.assertTrue(validar_origen_csrf({"Origin": "http://localhost:8080", "Host": "127.0.0.1:8080"}))
 
     def test_autorizacion_jerarquia_roles(self):
@@ -47,6 +48,7 @@ class TestSecurityAuthAndOrigin(unittest.TestCase):
         self.assertFalse(autorizar_ruta("DELETE", "/api/projects", ROL_LECTURA))
 
         self.assertTrue(autorizar_ruta("POST", "/api/sessions", ROL_OPERADOR))
+        self.assertFalse(autorizar_ruta("POST", "/api/ruta-desconocida-futura", ROL_OPERADOR))
         self.assertFalse(autorizar_ruta("POST", "/api/bunker/mode", ROL_OPERADOR))
         self.assertFalse(autorizar_ruta("DELETE", "/api/projects", ROL_OPERADOR))
 

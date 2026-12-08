@@ -479,9 +479,10 @@ class TestSecurityCritical(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             with patch("guarida_manager.downloader.tools.DIRECTORIO_HERRAMIENTAS", tmp_path), \
-                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", return_value=None):
+                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", return_value=None), \
+                 patch.object(GestorHerramientasBunker, "_resolver_sha256_remoto_github", return_value=None):
                 with self.assertRaises(ValueError) as ctx:
-                    GestorHerramientasBunker.descargar_y_desplegar("github-token-manager")
+                    GestorHerramientasBunker.descargar_y_desplegar("ast-grep")
                 self.assertIn("SHA-256", str(ctx.exception))
 
             # Resolucion de digest desde GitHub Releases API
@@ -591,7 +592,7 @@ class TestSecurityCritical(unittest.TestCase):
                  patch.dict(GestorHerramientasBunker.HERRAMIENTAS, {"test-mutable": herr_mutable}), \
                  patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", return_value=None):
                 with self.assertRaises(ValueError) as ctx_mut:
-                    GestorHerramientasBunker.descargar_y_desplegar("test-mutable")
+                    GestorHerramientasBunker.descargar_y_desplegar("test-mutable", permitir_inseguro=True)
                 self.assertIn("ramas mutables", str(ctx_mut.exception))
 
     def test_p1_2_roles_lectura_operador_admin_y_no_token_en_api_qs(self):

@@ -5860,8 +5860,13 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         return es_peticion_https(self.client_address, self.headers, self.controlador.gestor_tunel.esta_activo())
 
     def _validar_origen_csrf(self) -> bool:
-        """Bloquea peticiones mutadoras cross-site mediante Sec-Fetch-Site y Origin."""
-        return validar_origen_csrf(self.headers, proxy_local_confiable=self._es_proxy_local_confiable())
+        """Bloquea peticiones mutadoras cross-site mediante Sec-Fetch-Site y Origin/Referer."""
+        usa_cookie = bool(self._leer_cookie("guarida_auth")) and not (self.headers.get("Authorization") or "").strip()
+        return validar_origen_csrf(
+            self.headers,
+            proxy_local_confiable=self._es_proxy_local_confiable(),
+            requerir_origen_en_cookie=usa_cookie,
+        )
 
     def _construir_cookie_auth(self, firma: str) -> str:
         return GestorAutenticacionWeb.construir_cookie_auth(firma, self._es_peticion_https())

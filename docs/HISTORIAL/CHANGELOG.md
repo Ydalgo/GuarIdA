@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Endurecimiento Post-Auditoria (Sandbox `bwrap`, `tools.py`, `authorization.py` Deny-by-Default y Cookie CSRF) ([`sandbox.py`](../../src/guarida_manager/execution/sandbox.py), [`tools.py`](../../src/guarida_manager/downloader/tools.py), [`authorization.py`](../../src/guarida_manager/security/authorization.py), [`origin_policy.py`](../../src/guarida_manager/security/origin_policy.py), [`server.py`](../../src/guarida_manager/web/server.py)):**
+  - `sandbox.py`: enmascarados `/home` y `/root` con `--tmpfs` en `bwrap` (Linux) antes de montar el worktree para impedir lectura de credenciales/claves SSH del usuario.
+  - `tools.py`: eliminada la URL HTML `/releases` en `github-token-manager` (`None` hasta contar con release descargable verificada) y prohibido `/refs/heads/` de forma absoluta incluso con `permitir_inseguro=True`.
+  - `authorization.py` + `origin_policy.py`: politica *deny-by-default* en `POST` (`RUTAS_OPERADOR_POST` explicito; cualquier `POST` no listado exige `admin`) y validacion obligatoria de `Origin`/`Referer` en mutaciones autenticadas por cookie.
+  - Verificado con `tests/security/` (`5/5 OK`), `test_security_critical.py` (`17/17 OK`), `test_tools.py` (`3/3 OK`) y `test_execution_sandbox.py` (`4/4 OK`).
 - **Etapa 5 Suite `tests/security/` y CI Endurecido ([`tests/security/`](../../tests/security/__init__.py), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)):**
   - Creada la suite de seguridad organizada por dominios `tests/security/` (`test_auth_and_origin.py` y `test_sandbox_and_toctou.py`) cubriendo `AUTH`, `ORIGIN`, `CSRF`, `RBAC`, `SANDBOX` offline y deteccion de symlinks concurrentes `TOCTOU`.
   - Ampliado `.github/workflows/ci.yml` con matriz `ubuntu-latest` + `windows-latest`, `compileall`, `ruff check --select E9,F63,F7,F82`, `pip-audit`, validacion de nombres ASCII bajo `docs/` y ejecucion dedicada de `tests/security/` + suite completa `unittest`.

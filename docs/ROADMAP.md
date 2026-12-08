@@ -52,6 +52,7 @@ flowchart LR
 | :---: | :--- | :--- | :--- |
 | **P1-A** | **Modulo `security/` Independiente (`COMPLETADO`)** | Extraidos `origin_policy.py` y `authentication.py` (`GestorAutenticacionWeb`) junto a `sanitizer.py` fuera de `web/server.py`. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
 | **P1-B** | **Rutas HTTP y Controladores Cohesivos (`COMPLETADO`)** | Extraidos todos los routers HTTP a `web/routes/` (`auth`, `agents`, `analytics`, `models`, `projects`, `memory`, `integrations`), reduciendo `HandlerWebGuarida` en ~490 lineas (`29/29 OK` en `test_web.py`). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **P1-C** | **Capa Comun de Servicios (Web + TUI/CLI)** | Extraer servicios de dominio compartidos (`ModelService`, `ProjectService`, `DiagnosticService`) para que Web y TUI/CLI compartan exactamente las mismas garantias y contratos. | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
 
 ---
 
@@ -72,6 +73,8 @@ flowchart LR
 | **P2-1** | **Poblar y Publicar Benchmarks Reales** | Ejecutar `Auto (3 en 1)` (`Barrido llama.cpp -> Tests de Precision -> Calibrar CAM`) en hardware real y exportar metricas completas a [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md). | [`BENCHMARKS/README.md`](BENCHMARKS/README.md) · [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
 | **P2-2** | **Manifiesto Versionado de Herramientas (`tools/manifest.py`)** | Migrar el catalogo de `downloader/tools.py` a un manifiesto estructurado con version fijada, plataforma, tag/commit inmutable, SHA-256 obligatorio y politica de actualizacion. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
 | **P2-3** | **Trazabilidad, Planificacion DAG y SIL/BCA-S** | Consolidar [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md) con registro inmutable de acciones de agentes, planificacion DAG verificable, seleccion dinamica de modelo y recuperacion autonoma. | [`IDEA-020`](IDEAS/PENDIENTES/IDEA-020-planificacion-autonoma-y-ejecucion-verificable.md) · [`IDEA-021`](IDEAS/PENDIENTES/IDEA-021-observabilidad-auditoria-y-trazabilidad-agentes.md) · [`IDEA-045`](IDEAS/PENDIENTES/IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md) · [`IDEA-046`](IDEAS/PENDIENTES/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md) |
+| **P2-4** | **Redisenio UX Web: `GuarIdA Simple` vs `Avanzado` + Asistente 5 Pasos** | Separar la experiencia predeterminada (`Inicio`, `Chat`, `Documentos`, `Proyectos`, `Modelos`, `Ajustes`) del `Laboratorio avanzado`, convertir las 10 fases en asistente inicial de 5 pasos saltables y mostrar errores humanos (*Que paso / Por que / Que hacer / Detalles tecnicos*). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **P2-5** | **TUI Simplificada + CLI (`guarida setup/chat/models/doctor/web`)** | Sustituir la navegacion de `menu.py` centrada en internos por una TUI de 5 acciones funcionales (evaluando `Textual` de forma aislada) y subcomandos CLI automatizables sobre la capa comun de servicios. | [`ROADMAP.md`](ROADMAP.md) |
 
 ---
 

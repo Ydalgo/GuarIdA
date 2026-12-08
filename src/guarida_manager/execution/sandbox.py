@@ -109,6 +109,8 @@ class SandboxEjecucion:
             "--new-session",
             "--unshare-pid",
             "--ro-bind", "/", "/",
+            "--tmpfs", "/home",
+            "--tmpfs", "/root",
             "--dev", "/dev",
             "--proc", "/proc",
             "--tmpfs", "/tmp",

@@ -63,14 +63,21 @@ def es_peticion_https(
 def validar_origen_csrf(
     headers: Mapping[str, str],
     proxy_local_confiable: bool = False,
+    requerir_origen_en_cookie: bool = False,
 ) -> bool:
-    """Bloquea peticiones mutadoras cross-site mediante Sec-Fetch-Site y Origin."""
+    """Bloquea peticiones mutadoras cross-site mediante Sec-Fetch-Site y Origin/Referer."""
     sec_fetch_site = (headers.get("Sec-Fetch-Site") or "").strip().lower()
     if sec_fetch_site == "cross-site":
         return False
     origin = (headers.get("Origin") or "").strip()
     if not origin:
-        return True
+        if requerir_origen_en_cookie:
+            referer = (headers.get("Referer") or "").strip()
+            if not referer:
+                return False
+            origin = referer
+        else:
+            return True
     if origin.lower() == "null":
         return False
     parsed_origin = urllib.parse.urlparse(origin)

@@ -22,9 +22,9 @@ class TestTools(unittest.TestCase):
         self.assertIn("git", herramientas)
         self.assertIn("ripgrep", herramientas)
         self.assertIn("github-token-manager", herramientas)
-        self.assertIn(
+        self.assertEqual(
+            GestorHerramientasBunker.REPOS_GITHUB_HERRAMIENTAS.get("github-token-manager"),
             "Ydalgo/GitHub-Token-Manager",
-            herramientas["github-token-manager"].url_win_x64,
         )
 
         git_def = herramientas["git"]

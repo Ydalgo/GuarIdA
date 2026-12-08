@@ -1,4 +1,4 @@
-"""Politica determinista de autorizacion por roles y scopes lectura/escritura."""
+"""Politica determinista de autorizacion por roles y scopes lectura/escritura (deny-by-default)."""
 
 from __future__ import annotations
 
@@ -14,35 +14,60 @@ _JERARQUIA_ROLES = {
     ROL_ADMIN: 3,
 }
 
-RUTAS_ADMIN_POST = frozenset({
-    "/api/bunker/mode",
-    "/api/paths",
-    "/api/tunnel/start",
-    "/api/tunnel/stop",
-    "/api/tools/download",
-    "/api/updates/apply",
-    "/api/agents/run",
-    "/api/gtm/configure",
-    "/api/gtm/exec",
-    "/api/os/permissions/approve",
-    "/api/server/start",
-    "/api/server/stop",
-    "/api/web/close",
-    "/api/community/share",
-    "/api/privacy",
+RUTAS_OPERADOR_POST = frozenset({
+    "/api/chat",
+    "/api/chat/stream",
+    "/api/sessions",
+    "/api/memory",
+    "/api/feedback",
+    "/api/asistente_fases",
+    "/api/web/search",
+    "/api/projects",
+    "/api/projects/from-files",
+    "/api/projects/files/add",
+    "/api/projects/index",
+    "/api/rags/save",
+    "/api/rags/load",
+    "/api/models/tune",
+    "/api/models/sweep",
+    "/api/models/calibrate-cam",
+    "/api/models/auto-calibrate",
+    "/api/models/calibrate-precision",
+    "/api/embeddings/calibrate",
+    "/api/models/archive",
+    "/api/models/download",
+    "/api/downloads/cancel",
+    "/api/models/download-compliant-embeddings",
+    "/api/models/download-selected",
+    "/api/evaluation/b2-matrix",
+    "/api/evaluation/b3-bca",
+    "/api/evaluation/b4-projects",
+    "/api/evaluation/b3-services",
+    "/api/settings/fine-tuning",
+    "/api/settings/locale",
+    "/api/phases/complete",
+    "/api/hardware/redetect",
+    "/api/fs/pick",
+    "/api/clinica/analizar",
+    "/api/clinica/modo",
+    "/api/clinica/sesiones",
+    "/api/rag/especialidades/aprovisionar",
+    "/api/rag/especialidades/documento/estado",
+    "/api/rag/especialidades/documento/propio",
+    "/api/opencode/sync",
+    "/api/coordinador/route",
+    "/api/os/permissions/request",
+    "/api/analytics/demo-ast",
+    "/api/analytics/export-github-metrics",
 })
 
 
 def rol_requerido_para_ruta(metodo: str, ruta: str) -> str:
-    """Devuelve el rol minimo requerido para operar sobre un metodo y ruta HTTP."""
+    """Devuelve el rol minimo requerido; toda ruta POST no listada exige ROL_ADMIN (deny-by-default)."""
     m = (metodo or "GET").strip().upper()
     if m in ("GET", "HEAD", "OPTIONS"):
         return ROL_LECTURA
-    if m == "DELETE":
-        return ROL_ADMIN
-    if m == "POST":
-        if ruta in RUTAS_ADMIN_POST:
-            return ROL_ADMIN
+    if m == "POST" and ruta in RUTAS_OPERADOR_POST:
         return ROL_OPERADOR
     return ROL_ADMIN
 
