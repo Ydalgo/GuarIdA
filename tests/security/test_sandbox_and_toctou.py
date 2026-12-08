@@ -141,6 +141,52 @@ class TestSecuritySandboxAndToctou(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_descarga_modelo_fail_closed_sin_sha256(self):
+        from dataclasses import replace
+        from guarida_manager.downloader.models import CatalogoModelos, DescargadorModelos
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dm = DescargadorModelos(directorio_modelos=Path(tmp))
+            base = CatalogoModelos.obtener_modelo("qwen2.5-3b-chat-q4")
+            self.assertIsNotNone(base)
+            modelo_sin_hash = replace(base, id="dummy-no-sha", filename="dummy.gguf", sha256_esperado=None)
+            with self.assertRaises(ValueError):
+                dm.descargar_modelo(modelo_sin_hash)
+
+    def test_snapshot_proyecto_sin_pickle_y_rechaza_pkl_manipulado(self):
+        from guarida_manager.arbol_nodos import ArbolNodosCodigo, NodoAST, TipoNodoAST
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.proyectos import ChunkDocumento, GestorProyectos
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gp = GestorProyectos(gestor_cache=GestorCache(Path(tmp) / "p.db"))
+            pkl_falso = Path(tmp) / "malicioso.pkl"
+            pkl_falso.write_bytes(b"cos\nsystem\n(S'echo PWN'\ntR.")
+            self.assertIsNone(gp._cargar_snapshot_seguro(pkl_falso))
+
+            arbol = ArbolNodosCodigo(ruta_raiz=tmp)
+            arbol.agregar_nodo(
+                NodoAST(
+                    id_nodo="n1",
+                    tipo=TipoNodoAST.FUNCION,
+                    nombre="f",
+                    ruta_archivo="a.py",
+                    linea_inicio=1,
+                    linea_fin=2,
+                    codigo="def f(): return 1",
+                    simbolos={"f"},
+                )
+            )
+            chunks = [ChunkDocumento(id_chunk="c1", ruta_archivo="r.md", seccion="s", linea_inicio=1, linea_fin=2, texto="hola")]
+            blob = gp._serializar_snapshot_seguro("h1", "abc123", "estandar", arbol, chunks, {"ok": True})
+            snap_ok = Path(tmp) / "snap.json.zlib"
+            snap_ok.write_bytes(blob)
+            cargado = gp._cargar_snapshot_seguro(snap_ok)
+            self.assertIsNotNone(cargado)
+            self.assertEqual(cargado["firma_hash"], "h1")
+            self.assertIn("n1", cargado["arbol"].nodos)
+            self.assertEqual(len(cargado["chunks_docs"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

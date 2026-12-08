@@ -168,7 +168,7 @@ class OrquestadorAprovisionamiento:
                 cesta=cesta,
                 region=region,
                 callback_progreso=lambda msg, p: log(msg, 30.0 + (p * 0.65)),
-                permitir_inseguro=True,
+                permitir_inseguro=False,
             )
             modelos_descargados = [m.id for m in modelos_definiciones]
         except Exception as e:

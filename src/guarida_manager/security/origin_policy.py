@@ -41,8 +41,17 @@ def es_peticion_externa(
     host = (headers.get("Host") or "").strip().lower()
     if not host:
         return False
-    host_sin_puerto = host.split(":", 1)[0]
-    return host_sin_puerto not in ("127.0.0.1", "localhost", "::1", "[::1]")
+    if any(ch in host for ch in ("/", "\\", "?", "#", "@", " ", "\t")):
+        return True
+    try:
+        parsed = urllib.parse.urlparse(f"http://{host}")
+        _ = parsed.port
+    except ValueError:
+        return True
+    if parsed.username is not None or parsed.password is not None or parsed.path or parsed.query or parsed.fragment:
+        return True
+    hostname = (parsed.hostname or "").lower()
+    return hostname not in ("127.0.0.1", "localhost", "::1")
 
 
 def es_peticion_https(
@@ -95,7 +104,10 @@ def validar_origen_csrf(
     if origin_netloc in hosts_permitidos:
         return True
     if host_hdr and parsed_origin.hostname in ("127.0.0.1", "localhost", "::1"):
-        host_parsed = urllib.parse.urlparse(f"http://{host_hdr}")
-        if host_parsed.hostname in ("127.0.0.1", "localhost", "::1") and parsed_origin.port == host_parsed.port:
-            return True
+        try:
+            host_parsed = urllib.parse.urlparse(f"http://{host_hdr}")
+            if host_parsed.hostname in ("127.0.0.1", "localhost", "::1") and parsed_origin.port == host_parsed.port:
+                return True
+        except ValueError:
+            return False
     return False

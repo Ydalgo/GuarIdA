@@ -17,8 +17,8 @@
 ```mermaid
 flowchart LR
     B1["BLOQUE 1 (COMPLETADO)\nP0+P1 Auditoria:\nAUD-01 python -c\nAUD-03 project_runner\nAUD-02 Sandbox Win+API"]
-    B2["BLOQUE 2 (SIGUIENTE - FRONTERA)\nP2 Auditoria:\nAUD-04 Host, AUD-05 Bearer\nAUD-08 Slowloris\nAUD-06 GGUF, AUD-07 pickle"]
-    B3["BLOQUE 3 (UX + SERVICIOS)\nP2-4 Simple vs Avanzado\n+ Asistente 5 pasos\nP1-C Servicios + P2-5 TUI/CLI"]
+    B2["BLOQUE 2 (COMPLETADO)\nP2 Auditoria:\nAUD-04 Host, AUD-05 Bearer\nAUD-08 Slowloris\nAUD-06 GGUF, AUD-07 pickle"]
+    B3["BLOQUE 3 (SIGUIENTE - UX + SERVICIOS)\nP2-4 Simple vs Avanzado\n+ Asistente 5 pasos\nP1-C Servicios + P2-5 TUI/CLI"]
     B4["BLOQUE 4 (ESCALA + RELEASE)\nP2-1 Auto 3-en-1 (qwen2.5)\nP3 Auditoria (manifest, CSP, SHA-pin)\nGPU dedicada + v0.2.0"]
 
     B1 --> B2 --> B3 --> B4
@@ -38,15 +38,15 @@ flowchart LR
 
 ---
 
-### Prioridad 2 — Frontera HTTP, Supply Chain GGUF y Persistencia (`P2` Auditoria)
+### Prioridad 2 — Frontera HTTP, Supply Chain GGUF y Persistencia (`P2` Auditoria) — `COMPLETADA`
 
 | Orden | ID | Bloque | Estado | Objetivo | Referencias |
 | :---: | :--- | :--- | :---: | :--- | :--- |
-| **4** | **REM-P2-1** | **Parseo estricto de `Host` (`AUD-04`)** | `PENDIENTE` | Reemplazar `host.split(":", 1)[0]` por `urlparse(f"http://{host}")` en `origin_policy.py` (cerrar `127.0.0.1:p.evil.example` y aceptar `[::1]:p`). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
-| **5** | **REM-P2-2** | **Rate-limit en `Bearer` sin DoS colateral (`AUD-05`)** | `PENDIENTE` | Contabilizar fallos `Bearer` por IP sin invalidar cookies HMAC legitimas ya emitidas. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
-| **6** | **REM-P2-5** | **Timeout HTTP y tope de conexiones (`AUD-08`)** | `PENDIENTE` | Establecer `timeout = 15` en `ManejadorHTTPGuarida` y limite de concurrencia anti-Slowloris. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
-| **7** | **REM-P2-3** | **Eliminar `permitir_inseguro=True` por defecto en GGUF (`AUD-06`)** | `PENDIENTE` | Exigir SHA-256 LFS o confirmacion explicita del usuario en `models.py`, `provisioning.py`, `server.py`, `chat.py` y `menu.py`. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
-| **8** | **REM-P2-4** | **Retirar `pickle.load` en snapshots (`AUD-07`)** | `PENDIENTE` | Migrar `cache_proyectos/*.pkl` en `proyectos.py` a JSON/SQLite comprimido (sin deserializacion arbitraria). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **4** | **REM-P2-1** | **Parseo estricto de `Host` (`AUD-04`)** | `COMPLETADO` | Reemplazado `host.split(":", 1)[0]` por `urlparse(f"http://{host}")` con validacion estricta de puerto y autoridad en `origin_policy.py` (cierra `127.0.0.1:p.evil.example` y acepta `[::1]:p`). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **5** | **REM-P2-2** | **Rate-limit en `Bearer` sin DoS colateral (`AUD-05`)** | `COMPLETADO` | Contabilizados fallos `Bearer` por IP en canal independiente (`fallos_bearer_por_ip` -> `429`) sin invalidar cookies HMAC legitimas ya emitidas. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **6** | **REM-P2-5** | **Timeout HTTP y tope de conexiones (`AUD-08`)** | `COMPLETADO` | Configurado `timeout = 15` en `ManejadorHTTPGuarida` y semaforo de concurrencia (`64`) en `ServidorWebGuarida` anti-Slowloris. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **7** | **REM-P2-3** | **Eliminar `permitir_inseguro=True` por defecto en GGUF (`AUD-06`)** | `COMPLETADO` | Eliminado `permitir_inseguro=True` por defecto en `models.py`, `provisioning.py`, `server.py`, `chat.py` y `menu.py` (*fail-closed* sin SHA-256). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **8** | **REM-P2-4** | **Retirar `pickle.load` en snapshots (`AUD-07`)** | `COMPLETADO` | Migrados snapshots de `proyectos.py` a JSON comprimido con `zlib` (`*.json.zlib`) rechazando `.pkl`. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
 
 ---
 

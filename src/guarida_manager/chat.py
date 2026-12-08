@@ -789,7 +789,7 @@ def ejecutar_chat_terminal(
                 return
             print_func(f"Descargando '{modelo_elegido_id}'...")
             try:
-                DescargadorModelos(gestor_cache=cache).descargar_modelo(modelo_elegido_id, permitir_inseguro=True)
+                DescargadorModelos(gestor_cache=cache).descargar_modelo(modelo_elegido_id, permitir_inseguro=False)
                 locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(cache)}
             except Exception as err_d:
                 print_func(f"[!] Error al descargar modelo: {err_d}")

@@ -18,6 +18,7 @@ class GestorAutenticacionWeb:
         self.secreto_cookie: bytes = secrets.token_bytes(32)
         self.token_acceso_lan: str = secrets.token_urlsafe(18)
         self.fallos_por_ip: dict[str, list[float]] = {}
+        self.fallos_bearer_por_ip: dict[str, list[float]] = {}
         self.tokens_por_rol: dict[str, str] = {}
 
     def emitir_token_sesion(self, rol: str = ROL_OPERADOR) -> str:
@@ -53,6 +54,26 @@ class GestorAutenticacionWeb:
                 lista.append(time.monotonic())
                 if len(lista) > 30:
                     self.fallos_por_ip[ip_key] = lista[-30:]
+
+    def permite_intento_bearer(self, ip_origen: str, max_fallos: int = 12, ventana_s: float = 60.0) -> bool:
+        """Limita intentos fallidos de Bearer por IP sin bloquear cookies HMAC legitimas."""
+        ahora = time.monotonic()
+        ip_key = str(ip_origen or "desconocida")
+        with self._lock:
+            recientes = [ts for ts in self.fallos_bearer_por_ip.get(ip_key, []) if (ahora - ts) <= ventana_s]
+            self.fallos_bearer_por_ip[ip_key] = recientes
+            return len(recientes) < max_fallos
+
+    def registrar_resultado_bearer(self, ip_origen: str, exito: bool) -> None:
+        ip_key = str(ip_origen or "desconocida")
+        with self._lock:
+            if exito:
+                self.fallos_bearer_por_ip.pop(ip_key, None)
+            else:
+                lista = self.fallos_bearer_por_ip.setdefault(ip_key, [])
+                lista.append(time.monotonic())
+                if len(lista) > 30:
+                    self.fallos_bearer_por_ip[ip_key] = lista[-30:]
 
     def firma_cookie_remota(self, token: str, rol: Optional[str] = None) -> str:
         if rol and rol != ROL_ADMIN:

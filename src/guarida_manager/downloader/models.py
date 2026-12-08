@@ -1602,9 +1602,9 @@ class DescargadorModelos:
                         DescargadorSeguro.descargar_archivo(
                             url=url_alt,
                             ruta_destino=ruta_archivo_final,
-                            sha256_esperado=None,
+                            sha256_esperado=modelo.sha256_esperado,
                             permitir_reanudacion=True,
-                            permitir_inseguro=True,
+                            permitir_inseguro=permitir_inseguro,
                             callback_progreso=callback_progreso,
                             user_agent="GuarIdA-Bunker-Downloader/1.0",
                             debe_cancelar=debe_cancelar,
@@ -1635,7 +1635,7 @@ class DescargadorModelos:
                                 ruta_destino=ruta_comp,
                                 sha256_esperado=None,
                                 permitir_reanudacion=False,
-                                permitir_inseguro=True,
+                                permitir_inseguro=permitir_inseguro,
                                 user_agent="GuarIdA-Bunker-Downloader/1.0",
                             )
                         except Exception:
@@ -1762,6 +1762,7 @@ class DescargadorModelos:
         dir_destino: Path,
         callback_progreso: Optional[Callable[[str, float], None]] = None,
         debe_cancelar: Optional[Callable[[], bool]] = None,
+        permitir_inseguro: bool = False,
     ) -> Optional[Path]:
         """Descarga pesos Safetensors fragmentados (model-00001-of-0000N.safetensors) + metadatos desde HF."""
         import json
@@ -1803,7 +1804,7 @@ class DescargadorModelos:
                 ruta_destino=dest,
                 sha256_esperado=None,
                 permitir_reanudacion=nombre.endswith(".safetensors"),
-                permitir_inseguro=True,
+                permitir_inseguro=permitir_inseguro,
                 callback_progreso=callback_progreso if idx < len(shards) else None,
                 user_agent="GuarIdA-Bunker-Downloader/1.0",
                 debe_cancelar=debe_cancelar,
@@ -1904,7 +1905,7 @@ if __name__ == "__main__":
         descargador = DescargadorModelos()
         print(f">> Iniciando descarga de '{args.descargar}'...")
         try:
-            ruta = descargador.descargar_modelo(args.descargar, permitir_inseguro=True)
+            ruta = descargador.descargar_modelo(args.descargar, permitir_inseguro=False)
             print(f"[OK] Modelo descargado y registrado en: {ruta}")
         except Exception as e:
             print(f"[ERROR]: {e}")

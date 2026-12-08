@@ -8,7 +8,6 @@ y mantener sesiones de chat persistentes con citas de fuentes verificables (RAG 
 import hashlib
 import json
 import os
-import pickle
 import re
 import struct
 import subprocess
@@ -16,6 +15,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +25,7 @@ from guarida_manager import DIRECTORIO_CACHE_PROYECTOS
 from guarida_manager.arbol_nodos import (
     ArbolNodosCodigo,
     NodoAST,
+    RelacionAST,
     TipoNodoAST,
     minificar_codigo_bpe,
     similitud_coseno,
@@ -795,13 +796,116 @@ class GestorProyectos:
     def _invalidar_snapshots_proyecto(self, proyecto_id: str) -> None:
         try:
             if self.dir_cache_snapshots.exists():
-                for f_snap in self.dir_cache_snapshots.glob(f"{proyecto_id}_*.pkl"):
-                    try:
-                        f_snap.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                for patron in (f"{proyecto_id}_*.json.zlib", f"{proyecto_id}_*.pkl"):
+                    for f_snap in self.dir_cache_snapshots.glob(patron):
+                        try:
+                            f_snap.unlink(missing_ok=True)
+                        except OSError:
+                            pass
         except OSError:
             pass
+
+    @staticmethod
+    def _serializar_snapshot_seguro(
+        firma_hash: str,
+        git_commit_hash: Optional[str],
+        modo_privacidad: str,
+        arbol: ArbolNodosCodigo,
+        chunks_docs: list[ChunkDocumento],
+        estadisticas: dict[str, Any],
+    ) -> bytes:
+        """Serializa el snapshot del proyecto en JSON comprimido con zlib (sin pickle)."""
+        nodos_ser = []
+        for nodo in arbol.nodos.values():
+            d_n = asdict(nodo)
+            d_n["tipo"] = nodo.tipo.value
+            d_n["simbolos"] = sorted(nodo.simbolos)
+            nodos_ser.append(d_n)
+        rel_ser = [asdict(r) for r in arbol.relaciones]
+        chunks_ser = []
+        for c in chunks_docs:
+            d_c = asdict(c)
+            d_c["simbolos"] = sorted(c.simbolos)
+            chunks_ser.append(d_c)
+        payload = {
+            "formato": "guarida_snapshot_v2",
+            "firma_hash": firma_hash,
+            "git_commit_hash": git_commit_hash,
+            "modo_privacidad": modo_privacidad,
+            "arbol": {
+                "ruta_raiz": arbol.ruta_raiz,
+                "nodos": nodos_ser,
+                "relaciones": rel_ser,
+            },
+            "chunks_docs": chunks_ser,
+            "estadisticas": estadisticas,
+        }
+        return zlib.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8"), level=6)
+
+    @staticmethod
+    def _cargar_snapshot_seguro(ruta_snapshot: Path) -> Optional[dict[str, Any]]:
+        """Carga y valida un snapshot JSON+zlib sin deserializacion arbitraria."""
+        if not ruta_snapshot.exists() or ruta_snapshot.suffix == ".pkl":
+            return None
+        try:
+            crudo = zlib.decompress(ruta_snapshot.read_bytes())
+            datos = json.loads(crudo.decode("utf-8"))
+        except Exception:
+            return None
+        if not isinstance(datos, dict) or datos.get("formato") != "guarida_snapshot_v2":
+            return None
+        arbol_raw = datos.get("arbol") or {}
+        arbol = ArbolNodosCodigo(ruta_raiz=str(arbol_raw.get("ruta_raiz") or "proyecto"))
+        for n_raw in arbol_raw.get("nodos") or []:
+            tipo_val = TipoNodoAST(str(n_raw.get("tipo", TipoNodoAST.BLOQUE.value)))
+            nodo = NodoAST(
+                id_nodo=str(n_raw["id_nodo"]),
+                tipo=tipo_val,
+                nombre=str(n_raw["nombre"]),
+                ruta_archivo=str(n_raw["ruta_archivo"]),
+                linea_inicio=int(n_raw["linea_inicio"]),
+                linea_fin=int(n_raw["linea_fin"]),
+                codigo=str(n_raw["codigo"]),
+                docstring=str(n_raw.get("docstring") or ""),
+                resumen_sintactico=str(n_raw.get("resumen_sintactico") or ""),
+                padre_id=n_raw.get("padre_id"),
+                hijos_ids=list(n_raw.get("hijos_ids") or []),
+                embedding=n_raw.get("embedding"),
+                simbolos=set(n_raw.get("simbolos") or []),
+            )
+            arbol.nodos[nodo.id_nodo] = nodo
+        for r_raw in arbol_raw.get("relaciones") or []:
+            rel = RelacionAST(
+                origen_id=str(r_raw["origen_id"]),
+                destino_id=str(r_raw["destino_id"]),
+                tipo_relacion=str(r_raw["tipo_relacion"]),
+            )
+            clave = (rel.origen_id, rel.destino_id, rel.tipo_relacion)
+            if clave not in arbol._relaciones_set:
+                arbol._relaciones_set.add(clave)
+                arbol.relaciones.append(rel)
+        chunks_docs: list[ChunkDocumento] = []
+        for c_raw in datos.get("chunks_docs") or []:
+            chunks_docs.append(
+                ChunkDocumento(
+                    id_chunk=str(c_raw["id_chunk"]),
+                    ruta_archivo=str(c_raw["ruta_archivo"]),
+                    seccion=str(c_raw["seccion"]),
+                    linea_inicio=int(c_raw["linea_inicio"]),
+                    linea_fin=int(c_raw["linea_fin"]),
+                    texto=str(c_raw["texto"]),
+                    embedding=c_raw.get("embedding"),
+                    simbolos=set(c_raw.get("simbolos") or []),
+                )
+            )
+        return {
+            "firma_hash": datos.get("firma_hash"),
+            "git_commit_hash": datos.get("git_commit_hash"),
+            "modo_privacidad": datos.get("modo_privacidad", "estandar"),
+            "arbol": arbol,
+            "chunks_docs": chunks_docs,
+            "estadisticas": dict(datos.get("estadisticas") or {}),
+        }
 
     def eliminar_proyecto(self, proyecto_id: str) -> bool:
         self._arboles_codigo.pop(proyecto_id, None)
@@ -1173,7 +1277,7 @@ class GestorProyectos:
             raise FileNotFoundError(f"El directorio del proyecto no existe: {ruta_base}")
 
         slug_emb = re.sub(r"[^\w\-.]", "_", modelo_emb_id or "default")
-        ruta_snapshot = self.dir_cache_snapshots / f"{proyecto_id}_{slug_emb}.pkl"
+        ruta_snapshot = self.dir_cache_snapshots / f"{proyecto_id}_{slug_emb}.json.zlib"
 
         vlm_activo = funcion_vlm or self.funcion_vlm
 
@@ -1181,29 +1285,26 @@ class GestorProyectos:
         git_commit_hash = _obtener_hash_git_limpio(ruta_base)
         if git_commit_hash and vlm_activo is None:
             try:
-                if ruta_snapshot.exists():
-                    with open(ruta_snapshot, "rb") as f_snap:
-                        datos_snap = pickle.load(f_snap)
-                    if (
-                        datos_snap.get("git_commit_hash") == git_commit_hash
-                        and datos_snap.get("modo_privacidad", "estandar") == self.sanitizador.modo
-                    ):
-                        arbol_snap = datos_snap.get("arbol", ArbolNodosCodigo())
-                        chunks_snap = datos_snap.get("chunks_docs", [])
-                        motor_snap = datos_snap.get("motor_hibrido")
-                        self._arboles_codigo[proyecto_id] = arbol_snap
-                        self._chunks_texto[proyecto_id] = chunks_snap
-                        if motor_snap is not None:
-                            self._motores_hibridos[proyecto_id] = motor_snap
-                        if callback_progreso:
-                            callback_progreso(
-                                f"Repositorio Git validado en O(1) por commit [{git_commit_hash[:8]}] (sin escaneo de archivos)",
-                                100.0,
-                            )
-                        stats_snap = dict(datos_snap.get("estadisticas", {}))
-                        stats_snap["snapshot_reutilizado"] = True
-                        stats_snap["modo_verificacion"] = "git_o1"
-                        return stats_snap
+                datos_snap = self._cargar_snapshot_seguro(ruta_snapshot)
+                if (
+                    datos_snap is not None
+                    and datos_snap.get("git_commit_hash") == git_commit_hash
+                    and datos_snap.get("modo_privacidad", "estandar") == self.sanitizador.modo
+                ):
+                    arbol_snap = datos_snap.get("arbol", ArbolNodosCodigo())
+                    chunks_snap = datos_snap.get("chunks_docs", [])
+                    self._arboles_codigo[proyecto_id] = arbol_snap
+                    self._chunks_texto[proyecto_id] = chunks_snap
+                    self._reconstruir_motor_hibrido(proyecto_id)
+                    if callback_progreso:
+                        callback_progreso(
+                            f"Repositorio Git validado en O(1) por commit [{git_commit_hash[:8]}] (sin escaneo de archivos)",
+                            100.0,
+                        )
+                    stats_snap = dict(datos_snap.get("estadisticas", {}))
+                    stats_snap["snapshot_reutilizado"] = True
+                    stats_snap["modo_verificacion"] = "git_o1"
+                    return stats_snap
             except (OSError, Exception) as e_snap:
                 logger.debug(f"Error cargando snapshot git de proyecto '{proyecto_id}': {e_snap}")
 
@@ -1269,32 +1370,28 @@ class GestorProyectos:
         ).hexdigest()
 
         slug_emb = re.sub(r"[^\w\-.]", "_", modelo_emb_id or "default")
-        ruta_snapshot = self.dir_cache_snapshots / f"{proyecto_id}_{slug_emb}.pkl"
+        ruta_snapshot = self.dir_cache_snapshots / f"{proyecto_id}_{slug_emb}.json.zlib"
 
         try:
-            if ruta_snapshot.exists():
-                with open(ruta_snapshot, "rb") as f_snap:
-                    datos_snap = pickle.load(f_snap)
-                if datos_snap.get("firma_hash") == firma_hash:
-                    arbol_snap = datos_snap.get("arbol", ArbolNodosCodigo())
-                    chunks_snap = datos_snap.get("chunks_docs", [])
-                    motor_snap = datos_snap.get("motor_hibrido")
-                    self._arboles_codigo[proyecto_id] = arbol_snap
-                    self._chunks_texto[proyecto_id] = chunks_snap
-                    if motor_snap is not None:
-                        self._motores_hibridos[proyecto_id] = motor_snap
-                    if callback_progreso:
-                        callback_progreso(
-                            f"Índice cargado instantáneamente desde snapshot ({len(chunks_snap)} fragmentos, sin cambios)",
-                            100.0,
-                        )
-                    stats_snap = dict(datos_snap.get("estadisticas", {}))
-                    stats_snap["snapshot_reutilizado"] = True
-                    stats_snap["archivos_procesados"] = total_archivos
-                    stats_snap["archivos_sin_cambios"] = total_archivos
-                    stats_snap["embeddings_calculados"] = 0
-                    stats_snap["embeddings_reutilizados"] = len(chunks_snap) + len([n for n in arbol_snap.nodos.values() if n.embedding])
-                    return stats_snap
+            datos_snap = self._cargar_snapshot_seguro(ruta_snapshot)
+            if datos_snap is not None and datos_snap.get("firma_hash") == firma_hash:
+                arbol_snap = datos_snap.get("arbol", ArbolNodosCodigo())
+                chunks_snap = datos_snap.get("chunks_docs", [])
+                self._arboles_codigo[proyecto_id] = arbol_snap
+                self._chunks_texto[proyecto_id] = chunks_snap
+                self._reconstruir_motor_hibrido(proyecto_id)
+                if callback_progreso:
+                    callback_progreso(
+                        f"Índice cargado instantáneamente desde snapshot ({len(chunks_snap)} fragmentos, sin cambios)",
+                        100.0,
+                    )
+                stats_snap = dict(datos_snap.get("estadisticas", {}))
+                stats_snap["snapshot_reutilizado"] = True
+                stats_snap["archivos_procesados"] = total_archivos
+                stats_snap["archivos_sin_cambios"] = total_archivos
+                stats_snap["embeddings_calculados"] = 0
+                stats_snap["embeddings_reutilizados"] = len(chunks_snap) + len([n for n in arbol_snap.nodos.values() if n.embedding])
+                return stats_snap
         except (OSError, Exception) as e_snap:
             logger.debug(f"Error cargando snapshot de proyecto '{proyecto_id}': {e_snap}")
 
@@ -1521,20 +1618,15 @@ class GestorProyectos:
 
         try:
             self.dir_cache_snapshots.mkdir(parents=True, exist_ok=True)
-            with open(ruta_snapshot, "wb") as f_snap:
-                pickle.dump(
-                    {
-                        "firma_hash": firma_hash,
-                        "git_commit_hash": git_commit_hash,
-                        "modo_privacidad": self.sanitizador.modo,
-                        "arbol": arbol,
-                        "chunks_docs": chunks_docs,
-                        "motor_hibrido": self._motores_hibridos.get(proyecto_id),
-                        "estadisticas": resumen,
-                    },
-                    f_snap,
-                    protocol=pickle.HIGHEST_PROTOCOL,
-                )
+            blob_snap = self._serializar_snapshot_seguro(
+                firma_hash=firma_hash,
+                git_commit_hash=git_commit_hash,
+                modo_privacidad=self.sanitizador.modo,
+                arbol=arbol,
+                chunks_docs=chunks_docs,
+                estadisticas=resumen,
+            )
+            ruta_snapshot.write_bytes(blob_snap)
         except (OSError, Exception) as e_save_snap:
             logger.debug(f"No se pudo guardar snapshot de proyecto '{proyecto_id}': {e_save_snap}")
 

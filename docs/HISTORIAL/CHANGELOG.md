@@ -7,6 +7,13 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Prioridad 2 del Roadmap (`REM-P2-1..5` — Frontera HTTP, Supply Chain GGUF y Persistencia sin `pickle`) ([`origin_policy.py`](../../src/guarida_manager/security/origin_policy.py), [`authentication.py`](../../src/guarida_manager/security/authentication.py), [`server.py`](../../src/guarida_manager/web/server.py), [`models.py`](../../src/guarida_manager/downloader/models.py), [`provisioning.py`](../../src/guarida_manager/downloader/provisioning.py), [`chat.py`](../../src/guarida_manager/chat.py), [`menu.py`](../../src/guarida_manager/menu.py), [`proyectos.py`](../../src/guarida_manager/proyectos.py)):**
+  - `REM-P2-1` (`AUD-04`): parseo estricto de cabecera `Host` con `urllib.parse.urlparse(f"http://{host}")` en `origin_policy.py` (bloquea `127.0.0.1:p.evil.example` y `@`, y acepta IPv6 loopback `[::1]:p`).
+  - `REM-P2-2` (`AUD-05`): canal independiente `fallos_bearer_por_ip` (`429` tras 12 fallos/60s) en `authentication.py` y `server.py`, sin provocar DoS colateral sobre cookies HMAC legitimas.
+  - `REM-P2-5` (`AUD-08`): `timeout = 15` en `ManejadorHTTPGuarida` y `BoundedSemaphore(64)` en `ServidorWebGuarida` contra ataques Slowloris.
+  - `REM-P2-3` (`AUD-06`): eliminado `permitir_inseguro=True` por defecto en `models.py`, `provisioning.py`, `server.py`, `chat.py` y `menu.py`.
+  - `REM-P2-4` (`AUD-07`): retirado `pickle.load`/`pickle.dump` en `proyectos.py`, migrando snapshots de proyectos a JSON comprimido con `zlib` (`*.json.zlib`).
+  - Verificado con `tests/security/` (`15/15 OK`), `test_security_critical.py` (`17/17 OK`), `test_downloader.py`, `test_proyectos.py` y `test_web.py` (`29/29 OK`).
 - **Prioridad 1 del Roadmap (`REM-P0-1`, `REM-P0-2`, `REM-P1-1` — Cierre RCE Tester, Sandbox B4 y Endurecimiento Windows) ([`orquestador_agentes.py`](../../src/guarida_manager/orquestador_agentes.py), [`project_runner.py`](../../src/guarida_manager/evaluacion/benchmarks/coding/project_runner.py), [`process_manager.py`](../../src/guarida_manager/execution/process_manager.py), [`sandbox.py`](../../src/guarida_manager/execution/sandbox.py), [`server.py`](../../src/guarida_manager/web/server.py)):**
   - `REM-P0-1` (`AUD-01`): endurecida `validar_comando_test_seguro` exigiendo `cmd[1] == "-m"` y `cmd[2] in ("unittest", "pytest")` (o `pytest` en `cmd[0]`) con lista blanca estricta de flags, bloqueando `python -c ... -m unittest`, `--eval` y argumentos fuera de lista blanca.
   - `REM-P0-2` (`AUD-03`): sustituido `subprocess.run` directo en `_ejecutar_tests_aislados` de `project_runner.py` (B4) por `SandboxEjecucion.ejecutar(..., PoliticaSandbox(timeout_s=timeout_s, permitir_red=False))`.

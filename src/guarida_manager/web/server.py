@@ -356,6 +356,13 @@ class ControladorWebGuarida:
     def registrar_resultado_auth(self, ip_origen: str, exito: bool) -> None:
         self._auth.registrar_resultado_auth(ip_origen, exito)
 
+    def permite_intento_bearer(self, ip_origen: str, max_fallos: int = 12, ventana_s: float = 60.0) -> bool:
+        """Limita intentos fallidos de Bearer por IP sin afectar cookies HMAC legitimas."""
+        return self._auth.permite_intento_bearer(ip_origen, max_fallos=max_fallos, ventana_s=ventana_s)
+
+    def registrar_resultado_bearer(self, ip_origen: str, exito: bool) -> None:
+        self._auth.registrar_resultado_bearer(ip_origen, exito)
+
     def firma_cookie_remota(self, token: str, rol: Optional[str] = None) -> str:
         return self._auth.firma_cookie_remota(token, rol=rol)
 
@@ -3565,7 +3572,7 @@ class ControladorWebGuarida:
                     modelo_id,
                     region=region_enum,
                     callback_progreso=_cb,
-                    permitir_inseguro=True,
+                    permitir_inseguro=False,
                     debe_cancelar=cancel_fn,
                 )
             except TypeError:
@@ -3573,7 +3580,7 @@ class ControladorWebGuarida:
                     modelo_id,
                     region=region_enum,
                     callback_progreso=_cb,
-                    permitir_inseguro=True,
+                    permitir_inseguro=False,
                 )
             self._consola(f"Calculando parámetros óptimos para '{modelo_id}'...", "TESTS")
             reg = menu_actions.afinar_modelo_automatico(
@@ -3834,7 +3841,7 @@ class ControladorWebGuarida:
             if modelo_id not in locales:
                 self._consola(f"Modelo '{modelo_id}' no está en disco; descargando...", "DESCARGA")
                 DescargadorModelos(gestor_cache=self.cache).descargar_modelo(
-                    modelo_id, permitir_inseguro=True
+                    modelo_id, permitir_inseguro=False
                 )
                 locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
 
@@ -5809,6 +5816,7 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
     """Manejador HTTP/JSON offline para la aplicación web GuarIdA."""
 
     server_version = "GuarIdA-Web/1.0"
+    timeout = 15
 
     @property
     def controlador(self) -> ControladorWebGuarida:
@@ -5882,6 +5890,7 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
     ) -> tuple[bool, Optional[str], str]:
         """Verifica acceso externo/LAN y devuelve (autenticado, cookie_nueva, rol_sesion)."""
         ctrl = self.controlador
+        self._auth_rate_limited = False
         if not self._es_peticion_externa():
             if not (
                 SandboxEjecucion.hay_sandbox_sin_red_activo()
@@ -5890,7 +5899,27 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
                 return True, None, ROL_ADMIN
 
         ip_cli = str((self.client_address or ("",))[0] or "")
+        auth_hdr = self.headers.get("Authorization") or ""
+        if auth_hdr.lower().startswith("bearer "):
+            if not ctrl.permite_intento_bearer(ip_cli):
+                self._auth_rate_limited = True
+                return False, None, ""
+            rol_hdr = ctrl.resolver_rol_token(auth_hdr[7:])
+            if rol_hdr:
+                ctrl.registrar_resultado_bearer(ip_cli, True)
+                return True, None, rol_hdr
+            ctrl.registrar_resultado_bearer(ip_cli, False)
+            if not ctrl.permite_intento_bearer(ip_cli):
+                self._auth_rate_limited = True
+            return False, None, ""
+
+        cookie_val = self._leer_cookie("guarida_auth") or ""
+        rol_cookie = ctrl.resolver_rol_cookie(cookie_val) if cookie_val else None
+        if rol_cookie:
+            return True, None, rol_cookie
+
         if not ctrl.permite_intento_auth(ip_cli):
+            self._auth_rate_limited = True
             return False, None, ""
 
         if permitir_qs:
@@ -5899,18 +5928,6 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
             if rol_qs:
                 ctrl.registrar_resultado_auth(ip_cli, True)
                 return True, ctrl.firma_cookie_remota(token_qs, rol=rol_qs), rol_qs
-
-        auth_hdr = self.headers.get("Authorization") or ""
-        if auth_hdr.lower().startswith("bearer "):
-            rol_hdr = ctrl.resolver_rol_token(auth_hdr[7:])
-            if rol_hdr:
-                ctrl.registrar_resultado_auth(ip_cli, True)
-                return True, None, rol_hdr
-
-        cookie_val = self._leer_cookie("guarida_auth") or ""
-        rol_cookie = ctrl.resolver_rol_cookie(cookie_val) if cookie_val else None
-        if rol_cookie:
-            return True, None, rol_cookie
 
         return False, None, ""
 
@@ -6021,7 +6038,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 return
 
             if not autenticado:
-                if ruta.startswith("/api/"):
+                if getattr(self, "_auth_rate_limited", False):
+                    self._enviar_json(
+                        HTTPStatus.TOO_MANY_REQUESTS,
+                        {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
+                    )
+                elif ruta.startswith("/api/"):
                     self._enviar_json(
                         HTTPStatus.UNAUTHORIZED,
                         {"error": "Acceso remoto protegido. Se requiere código de acceso."},
@@ -6081,10 +6103,16 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             autenticado, _, rol_sesion = self._resolver_autenticacion_y_rol({}, permitir_qs=False)
             if not autenticado:
                 _drenar_si_pequeno()
-                self._enviar_json(
-                    HTTPStatus.UNAUTHORIZED,
-                    {"error": "Acceso remoto protegido. Se requiere código de acceso."},
-                )
+                if getattr(self, "_auth_rate_limited", False):
+                    self._enviar_json(
+                        HTTPStatus.TOO_MANY_REQUESTS,
+                        {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
+                    )
+                else:
+                    self._enviar_json(
+                        HTTPStatus.UNAUTHORIZED,
+                        {"error": "Acceso remoto protegido. Se requiere código de acceso."},
+                    )
                 return
 
             if not autorizar_ruta("POST", ruta, rol_sesion):
@@ -6126,10 +6154,16 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 return
             autenticado, _, rol_sesion = self._resolver_autenticacion_y_rol(qs, permitir_qs=False)
             if not autenticado:
-                self._enviar_json(
-                    HTTPStatus.UNAUTHORIZED,
-                    {"error": "Acceso remoto protegido. Se requiere código de acceso."},
-                )
+                if getattr(self, "_auth_rate_limited", False):
+                    self._enviar_json(
+                        HTTPStatus.TOO_MANY_REQUESTS,
+                        {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
+                    )
+                else:
+                    self._enviar_json(
+                        HTTPStatus.UNAUTHORIZED,
+                        {"error": "Acceso remoto protegido. Se requiere código de acceso."},
+                    )
                 return
             if not autorizar_ruta("DELETE", ruta, rol_sesion):
                 self._enviar_json(
@@ -6155,14 +6189,33 @@ class ServidorWebGuarida(ThreadingHTTPServer):
 
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 64
 
     def __init__(
         self,
         server_address: tuple[str, int],
         controlador: Optional[ControladorWebGuarida] = None,
+        max_conexiones_concurrentes: int = 64,
     ) -> None:
         self.controlador = controlador or ControladorWebGuarida()
+        self._semaforo_conexiones = threading.BoundedSemaphore(max(4, int(max_conexiones_concurrentes)))
         super().__init__(server_address, ManejadorHTTPGuarida)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._semaforo_conexiones.acquire(timeout=0.5):
+            self.close_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._semaforo_conexiones.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._semaforo_conexiones.release()
 
 
 _SERVIDOR_WEB_BG: Optional[ServidorWebGuarida] = None

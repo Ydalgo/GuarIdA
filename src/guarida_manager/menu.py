@@ -162,7 +162,7 @@ def opcion_modo_automatico(gestor_cache: Optional[GestorCache] = None) -> None:
             continue
         print(f"  -> Verificando/Descargando '{mid}' ({m_def.tamano_gb:.2f} GB)...")
         try:
-            ruta_m = descargador.descargar_modelo(m_def, permitir_inseguro=True)
+            ruta_m = descargador.descargar_modelo(m_def, permitir_inseguro=False)
             print(f"     [OK] Disponible en: {ruta_m.name}")
         except Exception as err:
             print(f"     [!] Error descargando '{mid}': {err}")
@@ -316,7 +316,7 @@ def opcion_catalogo_y_bunker(gestor_cache: Optional[GestorCache] = None) -> None
                         categoria=cat,
                     )
                     print(f"[OK] Añadido '{nuevo.id}'. Descargando ahora...")
-                    DescargadorModelos(gestor_cache=cache).descargar_modelo(nuevo.id, permitir_inseguro=True)
+                    DescargadorModelos(gestor_cache=cache).descargar_modelo(nuevo.id, permitir_inseguro=False)
                 except Exception as err:
                     print(f"[!] Error: {err}")
             input("Presiona [Enter] para continuar...")
@@ -331,7 +331,7 @@ def opcion_catalogo_y_bunker(gestor_cache: Optional[GestorCache] = None) -> None
                 for mod in elegidos:
                     print(f"\n>>> Descargando '{mod.id}' ({mod.nombre_legible})...")
                     try:
-                        ruta = descargador.descargar_modelo(mod, permitir_inseguro=True)
+                        ruta = descargador.descargar_modelo(mod, permitir_inseguro=False)
                         print(f"[OK] Modelo listo en: {ruta}")
                         # Auto-afinar inmediatamente el modelo descargado
                         menu_actions.afinar_modelo_automatico(cache, mod.id, ruta)
@@ -667,7 +667,7 @@ def ejecutar_comparativa_ast_directa(gestor_cache: Optional[GestorCache] = None)
         id_desc = mapa_emb.get(sel_d, "nomic-embed-text-v1.5")
         try:
             print(f"\nDescargando '{id_desc}'...")
-            DescargadorModelos(gestor_cache=cache).descargar_modelo(id_desc, permitir_inseguro=True)
+            DescargadorModelos(gestor_cache=cache).descargar_modelo(id_desc, permitir_inseguro=False)
             filas = menu_actions.obtener_modelos_locales(cache)
             modelos_emb = [m for m in filas if _es_emb(m["id"])]
         except Exception as err_desc:
