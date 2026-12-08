@@ -1149,6 +1149,55 @@ class ControladorWebGuarida:
             "region": region_enum.value,
         }
 
+    def ejecutar_barrido_real_modelo(
+        self, modelo_id: str, perfil: str = "rapido"
+    ) -> dict[str, Any]:
+        """Ejecuta un barrido empirico real con BuscadorAfinamientoEtapas sobre llama.cpp."""
+        target_id = str(modelo_id or "").strip()
+        if not target_id:
+            raise ValueError("Se requiere 'modelo_id' para el barrido hardware.")
+        locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
+        mod_loc = locales.get(target_id)
+        if not mod_loc:
+            raise ValueError(f"El modelo '{target_id}' no está descargado en disco.")
+
+        from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
+        from guarida_manager.tuning.capacidades import DescubridorCapacidades
+        from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+
+        binario = GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+        if not binario:
+            raise RuntimeError("No se encontró 'llama-server'. Descárgalo en Fase 3.")
+
+        if self.gestor_server.esta_activo():
+            self.gestor_server.detener_servidor()
+
+        caps = DescubridorCapacidades.descubrir(Path(binario), gestor_cache=self.cache)
+        perfil_obj = GestorPerfilesTuning.obtener_perfil_barrido(perfil)
+        buscador = BuscadorAfinamientoEtapas(
+            modelo_path=Path(mod_loc["ruta_local"]),
+            modelo_id=target_id,
+            capacidades=caps,
+            perfil_barrido=perfil_obj,
+            gestor_cache=self.cache,
+        )
+        self._consola(f"[{target_id}] Iniciando barrido empírico real llama.cpp (perfil='{perfil}')...", "TUNING")
+        res_opt = buscador.ejecutar_barrido_completo()
+        self._invalidar_caches_modelos()
+        self._consola(
+            f"[{target_id}] Barrido real completado: ngl={res_opt.n_gpu_layers}, ctx={res_opt.ctx_size}, "
+            f"KV={res_opt.kv_cache_tipo}, {res_opt.tok_s_medido:.1f} tok/s.",
+            "TUNING",
+        )
+        return {
+            "ok": True,
+            "modelo_id": target_id,
+            "n_gpu_layers": res_opt.n_gpu_layers,
+            "ctx_size": res_opt.ctx_size,
+            "kv_cache_tipo": res_opt.kv_cache_tipo,
+            "tok_s_medido": res_opt.tok_s_medido,
+        }
+
     def afinar_modelos(self, modelo_id: Optional[str] = None) -> list[dict[str, Any]]:
         """Auto-afina un modelo concreto o todos los modelos presentes en disco."""
         if modelo_id:
@@ -1174,6 +1223,14 @@ class ControladorWebGuarida:
         low = raw.lower()
         if "corrupted or incomplete" in low or "not within the file bounds" in low:
             return "Archivo .gguf incompleto o dañado; descárgalo de nuevo en la Fase 3."
+        if "unknown model architecture" in low:
+            import re
+            m_arch = re.search(r"unknown model architecture:\s*['\"]?([a-zA-Z0-9_\-\.]+)", raw, re.IGNORECASE)
+            arch = m_arch.group(1) if m_arch else "nueva"
+            return (
+                f"Tu versión actual de llama-server no soporta la arquitectura '{arch}'. "
+                "Abre el búnker y actualiza llama-server en Fase 3, o usa pesos Safetensors."
+            )
         return raw.splitlines()[0][:180] if raw else "Error desconocido en calibración."
 
     def _actualizar_progreso_calibracion(
@@ -5464,6 +5521,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/models/tune":
                 res = ctrl.afinar_modelos(modelo_id=body.get("modelo_id"))
                 self._enviar_json(HTTPStatus.OK, {"afinados": res})
+            elif ruta == "/api/models/sweep":
+                res = ctrl.ejecutar_barrido_real_modelo(
+                    modelo_id=str(body.get("modelo_id") or ""),
+                    perfil=str(body.get("perfil") or "rapido"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/calibrate-precision":
                 if (
                     bool(body.get("async"))

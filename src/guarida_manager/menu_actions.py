@@ -278,7 +278,6 @@ def afinar_modelo_automatico(
         kv = "q8_0"
         fa = 0
         extra: list[str] = []
-        tok_s = 14.0
     elif excede_vram or (es_igpu and tamano_gb >= 6.0):
         # En iGPU (Intel Iris Xe / APU), modelos >= 6 GB saturan buffers Vulkan; forzar CPU puro (-ngl 0 -nkvo)
         ngl = 0
@@ -288,7 +287,6 @@ def afinar_modelo_automatico(
         kv = "q8_0"
         fa = 0
         extra = ["-nkvo"]
-        tok_s = 8.5
     elif tamano_gb <= vram_util or tamano_gb <= 1.0:
         ngl = 33
         ctx = 8192 if hw.gtt_disponible_gb >= 12.0 else 4096
@@ -297,7 +295,6 @@ def afinar_modelo_automatico(
         kv = "f16" if hw.gtt_disponible_gb >= 8.0 else "q8_0"
         fa = 1 if (hw.tipo_gpu_principal == "NVIDIA" and hw.tiene_aceleracion_gpu) else 0
         extra = []
-        tok_s = 38.0
     else:
         proporcion = max(0.20, min(0.85, vram_util / max(tamano_gb, 1.0)))
         ngl = max(4, int(33 * proporcion))
@@ -307,7 +304,6 @@ def afinar_modelo_automatico(
         kv = "q8_0"
         fa = 0
         extra = []
-        tok_s = 22.0
 
     if es_embedding:
         ctx = 2048
@@ -322,10 +318,10 @@ def afinar_modelo_automatico(
         ctx_size=ctx,
         batch_size=batch,
         kv_cache_tipo=kv,
-        tok_s_medido=tok_s,
+        tok_s_medido=0.0,
         gtt_pico_mb=round(tamano_gb * 1024, 1),
         fecha_afinamiento=datetime.now(timezone.utc).isoformat(),
-        motivo_descarte_o_nota=f"Auto-Afinado automático para hardware {hash_hw[:8]}",
+        motivo_descarte_o_nota=f"Estimacion heuristica inicial para hardware {hash_hw[:8]} (sin barrido real)",
         es_recomendada=True,
         threads=hilos,
         ubatch_size=ubatch,

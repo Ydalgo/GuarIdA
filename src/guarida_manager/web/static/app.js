@@ -1576,14 +1576,38 @@
               <div>Score General: <strong>${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
             </div>
             ${desg.calidad_pct != null ? `<div class="muted-text" style="font-size:11.5px;">Calidad: <strong>${desg.calidad_pct}%</strong> · Rendimiento: <strong>${desg.rendimiento_pct ?? "--"}%</strong> · Eficiencia: <strong>${desg.eficiencia_pct ?? "--"}%</strong>${desg.instrucciones_pct != null ? ` · Inst/Raz: <strong>${desg.instrucciones_pct}%</strong>` : ""}${desg.herramientas_pct != null ? ` · Tools: <strong>${desg.herramientas_pct}%</strong>` : ""}${desg.ttft_p95_ms ? ` · TTFT P95: ${desg.ttft_p95_ms} ms` : ""}</div>` : ""}
-            <div class="muted-text">Configuración: ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · ${af.tok_s_medido ? `${Number(af.tok_s_medido).toFixed(1)} tok/s` : "sin medir"}</div>
-            <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-              ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : prec != null ? "Repetir Tests de Precisión" : "Ejecutar Tests y Medir Precisión"}
-            </button>
+            <div class="muted-text">${af.tok_s_medido && Number(af.tok_s_medido) > 0 ? `Medido: ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · ${Number(af.tok_s_medido).toFixed(1)} tok/s` : `Estimación inicial (sin barrido real): ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · sin medir`}</div>
+            <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;">
+                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : prec != null ? "Repetir Tests de Precisión" : "Ejecutar Tests y Medir Precisión"}
+              </button>
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
+                Barrido llama.cpp
+              </button>
+            </div>
           </div>
         `;
       })
       .join("");
+
+    grid.querySelectorAll(".btn-phase4-sweep").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando barrido real llama.cpp para '${mid}' (puede tardar unos minutos)...`, "info");
+        try {
+          const res = await api("/api/models/sweep", {
+            method: "POST",
+            body: JSON.stringify({ modelo_id: mid, perfil: "rapido" }),
+          });
+          showToast(`Barrido '${mid}' listo: ngl=${res.n_gpu_layers}, ${Number(res.tok_s_medido || 0).toFixed(1)} tok/s`, "ok");
+          await Promise.all([loadCatalog(), refreshStatus()]);
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
 
     grid.querySelectorAll(".btn-phase4-calibrate").forEach((btn) => {
       btn.addEventListener("click", async () => {
