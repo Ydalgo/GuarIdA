@@ -1382,7 +1382,10 @@ class ControladorWebGuarida:
         }
 
     def calibrar_precision_modelo_activo(
-        self, modelo_id: Optional[str] = None, nivel: str = "quick"
+        self,
+        modelo_id: Optional[str] = None,
+        nivel: str = "quick",
+        modo_evaluacion: str = "auto",
     ) -> dict[str, Any]:
         """Ejecuta una calibración de precisión (JSON, código AST/clínico y factual) con niveles y dimensiones."""
         target_id = str(modelo_id or self.modelo_activo_id or "").strip()
@@ -1424,7 +1427,10 @@ class ControladorWebGuarida:
             )
             bateria = BateriaEstresLlama(cliente=self.cliente, perfil=perfil)
             ejecuciones: list[dict[str, Any]] = []
-            es_clinico = mod_def is not None and mod_def.categoria == "clinico"
+            modo_norm = str(modo_evaluacion or "auto").strip().lower()
+            es_clinico = (modo_norm == "clinico") or (
+                modo_norm == "auto" and mod_def is not None and mod_def.categoria == "clinico"
+            )
             self._actualizar_progreso_calibracion(
                 target_id, nombre_mod, "probando", 2, 4, "Test 1/3: Formato JSON estructurado..."
             )
@@ -1642,6 +1648,8 @@ class ControladorWebGuarida:
         self,
         modelos_ids: Optional[list[str]] = None,
         en_segundo_plano: bool = True,
+        nivel: str = "quick",
+        modo_evaluacion: str = "auto",
     ) -> dict[str, Any]:
         """Ejecuta los tests de precisión en lote con progreso vivo y tolerancia a fallos individuales."""
         if modelos_ids is not None:
@@ -1680,7 +1688,13 @@ class ControladorWebGuarida:
             resultados: list[dict[str, Any]] = []
             for mid in objetivo:
                 try:
-                    resultados.append(self.calibrar_precision_modelo_activo(modelo_id=mid))
+                    resultados.append(
+                        self.calibrar_precision_modelo_activo(
+                            modelo_id=mid,
+                            nivel=nivel,
+                            modo_evaluacion=modo_evaluacion,
+                        )
+                    )
                 except Exception as exc:
                     self._consola(
                         f"Modelo '{mid}' omitido por error en test: {self._traducir_error_modelo(exc)}",
@@ -5538,11 +5552,14 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     res = ctrl.calibrar_precision_lote(
                         modelos_ids=mods_list,
                         en_segundo_plano=bool(body.get("async", True)),
+                        nivel=str(body.get("nivel") or "quick"),
+                        modo_evaluacion=str(body.get("modo_evaluacion") or "auto"),
                     )
                 else:
                     res = ctrl.calibrar_precision_modelo_activo(
                         modelo_id=body.get("modelo_id"),
                         nivel=str(body.get("nivel") or "quick"),
+                        modo_evaluacion=str(body.get("modo_evaluacion") or "auto"),
                     )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/embeddings/calibrate":

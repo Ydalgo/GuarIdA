@@ -1571,7 +1571,7 @@
             ${liveProgress}
             <div class="phase4-scores">
               <div>Formato JSON: <strong>${desg.json_pct != null ? `${desg.json_pct}%` : "--"}</strong></div>
-              <div>${m.categoria === "clinico" ? "Razonamiento clínico" : "Código AST"}: <strong>${m.categoria === "clinico" ? (desg.clinico_pct != null ? `${desg.clinico_pct}%` : "--") : (desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--")}</strong></div>
+              <div>${m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null) ? "Razonamiento clínico" : "Código AST"}: <strong>${m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null) ? (desg.clinico_pct != null ? `${desg.clinico_pct}%` : "--") : (desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--")}</strong></div>
               <div>Fidelidad datos: <strong>${desg.factual_pct != null ? `${desg.factual_pct}%` : "--"}</strong></div>
               <div>Score General: <strong>${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
             </div>
@@ -1616,9 +1616,10 @@
         showToast(`Iniciando tests de '${mid}'...`, "info");
         try {
           const nivel = $("phase4-benchmark-level")?.value || "quick";
+          const modoEval = $("phase4-eval-profile")?.value || "auto";
           await api("/api/models/calibrate-precision", {
             method: "POST",
-            body: JSON.stringify({ modelos: [mid], async: true, nivel }),
+            body: JSON.stringify({ modelos: [mid], async: true, nivel, modo_evaluacion: modoEval }),
           });
           startCalibrationPolling();
         } catch (err) {
@@ -3252,9 +3253,11 @@
       btn.disabled = true;
       showToast(`Iniciando tests de ${locales.length} modelo(s)...`, "info");
       try {
+        const nivel = $("phase4-benchmark-level")?.value || "quick";
+        const modoEval = $("phase4-eval-profile")?.value || "auto";
         await api("/api/models/calibrate-precision", {
           method: "POST",
-          body: JSON.stringify({ todos: true, async: true }),
+          body: JSON.stringify({ todos: true, async: true, nivel, modo_evaluacion: modoEval }),
         });
         startCalibrationPolling();
       } catch (err) {
