@@ -33,5 +33,6 @@
 | **ADR-027** | Interaccion Controlada con el Sistema Operativo bajo Permiso Previo | Implementado y Verificado | [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md) |
 | **ADR-028** | Evolucion del Grafo AST Local y Servidor MCP estilo CodeGraph (`IDEA-012`) | Implementado y Verificado | [`ADR-028`](ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md) |
 | **ADR-029** | Estandarizacion JSON Universal v2, Integracion Externa `ast-grep` y Arnes Programatico de Modelos | Implementado y Verificado | [`ADR-029`](ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md) |
+| **ADR-030** | Arquitectura del Subsistema de Calibracion Adaptativa de Modelos (CAM) | Propuesto | [`ADR-030`](ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
 
 [Volver al indice principal de documentacion](../README.md)

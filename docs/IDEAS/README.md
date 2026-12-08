@@ -106,5 +106,6 @@
 | **IDEA-088** | `DESCARTADAS` | Integracion en nucleo de listas genericas (`awesome`) y skills visuales/VFX (`logo-design`, `pixelfx`) | Skills / Alcance | [`IDEA-088`](DESCARTADAS/IDEA-088-listas-genericas-y-skills-diseno-visual-videojuegos.md) |
 | **IDEA-089** | `PENDIENTES` | Reranker local (`Qwen3-Reranker-0.6B`), benchmark A/B de embeddings y separacion de indices | RAG / Embeddings / Tuning | [`IDEA-089`](PENDIENTES/IDEA-089-reranker-qwen3-y-benchmark-ab-embeddings.md) |
 | **IDEA-090** | `IMPLEMENTADAS` | Benchmark multidimensional, reproducible y adaptativo (Calidad/Rendimiento/Eficiencia) | Tuning / Evaluacion / Web | [`IDEA-090`](IMPLEMENTADAS/IDEA-090-benchmark-multidimensional-reproducible-adaptativo.md) |
+| **IDEA-091** | `PLANIFICADAS` | Calibracion Adaptativa de Modelos (CAM) y Descubrimiento de Capacidades (8 areas) | Calibracion / Tuning / Agentes | [`IDEA-091`](PLANIFICADAS/IDEA-091-calibracion-adaptativa-modelos-cam.md) |
 
 [Volver al indice principal de documentacion](../README.md)
