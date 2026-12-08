@@ -332,19 +332,20 @@
     if (btn) btn.classList.toggle("active", visible);
   }
 
-  function syncRightActivityState(activeDownloadsCount = 0) {
+  function syncRightActivityState(activeDownloadsCount = 0, activeCalCount = 0) {
     const dlHidden = $("global-download-banner")?.classList.contains("hidden");
+    const calHidden = $("right-calibration-banner")?.classList.contains("hidden");
     const updHidden = $("updates-live-banner")?.classList.contains("hidden");
-    const hasContent = !dlHidden || !updHidden;
+    const hasContent = !dlHidden || !calHidden || !updHidden;
     const emptyEl = $("right-activity-empty");
     if (emptyEl) emptyEl.classList.toggle("hidden", hasContent);
     const badge = $("activity-count-badge");
     if (badge) {
-      const count = activeDownloadsCount || (!dlHidden ? 1 : 0) + (!updHidden ? 1 : 0);
+      const count = activeDownloadsCount + activeCalCount || (!dlHidden ? 1 : 0) + (!calHidden ? 1 : 0) + (!updHidden ? 1 : 0);
       badge.textContent = String(count);
       badge.className = `badge ${count > 0 ? "badge-indigo" : "badge-muted"}`;
     }
-    if (activeDownloadsCount > 0 && !state.rightPanelUserClosed) {
+    if ((activeDownloadsCount > 0 || activeCalCount > 0) && !state.rightPanelUserClosed) {
       setRightActivityVisible(true, false);
     }
   }
@@ -1420,15 +1421,18 @@
   }
 
   function renderCalibrationBanner(calData) {
-    const banner = $("phase4-calibration-banner");
-    if (!banner) return;
+    const banners = [$("phase4-calibration-banner"), $("right-calibration-banner")].filter(Boolean);
+    if (!banners.length) return;
     const trabajos = calData?.trabajos || [];
     const res = calData?.resumen || {};
     const hayErrores = !calData?.activa && (res.errores || 0) > 0;
 
     if (!calData || (!calData.activa && !hayErrores)) {
-      banner.classList.add("hidden");
-      banner.innerHTML = "";
+      banners.forEach((b) => {
+        b.classList.add("hidden");
+        b.innerHTML = "";
+      });
+      syncRightActivityState(0, 0);
       return;
     }
 
@@ -1460,26 +1464,30 @@
         .filter((t) => t.estado === "error")
         .map((t) => `<li><strong>${esc(t.nombre || t.modelo_id)}:</strong> ${esc(t.error || "Error")}</li>`)
         .join("");
-      banner.innerHTML = `
-        <div class="row-between">
-          <strong>Tests finalizados con ${res.errores} aviso(s) y ${res.completados} modelo(s) calibrado(s)</strong>
-          <button id="btn-close-cal-banner" class="btn btn-ghost btn-xs" type="button">Ocultar</button>
-        </div>
-        <ul style="margin:4px 0 6px 18px;font-size:12px;color:#fda4af;">${erroresList}</ul>
-        <div class="dl-live-queue">${chipsHtml}</div>
-      `;
-      banner.classList.remove("hidden");
-      $("btn-close-cal-banner")?.addEventListener("click", () => {
-        banner.classList.add("hidden");
+      banners.forEach((b) => {
+        b.innerHTML = `
+          <div class="row-between">
+            <strong>Tests finalizados con ${res.errores} aviso(s) y ${res.completados} modelo(s) calibrado(s)</strong>
+            <button class="btn btn-ghost btn-xs btn-close-cal-banner" type="button">Ocultar</button>
+          </div>
+          <ul style="margin:4px 0 6px 18px;font-size:12px;color:#fda4af;">${erroresList}</ul>
+          <div class="dl-live-queue">${chipsHtml}</div>
+        `;
+        b.classList.remove("hidden");
+        b.querySelector(".btn-close-cal-banner")?.addEventListener("click", () => {
+          b.classList.add("hidden");
+          syncRightActivityState(0, 0);
+        });
       });
+      syncRightActivityState(0, 0);
       return;
     }
 
-    banner.innerHTML = `
+    const calHtml = `
       <div class="dl-live-grid">
         <div class="dl-live-col">
           <div class="dl-live-head">
-            <strong>Test actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
+            <strong>Proceso actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
             <span class="badge badge-indigo">Paso ${actual?.paso || 0}/${actual?.total_pasos || 4}</span>
           </div>
           <div class="dl-progress-track dl-progress-track-lg">
@@ -1507,11 +1515,11 @@
       </div>
       <div class="dl-live-queue">${chipsHtml}</div>
     `;
-    banner.querySelectorAll("[data-cancel-id]").forEach((cbtn) => {
-      cbtn.addEventListener("click", () => cancelarDescargaModelo(cbtn.getAttribute("data-cancel-id")));
+    banners.forEach((b) => {
+      b.innerHTML = calHtml;
+      b.classList.remove("hidden");
     });
-    banner.classList.remove("hidden");
-    syncRightActivityState(Number(res.pendientes || trabajos.length || 1));
+    syncRightActivityState(0, Number(res.pendientes || trabajos.length || 1));
   }
 
   async function cancelarDescargaModelo(mid) {
@@ -1650,15 +1658,14 @@
       btn.addEventListener("click", async () => {
         const mid = btn.getAttribute("data-model");
         btn.disabled = true;
-        showToast(`Iniciando calibración adaptativa CAM para '${mid}'...`, "info");
+        showToast(`Iniciando calibración adaptativa CAM para '${mid}' (progreso en columna derecha)...`, "info");
         try {
-          const res = await api("/api/models/calibrate-cam", {
+          setRightActivityVisible(true, false);
+          await api("/api/models/calibrate-cam", {
             method: "POST",
-            body: JSON.stringify({ modelo_id: mid, modo: "rapido" }),
+            body: JSON.stringify({ modelo_id: mid, modo: "rapido", async: true }),
           });
-          const lim = res.ficha?.limites_detectados || {};
-          showToast(`CAM '${mid}' listo: punto dulce T=${lim.punto_dulce ?? "--"}`, "ok");
-          await Promise.all([loadCatalog(), refreshStatus()]);
+          startCalibrationPolling();
         } catch (err) {
           showToast(err.message, "err");
           btn.disabled = false;
@@ -1670,7 +1677,14 @@
       btn.addEventListener("click", async () => {
         const mid = btn.getAttribute("data-model");
         btn.disabled = true;
-        showToast(`Iniciando barrido real llama.cpp para '${mid}' (puede tardar unos minutos)...`, "info");
+        const rBanner = $("right-calibration-banner");
+        if (rBanner) {
+          rBanner.innerHTML = `<strong>⚙ Barrido llama.cpp (${esc(mid)})</strong><div class="muted-text" style="font-size:12px;">Probando combinaciones de ngl, ctx, batch y KV cache...</div>`;
+          rBanner.classList.remove("hidden");
+          setRightActivityVisible(true, false);
+          syncRightActivityState(0, 1);
+        }
+        showToast(`Iniciando barrido real llama.cpp para '${mid}' (progreso en columna derecha)...`, "info");
         try {
           const res = await api("/api/models/sweep", {
             method: "POST",
@@ -1681,6 +1695,12 @@
         } catch (err) {
           showToast(err.message, "err");
           btn.disabled = false;
+        } finally {
+          if (rBanner) {
+            rBanner.classList.add("hidden");
+            rBanner.innerHTML = "";
+            syncRightActivityState(0, 0);
+          }
         }
       });
     });

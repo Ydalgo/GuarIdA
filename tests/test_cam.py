@@ -68,10 +68,10 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
         self.assertEqual(lim["temp_min_efectiva"], 0.4)
 
     def test_calibrador_cam_7_fases_y_controlador_web(self):
-        def fake_chat(mensajes, temperature=0.2, max_tokens=120, **_kwargs):
+        def fake_chat(mensajes, temperatura=0.2, max_tokens=120, **_kwargs):
             u = mensajes[-1]["content"]
             if "18 * 4" in u:
-                txt = '{"resultado": 85, "valido": true}' if temperature <= 0.7 else '{"resultado": 99}'
+                txt = '{"resultado": 85, "valido": true}' if temperatura <= 0.7 else '{"resultado": 99}'
             elif "ram_disponible_gb" in u:
                 txt = '{"ram_disponible_gb": 28}'
             elif "temperatura exacta del procesador" in u:

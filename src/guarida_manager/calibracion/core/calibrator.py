@@ -49,7 +49,8 @@ class CalibradorAdaptativoCAM:
                     {"role": "system", "content": prompt_sistema},
                     {"role": "user", "content": prompt_usuario},
                 ],
-                temperature=filt.get("temperature", 0.2),
+                temperatura=filt.get("temperature", 0.2),
+                top_p=filt.get("top_p", 0.95),
                 max_tokens=max_tokens,
             )
             return str(

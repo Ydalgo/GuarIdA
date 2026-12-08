@@ -1386,46 +1386,112 @@ class ControladorWebGuarida:
         }
 
     def calibrar_adaptativo_cam(
-        self, modelo_id: Optional[str] = None, modo: str = "rapido"
+        self,
+        modelo_id: Optional[str] = None,
+        modo: str = "rapido",
+        en_segundo_plano: bool = False,
     ) -> dict[str, Any]:
         """Ejecuta Calibracion Adaptativa de Modelos (CAM, ADR-030) y persiste la ficha por hardware."""
         target_id = str(modelo_id or self.modelo_activo_id or "").strip()
         if not target_id:
             raise ValueError("No hay ningún modelo activo para calibrar con CAM.")
 
-        if self.modelo_activo_id != target_id or not self.cliente.esta_disponible():
-            self.iniciar_motor(target_id)
+        mod_def = CatalogoModelos.obtener_modelo(target_id)
+        nombre_mod = f"CAM · {mod_def.nombre_legible if mod_def else target_id}"
 
-        from guarida_manager.calibracion import CalibradorAdaptativoCAM
+        def _ejecutar() -> dict[str, Any]:
+            try:
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=1,
+                    total_pasos=7,
+                    paso_texto="Iniciando motor y reconocimiento CAM...",
+                )
+                if self.modelo_activo_id != target_id or not self.cliente.esta_disponible():
+                    self.iniciar_motor(target_id)
 
-        hw = self._obtener_hw()
-        ver_llama = ""
-        for h in GestorHerramientasBunker.verificar_todas_herramientas():
-            if h.id == "llama-server":
-                ver_llama = str(h.version or "")
-                break
+                from guarida_manager.calibracion import CalibradorAdaptativoCAM
 
-        self._consola(f"[{target_id}] Iniciando Calibración Adaptativa CAM (modo='{modo}')...", "TESTS")
-        cal = CalibradorAdaptativoCAM(cliente=self.cliente)
-        ficha = cal.ejecutar_calibracion(
-            modelo_id=target_id,
-            modo=modo,
-            hash_hardware=hw.hash_hardware,
-            version_backend=ver_llama,
-        )
-        self.cache.guardar_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", ficha)
-        self._catalogo_cache = None
+                hw = self._obtener_hw()
+                ver_llama = ""
+                for h in GestorHerramientasBunker.verificar_todas_herramientas():
+                    if h.id == "llama-server":
+                        ver_llama = str(h.version or "")
+                        break
 
-        perfiles = ficha.get("perfiles_descubiertos") or {}
-        lim = ficha.get("limites_detectados") or {}
-        self._consola(
-            f"[{target_id}] CAM completado: Precisión T={perfiles.get('precision', {}).get('temperature')} "
-            f"({perfiles.get('precision', {}).get('prompt_nombre')}), "
-            f"Punto dulce T={lim.get('punto_dulce')}, "
-            f"Hold-out={(ficha.get('validacion_holdout') or {}).get('holdout_score_pct')}%.",
-            "TESTS",
-        )
-        return {"ok": True, "ficha": ficha}
+                self._consola(f"[{target_id}] Iniciando Calibración Adaptativa CAM (modo='{modo}')...", "TESTS")
+
+                def _on_prog(msg_fase: str, paso_num: int, total_pasos: int) -> None:
+                    self._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_mod,
+                        estado="probando",
+                        paso=paso_num,
+                        total_pasos=total_pasos,
+                        paso_texto=msg_fase,
+                    )
+
+                cal = CalibradorAdaptativoCAM(cliente=self.cliente)
+                ficha = cal.ejecutar_calibracion(
+                    modelo_id=target_id,
+                    modo=modo,
+                    hash_hardware=hw.hash_hardware,
+                    version_backend=ver_llama,
+                    callback_progreso=_on_prog,
+                )
+                self.cache.guardar_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", ficha)
+                self._catalogo_cache = None
+
+                perfiles = ficha.get("perfiles_descubiertos") or {}
+                lim = ficha.get("limites_detectados") or {}
+                hold_pct = (ficha.get("validacion_holdout") or {}).get("holdout_score_pct")
+                self._consola(
+                    f"[{target_id}] CAM completado: Precisión T={perfiles.get('precision', {}).get('temperature')} "
+                    f"({perfiles.get('precision', {}).get('prompt_nombre')}), "
+                    f"Punto dulce T={lim.get('punto_dulce')}, "
+                    f"Hold-out={hold_pct}%.",
+                    "TESTS",
+                )
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="ok",
+                    paso=7,
+                    total_pasos=7,
+                    paso_texto=f"CAM listo (Punto dulce T={lim.get('punto_dulce')})",
+                    precision_pct=hold_pct,
+                )
+                return {"ok": True, "ficha": ficha}
+            except Exception as exc:
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="error",
+                    paso=1,
+                    total_pasos=7,
+                    paso_texto="Error en CAM",
+                    error=str(exc),
+                )
+                self._consola(f"[{target_id}] Error en CAM: {exc}", "ERROR")
+                if not en_segundo_plano:
+                    raise
+                return {"ok": False, "error": str(exc)}
+
+        if en_segundo_plano:
+            self._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="en_cola",
+                paso=0,
+                total_pasos=7,
+                paso_texto="En cola para calibración CAM...",
+            )
+            threading.Thread(target=_ejecutar, daemon=True).start()
+            return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+        return _ejecutar()
 
     def resolver_perfil_cam_turno(
         self,
@@ -5827,6 +5893,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 res = ctrl.calibrar_adaptativo_cam(
                     modelo_id=body.get("modelo_id"),
                     modo=str(body.get("modo") or "rapido"),
+                    en_segundo_plano=bool(body.get("async", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/evaluation/b2-matrix":
