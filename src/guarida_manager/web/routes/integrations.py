@@ -46,6 +46,11 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
     if ruta == "/api/bunker/mode":
         handler._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_bunker())
         return True
+    if ruta == "/api/doctor":
+        from guarida_manager.services import DiagnosticService
+
+        handler._enviar_json(HTTPStatus.OK, DiagnosticService(gestor_cache=ctrl.cache).ejecutar_diagnostico())
+        return True
     return False
 
 

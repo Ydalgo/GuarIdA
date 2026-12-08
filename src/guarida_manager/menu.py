@@ -1333,51 +1333,45 @@ def iniciar_menu(gestor_cache: Optional[GestorCache] = None) -> None:
         nombres_inst = ", ".join(m["id"] for m in filas_inst) if filas_inst else "Ninguno aún"
         print(f"Modelos en disco ({len(filas_inst)}): {nombres_inst}")
         print("-" * 75)
-        print("Menú Principal:")
-        print("  [A] MODO AUTOMÁTICO:  Descarga y Afinamiento Óptimo en 1-Paso para este Hardware")
-        print("  [1] MODO MANUAL:      Catálogo de Modelos (Ultraligeros, Estándar, Extremos)")
-        print("  [2] Comparativa Directa vs Árbol AST y Cara a Cara de Modelos")
-        print("  [3] Afinamiento de llama-server y Modelos (Auto 1-clic o Benchmark)")
-        print("  [4] Servidor Local e Inferencia (Arrancar / Chat / Estado)")
-        print("  [5] Diagnóstico del Sistema (Hardware, Caché, Tests y Logs)")
-        print("  [6] Chat por Terminal con Modelo (Parejas Recomendadas / Métricas)")
-        print("  [7] Proyectos y Documentos (Chat con tu repositorio, sesiones)")
-        print(f"  [W] INTERFAZ WEB AUTOALOJADA: Panel Agéntico estilo Antigravity ({url_web})")
+        print("Menú Principal (5 acciones):")
+        print("  [1] Chat Local               (Asistente y métricas)")
+        print("  [2] Modelos y Afinamiento    (Auto 1-clic, catálogo y tuning)")
+        print("  [3] Proyectos y Documentos   (RAG local y sesiones)")
+        print("  [4] Diagnóstico (Doctor)     (Hardware, caché, tests y logs)")
+        print(f"  [5] Interfaz Web             ({url_web})")
         print("  [0] Salir")
         print("-" * 75)
-        
+
         try:
-            opcion = input("Selecciona una opción [A, W, 1-7, 0]: ").strip()
+            opcion = input("Selecciona una opción [1-5, 0]: ").strip()
         except (KeyboardInterrupt, EOFError):
             print("\n\nSaliendo de GuarIdA...")
             sys.exit(0)
 
         try:
-            if opcion.lower() == "a":
-                opcion_modo_automatico(cache)
-            elif opcion == "1":
-                opcion_catalogo_y_bunker(cache)
-            elif opcion == "2":
-                ejecutar_comparativa_ast_directa(cache)
-            elif opcion == "3":
-                opcion_afinador_y_benchmark(cache)
-            elif opcion in ("4",):
-                opcion_motor_inferencia(cache)
-            elif opcion == "5":
-                opcion_diagnostico_unificado(cache)
-            elif opcion in ("6", "c", "C") or opcion.lower() == "chat":
+            if opcion in ("1", "6", "c", "C") or opcion.lower() == "chat":
                 opcion_asistente_configuracion_llm(cache)
                 input("\nPresiona [Enter] para volver al menú...")
-            elif opcion == "7":
+            elif opcion == "2" or opcion.lower() == "a":
+                print("\n  [A] Modo Automático (descarga y afinamiento óptimo)")
+                print("  [M] Catálogo Manual de Modelos")
+                print("  [T] Afinamiento y Benchmark")
+                sub_m = input("Elige [A/M/T] (Enter = Automático): ").strip().lower()
+                if sub_m == "m":
+                    opcion_catalogo_y_bunker(cache)
+                elif sub_m == "t":
+                    opcion_afinador_y_benchmark(cache)
+                else:
+                    opcion_modo_automatico(cache)
+            elif opcion in ("3", "7"):
                 opcion_proyectos_y_documentos(cache)
-            elif opcion.lower() in ("w", "web"):
+            elif opcion in ("4", "5", "8"):
+                opcion_diagnostico_unificado(cache)
+            elif opcion.lower() in ("5", "w", "web") or opcion == "5":
                 from guarida_manager.web.server import ejecutar_web_hasta_cierre
 
                 ejecutar_web_hasta_cierre(gestor_cache=cache)
                 break
-            elif opcion == "8":
-                opcion_logs_sistema()
-                input("Presiona [Enter] para volver al menú...")
             elif opcion == "0":
                 print("\nCerrando GuarIdA. ¡Hasta pronto!\n")
                 break
@@ -1386,8 +1380,13 @@ def iniciar_menu(gestor_cache: Optional[GestorCache] = None) -> None:
                 input("Presiona [Enter] para continuar...")
         except Exception as e:
             logger.critical(f"Error imprevisto en menú opción {opcion}: {e}", exc_info=True)
-            print(f"\n[!] Se produjo un fallo en la opción {opcion}: {e}")
-            print("El error detallado se ha guardado en el archivo de log del sistema.")
+            from guarida_manager.services import formatear_error_humano
+
+            err_h = formatear_error_humano(e, contexto=f"Opción {opcion}")
+            print(f"\n[!] {err_h.que_paso}")
+            print(f"    Por qué:   {err_h.por_que}")
+            print(f"    Qué hacer: {err_h.que_hacer}")
+            print(f"    Detalles:  {err_h.detalles_tecnicos}")
             input("Presiona [Enter] para continuar...")
         
         limpiar_pantalla()

@@ -1,0 +1,216 @@
+"""CLI automatizable de GuarIdA: setup, chat, models, doctor, projects y web (P2-5)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Optional
+
+from guarida_manager.cache import GestorCache
+from guarida_manager.services import (
+    DiagnosticService,
+    ModelService,
+    ProjectService,
+    formatear_error_humano,
+)
+
+
+def _imprimir_error_humano(exc: Exception, contexto: str = "") -> int:
+    err = formatear_error_humano(exc, contexto=contexto)
+    print(f"\n[!] {err.que_paso}")
+    print(f"    Por que:   {err.por_que}")
+    print(f"    Que hacer: {err.que_hacer}")
+    print(f"    Detalles:  {err.detalles_tecnicos}")
+    return 1
+
+
+def _cmd_doctor(args: argparse.Namespace, cache: GestorCache) -> int:
+    svc = DiagnosticService(gestor_cache=cache)
+    res = svc.ejecutar_diagnostico()
+    if getattr(args, "json", False):
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+
+    hw = res["hardware"]
+    print("\n=== GuarIdA Doctor ===")
+    print(f"Hardware:   {hw.get('modelo_cpu')} | RAM {hw.get('ram_total_gb', 0):.1f} GB | GPU {hw.get('nombre_gpu_principal')}")
+    print(f"Sandbox:    {res['sandbox']['backend']} (OS completo: {res['sandbox']['aislamiento_os_completo']})")
+    print("Binarios:")
+    for nombre, ruta in res["binarios"].items():
+        estado = ruta if ruta else "NO INSTALADO"
+        print(f"  - {nombre:<12} {estado}")
+    print(f"Modelos locales: {res['modelos_locales_count']}")
+    print(f"Proyectos:       {res['proyectos_count']}")
+    if res["recomendaciones"]:
+        print("\nRecomendaciones:")
+        for rec in res["recomendaciones"]:
+            print(f"  * {rec}")
+    else:
+        print("\nEstado: Todo listo para operar.")
+    return 0
+
+
+def _cmd_models(args: argparse.Namespace, cache: GestorCache) -> int:
+    svc = ModelService(gestor_cache=cache)
+    if args.download:
+        try:
+            ruta = svc.descargar_modelo(
+                args.download,
+                permitir_inseguro=bool(args.permitir_inseguro),
+            )
+            print(f"[OK] Modelo descargado en: {ruta}")
+            return 0
+        except Exception as exc:
+            return _imprimir_error_humano(exc, contexto=f"Descarga '{args.download}'")
+
+    if args.local:
+        locales = svc.listar_locales()
+        if args.json:
+            print(json.dumps(locales, ensure_ascii=False, indent=2))
+            return 0
+        print(f"\nModelos locales ({len(locales)}):")
+        for m in locales:
+            print(f"  * {m['id']:<28} {m.get('tamano_mb', 0)} MB -> {m.get('ruta_local')}")
+        return 0
+
+    catalogo = svc.listar_catalogo(categoria=args.categoria)
+    if args.json:
+        print(json.dumps(catalogo, ensure_ascii=False, indent=2))
+        return 0
+    print(f"\nCatalogo de modelos ({len(catalogo)}):")
+    for m in catalogo:
+        sha_tag = "SHA256" if m.get("tiene_sha256") else "SIN-SHA"
+        print(f"  * {m['id']:<28} [{m['categoria']:<10}] {m['tamano_gb']:.2f} GB [{sha_tag}] - {m['nombre_legible']}")
+    return 0
+
+
+def _cmd_projects(args: argparse.Namespace, cache: GestorCache) -> int:
+    svc = ProjectService(gestor_cache=cache)
+    if args.index:
+        try:
+            res = svc.indexar_directorio(args.index, nombre=args.nombre)
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                proy = res["proyecto"]
+                r = res["resumen"]
+                print(f"[OK] Proyecto '{proy['nombre']}' ({proy['id']}) indexado: {r.get('total_archivos', 0)} archivo(s).")
+            return 0
+        except Exception as exc:
+            return _imprimir_error_humano(exc, contexto="Indexacion de proyecto")
+
+    lista = svc.listar_proyectos()
+    if args.json:
+        print(json.dumps(lista, ensure_ascii=False, indent=2))
+        return 0
+    print(f"\nProyectos registrados ({len(lista)}):")
+    for p in lista:
+        print(f"  * {p['id']:<16} {p['nombre']:<25} {p['ruta_directorio']}")
+    return 0
+
+
+def _cmd_setup(args: argparse.Namespace, cache: GestorCache) -> int:
+    if args.auto:
+        from guarida_manager.menu import opcion_modo_automatico
+
+        opcion_modo_automatico(cache)
+        return 0
+    return _cmd_doctor(args, cache)
+
+
+def _cmd_chat(_args: argparse.Namespace, cache: GestorCache) -> int:
+    from guarida_manager.menu import opcion_asistente_configuracion_llm
+
+    opcion_asistente_configuracion_llm(cache)
+    return 0
+
+
+def _cmd_web(args: argparse.Namespace, _cache: GestorCache) -> int:
+    from guarida_manager.web.__main__ import main as iniciar_web_cli
+
+    web_args: list[str] = []
+    if args.host:
+        web_args.extend(["--host", args.host])
+    if args.port is not None:
+        web_args.extend(["--port", str(args.port)])
+    if args.no_browser:
+        web_args.append("--no-browser")
+    if args.lan:
+        web_args.append("--lan")
+    if args.tunel:
+        web_args.append("--tunel")
+    iniciar_web_cli(web_args)
+    return 0
+
+
+def construir_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="guarida",
+        description="GuarIdA CLI/TUI — IA local segura, offline-first y verificable.",
+    )
+    sub = parser.add_subparsers(dest="subcomando")
+
+    p_setup = sub.add_parser("setup", help="Verifica o aprovisiona el entorno local.")
+    p_setup.add_argument("--auto", action="store_true", help="Ejecuta el modo automatico de hardware y modelos.")
+    p_setup.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    sub.add_parser("chat", help="Inicia el chat interactivo en terminal.")
+
+    p_models = sub.add_parser("models", help="Lista o descarga modelos del catalogo.")
+    p_models.add_argument("--local", action="store_true", help="Muestra solo modelos instalados localmente.")
+    p_models.add_argument("--categoria", type=str, default=None, help="Filtra por categoria.")
+    p_models.add_argument("--download", type=str, default=None, help="Descarga un modelo por ID.")
+    p_models.add_argument("--permitir-inseguro", action="store_true", help="Autoriza descarga sin SHA-256 esperado.")
+    p_models.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    p_doc = sub.add_parser("doctor", help="Diagnostico de hardware, binarios, sandbox y modelos.")
+    p_doc.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    p_proj = sub.add_parser("projects", help="Lista o indexa proyectos locales.")
+    p_proj.add_argument("--index", type=str, default=None, help="Ruta del directorio a indexar.")
+    p_proj.add_argument("--nombre", type=str, default=None, help="Nombre opcional del proyecto.")
+    p_proj.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    p_web = sub.add_parser("web", help="Inicia la interfaz web autoalojada de GuarIdA.")
+    p_web.add_argument("--host", type=str, default=None)
+    p_web.add_argument("--port", type=int, default=None)
+    p_web.add_argument("--no-browser", action="store_true")
+    p_web.add_argument("--lan", action="store_true")
+    p_web.add_argument("--tunel", action="store_true")
+
+    sub.add_parser("tui", help="Abre el menu interactivo simplificado.")
+    return parser
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if "--web" in raw:
+        from guarida_manager.web.__main__ import main as iniciar_web_cli
+
+        iniciar_web_cli([a for a in raw if a != "--web"])
+        return 0
+
+    parser = construir_parser()
+    args = parser.parse_args(raw)
+    if not args.subcomando or args.subcomando == "tui":
+        from guarida_manager.menu import iniciar_menu
+
+        iniciar_menu()
+        return 0
+
+    cache = GestorCache()
+    despacho = {
+        "doctor": _cmd_doctor,
+        "models": _cmd_models,
+        "projects": _cmd_projects,
+        "setup": _cmd_setup,
+        "chat": _cmd_chat,
+        "web": _cmd_web,
+    }
+    return despacho[args.subcomando](args, cache)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

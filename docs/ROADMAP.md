@@ -18,8 +18,8 @@
 flowchart LR
     B1["BLOQUE 1 (COMPLETADO)\nP0+P1 Auditoria:\nAUD-01 python -c\nAUD-03 project_runner\nAUD-02 Sandbox Win+API"]
     B2["BLOQUE 2 (COMPLETADO)\nP2 Auditoria:\nAUD-04 Host, AUD-05 Bearer\nAUD-08 Slowloris\nAUD-06 GGUF, AUD-07 pickle"]
-    B3["BLOQUE 3 (SIGUIENTE - UX + SERVICIOS)\nP2-4 Simple vs Avanzado\n+ Asistente 5 pasos\nP1-C Servicios + P2-5 TUI/CLI"]
-    B4["BLOQUE 4 (ESCALA + RELEASE)\nP2-1 Auto 3-en-1 (qwen2.5)\nP3 Auditoria (manifest, CSP, SHA-pin)\nGPU dedicada + v0.2.0"]
+    B3["BLOQUE 3 (COMPLETADO)\nP2-4 Simple vs Avanzado\n+ Asistente 5 pasos\nP1-C Servicios + P2-5 TUI/CLI"]
+    B4["BLOQUE 4 (SIGUIENTE - ESCALA + RELEASE)\nP2-1 Auto 3-en-1 (qwen2.5)\nP3 Auditoria (manifest, CSP, SHA-pin)\nGPU dedicada + v0.2.0"]
 
     B1 --> B2 --> B3 --> B4
 ```
@@ -50,13 +50,13 @@ flowchart LR
 
 ---
 
-### Prioridad 3 — Redisenio UX Web, Capa de Servicios y TUI/CLI
+### Prioridad 3 — Redisenio UX Web, Capa de Servicios y TUI/CLI — `COMPLETADA`
 
 | Orden | ID | Bloque | Estado | Objetivo | Referencias |
 | :---: | :--- | :--- | :---: | :--- | :--- |
-| **9** | **P2-4** | **`GuarIdA Simple` vs `Avanzado` + Asistente 5 Pasos** | `PENDIENTE` | Vista predeterminada limpia (`Inicio`, `Chat`, `Documentos`, `Proyectos`, `Modelos`, `Ajustes`), `Laboratorio avanzado` opcional, asistente inicial de 5 pasos saltables (sin bloqueo secuencial de 10 fases) y mensajes de error humanos (*Que paso / Por que / Que hacer / Detalles tecnicos*). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
-| **10** | **P1-C** | **Capa Comun de Servicios (Web + TUI/CLI)** | `PENDIENTE` | Extraer servicios compartidos (`ModelService`, `ProjectService`, `DiagnosticService`) para que Web y TUI/CLI compartan exactamente las mismas garantias y contratos. | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
-| **11** | **P2-5** | **TUI Simplificada + CLI (`guarida setup/chat/models/doctor/web`)** | `PENDIENTE` | Reemplazar la navegacion interna de `menu.py` por TUI de 5 acciones funcionales (evaluando `Textual` de forma aislada) y subcomandos CLI automatizables. | [`ROADMAP.md`](ROADMAP.md) |
+| **9** | **P2-4** | **`GuarIdA Simple` vs `Avanzado` + Asistente 5 Pasos** | `COMPLETADO` | Vista predeterminada limpia (`Inicio`, `Chat`, `Documentos`, `Proyectos`, `Modelos`, `Ajustes`), `Laboratorio avanzado` opcional, asistente inicial de 5 pasos saltables (sin bloqueo secuencial) y mensajes de error humanos (*Que paso / Por que / Que hacer / Detalles tecnicos*). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **10** | **P1-C** | **Capa Comun de Servicios (Web + TUI/CLI)** | `COMPLETADO` | Extraidos servicios compartidos (`ModelService`, `ProjectService`, `DiagnosticService` y `formatear_error_humano` en `src/guarida_manager/services/`) compartidos entre Web (`/api/doctor`) y TUI/CLI. | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
+| **11** | **P2-5** | **TUI Simplificada + CLI (`guarida setup/chat/models/doctor/web`)** | `COMPLETADO` | Reemplazado el menu principal de `menu.py` por TUI de 5 acciones funcionales e incorporado `cli.py` con subcomandos `setup`, `chat`, `models`, `doctor`, `projects`, `web` y `tui`. | [`ROADMAP.md`](ROADMAP.md) |
 
 ---
 

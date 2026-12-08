@@ -49,6 +49,9 @@
           <span id="theme-icon" aria-hidden="true">&#9790;</span>
           <span id="theme-label">Oscura</span>
         </button>
+        <button id="btn-toggle-ux-mode" class="btn btn-outline btn-sm btn-pill" type="button" title="Alternar entre modo Simple y Laboratorio avanzado">
+          Modo: Simple
+        </button>
         <button id="btn-toggle-left-rail" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel izquierdo de fases">
           &#9703; Fases
         </button>
@@ -70,6 +73,17 @@
       </div>
     </header>
 
+    <!-- Navegación limpia Modo Simple (6 vistas directas + acceso a Laboratorio avanzado) -->
+    <nav id="simple-nav-bar" class="simple-nav-bar" aria-label="Navegación principal GuarIdA Simple">
+      <button type="button" class="simple-nav-btn" data-simple-view="inicio">Inicio</button>
+      <button type="button" class="simple-nav-btn active" data-simple-view="chat">Chat</button>
+      <button type="button" class="simple-nav-btn" data-simple-view="documentos">Documentos</button>
+      <button type="button" class="simple-nav-btn" data-simple-view="proyectos">Proyectos</button>
+      <button type="button" class="simple-nav-btn" data-simple-view="modelos">Modelos</button>
+      <button type="button" class="simple-nav-btn" data-simple-view="ajustes">Ajustes</button>
+      <button type="button" class="simple-nav-btn simple-nav-adv" id="btn-open-advanced-lab">Laboratorio avanzado</button>
+    </nav>
+
     <!-- Cuerpo Principal: Índice de Configuración (Oculto en modo limpio) + Lienzo Central + Inspector Opcional -->
     <div class="workbench">
       <nav class="book-rail hidden" id="book-rail" aria-label="Configuración y 9 Fases de GuarIdA">
@@ -85,6 +99,24 @@
       <div id="splitter-left" class="workbench-splitter hidden" title="Arrastra para redimensionar el panel izquierdo"></div>
 
       <main class="book-stage" id="book-stage">
+        <section id="wizard-5-card" class="wizard-5-card hidden" aria-label="Asistente inicial de 5 pasos">
+          <div class="wizard-5-head">
+            <div>
+              <strong>Asistente rápido de inicio (5 pasos opcionales)</strong>
+              <span id="wizard-5-step-label" class="badge badge-indigo" style="margin-left:8px;">Paso 1 de 5</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button id="btn-wizard-skip" class="btn btn-ghost btn-xs" type="button">Saltar paso</button>
+              <button id="btn-wizard-close" class="btn btn-outline btn-xs" type="button">Ir directo al Chat</button>
+            </div>
+          </div>
+          <div id="wizard-5-body" class="wizard-5-body"></div>
+          <div class="wizard-5-actions">
+            <button id="btn-wizard-prev" class="btn btn-ghost btn-sm" type="button">Anterior</button>
+            <button id="btn-wizard-next" class="btn btn-primary btn-sm" type="button">Siguiente paso</button>
+          </div>
+        </section>
+
         <section id="phase-copilot-box" class="copilot-hero-card" aria-label="Asistente Rápido de GuarIdA">
           <div class="copilot-hero-head">
             <div class="copilot-hero-title">

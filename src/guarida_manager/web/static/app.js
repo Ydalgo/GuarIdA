@@ -124,11 +124,58 @@
       .replace(/'/g, "&#39;");
   }
 
+  function formatHumanError(msg) {
+    const raw = String(msg || "Error inesperado");
+    const low = raw.toLowerCase();
+    if (low.includes("sha-256") || low.includes("fail-closed") || low.includes("integridad")) {
+      return {
+        que: "Se detuvo la descarga o carga por seguridad.",
+        porque: "Falta el hash SHA-256 esperado o no coincide.",
+        hacer: "Elige un modelo con SHA-256 verificado o reintenta la descarga.",
+        detalles: raw,
+      };
+    }
+    if (low.includes("búnker") || low.includes("bunker") || low.includes("offline")) {
+      return {
+        que: "La operación requiere red y el modo Búnker está cerrado.",
+        porque: "El aislamiento offline bloquea conexiones salientes.",
+        hacer: "Abre el Búnker temporalmente arriba a la izquierda o usa recursos locales.",
+        detalles: raw,
+      };
+    }
+    if (low.includes("401") || low.includes("403") || low.includes("acceso") || low.includes("permiso")) {
+      return {
+        que: "Acceso restringido por seguridad.",
+        porque: "Falta autorización válida o tu rol no permite esta acción.",
+        hacer: "Inicia sesión con el código de acceso o solicita permiso de administrador.",
+        detalles: raw,
+      };
+    }
+    return {
+      que: "No se pudo completar la acción.",
+      porque: "Ocurrió un error al procesar la solicitud.",
+      hacer: "Comprueba los datos o revisa el diagnóstico en Ajustes.",
+      detalles: raw,
+    };
+  }
+
   function showToast(msg, tipo = "info") {
     const cont = $("toast-container");
     if (!cont) return;
     const el = document.createElement("div");
     el.className = `toast toast-${tipo}`;
+    if (tipo === "error") {
+      const h = formatHumanError(msg);
+      el.classList.add("toast-human-error");
+      el.innerHTML =
+        `<div><strong>Qué pasó:</strong> ${esc(h.que)}</div>` +
+        `<div><strong>Por qué:</strong> ${esc(h.porque)}</div>` +
+        `<div><strong>Qué hacer:</strong> ${esc(h.hacer)}</div>` +
+        `<details><summary>Detalles técnicos</summary><div>${esc(h.detalles)}</div></details>`;
+      cont.appendChild(el);
+      setTimeout(() => el.remove(), 7500);
+      return;
+    }
     el.textContent = msg;
     cont.appendChild(el);
     setTimeout(() => el.remove(), 4200);
@@ -4267,5 +4314,170 @@
     }
   }
 
+  function initSimpleVsAdvancedAndWizard() {
+    const btnUx = $("btn-toggle-ux-mode");
+    const simpleBar = $("simple-nav-bar");
+    const wizardCard = $("wizard-5-card");
+    const wizardBody = $("wizard-5-body");
+    const wizardLabel = $("wizard-5-step-label");
+    const btnPrev = $("btn-wizard-prev");
+    const btnNext = $("btn-wizard-next");
+    const btnSkip = $("btn-wizard-skip");
+    const btnClose = $("btn-wizard-close");
+    const btnOpenAdv = $("btn-open-advanced-lab");
+
+    const PASOS_WIZARD = [
+      {
+        titulo: "1. Hardware local detectado",
+        desc: "GuarIdA analiza tu CPU, RAM y GPU para recomendar modelos que funcionen fluidamente sin salir de tu equipo.",
+        fase: 1,
+      },
+      {
+        titulo: "2. Motor local (llama-server)",
+        desc: "El motor de inferencia se ejecuta 100% en tu equipo. Si falta el binario, puedes aprovisionarlo con 'guarida setup' o en Modelos.",
+        fase: 3,
+      },
+      {
+        titulo: "3. Modelo recomendado",
+        desc: "Descarga un modelo verificado con SHA-256 en la pestaña Modelos (o salta este paso si ya tienes uno).",
+        fase: 3,
+      },
+      {
+        titulo: "4. Tus proyectos y documentos",
+        desc: "Indexa carpetas o documentos para que el chat responda con citas reales de tus archivos.",
+        fase: 6,
+      },
+      {
+        titulo: "5. Listo para chatear",
+        desc: "Todo preparado. Puedes empezar una conversación local en Chat cuando quieras.",
+        fase: 8,
+      },
+    ];
+
+    let wizardStep = 0;
+    let uxMode = "simple";
+    try {
+      uxMode = localStorage.getItem("guarida_ux_mode") === "avanzado" ? "avanzado" : "simple";
+    } catch (_) {}
+
+    function renderWizardStep() {
+      if (!wizardBody || !wizardLabel) return;
+      const p = PASOS_WIZARD[wizardStep] || PASOS_WIZARD[0];
+      wizardLabel.textContent = `Paso ${wizardStep + 1} de ${PASOS_WIZARD.length}`;
+      wizardBody.innerHTML =
+        `<div style="font-weight:600;color:var(--text-primary);margin-bottom:4px;">${esc(p.titulo)}</div>` +
+        `<div>${esc(p.desc)}</div>`;
+      if (btnPrev) btnPrev.disabled = wizardStep === 0;
+      if (btnNext) {
+        btnNext.textContent = wizardStep === PASOS_WIZARD.length - 1 ? "Ir al Chat" : "Siguiente paso";
+      }
+    }
+
+    function applyUxMode(mode) {
+      uxMode = mode === "avanzado" ? "avanzado" : "simple";
+      try {
+        localStorage.setItem("guarida_ux_mode", uxMode);
+      } catch (_) {}
+      if (btnUx) {
+        btnUx.textContent = uxMode === "simple" ? "Modo: Simple" : "Modo: Avanzado";
+      }
+      if (simpleBar) {
+        simpleBar.classList.toggle("hidden", uxMode !== "simple");
+      }
+      const rail = $("book-rail");
+      const splitL = $("splitter-left");
+      if (uxMode === "avanzado") {
+        document.body.classList.remove("workspace-clean-mode");
+        if (rail) rail.classList.remove("hidden");
+        if (splitL) splitL.classList.remove("hidden");
+      } else {
+        document.body.classList.add("workspace-clean-mode");
+        if (rail) rail.classList.add("hidden");
+        if (splitL) splitL.classList.add("hidden");
+      }
+    }
+
+    if (btnUx) {
+      btnUx.addEventListener("click", () => {
+        applyUxMode(uxMode === "simple" ? "avanzado" : "simple");
+      });
+    }
+    if (btnOpenAdv) {
+      btnOpenAdv.addEventListener("click", () => {
+        applyUxMode("avanzado");
+        openPhase(4, true, true);
+      });
+    }
+
+    const MAPA_SIMPLE = {
+      chat: 8,
+      documentos: 9,
+      proyectos: 6,
+      modelos: 3,
+      ajustes: 1,
+    };
+
+    if (simpleBar) {
+      simpleBar.querySelectorAll("[data-simple-view]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const view = btn.getAttribute("data-simple-view");
+          simpleBar.querySelectorAll(".simple-nav-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          if (view === "inicio") {
+            if (wizardCard) {
+              wizardCard.classList.remove("hidden");
+              renderWizardStep();
+            }
+            return;
+          }
+          if (wizardCard) wizardCard.classList.add("hidden");
+          const targetPhase = MAPA_SIMPLE[view];
+          if (targetPhase) openPhase(targetPhase, true, true);
+        });
+      });
+    }
+
+    if (btnPrev) {
+      btnPrev.addEventListener("click", () => {
+        if (wizardStep > 0) {
+          wizardStep -= 1;
+          renderWizardStep();
+        }
+      });
+    }
+    if (btnSkip) {
+      btnSkip.addEventListener("click", () => {
+        if (wizardStep < PASOS_WIZARD.length - 1) {
+          wizardStep += 1;
+          renderWizardStep();
+        } else if (wizardCard) {
+          wizardCard.classList.add("hidden");
+          openPhase(8, true, true);
+        }
+      });
+    }
+    if (btnNext) {
+      btnNext.addEventListener("click", () => {
+        if (wizardStep < PASOS_WIZARD.length - 1) {
+          wizardStep += 1;
+          renderWizardStep();
+        } else {
+          if (wizardCard) wizardCard.classList.add("hidden");
+          openPhase(8, true, true);
+        }
+      });
+    }
+    if (btnClose) {
+      btnClose.addEventListener("click", () => {
+        if (wizardCard) wizardCard.classList.add("hidden");
+        openPhase(8, true, true);
+      });
+    }
+
+    applyUxMode(uxMode);
+    renderWizardStep();
+  }
+
   init();
+  initSimpleVsAdvancedAndWizard();
 })();
