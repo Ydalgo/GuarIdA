@@ -14,6 +14,10 @@ from guarida_manager.evaluacion.benchmarks.tools.bca import (
     InvocarAgenteFn,
     evaluar_benchmark_agentico,
 )
+from guarida_manager.evaluacion.benchmarks.tools.bca_servicios import (
+    InvocarAgenteServiciosFn,
+    evaluar_benchmark_servicios_bca_s,
+)
 from guarida_manager.evaluacion.datasets.ground_truth import cargar_banco_ground_truth
 from guarida_manager.evaluacion.integration.ablation import (
     EjecutarVarianteFn,
@@ -91,6 +95,22 @@ class EvaluadorIntegralGuarIdA:
             "bateria": "B3_agentico_bca",
             "fecha": datetime.now(timezone.utc).isoformat(),
             **res_bca,
+        }
+
+    def ejecutar_b3_servicios(
+        self,
+        invocar_agente_fn: InvocarAgenteServiciosFn,
+        modalidad: str = "STANDARD",
+    ) -> dict[str, Any]:
+        """Ejecuta la subcategoria BCA-S (gestion de servicios y flujos SIL)."""
+        res_s = evaluar_benchmark_servicios_bca_s(
+            invocar_agente_fn=invocar_agente_fn,
+            modalidad=modalidad,
+        )
+        return {
+            "bateria": "B3_servicios_bca_s",
+            "fecha": datetime.now(timezone.utc).isoformat(),
+            **res_s,
         }
 
     def ejecutar_b4_funcional(

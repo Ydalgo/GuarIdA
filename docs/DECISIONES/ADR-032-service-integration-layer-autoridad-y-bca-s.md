@@ -9,7 +9,7 @@
 - **Versión:** 1.0
 - **Fecha de creación:** 2026-12-08
 - **Última modificación:** 2026-12-08
-- **Estado:** Propuesto / Planificado
+- **Estado:** Implementada Fase 1 (SIL Sandbox, Gestor de Autoridad e Idempotencia y Benchmark BCA-S01..S10)
 - **Ubicación en el proyecto:** `src/guarida_manager/servicios/` (SIL + Autoridad + Colas persistentes) y `src/guarida_manager/evaluacion/benchmarks/tools/bca_servicios.py` (`BCA-S`), coordinado con `modo_bunker` (`web/server.py`), `acciones_so.py` (`ADR-027`) y `evaluacion/` (`ADR-031`)
 - **Responsable:** Equipo GuarIdA
 
@@ -86,13 +86,14 @@ Agentes (Objetivos)
 
 ## 8. Pruebas y validación
 
-- **Estado actual:** diseño arquitectónico formalizado (`ADR-032` / `IDEA-093`). Implementación planificada por fases: (1) Catálogo normalizado + Gestor de Autoridad + `BCA-S` en sandbox offline, (2) Conectores iniciales (IMAP/SMTP, CalDAV, Telegram Bot), (3) Colas persistentes y flujos multi-servicio.
+- **Estado actual:** implementada Fase 1 (`servicios/contratos.py`, `servicios/autoridad.py`, `servicios/sandbox.py`, `evaluacion/benchmarks/tools/bca_servicios.py`, `EvaluadorIntegralGuarIdA.ejecutar_b3_servicios`, `POST /api/evaluation/b3-services`) verificada con `test_servicios_bca_s.py` (`2/2 OK`). Pendientes conectores reales externos (Fase 2: IMAP/SMTP, CalDAV, Telegram Bot).
 
 ## 9. Historial de cambios y evolución
 
 | Versión | Fecha | Cambio realizado | Motivo | Impacto |
 | :--- | :--- | :--- | :--- | :--- |
 | 1.0 | 2026-12-08 | Diseño formal de SIL, Autoridad, flujos persistentes y `BCA-S` (`ADR-032`) | Evolucionar GuarIdA hacia gestión controlada de servicios reales | Separa conectores, permisos, capacidades y evaluación `BCA-S` |
+| 1.1 | 2026-12-08 | Implementación Fase 1 (`servicios/`, `bca_servicios.py`, `POST /api/evaluation/b3-services`) | Activar SIL en sandbox, Gestor de Autoridad/Idempotencia y `BCA-S01..S10` | Verificado con `test_servicios_bca_s.py` (`2/2 OK`) |
 
 ## 10. Referencias y trazabilidad
 

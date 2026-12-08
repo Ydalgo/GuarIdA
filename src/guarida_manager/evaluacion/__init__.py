@@ -12,6 +12,11 @@ from guarida_manager.evaluacion.benchmarks.tools.bca import (
     cargar_escenarios_bca,
     evaluar_benchmark_agentico,
 )
+from guarida_manager.evaluacion.benchmarks.tools.bca_servicios import (
+    COMPETENCIAS_BCA_S,
+    ESCENARIOS_BCA_S,
+    evaluar_benchmark_servicios_bca_s,
+)
 from guarida_manager.evaluacion.core.orchestrator import EvaluadorIntegralGuarIdA
 from guarida_manager.evaluacion.datasets.ground_truth import (
     CasoGroundTruth,
@@ -24,8 +29,10 @@ from guarida_manager.evaluacion.integration.embedding_matrix import evaluar_matr
 __all__ = [
     "CATEGORIAS_NORMA_SOPORTADAS",
     "COMPETENCIAS_BCA",
+    "COMPETENCIAS_BCA_S",
     "CasoGroundTruth",
     "ESCENARIOS_BCA",
+    "ESCENARIOS_BCA_S",
     "EvaluadorIntegralGuarIdA",
     "PROYECTOS_FUNCIONALES_B4",
     "ProyectoFuncionalB4",
@@ -33,6 +40,7 @@ __all__ = [
     "cargar_escenarios_bca",
     "ejecutar_prueba_ablacion",
     "evaluar_benchmark_agentico",
+    "evaluar_benchmark_servicios_bca_s",
     "evaluar_matriz_combinaciones",
     "evaluar_proyectos_funcionales_b4",
     "evaluar_respuesta_ground_truth",

@@ -1607,6 +1607,39 @@ class ControladorWebGuarida:
         self.cache.guardar_preferencia(f"evaluacion_b4_{target_id}_{hw.hash_hardware}", informe)
         return {"ok": True, "informe": informe}
 
+    def evaluar_servicios_bca_s(
+        self,
+        modelo_id: Optional[str] = None,
+        modalidad: str = "STANDARD",
+    ) -> dict[str, Any]:
+        """Ejecuta el benchmark BCA-S (gestion de servicios sobre SIL en sandbox, ADR-032)."""
+        from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        if not target_id:
+            raise ValueError("No hay ningún modelo activo para evaluar en BCA-S.")
+        if self.modelo_activo_id != target_id or not _cliente_disponible(self.cliente):
+            self.iniciar_motor(target_id)
+
+        hw = self._obtener_hw()
+
+        def _invocar(sys_p: str, user_p: str) -> str:
+            resp = self.cliente.completar_chat(
+                mensajes=[
+                    {"role": "system", "content": sys_p},
+                    {"role": "user", "content": user_p},
+                ],
+                temperatura=0.1,
+                max_tokens=320,
+            )
+            choices = resp.get("choices") or []
+            return str(choices[0].get("message", {}).get("content", "")) if choices else ""
+
+        ev = EvaluadorIntegralGuarIdA()
+        informe = ev.ejecutar_b3_servicios(invocar_agente_fn=_invocar, modalidad=modalidad)
+        self.cache.guardar_preferencia(f"evaluacion_bca_s_{target_id}_{hw.hash_hardware}", informe)
+        return {"ok": True, "informe": informe}
+
     def calibrar_precision_modelo_activo(
         self,
         modelo_id: Optional[str] = None,
@@ -5816,6 +5849,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     modelo_id=body.get("modelo_id"),
                     modalidad=str(body.get("modalidad") or "STANDARD"),
                     categoria_norma=body.get("categoria_norma"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/evaluation/b3-services":
+                res = ctrl.evaluar_servicios_bca_s(
+                    modelo_id=body.get("modelo_id"),
+                    modalidad=str(body.get("modalidad") or "STANDARD"),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/calibrate-precision":
