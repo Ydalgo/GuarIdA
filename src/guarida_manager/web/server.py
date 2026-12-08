@@ -1723,14 +1723,16 @@ class ControladorWebGuarida:
                 if mod.categoria == "embedding"
             }
 
+        hw = self._obtener_hw()
         candidatos: list[dict[str, Any]] = []
         with self.cache.sesion() as conn:
             filas = conn.execute(
                 """
                 SELECT modelo_id, tok_s_medido, precision_pct, score_general, precision_desglose_json
                 FROM configuraciones_optimas
-                WHERE precision_desglose_json IS NOT NULL;
-                """
+                WHERE hash_hardware = ? AND precision_desglose_json IS NOT NULL;
+                """,
+                (hw.hash_hardware,),
             ).fetchall()
 
         vistos: dict[str, dict[str, Any]] = {}
@@ -1767,7 +1769,7 @@ class ControladorWebGuarida:
             self.cache.guardar_preferencia("emb_ganadores", res)
             return res
 
-        g_global = max(candidatos, key=lambda x: (x["score_general"], x["mrr_pct"]))
+        g_global = max(candidatos, key=lambda x: (x["precision_pct"], x["mrr_pct"], x["score_general"]))
         g_idioma = max(candidatos, key=lambda x: (x["idioma_pct"], x["score_general"]))
         g_codigo = max(candidatos, key=lambda x: (x["codigo_pct"], x["score_general"]))
 

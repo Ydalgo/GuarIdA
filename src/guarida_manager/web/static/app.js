@@ -1676,21 +1676,22 @@
         const isLang = langWinId && m.id === langWinId && !isGlobal;
         const isCode = codeWinId && m.id === codeWinId && !isGlobal;
 
+        const badgesList = [];
+        if (isGlobal) badgesList.push(`<span class="badge badge-emerald">★ Ganador RAG</span>`);
+        if (isLang) badgesList.push(`<span class="badge badge-cyan">Mejor Idioma</span>`);
+        if (isCode) badgesList.push(`<span class="badge badge-indigo">Mejor Código</span>`);
+
         const statusBadge = testing
           ? `<span class="badge badge-indigo">Probando ${job.paso}/${job.total_pasos}</span>`
           : queued
             ? `<span class="badge badge-cyan">En cola</span>`
             : errMsg
               ? `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>`
-              : isGlobal
-                ? `<span class="badge badge-emerald">★ Ganador RAG</span>`
-                : isLang
-                  ? `<span class="badge badge-cyan">Mejor Idioma</span>`
-                  : isCode
-                    ? `<span class="badge badge-indigo">Mejor Código</span>`
-                    : hasScores
-                      ? `<span class="badge badge-muted">Evaluado</span>`
-                      : `<span class="badge badge-muted">Sin tests aún</span>`;
+              : badgesList.length
+                ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">${badgesList.join("")}</div>`
+                : hasScores
+                  ? `<span class="badge badge-muted">Evaluado</span>`
+                  : `<span class="badge badge-muted">Sin tests aún</span>`;
 
         const liveProgress = testing
           ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(8, job.pct || 0))}%"></div></div>
