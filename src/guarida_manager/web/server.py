@@ -606,17 +606,22 @@ class ControladorWebGuarida:
     def debe_finalizar_por_cierre_web(
         self,
         gracia_beacon_s: float = 8.0,
-        timeout_inactividad_s: float = 180.0,
+        timeout_inactividad_s: float = 1800.0,
     ) -> bool:
         """Indica si la sesión web se cerró y procede detener la aplicación."""
         with self._lock_descargas:
             hay_descarga = any(
                 d.get("estado") == "descargando" for d in self._descargas_activas.values()
             )
+        with self._lock_calibracion:
+            hay_calibracion = any(
+                t.get("estado") in ("probando", "en_cola")
+                for t in self._calibracion_trabajos.values()
+            )
         with self._lock_web:
             if self.evento_cierre_web.is_set():
                 return True
-            if self.peticiones_activas > 0 or hay_descarga:
+            if self.peticiones_activas > 0 or hay_descarga or hay_calibracion:
                 return False
             ahora = time.monotonic()
             if (
@@ -1188,18 +1193,28 @@ class ControladorWebGuarida:
         self._consola(f"[{target_id}] Iniciando barrido empírico real llama.cpp (perfil='{perfil}')...", "TUNING")
         res_opt = buscador.ejecutar_barrido_completo()
         self._invalidar_caches_modelos()
+        if res_opt is None:
+            raise RuntimeError(f"No se encontró ninguna configuración válida en el barrido para '{target_id}'.")
+
+        from guarida_manager.tuning.scoring import EvaluadorScoring
+
+        args_opt = dict(res_opt.args or {})
+        ngl = int(args_opt.get("n_gpu_layers") or 0)
+        ctx = int(args_opt.get("ctx_size") or 2048)
+        kv = str(args_opt.get("kv_cache_tipo") or args_opt.get("cache_type_k") or "f16")
+        metricas_opt = EvaluadorScoring.extraer_metricas_resumen(res_opt.ejecuciones_crudo or [])
+        tok_s = float(metricas_opt.get("tg_mediana") or 0.0)
         self._consola(
-            f"[{target_id}] Barrido real completado: ngl={res_opt.n_gpu_layers}, ctx={res_opt.ctx_size}, "
-            f"KV={res_opt.kv_cache_tipo}, {res_opt.tok_s_medido:.1f} tok/s.",
+            f"[{target_id}] Barrido real completado: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s.",
             "TUNING",
         )
         return {
             "ok": True,
             "modelo_id": target_id,
-            "n_gpu_layers": res_opt.n_gpu_layers,
-            "ctx_size": res_opt.ctx_size,
-            "kv_cache_tipo": res_opt.kv_cache_tipo,
-            "tok_s_medido": res_opt.tok_s_medido,
+            "n_gpu_layers": ngl,
+            "ctx_size": ctx,
+            "kv_cache_tipo": kv,
+            "tok_s_medido": tok_s,
         }
 
     def afinar_modelos(self, modelo_id: Optional[str] = None) -> list[dict[str, Any]]:
