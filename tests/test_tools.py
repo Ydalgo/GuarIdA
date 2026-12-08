@@ -112,6 +112,21 @@ class TestTools(unittest.TestCase):
                     )
                     self.assertTrue(res_push["ok"])
 
+    def test_manifiesto_herramientas_sin_latest(self):
+        from guarida_manager.downloader.manifest import MANIFIESTO_HERRAMIENTAS
+
+        for tid in ("git", "ripgrep", "ast-grep", "cloudflared"):
+            self.assertIn(tid, MANIFIESTO_HERRAMIENTAS)
+            entrada = MANIFIESTO_HERRAMIENTAS[tid]
+            self.assertTrue(bool(entrada.version))
+            for url in (entrada.url_win_x64, entrada.url_linux_x64):
+                if url:
+                    self.assertNotIn("/releases/latest/", url)
+        for tid, h in GestorHerramientasBunker.HERRAMIENTAS.items():
+            for url in (h.url_win_x64, h.url_linux_x64):
+                if url:
+                    self.assertNotIn("/releases/latest/", url, msg=f"{tid} usa /releases/latest/")
+
 
 if __name__ == "__main__":
     unittest.main()

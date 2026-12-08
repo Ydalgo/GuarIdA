@@ -7,6 +7,12 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Endurecimiento Preventivo y CI/CD (`REM-P3-1..4` — Manifiesto de Herramientas, Token Tunel `one-time`, CSP y CI SHA-Pin) ([`manifest.py`](../../src/guarida_manager/downloader/manifest.py), [`tools.py`](../../src/guarida_manager/downloader/tools.py), [`tunnel.py`](../../src/guarida_manager/web/tunnel.py), [`server.py`](../../src/guarida_manager/web/server.py), [`ci.yml`](../../.github/workflows/ci.yml), [`release.yml`](../../.github/workflows/release.yml)):**
+  - `REM-P3-1` (`AUD-09`): creado [`manifest.py`](../../src/guarida_manager/downloader/manifest.py) fijando versiones inmutables para `git`, `ripgrep`, `ast-grep` (`0.38.1`) y `cloudflared` (`2025.4.0`), eliminando URLs `/releases/latest/`.
+  - `REM-P3-2` (`AUD-10`): canje `one-time` (`/?code=...`) en `tunnel.py`/`server.py` y enmascarado de secreto (`****`) en `/api/tunnel/status` y consola.
+  - `REM-P3-3` (`AUD-11`): anadidas cabeceras `Content-Security-Policy`, `Referrer-Policy: no-referrer` y `Permissions-Policy`, trasladando el script inicial de tema a `app.js`.
+  - `REM-P3-4` (`AUD-13`): `permissions` granulares por *job* en `release.yml`, acciones fijadas por SHA de commit en `ci.yml` y `release.yml`, y generacion de SBOM CycloneDX en `ci.yml`.
+  - Verificado con `tests/security/` (`16/16 OK`), `test_tools.py` (`4/4 OK`), `test_security_critical.py` (`17/17 OK`), `test_estructura_rutas.py` (`11/11 OK`) y `test_web.py` (`29/29 OK`).
 - **Prioridad 3 del Roadmap (`P1-C`, `P2-5`, `P2-4` — Capa Comun de Servicios, CLI/TUI Simplificada y UX Web Simple/Avanzado) ([`services/`](../../src/guarida_manager/services/__init__.py), [`cli.py`](../../src/guarida_manager/cli.py), [`menu.py`](../../src/guarida_manager/menu.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js)):**
   - `P1-C`: creada la capa comun `src/guarida_manager/services/` (`ModelService`, `ProjectService`, `DiagnosticService` y `formatear_error_humano`) compartida entre Web (`/api/doctor`) y TUI/CLI.
   - `P2-5`: implementado [`cli.py`](../../src/guarida_manager/cli.py) con subcomandos `setup`, `chat`, `models`, `doctor`, `projects`, `web` y `tui` (conectado en `src/main.py` y `src/guarida_manager/__main__.py`), y simplificado el menu principal de `menu.py` a 5 acciones funcionales con errores humanos.

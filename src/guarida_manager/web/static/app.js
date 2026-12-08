@@ -1,6 +1,11 @@
 (() => {
   "use strict";
 
+  try {
+    const savedTheme = localStorage.getItem("guarida_theme") || "light";
+    document.documentElement.setAttribute("data-theme", savedTheme === "dark" ? "dark" : "light");
+  } catch (_) {}
+
   const state = {
     status: null,
     models: [],

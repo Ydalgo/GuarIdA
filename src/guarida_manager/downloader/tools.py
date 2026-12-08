@@ -14,6 +14,7 @@ from guarida_manager import (
 from guarida_manager.cache import GestorCache
 from guarida_manager.downloader.core import DescargadorSeguro
 from guarida_manager.downloader.binaries import GestorBinariosLlama
+from guarida_manager.downloader.manifest import MANIFIESTO_HERRAMIENTAS
 
 
 @dataclass(frozen=True)
@@ -60,10 +61,9 @@ class GestorHerramientasBunker:
             es_critica=True,
             comando_comprobacion=["--version"],
             nombre_binario_final="git.exe" if platform.system() == "Windows" else "git",
-            # MinGit Portable para Windows (versión oficial ligera sin instalador)
-            url_win_x64="https://github.com/git-for-windows/git/releases/download/v2.47.0.windows.2/MinGit-2.47.0.2-64-bit.zip",
-            url_linux_x64=None,  # En Linux habitualmente forma parte del sistema base
-            sha256_win_x64="c4a5d3a2adda98b25fe59349733fca56b3843360b962dba5535282a9d8120b31",
+            url_win_x64=MANIFIESTO_HERRAMIENTAS["git"].url_win_x64,
+            url_linux_x64=MANIFIESTO_HERRAMIENTAS["git"].url_linux_x64,
+            sha256_win_x64=MANIFIESTO_HERRAMIENTAS["git"].sha256_win_x64,
         ),
         "ripgrep": DefinicionHerramienta(
             id="ripgrep",
@@ -72,10 +72,10 @@ class GestorHerramientasBunker:
             es_critica=False,
             comando_comprobacion=["--version"],
             nombre_binario_final="rg.exe" if platform.system() == "Windows" else "rg",
-            url_win_x64="https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-pc-windows-msvc.zip",
-            url_linux_x64="https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz",
-            sha256_win_x64="d0f534024c42afd6cb4d38907c25cd2b249b79bbe6cc1dbee8e3e37c2b6e25a1",
-            sha256_linux_x64="4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e",
+            url_win_x64=MANIFIESTO_HERRAMIENTAS["ripgrep"].url_win_x64,
+            url_linux_x64=MANIFIESTO_HERRAMIENTAS["ripgrep"].url_linux_x64,
+            sha256_win_x64=MANIFIESTO_HERRAMIENTAS["ripgrep"].sha256_win_x64,
+            sha256_linux_x64=MANIFIESTO_HERRAMIENTAS["ripgrep"].sha256_linux_x64,
         ),
         "ast-grep": DefinicionHerramienta(
             id="ast-grep",
@@ -84,8 +84,10 @@ class GestorHerramientasBunker:
             es_critica=False,
             comando_comprobacion=["--version"],
             nombre_binario_final="ast-grep.exe" if platform.system() == "Windows" else "ast-grep",
-            url_win_x64="https://github.com/ast-grep/ast-grep/releases/latest/download/app-x86_64-pc-windows-msvc.zip",
-            url_linux_x64="https://github.com/ast-grep/ast-grep/releases/latest/download/app-x86_64-unknown-linux-gnu.zip",
+            url_win_x64=MANIFIESTO_HERRAMIENTAS["ast-grep"].url_win_x64,
+            url_linux_x64=MANIFIESTO_HERRAMIENTAS["ast-grep"].url_linux_x64,
+            sha256_win_x64=MANIFIESTO_HERRAMIENTAS["ast-grep"].sha256_win_x64,
+            sha256_linux_x64=MANIFIESTO_HERRAMIENTAS["ast-grep"].sha256_linux_x64,
         ),
         "github-token-manager": DefinicionHerramienta(
             id="github-token-manager",
@@ -104,8 +106,10 @@ class GestorHerramientasBunker:
             es_critica=False,
             comando_comprobacion=["--version"],
             nombre_binario_final="cloudflared.exe" if platform.system() == "Windows" else "cloudflared",
-            url_win_x64="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe",
-            url_linux_x64="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+            url_win_x64=MANIFIESTO_HERRAMIENTAS["cloudflared"].url_win_x64,
+            url_linux_x64=MANIFIESTO_HERRAMIENTAS["cloudflared"].url_linux_x64,
+            sha256_win_x64=MANIFIESTO_HERRAMIENTAS["cloudflared"].sha256_win_x64,
+            sha256_linux_x64=MANIFIESTO_HERRAMIENTAS["cloudflared"].sha256_linux_x64,
         ),
     }
 

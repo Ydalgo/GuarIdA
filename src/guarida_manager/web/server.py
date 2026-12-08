@@ -341,10 +341,9 @@ class ControladorWebGuarida:
                     print(linea.encode("ascii", "replace").decode("ascii"), flush=True)
 
     def _token_tunel_activo(self) -> Optional[str]:
-        estado = self.gestor_tunel.estado()
-        if estado.get("activo"):
-            tok = estado.get("token_acceso")
-            return str(tok) if tok else None
+        tok_tunel = self.gestor_tunel.obtener_token_interno()
+        if tok_tunel:
+            return str(tok_tunel)
         if self.expuesto_en_red:
             return self._token_acceso_lan
         return None
@@ -5837,6 +5836,12 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(datos)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:",
+        )
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         self.send_header("Cache-Control", "no-store")
         if cabeceras_extra:
             for k, v in cabeceras_extra:
@@ -5923,6 +5928,12 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
             return False, None, ""
 
         if permitir_qs:
+            code_qs = (qs.get("code") or [""])[0]
+            if code_qs:
+                tok_canje = ctrl.gestor_tunel.canjear_codigo_unico(code_qs)
+                if tok_canje:
+                    ctrl.registrar_resultado_auth(ip_cli, True)
+                    return True, ctrl.firma_cookie_remota(tok_canje, rol=ROL_ADMIN), ROL_ADMIN
             token_qs = (qs.get("token") or [""])[0]
             rol_qs = ctrl.resolver_rol_token(token_qs) if token_qs else None
             if rol_qs:
@@ -6378,8 +6389,9 @@ def iniciar_servidor_web(
     print("=" * 75, flush=True)
     print(f"  URL local soberana:  {url}", flush=True)
     if ip_lan:
+        tok_lan_mask = f"{ctrl._token_acceso_lan[:4]}****" if ctrl._token_acceso_lan else "****"
         print(f"  URL red local (LAN): http://{ip_lan}:{puerto_real}", flush=True)
-        print(f"  Código acceso LAN:   {ctrl._token_acceso_lan}", flush=True)
+        print(f"  Código acceso LAN:   {tok_lan_mask} (usa /api/auth/login)", flush=True)
     print(
         "  Modo:                "
         + ("Servicio LAN (0.0.0.0)" if host == "0.0.0.0" else "100% offline / loopback local"),
@@ -6391,7 +6403,8 @@ def iniciar_servidor_web(
             info_tunel = ctrl.iniciar_tunel_remoto(puerto=puerto_real)
             print(f"  URL pública HTTPS:   {info_tunel['url_publica']}", flush=True)
             print(f"  Código de acceso:    {info_tunel['token_acceso']}", flush=True)
-            print(f"  Enlace directo:      {info_tunel['url_con_token']}", flush=True)
+            if info_tunel.get("enlace_un_uso"):
+                print(f"  Enlace un solo uso:  {info_tunel['enlace_un_uso']}", flush=True)
         except Exception as exc:
             print(f"  [AVISO] No se pudo abrir el túnel remoto: {exc}", flush=True)
     print("  Detener servidor:    Ctrl+C", flush=True)

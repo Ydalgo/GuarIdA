@@ -148,6 +148,57 @@ class TestSecurityAuthAndOrigin(unittest.TestCase):
                 srv.shutdown()
                 srv.server_close()
 
+    def test_cabeceras_csp_y_tunel_codigo_one_time(self):
+        import http.client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "dom_csp.db")
+            cli = MagicMock()
+            cli.esta_disponible.return_value = False
+            ctrl = ControladorWebGuarida(gestor_cache=cache, cliente=cli)
+
+            proc_fake = MagicMock()
+            proc_fake.poll.return_value = None
+            proc_fake.pid = 77777
+            with ctrl.gestor_tunel._lock:
+                ctrl.gestor_tunel._proceso = proc_fake
+                ctrl.gestor_tunel._url_publica = "https://demo-csp.trycloudflare.com"
+                ctrl.gestor_tunel._token_acceso = "tok_secreto_largo"
+                ctrl.gestor_tunel._codigo_canje_unico = "code_unico_123"
+                ctrl.gestor_tunel._puerto_local = 8080
+
+            est = ctrl.gestor_tunel.estado()
+            self.assertEqual(est["token_acceso"], "tok_****")
+            self.assertIsNone(est["url_con_token"])
+            self.assertTrue(est["codigo_canje_disponible"])
+
+            srv = crear_servidor_web("127.0.0.1", 0, controlador=ctrl)
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                c1 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c1.request("GET", "/?code=code_unico_123", headers={"Cf-Connecting-Ip": "203.0.113.20"})
+                r1 = c1.getresponse()
+                r1.read()
+                c1.close()
+                self.assertEqual(r1.status, 302)
+                self.assertIn("guarida_auth=", r1.getheader("Set-Cookie") or "")
+
+                # Segundo uso del mismo codigo debe fallar (no emitir 302)
+                c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c2.request("GET", "/?code=code_unico_123", headers={"Cf-Connecting-Ip": "203.0.113.20"})
+                r2 = c2.getresponse()
+                r2.read()
+                c2.close()
+                self.assertEqual(r2.status, 200)
+                self.assertIsNone(r2.getheader("Set-Cookie"))
+                self.assertIn("default-src 'self'", r2.getheader("Content-Security-Policy") or "")
+                self.assertEqual(r2.getheader("Referrer-Policy"), "no-referrer")
+                self.assertIn("geolocation=()", r2.getheader("Permissions-Policy") or "")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

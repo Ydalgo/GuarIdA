@@ -38,7 +38,7 @@
 
 | ID | Hallazgo | Accion tecnica concreta | Archivo(s) |
 | :--- | :--- | :--- | :--- |
-| **REM-P3-1** | **AUD-09** (`latest` en `ast-grep` / `cloudflared`) | Fijar versiones/tags y hashes SHA-256 verificados en manifiesto `tools/manifest.py`. | `src/guarida_manager/downloader/tools.py` |
-| **REM-P3-2** | **AUD-10** (Token de tunel en URL/JSON) | Usar codigo de intercambio de un solo uso (`POST /api/auth/login` o canje `one-time` en `/`) y ocultar secreto completo en logs. | `src/guarida_manager/web/tunnel.py`, `web/server.py` |
-| **REM-P3-3** | **AUD-11** (Cabeceras de seguridad web) | Anadir `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:`, `Referrer-Policy: no-referrer` y `Permissions-Policy`. | `src/guarida_manager/web/server.py` |
-| **REM-P3-4** | **AUD-13** (CI/CD hardening) | Mover `permissions` de `release.yml` a nivel de *job*, fijar acciones externas por SHA de commit en `ci.yml` y `release.yml`, y generar SBOM/atestacion de artefactos. | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |
+| **REM-P3-1** | **AUD-09** (`latest` en `ast-grep` / `cloudflared`) — **COMPLETADO** | Creado `src/guarida_manager/downloader/manifest.py` con versiones fijadas (`0.38.1` y `2025.4.0`) y consumido desde `tools.py`. | `src/guarida_manager/downloader/manifest.py`, `src/guarida_manager/downloader/tools.py` |
+| **REM-P3-2** | **AUD-10** (Token de tunel en URL/JSON) — **COMPLETADO** | Canje `one-time` (`/?code=...`) en `tunnel.py`/`server.py` y token enmascarado (`****`) en `/api/tunnel/status` y consola. | `src/guarida_manager/web/tunnel.py`, `web/server.py` |
+| **REM-P3-3** | **AUD-11** (Cabeceras de seguridad web) — **COMPLETADO** | Anadidas `Content-Security-Policy`, `Referrer-Policy: no-referrer` y `Permissions-Policy`, moviendo el script de tema a `app.js`. | `src/guarida_manager/web/server.py`, `web/static/index.html`, `web/static/app.js` |
+| **REM-P3-4** | **AUD-13** (CI/CD hardening) — **COMPLETADO** | `permissions` por job en `release.yml`, acciones externas fijadas por SHA en `ci.yml` y `release.yml`, y SBOM CycloneDX en `ci.yml`. | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |

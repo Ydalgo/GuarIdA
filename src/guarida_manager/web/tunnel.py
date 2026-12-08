@@ -1,5 +1,6 @@
 """Gestor de túnel HTTPS saliente (cloudflared) para acceso remoto sin router ni dominio."""
 
+import hmac
 import re
 import secrets
 import subprocess
@@ -21,6 +22,7 @@ class GestorTunelRemoto:
         self._proceso: Optional[subprocess.Popen[str]] = None
         self._url_publica: Optional[str] = None
         self._token_acceso: Optional[str] = None
+        self._codigo_canje_unico: Optional[str] = None
         self._puerto_local: Optional[int] = None
         self._error_ultimo: Optional[str] = None
 
@@ -28,20 +30,47 @@ class GestorTunelRemoto:
         with self._lock:
             return self._proceso is not None and self._proceso.poll() is None
 
-    def estado(self) -> dict[str, Any]:
+    def obtener_token_interno(self) -> Optional[str]:
+        """Devuelve el token real del tunel solo para validacion interna de sesion."""
+        with self._lock:
+            activo = self._proceso is not None and self._proceso.poll() is None
+            return self._token_acceso if activo else None
+
+    def canjear_codigo_unico(self, codigo: str) -> Optional[str]:
+        """Canjea el codigo de un solo uso por el token interno y lo invalida inmediatamente."""
+        cand = str(codigo or "").strip()
+        if not cand:
+            return None
+        with self._lock:
+            activo = self._proceso is not None and self._proceso.poll() is None
+            if not activo or not self._codigo_canje_unico or not self._token_acceso:
+                return None
+            if hmac.compare_digest(cand, self._codigo_canje_unico):
+                self._codigo_canje_unico = None
+                return self._token_acceso
+        return None
+
+    def estado(self, incluir_secreto: bool = False) -> dict[str, Any]:
         with self._lock:
             activo = self._proceso is not None and self._proceso.poll() is None
             url = self._url_publica if activo else None
             token = self._token_acceso if activo else None
-            return {
+            enmascarado = f"{token[:4]}****" if token else None
+            code = self._codigo_canje_unico if activo else None
+            res: dict[str, Any] = {
                 "activo": activo,
                 "url_publica": url,
-                "token_acceso": token,
-                "url_con_token": f"{url}/?token={token}" if (url and token) else None,
+                "token_acceso": enmascarado,
+                "url_con_token": None,
+                "codigo_canje_disponible": bool(code),
                 "puerto_local": self._puerto_local if activo else None,
                 "pid": self._proceso.pid if (activo and self._proceso) else None,
                 "error": self._error_ultimo,
             }
+            if incluir_secreto and url and code:
+                res["enlace_un_uso"] = f"{url}/?code={code}"
+                res["codigo_un_uso"] = code
+            return res
 
     def iniciar(
         self,
@@ -52,19 +81,7 @@ class GestorTunelRemoto:
         """Descarga cloudflared si falta e inicia un túnel HTTPS apuntando a 127.0.0.1:puerto_local."""
         with self._lock:
             if self._proceso is not None and self._proceso.poll() is None:
-                return {
-                    "activo": True,
-                    "url_publica": self._url_publica,
-                    "token_acceso": self._token_acceso,
-                    "url_con_token": (
-                        f"{self._url_publica}/?token={self._token_acceso}"
-                        if (self._url_publica and self._token_acceso)
-                        else None
-                    ),
-                    "puerto_local": self._puerto_local,
-                    "pid": self._proceso.pid,
-                    "error": None,
-                }
+                return self.estado(incluir_secreto=True)
             self._error_ultimo = None
 
         ruta_bin = GestorHerramientasBunker.resolver_ruta_ejecutable("cloudflared")
@@ -141,14 +158,16 @@ class GestorTunelRemoto:
             raise RuntimeError(self._error_ultimo)
 
         token = secrets.token_urlsafe(12)
+        codigo_unico = secrets.token_urlsafe(12)
         with self._lock:
             self._proceso = proceso
             self._url_publica = url_encontrada[0]
             self._token_acceso = token
+            self._codigo_canje_unico = codigo_unico
             self._puerto_local = int(puerto_local)
             self._error_ultimo = None
 
-        return self.estado()
+        return self.estado(incluir_secreto=True)
 
     def detener(self) -> dict[str, Any]:
         """Detiene el proceso de cloudflared si está en ejecución."""
@@ -157,6 +176,7 @@ class GestorTunelRemoto:
             self._proceso = None
             self._url_publica = None
             self._token_acceso = None
+            self._codigo_canje_unico = None
             self._puerto_local = None
 
         if proc is not None and proc.poll() is None:
