@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from guarida_manager.calibracion import GestorPerfilesCAM, clasificar_perfil_tarea
 from guarida_manager.coordinador_cpu import CoordinadorCPU
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.roles import MensajeInterModelo, RolAgente
@@ -89,6 +90,7 @@ class ResultadoOrquestacionAgente:
     resultado_tester: Optional[dict[str, Any]] = None
     resultado_reviewer: Optional[dict[str, Any]] = None
     motivo_final: str = ""
+    perfil_cam: Optional[dict[str, Any]] = None
 
 
 class GestorWorktreeAislado:
@@ -301,6 +303,7 @@ class OrquestadorMultiAgente:
         generar_parche_fn: Callable[[str, int, Optional[str]], list[dict[str, str]]],
         comando_test: Optional[list[str]] = None,
         max_iteraciones: int = 2,
+        ficha_cam: Optional[dict[str, Any]] = None,
     ) -> ResultadoOrquestacionAgente:
         """Ejecuta el bucle Coordinador -> Coder -> Tester -> Reviewer en worktree aislado."""
         raiz_repo = Path(repo_origen).resolve()
@@ -311,10 +314,23 @@ class OrquestadorMultiAgente:
             raise ValueError("Se requiere describir la tarea para el Orquestador Multi-Agente.")
 
         mensajes: list[dict[str, Any]] = []
+        if ficha_cam:
+            perfil_cam = GestorPerfilesCAM.resolver_configuracion_tarea(
+                ficha_cam=ficha_cam,
+                consulta=tarea_limpia,
+                tiene_proyecto=True,
+            )
+        else:
+            perfil_cam = {
+                "aplicado": False,
+                "perfil_id": clasificar_perfil_tarea(tarea_limpia, tiene_proyecto=True),
+                "requiere_recalibracion": True,
+            }
         decision, msg_plan = self.coordinador.enrutar_y_construir_mensaje(
             consulta=tarea_limpia,
             tiene_proyecto=True,
         )
+        msg_plan.payload["perfil_cam"] = perfil_cam
         mensajes.append(asdict(msg_plan))
 
         feedback: Optional[str] = None
@@ -405,4 +421,5 @@ class OrquestadorMultiAgente:
                     if aprobado
                     else (feedback or "El parche no superó la revisión automática.")
                 ),
+                perfil_cam=perfil_cam,
             )

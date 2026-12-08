@@ -506,7 +506,8 @@ def extraer_llamadas_herramienta_universal(texto_modelo: str) -> list[dict[str, 
         if not bloque:
             continue
         try:
-            obj = importar_json_tolerante(bloque)
+            res_imp = importar_json_tolerante(bloque)
+            obj = res_imp.datos if hasattr(res_imp, "datos") and getattr(res_imp, "ok", False) else res_imp
             if isinstance(obj, dict) and obj.get("name"):
                 args = obj.get("arguments") or obj.get("args") or {}
                 llamadas.append({

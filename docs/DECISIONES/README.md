@@ -33,6 +33,8 @@
 | **ADR-027** | Interaccion Controlada con el Sistema Operativo bajo Permiso Previo | Implementado y Verificado | [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md) |
 | **ADR-028** | Evolucion del Grafo AST Local y Servidor MCP estilo CodeGraph (`IDEA-012`) | Implementado y Verificado | [`ADR-028`](ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md) |
 | **ADR-029** | Estandarizacion JSON Universal v2, Integracion Externa `ast-grep` y Arnes Programatico de Modelos | Implementado y Verificado | [`ADR-029`](ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md) |
-| **ADR-030** | Arquitectura del Subsistema de Calibracion Adaptativa de Modelos (CAM) | Propuesto | [`ADR-030`](ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
+| **ADR-030** | Arquitectura del Subsistema de Calibracion Adaptativa de Modelos (CAM) | Implementado (Fases 1, 2 y 3) | [`ADR-030`](ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
+| **ADR-031** | Arquitectura de Evaluacion Integral, Matriz de Combinaciones, Ground-Truth y BCA | Implementado y Verificado | [`ADR-031`](ADR-031-evaluacion-integral-combinaciones-y-bca.md) |
+| **ADR-032** | Service Integration Layer (SIL), Gestor de Autoridad y Benchmark `BCA-S` | Propuesto / Planificado | [`ADR-032`](ADR-032-service-integration-layer-autoridad-y-bca-s.md) |
 
 [Volver al indice principal de documentacion](../README.md)

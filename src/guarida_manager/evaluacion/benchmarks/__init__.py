@@ -1,0 +1,1 @@
+"""Benchmarks especializados de GuarIdA (ADR-031)."""

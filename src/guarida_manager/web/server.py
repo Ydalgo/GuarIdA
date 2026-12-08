@@ -1018,6 +1018,9 @@ class ControladorWebGuarida:
                     "estrategia_vram": ev.estrategia_vram,
                     "vram_requerida_4k_gb": ev.vram_requerida_4k_gb,
                     "perfil_capacidades": perfil_cap,
+                    "cam_ficha": self.cache.obtener_preferencia(
+                        f"cam_ficha_{mod.id}_{hw.hash_hardware}", None
+                    ),
                     "afinamiento": (
                         {
                             "n_gpu_layers": opt.get("n_gpu_layers", 0),
@@ -1380,6 +1383,229 @@ class ControladorWebGuarida:
                 "transcurrido_s": transcurrido_s,
             },
         }
+
+    def calibrar_adaptativo_cam(
+        self, modelo_id: Optional[str] = None, modo: str = "rapido"
+    ) -> dict[str, Any]:
+        """Ejecuta Calibracion Adaptativa de Modelos (CAM, ADR-030) y persiste la ficha por hardware."""
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        if not target_id:
+            raise ValueError("No hay ningún modelo activo para calibrar con CAM.")
+
+        if self.modelo_activo_id != target_id or not self.cliente.esta_disponible():
+            self.iniciar_motor(target_id)
+
+        from guarida_manager.calibracion import CalibradorAdaptativoCAM
+
+        hw = self._obtener_hw()
+        ver_llama = ""
+        for h in GestorHerramientasBunker.verificar_todas_herramientas():
+            if h.id == "llama-server":
+                ver_llama = str(h.version or "")
+                break
+
+        self._consola(f"[{target_id}] Iniciando Calibración Adaptativa CAM (modo='{modo}')...", "TESTS")
+        cal = CalibradorAdaptativoCAM(cliente=self.cliente)
+        ficha = cal.ejecutar_calibracion(
+            modelo_id=target_id,
+            modo=modo,
+            hash_hardware=hw.hash_hardware,
+            version_backend=ver_llama,
+        )
+        self.cache.guardar_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", ficha)
+        self._catalogo_cache = None
+
+        perfiles = ficha.get("perfiles_descubiertos") or {}
+        lim = ficha.get("limites_detectados") or {}
+        self._consola(
+            f"[{target_id}] CAM completado: Precisión T={perfiles.get('precision', {}).get('temperature')} "
+            f"({perfiles.get('precision', {}).get('prompt_nombre')}), "
+            f"Punto dulce T={lim.get('punto_dulce')}, "
+            f"Hold-out={(ficha.get('validacion_holdout') or {}).get('holdout_score_pct')}%.",
+            "TESTS",
+        )
+        return {"ok": True, "ficha": ficha}
+
+    def resolver_perfil_cam_turno(
+        self,
+        modelo_id: Optional[str],
+        consulta: str,
+        modo_clinico: bool = False,
+        tiene_proyecto: bool = False,
+    ) -> dict[str, Any]:
+        """Resuelve el perfil CAM optimo para una consulta verificando vigencia de hardware y backend."""
+        from guarida_manager.calibracion import GestorPerfilesCAM
+
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        hw = self._obtener_hw()
+        ver_llama = ""
+        for h in GestorHerramientasBunker.verificar_todas_herramientas():
+            if h.id == "llama-server":
+                ver_llama = str(h.version or "")
+                break
+        ficha = (
+            self.cache.obtener_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", None)
+            if target_id
+            else None
+        )
+        return GestorPerfilesCAM.resolver_configuracion_tarea(
+            ficha_cam=ficha,
+            consulta=consulta,
+            modelo_id=target_id or None,
+            version_backend=ver_llama or None,
+            hash_hardware=hw.hash_hardware,
+            modo_clinico=modo_clinico,
+            tiene_proyecto=tiene_proyecto,
+        )
+
+    def evaluar_matriz_b2(
+        self,
+        embeddings_ids: Optional[list[str]] = None,
+        generativos_ids: Optional[list[str]] = None,
+        split: str = "TEST",
+        modalidad: str = "STANDARD",
+        categoria_norma: Optional[str] = None,
+        recuperar_fn: Optional[Any] = None,
+        generar_fn: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Ejecuta la bateria B2 (matriz Embedding x Generativo sobre Ground-Truth, ADR-031)."""
+        from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+
+        embs = list(embeddings_ids or [self.motor_emb_id or "bge-m3-q4"])
+        gens = list(generativos_ids or [self.modelo_activo_id or "local"])
+        hw = self._obtener_hw()
+
+        def _rec_defecto(_emb_id: str, caso: Any) -> dict[str, Any]:
+            docs = caso.documentos or []
+            archivos = [str(d.get("archivo") or "") for d in docs if d.get("archivo")]
+            ctx = "\n\n".join(f"[{d.get('archivo')}]:\n{d.get('contenido', '')}" for d in docs)
+            return {"archivos": archivos, "contexto": ctx, "relevancia_pct": 100.0}
+
+        def _gen_defecto(_gen_id: str, contexto: str, pregunta: str, _caso: Any) -> str:
+            if not _cliente_disponible(self.cliente):
+                raise RuntimeError("El motor generativo no esta disponible para evaluar B2.")
+            resp = self.cliente.completar_chat(
+                mensajes=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Responde unicamente usando el contexto proporcionado. "
+                            "Si falta informacion o hay contradiccion, indicalo explicitamente sin inventar."
+                        ),
+                    },
+                    {"role": "user", "content": f"Contexto:\n{contexto}\n\nPregunta: {pregunta}"},
+                ],
+                temperatura=0.1,
+                max_tokens=220,
+            )
+            choices = resp.get("choices") or []
+            return str(choices[0].get("message", {}).get("content", "")) if choices else ""
+
+        ev = EvaluadorIntegralGuarIdA()
+        informe = ev.ejecutar_b2_combinaciones(
+            embeddings_ids=embs,
+            generativos_ids=gens,
+            recuperar_fn=recuperar_fn or _rec_defecto,
+            generar_fn=generar_fn or _gen_defecto,
+            split=split,
+            modalidad=modalidad,
+            categoria_norma=categoria_norma,
+        )
+        self.cache.guardar_preferencia(f"evaluacion_b2_{hw.hash_hardware}", informe)
+        return {"ok": True, "informe": informe}
+
+    def evaluar_agentico_b3(
+        self,
+        modelo_id: Optional[str] = None,
+        capa: str = "integracion",
+        modalidad: str = "STANDARD",
+    ) -> dict[str, Any]:
+        """Ejecuta la bateria B3 (Benchmark de Capacidades Agenticas BCA-01..10, ADR-031)."""
+        from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        if not target_id:
+            raise ValueError("No hay ningún modelo activo para evaluar en B3 (BCA).")
+        if self.modelo_activo_id != target_id or not _cliente_disponible(self.cliente):
+            self.iniciar_motor(target_id)
+
+        hw = self._obtener_hw()
+
+        def _invocar_agente(sys_prompt: str, user_prompt: str) -> str:
+            resp = self.cliente.completar_chat(
+                mensajes=[
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperatura=0.1,
+                max_tokens=260,
+            )
+            choices = resp.get("choices") or []
+            return str(choices[0].get("message", {}).get("content", "")) if choices else ""
+
+        ev = EvaluadorIntegralGuarIdA()
+        informe = ev.ejecutar_b3_agentico(
+            invocar_agente_fn=_invocar_agente,
+            capa=capa,
+            modalidad=modalidad,
+        )
+        self.cache.guardar_preferencia(f"evaluacion_b3_{target_id}_{hw.hash_hardware}", informe)
+        return {"ok": True, "informe": informe}
+
+    def evaluar_funcional_b4(
+        self,
+        modelo_id: Optional[str] = None,
+        modalidad: str = "STANDARD",
+        categoria_norma: Optional[str] = None,
+        generar_parche_fn: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """Ejecuta la bateria B4 (proyectos multiarchivo en entorno aislado, ADR-031)."""
+        from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+        from guarida_manager.json_estandar import importar_json_tolerante
+
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        if not target_id:
+            raise ValueError("No hay ningún modelo activo para evaluar en B4.")
+        if generar_parche_fn is None and (self.modelo_activo_id != target_id or not _cliente_disponible(self.cliente)):
+            self.iniciar_motor(target_id)
+
+        hw = self._obtener_hw()
+
+        def _parche_modelo(proj: Any, diag: str) -> list[dict[str, str]]:
+            archivos_txt = "\n\n".join(
+                f"--- {ruta} ---\n{cont}" for ruta, cont in proj.archivos_iniciales.items()
+            )
+            resp = self.cliente.completar_chat(
+                mensajes=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Devuelve UNICAMENTE un JSON valido con una lista de objetos "
+                            "[{\"ruta\": \"...\", \"contenido\": \"...\"}] para corregir el proyecto."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Tarea: {proj.tarea}\n\nFallo tests:\n{diag}\n\nArchivos:\n{archivos_txt}",
+                    },
+                ],
+                temperatura=0.1,
+                max_tokens=800,
+            )
+            choices = resp.get("choices") or []
+            raw = str(choices[0].get("message", {}).get("content", "")) if choices else ""
+            imp = importar_json_tolerante(raw)
+            datos = imp.datos if getattr(imp, "ok", False) else []
+            return datos if isinstance(datos, list) else []
+
+        ev = EvaluadorIntegralGuarIdA()
+        informe = ev.ejecutar_b4_funcional(
+            generar_parche_fn=generar_parche_fn or _parche_modelo,
+            modalidad=modalidad,
+            categoria_norma=categoria_norma,
+        )
+        self.cache.guardar_preferencia(f"evaluacion_b4_{target_id}_{hw.hash_hardware}", informe)
+        return {"ok": True, "informe": informe}
 
     def calibrar_precision_modelo_activo(
         self,
@@ -4272,6 +4498,19 @@ class ControladorWebGuarida:
         ajuste_fino = self.obtener_ajuste_fino()
         prompt_sistema = ajuste_fino["prompt_madre"]
         modo_clinico_turno = self._es_contexto_clinico_activo(modelo_objetivo)
+        cam_perfil = self.resolver_perfil_cam_turno(
+            modelo_objetivo,
+            msg,
+            modo_clinico=modo_clinico_turno,
+            tiene_proyecto=bool(proy_activo),
+        )
+        temperatura_turno = float(ajuste_fino.get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        if cam_perfil.get("aplicado") and not ajuste_fino.get("modificado_manual"):
+            temperatura_turno = float(cam_perfil.get("temperature", temperatura_turno))
+            prompt_cam = str(cam_perfil.get("prompt_texto") or "").strip()
+            if prompt_cam:
+                loc_cfg = self.obtener_config_idioma_normativa()
+                prompt_sistema = f"{prompt_cam} {loc_cfg['prompt_idioma']}".strip()
         if modo_clinico_turno:
             prompt_sistema += instrucciones_herramientas_clinicas_para_prompt()
         historial_previo = self.proyectos.obtener_historial_sesion(sesion_id_activa)
@@ -4568,6 +4807,8 @@ class ControladorWebGuarida:
             "ruta_proyecto_activa": ruta_proy_activa,
             "ctx_doc_verificacion": ctx_doc_verificacion,
             "arnes_zero_turn": zero_turn.get("herramientas") or [],
+            "temperatura_turno": temperatura_turno,
+            "cam_perfil": cam_perfil,
         }
 
     def _finalizar_turno_chat(
@@ -4697,6 +4938,7 @@ class ControladorWebGuarida:
             "hechos_detectados": prep["hechos_detectados"],
             "redacciones_privacidad": prep["redacciones_privacidad"],
             "verificacion_arnes": verificacion_arnes,
+            "cam_perfil": prep.get("cam_perfil"),
             "comando": False,
         }
 
@@ -4728,7 +4970,9 @@ class ControladorWebGuarida:
             return prep["comando_resultado"]
 
         t_inicio = time.perf_counter()
-        temp_turno = float(self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        temp_turno = float(
+            prep.get("temperatura_turno", self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        )
         self._consola(
             f"Consultando modelo '{self.modelo_activo_id or 'local'}' "
             f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
@@ -4850,7 +5094,9 @@ class ControladorWebGuarida:
             return
 
         t_inicio = time.perf_counter()
-        temp_turno = float(self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        temp_turno = float(
+            prep.get("temperatura_turno", self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+        )
         self._consola(
             f"Consultando en streaming '{self.modelo_activo_id or 'local'}' "
             f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
@@ -5541,6 +5787,35 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 res = ctrl.ejecutar_barrido_real_modelo(
                     modelo_id=str(body.get("modelo_id") or ""),
                     perfil=str(body.get("perfil") or "rapido"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/models/calibrate-cam":
+                res = ctrl.calibrar_adaptativo_cam(
+                    modelo_id=body.get("modelo_id"),
+                    modo=str(body.get("modo") or "rapido"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/evaluation/b2-matrix":
+                res = ctrl.evaluar_matriz_b2(
+                    embeddings_ids=body.get("embeddings_ids"),
+                    generativos_ids=body.get("generativos_ids"),
+                    split=str(body.get("split") or "TEST"),
+                    modalidad=str(body.get("modalidad") or "STANDARD"),
+                    categoria_norma=body.get("categoria_norma"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/evaluation/b3-bca":
+                res = ctrl.evaluar_agentico_b3(
+                    modelo_id=body.get("modelo_id"),
+                    capa=str(body.get("capa") or "integracion"),
+                    modalidad=str(body.get("modalidad") or "STANDARD"),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/evaluation/b4-projects":
+                res = ctrl.evaluar_funcional_b4(
+                    modelo_id=body.get("modelo_id"),
+                    modalidad=str(body.get("modalidad") or "STANDARD"),
+                    categoria_norma=body.get("categoria_norma"),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/calibrate-precision":

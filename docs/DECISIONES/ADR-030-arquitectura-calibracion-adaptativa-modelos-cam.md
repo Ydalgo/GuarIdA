@@ -9,7 +9,7 @@
 - **Versión:** 1.0
 - **Fecha de creación:** 2026-12-08
 - **Última modificación:** 2026-12-08
-- **Estado:** Propuesto
+- **Estado:** Implementado (Fases 1, 2 y 3)
 - **Ubicación en el proyecto:** `src/guarida_manager/calibracion/` (planificado), integrado con `src/guarida_manager/tuning/escenarios.py`, `src/guarida_manager/tuning/scoring.py` y `src/guarida_manager/cache.py`
 - **Responsable:** Equipo GuarIdA
 
@@ -106,13 +106,14 @@ calibracion/
 
 ## 8. Pruebas y validación
 
-- **Estado actual:** diseño aprobado como arquitectura de referencia (`Propuesto`); pendiente de implementación por fases (Prioridad 1–2 primero) con suite `unittest` offline sobre mocks deterministas.
+- **Estado actual:** implementadas Fases 1, 2 y 3 (`sampling.py`, `templates.py`, `metrics.py`, `context_eval.py`, `reasoning_eval.py`, `security_eval.py`, `optimizer.py` con *Successive Halving*, `profile_manager.py` con invalidacion por backend/hardware, `CalibradorAdaptativoCAM`, integracion en tiempo real en chat `web/server.py` y `orquestador_agentes.py`, `POST /api/models/calibrate-cam` y UI en Fase 4) verificadas con `test_cam.py` (`4/4 OK`), `test_tuning.py` (`26/26 OK`) y `test_orquestador_agentes.py` (`3/3 OK`).
 
 ## 9. Historial de cambios y evolución
 
 | Versión | Fecha | Cambio realizado | Motivo | Impacto |
 | :--- | :--- | :--- | :--- | :--- |
 | 1.0 | 2026-12-08 | Diseño inicial de CAM (`ADR-030` / `IDEA-091`) | Separar calibración adaptativa de `bateria.py` | Base modular para las 8 áreas de optimización |
+| 1.1 | 2026-12-08 | Implementación Fases 1, 2 y 3 de CAM | Cubrir sampling, prompts, contexto/LIM, razonamiento, seguridad adversarial y especialización automática en chat/orquestador | Perfiles aplicados en tiempo real e invalidación por backend/hardware |
 
 ## 10. Referencias y trazabilidad
 

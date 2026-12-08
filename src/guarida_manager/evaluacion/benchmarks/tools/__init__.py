@@ -1,0 +1,1 @@
+"""Benchmark de Capacidades Agenticas y Uso de Herramientas (BCA, ADR-031)."""
