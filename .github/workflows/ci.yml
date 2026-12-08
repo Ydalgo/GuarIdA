@@ -1,4 +1,4 @@
-name: CI — Tests & Docs Verification
+name: CI — Security, Lint & Tests Matrix
 
 on:
   push:
@@ -14,8 +14,12 @@ permissions:
 
 jobs:
   test-and-verify:
-    name: Unit Tests & Repo Checks (Python 3.12)
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} (Python 3.12)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,26 +30,39 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install dependencies
+      - name: Install dependencies and security tools
         run: |
           python -m pip install --upgrade pip
-          pip install cryptography psutil fastapi uvicorn
+          pip install cryptography psutil fastapi uvicorn ruff pip-audit
 
       - name: Check Python syntax (compileall)
         run: python -m compileall -q src tests
 
+      - name: Lint critical Python checks (ruff)
+        run: ruff check --select E9,F63,F7,F82 src tests
+
+      - name: Audit Python dependencies (pip-audit)
+        run: pip-audit --progress-spinner off
+
       - name: Verify pure ASCII filenames under docs/
+        shell: python
         run: |
-          python -c '
           import pathlib, sys
           bad = [str(p) for p in pathlib.Path("docs").rglob("*") if not str(p).isascii()]
           if bad:
               print("Non-ASCII paths under docs/:", bad)
               sys.exit(1)
           print("All docs/ paths are pure ASCII.")
-          '
 
-      - name: Run unit tests
+      - name: Run security domain suite
+        env:
+          PYTHONPATH: src
+          GUARIDA_MODO_OFFLINE: "1"
+        run: |
+          python -m unittest discover -s tests/security -p "test_*.py" -v
+          python -m unittest discover -s tests -p "test_security_critical.py" -v
+
+      - name: Run full unit test suite
         env:
           PYTHONPATH: src
           GUARIDA_MODO_OFFLINE: "1"

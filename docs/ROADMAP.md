@@ -61,7 +61,7 @@ flowchart LR
 | :---: | :--- | :--- | :--- |
 | **P1-1** | **Sandbox de SO (`execution/sandbox.py`) (`EN_PROGRESO`)** | Creados `execution/process_manager.py` (Windows Job Object / POSIX `rlimit` + terminacion completa de arbol de procesos) y `execution/sandbox.py` (`SandboxEjecucion` con `HOME`/`TEMP` aislados, `GUARIDA_MODO_OFFLINE=1`, `validar_worktree_sin_symlinks` y soporte `bwrap` en Linux), integrados en `OrquestadorMultiAgente.ejecutar_tester` (`test_execution_sandbox.py` `4/4 OK`). Pendiente adaptador AppContainer / Windows Sandbox para aislamiento total de FS en Windows. | [`IDEA-061`](IDEAS/PENDIENTES/IDEA-061-guarida-security-core-independiente.md) · [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
 | **P1-2** | **Permisos Lectura/Escritura, Sesiones y HITL (`COMPLETADO`)** | Creado `security/authorization.py` (`solo_lectura`, `operador`, `admin`), tokens con scope en `GestorAutenticacionWeb`, rechazo de `?token=` en `/api/*` y control de acceso por rol en `HandlerWebGuarida` (`test_security_critical.py` `17/17 OK`). | [`IDEA-043`](IDEAS/PENDIENTES/IDEA-043-gestion-permisos-autorizaciones-y-aprobacion-humana.md) · [`ADR-027`](DECISIONES/ADR-027-acciones-so-con-permiso-previo.md) |
-| **P1-3** | **Pruebas de Carrera TOCTOU y Procesos Descendientes (`EN_PROGRESO`)** | Cubiertos en `test_execution_sandbox.py` la terminacion completa de arbol de procesos descendientes en timeout y el rechazo de symlinks en worktrees; pendiente prueba de carrera TOCTOU concurrente. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
+| **P1-3** | **Pruebas de Carrera TOCTOU y Procesos Descendientes (`COMPLETADO`)** | Cubiertos en `test_execution_sandbox.py` (`4/4 OK`) y `tests/security/test_sandbox_and_toctou.py` (`2/2 OK`) la terminacion del arbol de procesos en timeout y la deteccion de symlinks concurrentes TOCTOU. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
 
 ---
 
@@ -79,8 +79,8 @@ flowchart LR
 
 | Prioridad | Bloque | Objetivo tecnico | Referencias |
 | :---: | :--- | :--- | :--- |
-| **P3-1** | **Suite `tests/security/` por Dominio** | Organizar pruebas de regresion especificas para `AUTH`, `ORIGIN`, `RCE`, `SANDBOX`, `PROCESS`, `DOWNLOAD`, `PATH` y `API`. | [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
-| **P3-2** | **CI Matriz Windows+Linux, Ruff, `pip-audit` y SHA-Pin** | Ampliar [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) con matriz `windows-latest` + `ubuntu-latest`, `ruff`, `pip-audit`, `mypy` progresivo, acciones externas fijadas por SHA de commit y SBOM/atestacion en [`release.yml`](../.github/workflows/release.yml). | [`ci.yml`](../.github/workflows/ci.yml) · [`release.yml`](../.github/workflows/release.yml) |
+| **P3-1** | **Suite `tests/security/` por Dominio (`COMPLETADO`)** | Creada suite `tests/security/` (`test_auth_and_origin.py` y `test_sandbox_and_toctou.py`, `5/5 OK`) cubriendo `AUTH`, `ORIGIN`, `RBAC`, `CSRF`, `SANDBOX`, `PROCESS` y `TOCTOU`, junto a `test_security_critical.py` (`17/17 OK`). | [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
+| **P3-2** | **CI Matriz Windows+Linux, Ruff y `pip-audit` (`EN_PROGRESO`)** | Ampliado [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) con matriz `windows-latest` + `ubuntu-latest`, `compileall`, `ruff` (critico), `pip-audit`, validacion ASCII en `docs/` y suites de seguridad/unitarias; pendiente SHA-pin de acciones y SBOM en `release.yml`. | [`ci.yml`](../.github/workflows/ci.yml) · [`release.yml`](../.github/workflows/release.yml) |
 | **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial** | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release `v0.2.0` / `v0.3.0`. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) |
 
 ---

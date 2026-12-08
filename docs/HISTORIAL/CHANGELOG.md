@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Etapa 5 Suite `tests/security/` y CI Endurecido ([`tests/security/`](../../tests/security/__init__.py), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)):**
+  - Creada la suite de seguridad organizada por dominios `tests/security/` (`test_auth_and_origin.py` y `test_sandbox_and_toctou.py`) cubriendo `AUTH`, `ORIGIN`, `CSRF`, `RBAC`, `SANDBOX` offline y deteccion de symlinks concurrentes `TOCTOU`.
+  - Ampliado `.github/workflows/ci.yml` con matriz `ubuntu-latest` + `windows-latest`, `compileall`, `ruff check --select E9,F63,F7,F82`, `pip-audit`, validacion de nombres ASCII bajo `docs/` y ejecucion dedicada de `tests/security/` + suite completa `unittest`.
+  - Verificado con `tests/security/` (`5/5 OK`), `test_security_critical.py` (`17/17 OK`) y `test_execution_sandbox.py` (`4/4 OK`).
 - **P1-2 Permisos Lectura/Escritura por Rol de Sesion y Rechazo de `?token=` en API ([`security/authorization.py`](../../src/guarida_manager/security/authorization.py), [`security/authentication.py`](../../src/guarida_manager/security/authentication.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`web/routes/auth.py`](../../src/guarida_manager/web/routes/auth.py)):**
   - Creado `security/authorization.py` con jerarquia de roles (`solo_lectura`, `operador`, `admin`) y `autorizar_ruta(metodo, ruta, rol_sesion)` diferenciando consultas `GET`, mutaciones operativas `POST` y rutas criticas/destructivas (`DELETE`, bunker, rutas, tunel, herramientas, actualizaciones, agentes, GTM y permisos SO).
   - Anadidos tokens por scope (`emitir_token_sesion`) y cookies HMAC firmadas con rol en `GestorAutenticacionWeb`, restringiendo `?token=` unicamente a la redireccion inicial de `GET /` (rechazado en `/api/*`).
