@@ -227,11 +227,51 @@ class GestorHerramientasBunker:
         return [cls.verificar_estado_herramienta(hid) for hid in cls.HERRAMIENTAS]
 
     @classmethod
+    def _resolver_sha256_remoto_github(
+        cls,
+        herramienta_id: str,
+        nombre_archivo: str,
+        timeout_s: float = 4.0,
+        fetch_json: Optional[Callable[[str, float], dict]] = None,
+    ) -> Optional[str]:
+        """Intenta resolver el SHA-256 oficial (campo `digest`) desde GitHub Releases API."""
+        import json
+        import urllib.request
+
+        repo = cls.REPOS_GITHUB_HERRAMIENTAS.get(herramienta_id)
+        if not repo:
+            return None
+        url_api = f"https://api.github.com/repos/{repo}/releases/latest"
+        try:
+            if fetch_json is not None:
+                datos = fetch_json(url_api, timeout_s)
+            else:
+                req = urllib.request.Request(
+                    url_api,
+                    headers={
+                        "User-Agent": "GuarIdA-Tools-Installer/1.0",
+                        "Accept": "application/vnd.github+json",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                    datos = json.loads(resp.read().decode("utf-8"))
+            for asset in datos.get("assets") or []:
+                if str(asset.get("name") or "").strip() == nombre_archivo:
+                    digest = str(asset.get("digest") or "").strip()
+                    if digest.startswith("sha256:"):
+                        return digest.split("sha256:", 1)[1].strip()
+        except Exception:
+            return None
+        return None
+
+    @classmethod
     def descargar_y_desplegar(
         cls,
         herramienta_id: str,
         callback_progreso: Optional[Callable[[str, float], None]] = None,
         gestor_cache: Optional[GestorCache] = None,
+        sha256_esperado: Optional[str] = None,
+        permitir_inseguro: bool = False,
     ) -> Path:
         """Descarga e integra una herramienta portable en el búnker con inyección de caché."""
         def log(msg: str, pct: float = 0.0) -> None:
@@ -273,14 +313,18 @@ class GestorHerramientasBunker:
 
         nombre_archivo_temp = Path(url).name or f"{herramienta_id}.zip"
         ruta_temporal = dir_herramienta / nombre_archivo_temp
-        sha256_esperado = herramienta.sha256_win_x64 if sistema == "Windows" else herramienta.sha256_linux_x64
+        sha_efectivo = sha256_esperado or (
+            herramienta.sha256_win_x64 if sistema == "Windows" else herramienta.sha256_linux_x64
+        )
+        if not sha_efectivo and "/releases/" in url:
+            sha_efectivo = cls._resolver_sha256_remoto_github(herramienta_id, nombre_archivo_temp)
 
         try:
             DescargadorSeguro.descargar_archivo(
                 url=url,
                 ruta_destino=ruta_temporal,
-                sha256_esperado=sha256_esperado,
-                permitir_inseguro=(sha256_esperado is None),
+                sha256_esperado=sha_efectivo,
+                permitir_inseguro=permitir_inseguro,
                 callback_progreso=callback_progreso,
                 user_agent="GuarIdA-Tools-Installer/1.0",
             )

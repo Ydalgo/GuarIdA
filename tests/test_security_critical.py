@@ -468,6 +468,53 @@ class TestSecurityCritical(unittest.TestCase):
         finally:
             os.environ.pop("GUARIDA_TEST_SECRET_PAT", None)
 
+    def test_p0_3_tools_fail_closed_sin_sha256(self):
+        """P0-3: GestorHerramientasBunker falla cerrado si no hay SHA-256 y resuelve digest remoto."""
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from guarida_manager.downloader.core import DescargadorSeguro
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with patch("guarida_manager.downloader.tools.DIRECTORIO_HERRAMIENTAS", tmp_path), \
+                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", return_value=None):
+                with self.assertRaises(ValueError) as ctx:
+                    GestorHerramientasBunker.descargar_y_desplegar("github-token-manager")
+                self.assertIn("SHA-256", str(ctx.exception))
+
+            # Resolucion de digest desde GitHub Releases API
+            sha_mock = "a" * 64
+            datos_api = {
+                "assets": [
+                    {"name": "cloudflared-windows-amd64.exe", "digest": f"sha256:{sha_mock}"},
+                    {"name": "cloudflared-linux-amd64", "digest": f"sha256:{sha_mock}"},
+                ]
+            }
+            sha_resuelto = GestorHerramientasBunker._resolver_sha256_remoto_github(
+                "cloudflared",
+                "cloudflared-windows-amd64.exe",
+                fetch_json=lambda _u, _t: datos_api,
+            )
+            self.assertEqual(sha_resuelto, sha_mock)
+
+            with patch("guarida_manager.downloader.tools.DIRECTORIO_HERRAMIENTAS", tmp_path), \
+                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", side_effect=[None, tmp_path / "cloudflared" / "cloudflared.exe"]), \
+                 patch.object(GestorHerramientasBunker, "_resolver_sha256_remoto_github", return_value=sha_mock), \
+                 patch.object(DescargadorSeguro, "descargar_archivo") as mock_dl:
+                def _crear_bin(**kwargs):
+                    kwargs["ruta_destino"].parent.mkdir(parents=True, exist_ok=True)
+                    kwargs["ruta_destino"].write_bytes(b"exe")
+                    return kwargs["ruta_destino"]
+
+                mock_dl.side_effect = _crear_bin
+                GestorHerramientasBunker.descargar_y_desplegar("cloudflared", gestor_cache=None)
+                _, kwargs = mock_dl.call_args
+                self.assertEqual(kwargs.get("sha256_esperado"), sha_mock)
+                self.assertFalse(kwargs.get("permitir_inseguro"))
+
+
 
 if __name__ == "__main__":
     unittest.main()

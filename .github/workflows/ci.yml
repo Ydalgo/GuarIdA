@@ -1,0 +1,52 @@
+name: CI — Tests & Docs Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-verify:
+    name: Unit Tests & Repo Checks (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install cryptography psutil fastapi uvicorn
+
+      - name: Check Python syntax (compileall)
+        run: python -m compileall -q src tests
+
+      - name: Verify pure ASCII filenames under docs/
+        run: |
+          python -c '
+          import pathlib, sys
+          bad = [str(p) for p in pathlib.Path("docs").rglob("*") if not str(p).isascii()]
+          if bad:
+              print("Non-ASCII paths under docs/:", bad)
+              sys.exit(1)
+          print("All docs/ paths are pure ASCII.")
+          '
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: src
+          GUARIDA_MODO_OFFLINE: "1"
+        run: python -m unittest discover -s tests -p "test_*.py" -v
