@@ -25,10 +25,11 @@ class TestActualizacionesOnline(unittest.TestCase):
                 }
             ],
         }
-        res = GestorBinariosLlama.comprobar_actualizacion_online(
-            version_instalada="version: 12823 (abc)",
-            fetch_json=lambda _u, _t: fake_release,
-        )
+        with patch.dict(os.environ, {"GUARIDA_MODO_OFFLINE": "0"}):
+            res = GestorBinariosLlama.comprobar_actualizacion_online(
+                version_instalada="version: 12823 (abc)",
+                fetch_json=lambda _u, _t: fake_release,
+            )
         self.assertTrue(res["comprobado"])
         self.assertTrue(res["hay_actualizacion"])
         self.assertEqual(res["version_remota"], "b13500")
@@ -70,7 +71,8 @@ class TestActualizacionesOnline(unittest.TestCase):
                     descripcion="demo",
                 )
             ]
-            with patch.object(GestorHerramientasBunker, "verificar_todas_herramientas", return_value=est_fake):
+            with patch.dict(os.environ, {"GUARIDA_MODO_OFFLINE": "0"}), \
+                 patch.object(GestorHerramientasBunker, "verificar_todas_herramientas", return_value=est_fake):
                 res = ctrl.comprobar_actualizaciones_sistema(fetch_json=lambda _u, _t: fake_release)
 
             self.assertTrue(res["hay_actualizaciones"])

@@ -30,7 +30,8 @@ class TestEstructuraYRutasSrc(unittest.TestCase):
     def test_resolucion_directorio_raiz_portable_desde_src(self):
         import guarida_manager
 
-        with patch.dict(os.environ, {}, clear=False):
+        with patch.dict(os.environ, {}, clear=False), \
+             patch.object(guarida_manager, "_es_modo_portable", return_value=True):
             os.environ.pop("GUARIDA_HOME", None)
             raiz_datos = guarida_manager.resolver_directorio_raiz_guarida()
 
@@ -41,7 +42,8 @@ class TestEstructuraYRutasSrc(unittest.TestCase):
         import tempfile
         import guarida_manager
 
-        with patch.dict(os.environ, {}, clear=False):
+        with patch.dict(os.environ, {}, clear=False), \
+             patch.object(guarida_manager, "_es_modo_portable", return_value=True):
             os.environ.pop("GUARIDA_HOME", None)
             dir_bin = guarida_manager.resolver_directorio_binarios_guarida(migrar_legado=False)
         self.assertEqual(dir_bin.resolve(), (RAIZ_PROYECTO / "binarios").resolve())

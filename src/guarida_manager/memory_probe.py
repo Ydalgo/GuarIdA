@@ -377,12 +377,13 @@ def ejecutar_prueba_estres_memoria(
     t_total = time.perf_counter() - t_inicio
     memoria_total = vram_ok_gb + ram_ok_gb
 
+    integridad_global = bool(integ_ram and (integ_vulkan or chunks_vulkan == 0))
     log("\n" + "-" * 55)
     log(f"RESUMEN FINAL DE PRUEBA EMPÍRICA:")
     log(f"  * Memoria GPU VRAM real confirmada: {vram_ok_gb:.2f} GB")
     log(f"  * Memoria RAM real confirmada:      {ram_ok_gb:.2f} GB")
     log(f"  * Capacidad Total Verificada:       {memoria_total:.2f} GB")
-    log(f"  * Integridad de datos:              {'SUPERADA CON ÉXITO' if (integ_vulkan and integ_ram) else 'CON ERRORES'}")
+    log(f"  * Integridad de datos:              {'SUPERADA CON ÉXITO' if integridad_global else 'CON ERRORES'}")
     log(f"  * Tiempo total de prueba:           {t_total:.2f} s")
     log("=" * 55 + "\n")
 
@@ -395,7 +396,7 @@ def ejecutar_prueba_estres_memoria(
         chunks_asignados=chunks_vulkan,
         tiempo_total_segundos=round(t_total, 2),
         velocidad_escritura_gbs=vel_ram,
-        integridad_verificada=(integ_vulkan and integ_ram),
+        integridad_verificada=integridad_global,
         limite_alcanzado_motivo=motivo_vulkan,
     )
 

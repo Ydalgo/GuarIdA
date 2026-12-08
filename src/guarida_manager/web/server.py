@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -60,6 +61,7 @@ from guarida_manager.security import (
     es_proxy_local_confiable,
     validar_origen_csrf,
 )
+from guarida_manager.telemetry import MonitorTelemetriaHardware
 from guarida_manager.web.routes import agents as routes_agents
 from guarida_manager.web.routes import analytics as routes_analytics
 from guarida_manager.web.routes import auth as routes_auth
@@ -1526,7 +1528,7 @@ class ControladorWebGuarida:
         )
         if activa and (self._tel_progreso_cache is None or (ahora - self._tel_progreso_cache_ts) >= 2.0):
             try:
-                tel_obj = capturar_telemetria(self._obtener_hw())
+                tel_obj = MonitorTelemetriaHardware.capturar_metricas()
                 self._tel_progreso_cache = asdict(tel_obj)
                 self._tel_progreso_cache_ts = ahora
             except Exception:
