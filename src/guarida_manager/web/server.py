@@ -973,7 +973,10 @@ class ControladorWebGuarida:
             reg_m = estados_reg.get(mod.id) or {}
             es_descartado = (
                 loc is None
-                and str(reg_m.get("estado") or "").lower() in ("descartado", "archivado")
+                and (
+                    str(reg_m.get("estado") or "").lower() in ("descartado", "archivado", "archivado_sin_archivo")
+                    or bool(str(reg_m.get("motivo_descarte") or "").strip())
+                )
             )
             cump = self._evaluar_cumplimiento_modelo(mod, region_str)
             desglose_opt = (
