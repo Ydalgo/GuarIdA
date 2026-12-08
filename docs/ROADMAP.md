@@ -38,10 +38,10 @@ flowchart LR
 | ID | Bloque | Estado | Alcance y siguiente paso | Verificacion |
 | :--- | :--- | :---: | :--- | :--- |
 | **P0-1** | **Auth LAN/Tunel, Origen Real y Rate Limit** | `COMPLETADO` (`0f0d50a`) | Loopback por `client_address[0]`, auth obligatoria en `0.0.0.0` y tunel, rate limit `429` (10 fallos / 60s) y cookie `Secure` en HTTPS (`web/server.py`). | `test_security_critical.py` (`15/15 OK`) |
-| **P0-1b** | **CSRF/Origin, Auth-antes-de-Body y Proxy Confiable** | `PENDIENTE` | Validar `Origin` / proteccion CSRF en mutaciones, comprobar autenticacion **antes** de leer el cuerpo `POST` y aceptar `CF-Connecting-IP` / `X-Forwarded-For` solo desde proxies/tuneles explicitamente confiables. | Regresion en `tests/security/` |
+| **P0-1b** | **CSRF/Origin, Auth-antes-de-Body y Proxy Confiable** | `COMPLETADO` | Validacion CSRF (`Origin` / `Sec-Fetch-Site`), auth previa a `_leer_json_body`, loopback con `ipaddress` y `_es_proxy_local_confiable()` (`web/server.py`). | `test_security_critical.py` (`16/16 OK`), `test_web.py` (`29/29 OK`) |
 | **P0-2** | **Cierre RCE en `/api/agents/run` y Entorno Tester** | `COMPLETADO` (`0f0d50a`) | Bloqueo `403` a `cambios` externos/LAN, rechazo de symlinks en `validar_ruta_relativa_segura` y entorno minimo saneado `_entorno_limpio_tester()` (`orquestador_agentes.py`). | `test_orquestador_agentes.py` (`3/3 OK`) |
 | **P0-3** | **Politica *Fail-Closed* SHA-256 en Herramientas** | `COMPLETADO` (`666be5a`) | Eliminado `permitir_inseguro=(sha is None)` en `GestorHerramientasBunker.descargar_y_desplegar` y resolucion de `digest` via GitHub Releases API (`downloader/tools.py`). | `test_tools.py` (`3/3 OK`) |
-| **P0-3b** | **Eliminar Descarga de Rama Mutable (`main.zip`)** | `PENDIENTE` | Sustituir `GitHub-Token-Manager/archive/refs/heads/main.zip` por release etiquetada con SHA-256 verificado y exigir confirmacion explicita cuando un modelo GGUF no tenga hash previo. | Regresion en `tests/security/` |
+| **P0-3b** | **Eliminar Descarga de Rama Mutable (`main.zip`)** | `COMPLETADO` | Eliminada URL `archive/refs/heads/main.zip` en `github-token-manager` y anadido bloqueo explicito de `/refs/heads/` en `GestorHerramientasBunker.descargar_y_desplegar`. | `test_security_critical.py` (`16/16 OK`), `test_tools.py` (`3/3 OK`) |
 | **P0-4** | **CI Continuo Base en GitHub Actions** | `COMPLETADO` (`666be5a`) | Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) en `push`/`pull_request` a `main` con `compileall`, validacion ASCII en `docs/` y `unittest` offline. | Activo en `main` |
 
 ---

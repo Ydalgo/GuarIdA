@@ -514,6 +514,85 @@ class TestSecurityCritical(unittest.TestCase):
                 self.assertEqual(kwargs.get("sha256_esperado"), sha_mock)
                 self.assertFalse(kwargs.get("permitir_inseguro"))
 
+    def test_p0_1b_csrf_origin_y_auth_antes_de_body(self):
+        """P0-1b: Proteccion CSRF Origin/Sec-Fetch-Site y autenticacion antes de leer el cuerpo POST."""
+        import json
+        import tempfile
+        import threading
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+
+        from guarida_manager.web.server import ControladorWebGuarida, crear_servidor_web
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "csrf.db")
+            cli = MagicMock()
+            cli.esta_disponible.return_value = False
+            ctrl = ControladorWebGuarida(gestor_cache=cache, cliente=cli)
+            ctrl.expuesto_en_red = True
+            srv = crear_servidor_web("127.0.0.1", 0, controlador=ctrl)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                # 1. Origin cross-site en POST -> 403
+                req_origin = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/auth/login",
+                    data=json.dumps({"token": ctrl._token_acceso_lan}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": "https://atacante.example"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_403_a:
+                    opener.open(req_origin, timeout=5)
+                self.assertEqual(ctx_403_a.exception.code, 403)
+
+                # 2. Sec-Fetch-Site: cross-site en DELETE -> 403
+                req_sfs = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/sessions",
+                    headers={"Sec-Fetch-Site": "cross-site"},
+                    method="DELETE",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_403_b:
+                    opener.open(req_sfs, timeout=5)
+                self.assertEqual(ctx_403_b.exception.code, 403)
+
+                # 3. POST externo/LAN sin auth con JSON invalido debe devolver 401 (no 400), probando auth antes de body
+                req_body_bad = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/bunker/mode",
+                    data=b"{json-roto",
+                    headers={"Content-Type": "application/json", "Host": "192.168.1.50"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_401:
+                    opener.open(req_body_bad, timeout=5)
+                self.assertEqual(ctx_401.exception.code, 401)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+        # 4. P0-3b: Bloqueo explicito de ramas mutables (/refs/heads/) en herramientas
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            herr_mutable = GestorHerramientasBunker.HERRAMIENTAS["git"].__class__(
+                id="test-mutable",
+                nombre="Mutable",
+                descripcion="Test",
+                es_critica=False,
+                comando_comprobacion=["--version"],
+                nombre_binario_final="test.exe",
+                url_win_x64="https://github.com/org/repo/archive/refs/heads/main.zip",
+                url_linux_x64="https://github.com/org/repo/archive/refs/heads/main.zip",
+            )
+            with patch("guarida_manager.downloader.tools.DIRECTORIO_HERRAMIENTAS", tmp_path), \
+                 patch.dict(GestorHerramientasBunker.HERRAMIENTAS, {"test-mutable": herr_mutable}), \
+                 patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", return_value=None):
+                with self.assertRaises(ValueError) as ctx_mut:
+                    GestorHerramientasBunker.descargar_y_desplegar("test-mutable")
+                self.assertIn("ramas mutables", str(ctx_mut.exception))
+
 
 
 if __name__ == "__main__":

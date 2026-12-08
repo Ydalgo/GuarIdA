@@ -89,10 +89,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_actualizaciones.py` (`2026-12-08`): **`6/6 OK`** (`1.511s`, incluye `test_comprueba_todas_herramientas_y_radar_tecnologico`, rollback y exposicion en `/api/status`)
   - `test_tools.py` (`2026-12-08`): **`3/3 OK`** (`1.516s`, catalogo de herramientas del bunker e integracion `github-token-manager`)
   - `test_hardware.py` (`2026-12-08`): **`13/13 OK`** (`recomendar_motores_por_hardware` para `intel_igpu`, `nvidia_cuda`, `cpu_puro`)
-  - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`43.476s`, incluye corpus ampliado de embeddings, calibracion, selector RAG, reporte de fallos y rutas personalizadas)
+  - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`62.122s`, incluye `test_tunel_remoto_y_autenticacion`, corpus ampliado de embeddings, calibracion, selector RAG, reporte de fallos y rutas personalizadas)
   - `test_ideas_077_078_079.py` (`2026-12-07`): **`3/3 OK`** (`2.249s`, motor hibrido de contexto por perfil hardware `IDEA-078`, arnes *Zero-Turn* + `<tool_call>` + GBNF `IDEA-079` y asistente copiloto de fases en CPU `IDEA-077`)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
-  - `test_security_critical.py` (`2026-12-08`): **`15/15 OK`** (`3.305s`, incluye `test_p0_seguridad_lan_rate_limit_y_bloqueo_rce_agentes` y `test_p0_3_tools_fail_closed_sin_sha256`: origen real TCP, auth obligatoria LAN/tunel, rate limit `429`, bloqueo RCE `403`, saneamiento `_entorno_limpio_tester`, politica *fail-closed* sin SHA-256 y resolucion de `digest` remoto en `GestorHerramientasBunker`)
+  - `test_security_critical.py` (`2026-12-08`): **`16/16 OK`** (`4.705s`, incluye `test_p0_seguridad_lan_rate_limit_y_bloqueo_rce_agentes`, `test_p0_3_tools_fail_closed_sin_sha256` y `test_p0_1b_csrf_origin_y_auth_antes_de_body`: origen real TCP con `ipaddress`, CSRF `Origin`/`Sec-Fetch-Site`, auth antes de leer cuerpo `POST`, rate limit `429`, bloqueo RCE `403`, saneamiento `_entorno_limpio_tester`, politica *fail-closed* sin SHA-256 y bloqueo de ramas mutables `/refs/heads/`)
   - `test_opencode.py`: **`4/4 OK`** (`0.115s`)
   - `test_coordinador_cpu.py`: **`3/3 OK`** (`0.460s`)
   - `test_apoyo_clinico.py` (`2026-12-06`): **`10/10 OK`** (`2.885s`, incluye `test_bateria_afinamiento_clinico_diferenciado` con `razonamiento_clinico`).

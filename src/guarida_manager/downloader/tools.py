@@ -94,8 +94,8 @@ class GestorHerramientasBunker:
             es_critica=False,
             comando_comprobacion=["--help"],
             nombre_binario_final="lanzador.cmd" if platform.system() == "Windows" else "lanzador.sh",
-            url_win_x64="https://github.com/Ydalgo/GitHub-Token-Manager/archive/refs/heads/main.zip",
-            url_linux_x64="https://github.com/Ydalgo/GitHub-Token-Manager/archive/refs/heads/main.zip",
+            url_win_x64="https://github.com/Ydalgo/GitHub-Token-Manager/releases",
+            url_linux_x64="https://github.com/Ydalgo/GitHub-Token-Manager/releases",
         ),
         "cloudflared": DefinicionHerramienta(
             id="cloudflared",
@@ -305,6 +305,18 @@ class GestorHerramientasBunker:
             raise NotImplementedError(
                 f"No hay paquete de descarga automática directa para {herramienta.nombre} en {sistema}. "
                 "Por favor, instala la herramienta mediante el gestor de paquetes de tu distribución."
+            )
+
+        if "/refs/heads/" in url and not permitir_inseguro:
+            raise ValueError(
+                f"Descarga insegura rechazada para '{herramienta_id}': no se permiten ramas mutables (/refs/heads/). "
+                "Usa una release etiquetada con hash SHA-256 verificado."
+            )
+
+        if "/refs/heads/" in url and not permitir_inseguro:
+            raise ValueError(
+                f"Descarga insegura rechazada para '{herramienta_id}': no se permiten ramas mutables (/refs/heads/). "
+                "Usa una release etiquetada con hash SHA-256 verificado."
             )
 
         dir_herramienta = DIRECTORIO_HERRAMIENTAS / herramienta_id

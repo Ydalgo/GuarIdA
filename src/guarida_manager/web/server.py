@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -2604,7 +2605,7 @@ class ControladorWebGuarida:
             precision={
                 "precision_pct": precision_pct,
                 "score_general": score_general,
-                "tg_mediana": tg_val,
+                "tg_mediana": round(emb_por_s, 2),
                 "desglose": desglose,
             },
         )
@@ -5824,9 +5825,22 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         self._enviar_bytes(codigo, "application/json; charset=utf-8", cuerpo, cabeceras_extra=cabeceras_extra)
 
     def _es_peticion_loopback_real(self) -> bool:
-        """Comprueba la IP real del socket TCP (no la cabecera Host controlable por el cliente)."""
-        ip = str((self.client_address or ("",))[0] or "").strip().lower()
-        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        """Comprueba la IP real del socket TCP mediante ipaddress (no la cabecera Host)."""
+        ip_raw = str((self.client_address or ("",))[0] or "").strip()
+        if not ip_raw:
+            return False
+        ip_sin_zona = ip_raw.split("%", 1)[0]
+        try:
+            addr = ipaddress.ip_address(ip_sin_zona)
+            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+                addr = addr.ipv4_mapped
+            return addr.is_loopback
+        except ValueError:
+            return False
+
+    def _es_proxy_local_confiable(self) -> bool:
+        """Solo confia en cabeceras reenviadas cuando llegan por loopback con tunel activo."""
+        return self._es_peticion_loopback_real() and self.controlador.gestor_tunel.esta_activo()
 
     def _es_peticion_externa(self) -> bool:
         """Detecta si la petición llega desde fuera de loopback real o atravesando proxy/túnel."""
@@ -5845,9 +5859,44 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         return host_sin_puerto not in ("127.0.0.1", "localhost", "::1", "[::1]")
 
     def _es_peticion_https(self) -> bool:
-        proto = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
-        cf_vis = (self.headers.get("Cf-Visitor") or "").strip().lower()
-        return proto == "https" or "https" in cf_vis or self.controlador.gestor_tunel.esta_activo()
+        if self.controlador.gestor_tunel.esta_activo():
+            return True
+        if self._es_proxy_local_confiable():
+            proto = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+            cf_vis = (self.headers.get("Cf-Visitor") or "").strip().lower()
+            return proto == "https" or "https" in cf_vis
+        return False
+
+    def _validar_origen_csrf(self) -> bool:
+        """Bloquea peticiones mutadoras cross-site mediante Sec-Fetch-Site y Origin."""
+        sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_fetch_site == "cross-site":
+            return False
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        if origin.lower() == "null":
+            return False
+        parsed_origin = urllib.parse.urlparse(origin)
+        origin_netloc = parsed_origin.netloc.lower()
+        if not origin_netloc:
+            return False
+        hosts_permitidos = set()
+        host_hdr = (self.headers.get("Host") or "").strip().lower()
+        if host_hdr:
+            hosts_permitidos.add(host_hdr)
+        if self._es_proxy_local_confiable():
+            xfh = (self.headers.get("X-Forwarded-Host") or "").strip().lower()
+            if xfh:
+                hosts_permitidos.add(xfh)
+        if origin_netloc in hosts_permitidos:
+            return True
+        # Permitir equivalencia 127.0.0.1 <-> localhost en el mismo puerto cuando Host es loopback
+        if host_hdr and parsed_origin.hostname in ("127.0.0.1", "localhost", "::1"):
+            host_parsed = urllib.parse.urlparse(f"http://{host_hdr}")
+            if host_parsed.hostname in ("127.0.0.1", "localhost", "::1") and parsed_origin.port == host_parsed.port:
+                return True
+        return False
 
     def _construir_cookie_auth(self, firma: str) -> str:
         base = f"guarida_auth={firma}; HttpOnly; SameSite=Lax; Path=/"
@@ -5862,12 +5911,10 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         return None
 
     def _esta_autenticado(self, qs: dict[str, list[str]]) -> tuple[bool, Optional[str]]:
-        """Verifica acceso remoto o LAN cuando el túnel está activo o la petición no es loopback local."""
+        """Verifica acceso remoto o LAN cuando la petición es externa (LAN, proxy o túnel)."""
         ctrl = self.controlador
         externa = self._es_peticion_externa()
-        if not externa and not ctrl.gestor_tunel.esta_activo():
-            return True, None
-        if not ctrl.gestor_tunel.esta_activo() and not ctrl.expuesto_en_red and not externa:
+        if not externa:
             return True, None
 
         ip_cli = str((self.client_address or ("",))[0] or "")
@@ -6159,15 +6206,32 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         with ctrl._lock_web:
             ctrl.peticiones_activas += 1
         try:
-            body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
+            def _drenar_si_pequeno() -> None:
+                try:
+                    cl = int(self.headers.get("Content-Length") or 0)
+                    if 0 < cl <= 4096:
+                        self.rfile.read(cl)
+                except Exception:
+                    pass
+
+            if not self._validar_origen_csrf():
+                _drenar_si_pequeno()
+                self._enviar_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Origen CSRF no autorizado."},
+                )
+                return
+
             if ruta == "/api/auth/login":
                 ip_cli = str((self.client_address or ("",))[0] or "")
                 if not ctrl.permite_intento_auth(ip_cli):
+                    _drenar_si_pequeno()
                     self._enviar_json(
                         HTTPStatus.TOO_MANY_REQUESTS,
                         {"error": "Demasiados intentos fallidos. Espera 60 segundos."},
                     )
                     return
+                body = self._leer_json_body(max_bytes=64_000)
                 token = str(body.get("token") or "")
                 if not ctrl.validar_token_remoto(token):
                     ctrl.registrar_resultado_auth(ip_cli, False)
@@ -6186,11 +6250,14 @@ document.getElementById('f').addEventListener('submit', async (e) => {
 
             autenticado, _ = self._esta_autenticado({})
             if not autenticado:
+                _drenar_si_pequeno()
                 self._enviar_json(
                     HTTPStatus.UNAUTHORIZED,
                     {"error": "Acceso remoto protegido. Se requiere código de acceso."},
                 )
                 return
+
+            body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
 
             if ruta == "/api/web/close":
                 motivo = str(body.get("motivo") or "tab_closed")
@@ -6621,6 +6688,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         ctrl = self.controlador
 
         try:
+            if not self._validar_origen_csrf():
+                self._enviar_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "Origen CSRF no autorizado."},
+                )
+                return
             autenticado, _ = self._esta_autenticado(qs)
             if not autenticado:
                 self._enviar_json(
