@@ -1,4 +1,4 @@
-"""Gestion de tokens, cookies HMAC y limitacion de intentos por IP para la web de GuarIdA."""
+"""Gestion de tokens con rol, cookies HMAC y limitacion de intentos por IP para la web de GuarIdA."""
 
 import hashlib
 import hmac
@@ -7,15 +7,32 @@ import threading
 import time
 from typing import Mapping, Optional
 
+from guarida_manager.security.authorization import ROL_ADMIN, ROL_OPERADOR, ROLES_VALIDOS
+
 
 class GestorAutenticacionWeb:
-    """Encapsula secretos efimeros, cookies firmadas y rate-limit por IP."""
+    """Encapsula secretos efimeros, tokens por rol, cookies firmadas y rate-limit por IP."""
 
     def __init__(self, lock: Optional[threading.RLock] = None) -> None:
         self._lock = lock or threading.RLock()
         self.secreto_cookie: bytes = secrets.token_bytes(32)
-        self.token_acceso_lan: str = secrets.token_urlsafe(12)
+        self.token_acceso_lan: str = secrets.token_urlsafe(18)
         self.fallos_por_ip: dict[str, list[float]] = {}
+        self.tokens_por_rol: dict[str, str] = {}
+
+    def emitir_token_sesion(self, rol: str = ROL_OPERADOR) -> str:
+        """Emite un token con scope especifico (solo_lectura, operador o admin)."""
+        rol_norm = str(rol or ROL_OPERADOR).strip()
+        if rol_norm not in ROLES_VALIDOS:
+            raise ValueError(f"Rol de sesion no valido: {rol}")
+        tok = secrets.token_urlsafe(18)
+        with self._lock:
+            self.tokens_por_rol[tok] = rol_norm
+        return tok
+
+    def revocar_token_sesion(self, token: str) -> bool:
+        with self._lock:
+            return self.tokens_por_rol.pop(str(token or "").strip(), None) is not None
 
     def permite_intento_auth(self, ip_origen: str, max_fallos: int = 10, ventana_s: float = 60.0) -> bool:
         """Limita intentos fallidos de autenticacion por IP (proteccion fuerza bruta)."""
@@ -37,20 +54,55 @@ class GestorAutenticacionWeb:
                 if len(lista) > 30:
                     self.fallos_por_ip[ip_key] = lista[-30:]
 
-    def firma_cookie_remota(self, token: str) -> str:
+    def firma_cookie_remota(self, token: str, rol: Optional[str] = None) -> str:
+        if rol and rol != ROL_ADMIN:
+            mac = hmac.new(self.secreto_cookie, f"{rol}:{token}".encode("utf-8"), hashlib.sha256).hexdigest()
+            return f"{rol}:{mac}"
         return hmac.new(self.secreto_cookie, token.encode("utf-8"), hashlib.sha256).hexdigest()
 
-    @staticmethod
-    def validar_token(token_candidato: str, token_real: Optional[str]) -> bool:
-        if not token_real or not token_candidato:
-            return False
-        return hmac.compare_digest(token_candidato.strip(), token_real)
+    def resolver_rol_token(self, token_candidato: str, token_admin_principal: Optional[str]) -> Optional[str]:
+        cand = str(token_candidato or "").strip()
+        if not cand:
+            return None
+        if token_admin_principal and hmac.compare_digest(cand, token_admin_principal):
+            return ROL_ADMIN
+        with self._lock:
+            pares = list(self.tokens_por_rol.items())
+        for tok, rol in pares:
+            if hmac.compare_digest(cand, tok):
+                return rol
+        return None
+
+    def validar_token(self, token_candidato: str, token_real: Optional[str]) -> bool:
+        return self.resolver_rol_token(token_candidato, token_real) is not None
+
+    def resolver_rol_cookie(self, firma_candidata: str, token_admin_principal: Optional[str]) -> Optional[str]:
+        cand = str(firma_candidata or "").strip()
+        if not cand:
+            return None
+        if ":" in cand:
+            rol_cand, sep, mac_cand = cand.partition(":")
+            if not sep or rol_cand not in ROLES_VALIDOS:
+                return None
+            with self._lock:
+                pares = list(self.tokens_por_rol.items())
+            for tok, rol in pares:
+                if rol == rol_cand:
+                    esperada = hmac.new(
+                        self.secreto_cookie, f"{rol}:{tok}".encode("utf-8"), hashlib.sha256
+                    ).hexdigest()
+                    if hmac.compare_digest(mac_cand, esperada):
+                        return rol
+            return None
+        if not token_admin_principal:
+            return None
+        firma_esperada = self.firma_cookie_remota(token_admin_principal)
+        if hmac.compare_digest(cand, firma_esperada):
+            return ROL_ADMIN
+        return None
 
     def validar_cookie(self, firma_candidata: str, token_real: Optional[str]) -> bool:
-        if not token_real or not firma_candidata:
-            return False
-        firma_esperada = self.firma_cookie_remota(token_real)
-        return hmac.compare_digest(firma_candidata.strip(), firma_esperada)
+        return self.resolver_rol_cookie(firma_candidata, token_real) is not None
 
     @staticmethod
     def construir_cookie_auth(firma: str, es_https: bool) -> str:

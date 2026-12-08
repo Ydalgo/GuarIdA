@@ -17,15 +17,16 @@ def manejar_login_post(handler: Any, dreno_fn: Any) -> None:
         return
     body = handler._leer_json_body(max_bytes=64_000)
     token = str(body.get("token") or "")
-    if not ctrl.validar_token_remoto(token):
+    rol = ctrl.resolver_rol_token(token)
+    if not rol:
         ctrl.registrar_resultado_auth(ip_cli, False)
         handler._enviar_json(HTTPStatus.UNAUTHORIZED, {"error": "Código de acceso incorrecto."})
         return
     ctrl.registrar_resultado_auth(ip_cli, True)
-    firma = ctrl.firma_cookie_remota(token.strip())
+    firma = ctrl.firma_cookie_remota(token.strip(), rol=rol)
     handler._enviar_json(
         HTTPStatus.OK,
-        {"autenticado": True},
+        {"autenticado": True, "rol": rol},
         cabeceras_extra=[("Set-Cookie", handler._construir_cookie_auth(firma))],
     )
 

@@ -51,7 +51,9 @@ from guarida_manager.chat import (
 )
 from guarida_manager.comparator import ComparadorModelosHardware
 from guarida_manager.security import (
+    ROL_ADMIN,
     GestorAutenticacionWeb,
+    autorizar_ruta,
     es_ip_loopback,
     es_peticion_externa,
     es_peticion_https,
@@ -351,8 +353,17 @@ class ControladorWebGuarida:
     def registrar_resultado_auth(self, ip_origen: str, exito: bool) -> None:
         self._auth.registrar_resultado_auth(ip_origen, exito)
 
-    def firma_cookie_remota(self, token: str) -> str:
-        return self._auth.firma_cookie_remota(token)
+    def firma_cookie_remota(self, token: str, rol: Optional[str] = None) -> str:
+        return self._auth.firma_cookie_remota(token, rol=rol)
+
+    def emitir_token_sesion(self, rol: str = "operador") -> str:
+        return self._auth.emitir_token_sesion(rol=rol)
+
+    def resolver_rol_token(self, token_candidato: str) -> Optional[str]:
+        return self._auth.resolver_rol_token(token_candidato, self._token_tunel_activo())
+
+    def resolver_rol_cookie(self, firma_candidata: str) -> Optional[str]:
+        return self._auth.resolver_rol_cookie(firma_candidata, self._token_tunel_activo())
 
     def validar_token_remoto(self, token_candidato: str) -> bool:
         return self._auth.validar_token(token_candidato, self._token_tunel_activo())
@@ -5856,33 +5867,45 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
     def _leer_cookie(self, nombre: str) -> Optional[str]:
         return GestorAutenticacionWeb.leer_cookie(self.headers, nombre)
 
-    def _esta_autenticado(self, qs: dict[str, list[str]]) -> tuple[bool, Optional[str]]:
-        """Verifica acceso remoto o LAN cuando la petición es externa (LAN, proxy o túnel)."""
+    def _resolver_autenticacion_y_rol(
+        self,
+        qs: dict[str, list[str]],
+        permitir_qs: bool = False,
+    ) -> tuple[bool, Optional[str], str]:
+        """Verifica acceso externo/LAN y devuelve (autenticado, cookie_nueva, rol_sesion)."""
         ctrl = self.controlador
-        externa = self._es_peticion_externa()
-        if not externa:
-            return True, None
+        if not self._es_peticion_externa():
+            return True, None, ROL_ADMIN
 
         ip_cli = str((self.client_address or ("",))[0] or "")
         if not ctrl.permite_intento_auth(ip_cli):
-            return False, None
+            return False, None, ""
 
-        token_qs = (qs.get("token") or [""])[0]
-        if token_qs and ctrl.validar_token_remoto(token_qs):
-            ctrl.registrar_resultado_auth(ip_cli, True)
-            return True, ctrl.firma_cookie_remota(token_qs)
+        if permitir_qs:
+            token_qs = (qs.get("token") or [""])[0]
+            rol_qs = ctrl.resolver_rol_token(token_qs) if token_qs else None
+            if rol_qs:
+                ctrl.registrar_resultado_auth(ip_cli, True)
+                return True, ctrl.firma_cookie_remota(token_qs, rol=rol_qs), rol_qs
 
         auth_hdr = self.headers.get("Authorization") or ""
         if auth_hdr.lower().startswith("bearer "):
-            if ctrl.validar_token_remoto(auth_hdr[7:]):
+            rol_hdr = ctrl.resolver_rol_token(auth_hdr[7:])
+            if rol_hdr:
                 ctrl.registrar_resultado_auth(ip_cli, True)
-                return True, None
+                return True, None, rol_hdr
 
         cookie_val = self._leer_cookie("guarida_auth") or ""
-        if cookie_val and ctrl.validar_cookie_remota(cookie_val):
-            return True, None
+        rol_cookie = ctrl.resolver_rol_cookie(cookie_val) if cookie_val else None
+        if rol_cookie:
+            return True, None, rol_cookie
 
-        return False, None
+        return False, None, ""
+
+    def _esta_autenticado(self, qs: dict[str, list[str]]) -> tuple[bool, Optional[str]]:
+        """Compatibilidad: verifica acceso remoto o LAN sin permitir token en query API."""
+        auth, cookie_nueva, _ = self._resolver_autenticacion_y_rol(qs, permitir_qs=False)
+        return auth, cookie_nueva
 
     def _servir_login_remoto(self) -> None:
         html = """<!doctype html>
@@ -5971,7 +5994,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         with ctrl._lock_web:
             ctrl.peticiones_activas += 1
         try:
-            autenticado, cookie_nueva = self._esta_autenticado(qs)
+            autenticado, cookie_nueva, rol_sesion = self._resolver_autenticacion_y_rol(
+                qs,
+                permitir_qs=(ruta == "/"),
+            )
             if cookie_nueva and ruta == "/":
                 self.send_response(HTTPStatus.FOUND)
                 self.send_header(
@@ -6040,12 +6066,20 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 routes_auth.manejar_login_post(self, _drenar_si_pequeno)
                 return
 
-            autenticado, _ = self._esta_autenticado({})
+            autenticado, _, rol_sesion = self._resolver_autenticacion_y_rol({}, permitir_qs=False)
             if not autenticado:
                 _drenar_si_pequeno()
                 self._enviar_json(
                     HTTPStatus.UNAUTHORIZED,
                     {"error": "Acceso remoto protegido. Se requiere código de acceso."},
+                )
+                return
+
+            if not autorizar_ruta("POST", ruta, rol_sesion):
+                _drenar_si_pequeno()
+                self._enviar_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": f"Permiso insuficiente para el rol '{rol_sesion}' en {ruta}."},
                 )
                 return
 
@@ -6078,11 +6112,17 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     {"error": "Origen CSRF no autorizado."},
                 )
                 return
-            autenticado, _ = self._esta_autenticado(qs)
+            autenticado, _, rol_sesion = self._resolver_autenticacion_y_rol(qs, permitir_qs=False)
             if not autenticado:
                 self._enviar_json(
                     HTTPStatus.UNAUTHORIZED,
                     {"error": "Acceso remoto protegido. Se requiere código de acceso."},
+                )
+                return
+            if not autorizar_ruta("DELETE", ruta, rol_sesion):
+                self._enviar_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": f"Permiso insuficiente para el rol '{rol_sesion}' en DELETE {ruta}."},
                 )
                 return
             body = self._leer_json_body()

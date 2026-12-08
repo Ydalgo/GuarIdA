@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **P1-2 Permisos Lectura/Escritura por Rol de Sesion y Rechazo de `?token=` en API ([`security/authorization.py`](../../src/guarida_manager/security/authorization.py), [`security/authentication.py`](../../src/guarida_manager/security/authentication.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`web/routes/auth.py`](../../src/guarida_manager/web/routes/auth.py)):**
+  - Creado `security/authorization.py` con jerarquia de roles (`solo_lectura`, `operador`, `admin`) y `autorizar_ruta(metodo, ruta, rol_sesion)` diferenciando consultas `GET`, mutaciones operativas `POST` y rutas criticas/destructivas (`DELETE`, bunker, rutas, tunel, herramientas, actualizaciones, agentes, GTM y permisos SO).
+  - Anadidos tokens por scope (`emitir_token_sesion`) y cookies HMAC firmadas con rol en `GestorAutenticacionWeb`, restringiendo `?token=` unicamente a la redireccion inicial de `GET /` (rechazado en `/api/*`).
+  - Verificado con `test_security_critical.py` (`17/17 OK`) y `test_web.py -k test_tunel_remoto_y_autenticacion` (`1/1 OK`).
 - **Etapa 3 Runtime Aislado — `execution/sandbox.py` y `execution/process_manager.py` ([`execution/`](../../src/guarida_manager/execution/__init__.py), [`orquestador_agentes.py`](../../src/guarida_manager/orquestador_agentes.py), [`test_execution_sandbox.py`](../../tests/test_execution_sandbox.py)):**
   - Creados `execution/process_manager.py` (Windows Job Object / `taskkill /F /T` y POSIX `rlimit` + `killpg` para terminacion garantizada del arbol de procesos) y `execution/sandbox.py` (`SandboxEjecucion` con `HOME`/`USERPROFILE`/`TEMP` aislados, `GUARIDA_MODO_OFFLINE=1`, `validar_worktree_sin_symlinks` pre/post ejecucion y envoltorio `bwrap` en Linux cuando esta disponible).
   - Integrado `SandboxEjecucion.ejecutar` dentro de `OrquestadorMultiAgente.ejecutar_tester` exponiendo `sandbox_backend` y `aislamiento_os_completo` en `ResultadoPruebasAgente`.

@@ -593,6 +593,103 @@ class TestSecurityCritical(unittest.TestCase):
                     GestorHerramientasBunker.descargar_y_desplegar("test-mutable")
                 self.assertIn("ramas mutables", str(ctx_mut.exception))
 
+    def test_p1_2_roles_lectura_operador_admin_y_no_token_en_api_qs(self):
+        """P1-2: Separacion de permisos solo_lectura / operador / admin y rechazo de ?token= en /api/*."""
+        import json
+        import threading
+        import urllib.error
+        import urllib.request
+        from unittest.mock import MagicMock
+
+        from guarida_manager.web.server import ControladorWebGuarida, crear_servidor_web
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "roles.db")
+            cli = MagicMock()
+            cli.esta_disponible.return_value = False
+            ctrl = ControladorWebGuarida(gestor_cache=cache, cliente=cli)
+            ctrl.expuesto_en_red = True
+
+            tok_ro = ctrl.emitir_token_sesion("solo_lectura")
+            tok_op = ctrl.emitir_token_sesion("operador")
+            tok_adm = ctrl._token_acceso_lan
+
+            srv = crear_servidor_web("127.0.0.1", 0, controlador=ctrl)
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+                # 1. ?token= en /api/* no se acepta -> 401
+                req_qs = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/status?token={tok_adm}",
+                    headers={"Host": "192.168.1.50"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_qs:
+                    opener.open(req_qs, timeout=5)
+                self.assertEqual(ctx_qs.exception.code, 401)
+
+                # 2. solo_lectura: GET /api/bunker/mode -> 200, POST /api/sessions -> 403, DELETE -> 403
+                req_ro_get = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/bunker/mode",
+                    headers={"Host": "192.168.1.50", "Authorization": f"Bearer {tok_ro}"},
+                )
+                with opener.open(req_ro_get, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+
+                req_ro_post = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/sessions",
+                    data=json.dumps({"titulo": "no"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Host": "192.168.1.50", "Authorization": f"Bearer {tok_ro}"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_ro_post:
+                    opener.open(req_ro_post, timeout=5)
+                self.assertEqual(ctx_ro_post.exception.code, 403)
+
+                # 3. operador: POST /api/sessions -> 201, POST /api/bunker/mode -> 403, DELETE -> 403
+                req_op_sess = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/sessions",
+                    data=json.dumps({"titulo": "op"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Host": "192.168.1.50", "Authorization": f"Bearer {tok_op}"},
+                    method="POST",
+                )
+                with opener.open(req_op_sess, timeout=5) as resp_op:
+                    self.assertEqual(resp_op.status, 201)
+
+                req_op_adm = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/bunker/mode",
+                    data=json.dumps({"cerrado": False}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Host": "192.168.1.50", "Authorization": f"Bearer {tok_op}"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_op_adm:
+                    opener.open(req_op_adm, timeout=5)
+                self.assertEqual(ctx_op_adm.exception.code, 403)
+
+                req_op_del = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/sessions?sesion_id=none",
+                    headers={"Host": "192.168.1.50", "Authorization": f"Bearer {tok_op}"},
+                    method="DELETE",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_op_del:
+                    opener.open(req_op_del, timeout=5)
+                self.assertEqual(ctx_op_del.exception.code, 403)
+
+                # 4. Login con token operador devuelve rol y cookie con scope operador
+                req_login_op = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/auth/login",
+                    data=json.dumps({"token": tok_op}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Host": "192.168.1.50"},
+                    method="POST",
+                )
+                with opener.open(req_login_op, timeout=5) as resp_login:
+                    payload = json.loads(resp_login.read().decode("utf-8"))
+                    self.assertEqual(payload.get("rol"), "operador")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 
 if __name__ == "__main__":
