@@ -261,8 +261,11 @@ class ControladorWebGuarida:
         self._calibracion_trabajos: dict[str, dict[str, Any]] = {}
         self._calibracion_orden = 0
         self._calibracion_lote_inicio_ts: Optional[float] = None
+        self._calibracion_lote_inicio_hora: Optional[str] = None
         self._calibracion_duraciones_ok: list[float] = []
         self._calibracion_eventos: deque[str] = deque(maxlen=12)
+        self._tel_progreso_cache_ts: float = 0.0
+        self._tel_progreso_cache: Optional[dict[str, Any]] = None
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
         self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
@@ -1161,7 +1164,10 @@ class ControladorWebGuarida:
         }
 
     def ejecutar_barrido_real_modelo(
-        self, modelo_id: str, perfil: str = "rapido"
+        self,
+        modelo_id: str,
+        perfil: str = "rapido",
+        en_segundo_plano: bool = False,
     ) -> dict[str, Any]:
         """Ejecuta un barrido empirico real con BuscadorAfinamientoEtapas sobre llama.cpp."""
         target_id = str(modelo_id or "").strip()
@@ -1172,52 +1178,128 @@ class ControladorWebGuarida:
         if not mod_loc:
             raise ValueError(f"El modelo '{target_id}' no está descargado en disco.")
 
-        from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
-        from guarida_manager.tuning.capacidades import DescubridorCapacidades
-        from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+        mod_def = CatalogoModelos.obtener_modelo(target_id)
+        nombre_mod = f"Barrido · {mod_def.nombre_legible if mod_def else target_id}"
 
-        binario = GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
-        if not binario:
-            raise RuntimeError("No se encontró 'llama-server'. Descárgalo en Fase 3.")
+        def _ejecutar_barrido() -> dict[str, Any]:
+            try:
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=1,
+                    total_pasos=6,
+                    paso_texto="Etapa 0/5: Descubriendo capacidades de llama-server...",
+                )
+                from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
+                from guarida_manager.tuning.capacidades import DescubridorCapacidades
+                from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+                from guarida_manager.tuning.scoring import EvaluadorScoring
 
-        if self.gestor_server.esta_activo():
-            self.gestor_server.detener_servidor()
+                binario = GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+                if not binario:
+                    raise RuntimeError("No se encontró 'llama-server'. Descárgalo en Fase 3.")
 
-        caps = DescubridorCapacidades.descubrir(Path(binario), gestor_cache=self.cache)
-        perfil_obj = GestorPerfilesTuning.obtener_perfil_barrido(perfil)
-        buscador = BuscadorAfinamientoEtapas(
-            modelo_path=Path(mod_loc["ruta_local"]),
-            modelo_id=target_id,
-            capacidades=caps,
-            perfil_barrido=perfil_obj,
-            gestor_cache=self.cache,
-        )
-        self._consola(f"[{target_id}] Iniciando barrido empírico real llama.cpp (perfil='{perfil}')...", "TUNING")
-        res_opt = buscador.ejecutar_barrido_completo()
-        self._invalidar_caches_modelos()
-        if res_opt is None:
-            raise RuntimeError(f"No se encontró ninguna configuración válida en el barrido para '{target_id}'.")
+                if self.gestor_server.esta_activo():
+                    self.gestor_server.detener_servidor()
 
-        from guarida_manager.tuning.scoring import EvaluadorScoring
+                def _on_sweep_prog(linea: str, pct: float) -> None:
+                    paso_est = max(1, min(6, int((float(pct or 0.0) / 100.0) * 5) + 1))
+                    self._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_mod,
+                        estado="probando",
+                        paso=paso_est,
+                        total_pasos=6,
+                        paso_texto=str(linea or "Probando configuración..."),
+                    )
 
-        args_opt = dict(res_opt.args or {})
-        ngl = int(args_opt.get("n_gpu_layers") or 0)
-        ctx = int(args_opt.get("ctx_size") or 2048)
-        kv = str(args_opt.get("kv_cache_tipo") or args_opt.get("cache_type_k") or "f16")
-        metricas_opt = EvaluadorScoring.extraer_metricas_resumen(res_opt.ejecuciones_crudo or [])
-        tok_s = float(metricas_opt.get("tg_mediana") or 0.0)
-        self._consola(
-            f"[{target_id}] Barrido real completado: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s.",
-            "TUNING",
-        )
-        return {
-            "ok": True,
-            "modelo_id": target_id,
-            "n_gpu_layers": ngl,
-            "ctx_size": ctx,
-            "kv_cache_tipo": kv,
-            "tok_s_medido": tok_s,
-        }
+                caps = DescubridorCapacidades.descubrir(Path(binario), gestor_cache=self.cache)
+                perfil_obj = GestorPerfilesTuning.obtener_perfil_barrido(perfil)
+                buscador = BuscadorAfinamientoEtapas(
+                    modelo_path=Path(mod_loc["ruta_local"]),
+                    modelo_id=target_id,
+                    capacidades=caps,
+                    perfil_barrido=perfil_obj,
+                    gestor_cache=self.cache,
+                    callback_progreso=_on_sweep_prog,
+                )
+                self._consola(f"[{target_id}] Iniciando barrido empírico real llama.cpp (perfil='{perfil}')...", "TUNING")
+                res_opt = buscador.ejecutar_barrido_completo()
+                self._invalidar_caches_modelos()
+                if res_opt is None:
+                    raise RuntimeError(f"No se encontró ninguna configuración válida en el barrido para '{target_id}'.")
+
+                args_opt = dict(res_opt.args or {})
+                ngl = int(args_opt.get("n_gpu_layers") or 0)
+                ctx = int(args_opt.get("ctx_size") or 2048)
+                kv = str(args_opt.get("kv_cache_tipo") or args_opt.get("cache_type_k") or "f16")
+                batch = int(args_opt.get("batch_size") or 512)
+                fa = args_opt.get("flash_attn")
+                flags_extra = list(args_opt.get("flags_extra") or [])
+                metricas_opt = EvaluadorScoring.extraer_metricas_resumen(res_opt.ejecuciones_crudo or [])
+                tok_s = float(metricas_opt.get("tg_mediana") or 0.0)
+                self._registrar_metrica_global_modelo(
+                    target_id,
+                    barrido={
+                        "n_gpu_layers": ngl,
+                        "ctx_size": ctx,
+                        "kv_cache_tipo": kv,
+                        "batch_size": batch,
+                        "flash_attn": fa,
+                        "flags_extra": flags_extra,
+                        "tok_s_medido": tok_s,
+                    },
+                )
+                self._consola(
+                    f"[{target_id}] Barrido real completado: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s.",
+                    "TUNING",
+                )
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="ok",
+                    paso=6,
+                    total_pasos=6,
+                    paso_texto=f"Barrido listo: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s",
+                    tg_mediana=tok_s,
+                )
+                return {
+                    "ok": True,
+                    "modelo_id": target_id,
+                    "n_gpu_layers": ngl,
+                    "ctx_size": ctx,
+                    "kv_cache_tipo": kv,
+                    "tok_s_medido": tok_s,
+                }
+            except Exception as exc:
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="error",
+                    paso=1,
+                    total_pasos=6,
+                    paso_texto="Error en barrido llama.cpp",
+                    error=str(exc),
+                )
+                self._consola(f"[{target_id}] Error en barrido llama.cpp: {exc}", "ERROR")
+                if not en_segundo_plano:
+                    raise
+                return {"ok": False, "error": str(exc)}
+
+        if en_segundo_plano:
+            self._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="en_cola",
+                paso=0,
+                total_pasos=6,
+                paso_texto="En cola para barrido empírico llama.cpp...",
+            )
+            threading.Thread(target=_ejecutar_barrido, daemon=True).start()
+            return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+        return _ejecutar_barrido()
 
     def afinar_modelos(self, modelo_id: Optional[str] = None) -> list[dict[str, Any]]:
         """Auto-afina un modelo concreto o todos los modelos presentes en disco."""
@@ -1278,10 +1360,12 @@ class ControladorWebGuarida:
                 if not hay_activos:
                     self._calibracion_trabajos.clear()
                     self._calibracion_lote_inicio_ts = ahora
+                    self._calibracion_lote_inicio_hora = time.strftime("%H:%M:%S")
                     self._calibracion_eventos.clear()
 
             if self._calibracion_lote_inicio_ts is None:
                 self._calibracion_lote_inicio_ts = ahora
+                self._calibracion_lote_inicio_hora = time.strftime("%H:%M:%S")
 
             prev = self._calibracion_trabajos.get(modelo_id)
             if prev:
@@ -1331,6 +1415,7 @@ class ControladorWebGuarida:
                 key=lambda x: x.get("orden", 0),
             )
             lote_inicio = self._calibracion_lote_inicio_ts
+            lote_inicio_hora = self._calibracion_lote_inicio_hora
             dur_ok = list(self._calibracion_duraciones_ok)
             eventos_cal = list(self._calibracion_eventos)
 
@@ -1390,11 +1475,24 @@ class ControladorWebGuarida:
 
         actual_pub = next((t for t in trabajos if t["modelo_id"] == actual_raw["modelo_id"]), None) if actual_raw else None
         transcurrido_s = round(max(0.0, ahora - float(lote_inicio)), 1) if lote_inicio else 0.0
+        hora_fin_est = (
+            time.strftime("%H:%M:%S", time.localtime(time.time() + float(eta_total_s)))
+            if activa and eta_total_s is not None
+            else None
+        )
+        if activa and (self._tel_progreso_cache is None or (ahora - self._tel_progreso_cache_ts) >= 2.0):
+            try:
+                tel_obj = capturar_telemetria(self._obtener_hw())
+                self._tel_progreso_cache = asdict(tel_obj)
+                self._tel_progreso_cache_ts = ahora
+            except Exception:
+                pass
 
         return {
             "activa": activa,
             "trabajos": trabajos,
             "eventos": eventos_cal,
+            "telemetria": self._tel_progreso_cache if activa else None,
             "resumen": {
                 "actual": actual_pub,
                 "en_cola": en_cola,
@@ -1406,6 +1504,8 @@ class ControladorWebGuarida:
                 "eta_actual_s": eta_actual_s,
                 "eta_total_s": eta_total_s,
                 "transcurrido_s": transcurrido_s,
+                "inicio_hora": lote_inicio_hora,
+                "hora_fin_est": hora_fin_est,
             },
         }
 
@@ -1467,6 +1567,7 @@ class ControladorWebGuarida:
                 )
                 self.cache.guardar_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", ficha)
                 self._catalogo_cache = None
+                self._registrar_metrica_global_modelo(target_id, cam=ficha)
 
                 perfiles = ficha.get("perfiles_descubiertos") or {}
                 lim = ficha.get("limites_detectados") or {}
@@ -1516,6 +1617,166 @@ class ControladorWebGuarida:
             return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
         return _ejecutar()
+
+    def ejecutar_auto_completo_modelo(
+        self,
+        modelo_id: str,
+        perfil: str = "rapido",
+        nivel: str = "quick",
+        modo_evaluacion: str = "auto",
+        modo_cam: str = "rapido",
+        en_segundo_plano: bool = False,
+    ) -> dict[str, Any]:
+        """Ejecuta en orden optimo: 1) Barrido llama.cpp -> 2) Tests de Precision -> 3) Calibrar CAM."""
+        target_id = str(modelo_id or "").strip()
+        if not target_id:
+            raise ValueError("Se requiere 'modelo_id' para la calibración automática completa.")
+
+        mod_def = CatalogoModelos.obtener_modelo(target_id)
+        nombre_mod = f"Auto 3-en-1 · {mod_def.nombre_legible if mod_def else target_id}"
+
+        def _ejecutar_auto() -> dict[str, Any]:
+            try:
+                self._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM)...", "TESTS")
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=1,
+                    total_pasos=3,
+                    paso_texto="Auto 1/3: Barrido empírico llama.cpp (ngl, ctx, KV)...",
+                    reiniciar_si_inactivo=not en_segundo_plano,
+                )
+                res_sweep = self.ejecutar_barrido_real_modelo(
+                    modelo_id=target_id,
+                    perfil=perfil,
+                    en_segundo_plano=False,
+                )
+
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=2,
+                    total_pasos=3,
+                    paso_texto="Auto 2/3: Tests de Precisión (JSON, código AST, factual)...",
+                )
+                res_prec = self.calibrar_precision_modelo_activo(
+                    modelo_id=target_id,
+                    nivel=nivel,
+                    modo_evaluacion=modo_evaluacion,
+                )
+
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=3,
+                    total_pasos=3,
+                    paso_texto="Auto 3/3: Calibración Adaptativa CAM (temperatura, prompt, perfiles)...",
+                )
+                res_cam = self.calibrar_adaptativo_cam(
+                    modelo_id=target_id,
+                    modo=modo_cam,
+                    en_segundo_plano=False,
+                )
+
+                prec_pct = res_prec.get("precision_pct")
+                tok_s = res_sweep.get("tok_s_medido")
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="ok",
+                    paso=3,
+                    total_pasos=3,
+                    paso_texto="Auto 3-en-1 completado (Barrido + Precisión + CAM)",
+                    precision_pct=prec_pct,
+                    tg_mediana=tok_s,
+                )
+                self._consola(f"[{target_id}] Auto completo 3-en-1 finalizado correctamente.", "TESTS")
+                return {
+                    "ok": True,
+                    "modelo_id": target_id,
+                    "sweep": res_sweep,
+                    "precision": res_prec,
+                    "cam": res_cam,
+                }
+            except Exception as exc:
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="error",
+                    paso=1,
+                    total_pasos=3,
+                    paso_texto="Error en Auto 3-en-1",
+                    error=str(exc),
+                )
+                self._consola(f"[{target_id}] Error en Auto 3-en-1: {exc}", "ERROR")
+                if not en_segundo_plano:
+                    raise
+                return {"ok": False, "error": str(exc)}
+
+        if en_segundo_plano:
+            self._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="en_cola",
+                paso=0,
+                total_pasos=3,
+                paso_texto="En cola para Auto 3-en-1 (Barrido -> Tests -> CAM)...",
+            )
+            threading.Thread(target=_ejecutar_auto, daemon=True).start()
+            return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+        return _ejecutar_auto()
+
+    def _registrar_metrica_global_modelo(
+        self,
+        modelo_id: str,
+        barrido: Optional[dict[str, Any]] = None,
+        precision: Optional[dict[str, Any]] = None,
+        cam: Optional[dict[str, Any]] = None,
+    ) -> None:
+        """Registra o fusiona metricas tecnicas globales por modelo/hardware en SQLite."""
+        try:
+            import platform as _plat
+
+            hw = self._obtener_hw()
+            mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+            nombre = mod_def.nombre_legible if mod_def else modelo_id
+            so_txt = f"{_plat.system()} {_plat.release()} ({_plat.machine()})"
+            self.cache.guardar_metrica_global_modelo(
+                modelo_id=modelo_id,
+                hash_hardware=hw.hash_hardware,
+                nombre_legible=nombre,
+                sistema_operativo=so_txt,
+                cpu_modelo=hw.modelo_cpu,
+                ram_total_gb=hw.ram_total_gb,
+                gpu_nombre=hw.nombre_gpu_principal,
+                vram_gtt_gb=hw.gtt_disponible_gb,
+                barrido=barrido,
+                precision=precision,
+                cam=cam,
+            )
+        except Exception:
+            pass
+
+    def exportar_metricas_publicas_github(
+        self,
+        ruta_salida: Optional[Path | str] = None,
+    ) -> dict[str, Any]:
+        """Genera la pagina Markdown publica de benchmarks en docs/BENCHMARKS/README.md."""
+        destino = (
+            Path(ruta_salida)
+            if ruta_salida
+            else Path(__file__).resolve().parents[3] / "docs" / "BENCHMARKS" / "README.md"
+        )
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        registros = self.cache.listar_metricas_globales()
+        md = self.cache.generar_markdown_metricas_globales(registros)
+        destino.write_text(md, encoding="utf-8")
+        self._consola(f"Pagina publica de benchmarks actualizada: {len(registros)} registro(s).", "TESTS")
+        return {"ok": True, "total_registros": len(registros), "ruta": str(destino), "markdown": md}
 
     def resolver_perfil_cam_turno(
         self,
@@ -1963,6 +2224,15 @@ class ControladorWebGuarida:
 
         self._precision_desglose_cache[target_id] = desglose
         self._catalogo_cache = None
+        self._registrar_metrica_global_modelo(
+            target_id,
+            precision={
+                "precision_pct": precision_pct,
+                "score_general": score_general,
+                "tg_mediana": tg_val,
+                "desglose": desglose,
+            },
+        )
         if hasattr(self.cliente, "borrar_slot"):
             try:
                 self.cliente.borrar_slot(0)
@@ -2304,6 +2574,15 @@ class ControladorWebGuarida:
 
         self._precision_desglose_cache[target_id] = desglose
         self._catalogo_cache = None
+        self._registrar_metrica_global_modelo(
+            target_id,
+            precision={
+                "precision_pct": precision_pct,
+                "score_general": score_general,
+                "tg_mediana": tg_val,
+                "desglose": desglose,
+            },
+        )
         ganadores = self._actualizar_ganadores_embedding()
 
         self._actualizar_progreso_calibracion(
@@ -5806,6 +6085,11 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 sid = (qs.get("sesion_id") or [None])[0]
                 html_doc = ctrl.generar_html_informe_sesion(sesion_id=sid)
                 self._enviar_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html_doc.encode("utf-8"))
+            elif ruta == "/api/analytics/global-metrics":
+                self._enviar_json(
+                    HTTPStatus.OK,
+                    {"metricas": ctrl.cache.listar_metricas_globales()},
+                )
             else:
                 self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:
@@ -5911,12 +6195,23 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 res = ctrl.ejecutar_barrido_real_modelo(
                     modelo_id=str(body.get("modelo_id") or ""),
                     perfil=str(body.get("perfil") or "rapido"),
+                    en_segundo_plano=bool(body.get("async", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/calibrate-cam":
                 res = ctrl.calibrar_adaptativo_cam(
                     modelo_id=body.get("modelo_id"),
                     modo=str(body.get("modo") or "rapido"),
+                    en_segundo_plano=bool(body.get("async", False)),
+                )
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/models/auto-calibrate":
+                res = ctrl.ejecutar_auto_completo_modelo(
+                    modelo_id=str(body.get("modelo_id") or ""),
+                    perfil=str(body.get("perfil") or "rapido"),
+                    nivel=str(body.get("nivel") or "quick"),
+                    modo_evaluacion=str(body.get("modo_evaluacion") or "auto"),
+                    modo_cam=str(body.get("modo_cam") or "rapido"),
                     en_segundo_plano=bool(body.get("async", False)),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
@@ -6197,6 +6492,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.CREATED, {"informe": res})
             elif ruta == "/api/analytics/demo-ast":
                 res = ctrl.ejecutar_demo_ast(proyecto_id=body.get("proyecto_id"))
+                self._enviar_json(HTTPStatus.OK, res)
+            elif ruta == "/api/analytics/export-github-metrics":
+                res = ctrl.exportar_metricas_publicas_github()
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/chat":
                 res = ctrl.procesar_turno_chat(

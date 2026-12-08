@@ -84,7 +84,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_cam.py` (`2026-12-08`): **`4/4 OK`** (`6.526s`, filtrado de capacidades, creatividad util, limites, Lost in the Middle, Reflection/Self-Consistency, Successive Halving, seguridad adversarial, gestor de perfiles e invalidacion, 7 fases CAM con hold-out, chat adaptativo y endpoint web)
   - `test_tuning.py` (`2026-12-08`): **`26/26 OK`** (`3.693s`, incluye `test_oleada1_benchmark_multidimensional_y_corpus_ampliado`, `test_oleada2_codigo_funcional_instrucciones_y_herramientas`, `test_oleada3_perfil_capacidades_selector_tarea_y_registro_extensible` y `test_subetapa_ab_flags_avanzados_idea002`)
   - `test_orquestador_agentes.py` (`2026-12-08`): **`3/3 OK`** (`1.839s`, worktree aislado, seguridad de rutas/comandos, deteccion de secretos en diff y perfil CAM)
-  - `test_cache.py` (`2026-12-08`): **`12/12 OK`** (`2.940s`, incluye `test_aislamiento_configuracion_optima_por_hardware`)
+  - `test_cache.py` (`2026-12-08`): **`13/13 OK`** (`test_metricas_globales_modelos_fusion_y_markdown`, `test_aislamiento_configuracion_optima_por_hardware`)
   - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`5.704s`, incluye `qwen3-embedding-0.6b-q5`, `nomic-embed-text-v2-moe-q4` y `validar_archivo_safetensors`)
   - `test_actualizaciones.py` (`2026-12-08`): **`6/6 OK`** (`1.481s`, incluye `test_comprueba_todas_herramientas_y_radar_tecnologico`, rollback y exposicion en `/api/status`)
   - `test_hardware.py` (`2026-12-08`): **`13/13 OK`** (`recomendar_motores_por_hardware` para `intel_igpu`, `nvidia_cuda`, `cpu_puro`)

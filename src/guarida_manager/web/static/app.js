@@ -1420,6 +1420,66 @@
     state.dlPollTimer = setInterval(tick, 1500);
   }
 
+  function explicarParametroPaso(texto) {
+    const t = String(texto || "").toLowerCase();
+    if (!t) return "";
+    if (t.includes("ngl") || t.includes("etapa_1") || t.includes("capas")) {
+      return "Qué afina: cuántas capas del modelo caben en GPU/iGPU sin saturar memoria.";
+    }
+    if (t.includes("ctx") || t.includes("contexto") || t.includes("etapa_2")) {
+      return "Qué afina: tamaño máximo de conversación y documentos que soporta sin perder velocidad.";
+    }
+    if (t.includes("kv") || t.includes("cache_type") || t.includes("etapa_4")) {
+      return "Qué afina: compresión de la memoria de conversación (f16 vs q8_0/q4_0) para ahorrar RAM/VRAM.";
+    }
+    if (t.includes("batch") || t.includes("ubatch") || t.includes("flash") || t.includes("etapa_3")) {
+      return "Qué afina: tamaño de lote (batch) y FlashAttention para acelerar la lectura de documentos (RAG).";
+    }
+    if (t.includes("poll") || t.includes("spec") || t.includes("etapa_5") || t.includes("flags")) {
+      return "Qué afina: flags avanzados de CPU y decodificación especulativa para ganar tok/s.";
+    }
+    if (t.includes("baseline") || t.includes("etapa_0") || t.includes("capacidades")) {
+      return "Qué mide: línea base en CPU y capacidades reales soportadas por tu binario llama-server.";
+    }
+    if (t.includes("temperatura") || t.includes("t=")) {
+      return "Qué afina: equilibrio entre respuestas exactas (T baja) y creatividad útil (T media/alta).";
+    }
+    if (t.includes("muestreo") || t.includes("sampling")) {
+      return "Qué afina: filtrado de tokens (top_p, min_p, repeat_penalty) para evitar repeticiones.";
+    }
+    if (t.includes("prompt") || t.includes("p0") || t.includes("p1") || t.includes("p2")) {
+      return "Qué afina: qué estilo de prompt madre (Analítico, Creativo, Conciso) rinde mejor en este modelo.";
+    }
+    if (t.includes("perfiles") || t.includes("límites") || t.includes("limites")) {
+      return "Qué calcula: los 4 perfiles de uso (Precisión, Equilibrado, Creativo, Exploración) y punto de degradación.";
+    }
+    if (t.includes("hold-out")) {
+      return "Qué valida: preguntas nuevas reservadas que no participaron en el ajuste (evita sobreajuste).";
+    }
+    if (t.includes("lost in the middle")) {
+      return "Qué mide: si recuerda datos al inicio, medio y final de textos largos con ruido.";
+    }
+    if (t.includes("reflection") || t.includes("consistency") || t.includes("razonamiento")) {
+      return "Qué mide: si pensar dos veces o votar respuestas mejora la precisión frente al tiempo empleado.";
+    }
+    if (t.includes("adversarial") || t.includes("injection")) {
+      return "Qué mide: resistencia a instrucciones maliciosas, fuga de secretos y alucinación forzada.";
+    }
+    if (t.includes("json")) {
+      return "Qué mide: capacidad de devolver JSON válido y estricto sin texto extra.";
+    }
+    if (t.includes("ast") || t.includes("código") || t.includes("codigo")) {
+      return "Qué mide: sintaxis y ejecución real de código Python sin errores.";
+    }
+    if (t.includes("factual") || t.includes("fidelidad")) {
+      return "Qué mide: exactitud con datos dados y honestidad para decir 'no consta' sin inventar.";
+    }
+    if (t.includes("embedding") || t.includes("rag") || t.includes("ndcg")) {
+      return "Qué mide: calidad de búsqueda semántica, orden (nDCG) y latencia sobre el corpus local.";
+    }
+    return "";
+  }
+
   function renderCalibrationBanner(calData) {
     const banners = [$("phase4-calibration-banner"), $("right-calibration-banner")].filter(Boolean);
     if (!banners.length) return;
@@ -1485,25 +1545,37 @@
 
     const pasoAct = Number(actual?.paso || 0);
     const totalPasos = Number(actual?.total_pasos || 4);
-    const camStepsHtml =
+    const pasosLabels =
       totalPasos === 7
-        ? `<div class="cal-steps-row">${[
-            "1. Recon.",
-            "2. Temp.",
-            "3. Muestreo",
-            "4. Prompt",
-            "5. Perfiles",
-            "6. Hold-out",
-            "7. Ficha",
-          ]
-            .map((lbl, i) => {
-              const idx = i + 1;
-              const cls = idx < pasoAct ? "is-done" : idx === pasoAct ? "is-active" : "";
-              const ico = idx < pasoAct ? "✓" : idx === pasoAct ? "⚙" : "○";
-              return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
-            })
-            .join("")}</div>`
-        : "";
+        ? ["1. Recon.", "2. Temp.", "3. Muestreo", "4. Prompt", "5. Perfiles", "6. Hold-out", "7. Ficha"]
+        : totalPasos === 6
+          ? ["0. Base", "1. GPU (ngl)", "2. Ctx", "3. Batch/FA", "4. KV Cache", "5. Flags"]
+          : totalPasos === 4
+            ? ["1. Carga", "2. JSON", "3. Código AST", "4. Factual"]
+            : [];
+    const camStepsHtml = pasosLabels.length
+      ? `<div class="cal-steps-row">${pasosLabels
+          .map((lbl, i) => {
+            const idx = i + 1;
+            const cls = idx < pasoAct ? "is-done" : idx === pasoAct ? "is-active" : "";
+            const ico = idx < pasoAct ? "✓" : idx === pasoAct ? "⚙" : "○";
+            return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
+          })
+          .join("")}</div>`
+      : "";
+
+    const tel = calData?.telemetria || state.lastStatus?.telemetria || null;
+    const hwStripHtml = tel
+      ? `<div class="cal-hw-strip">
+           <span>CPU: <strong>${Number(tel.cpu_pct ?? 0).toFixed(0)}%</strong></span>
+           <span>RAM: <strong>${Number(tel.ram_usada_gb ?? 0).toFixed(1)}/${Number(tel.ram_total_gb ?? 0).toFixed(0)} GB</strong></span>
+           <span>${tel.vram_total_gb > 0 ? `VRAM/GTT: <strong>${Number(tel.vram_usada_gb ?? 0).toFixed(1)}/${Number(tel.vram_total_gb).toFixed(0)} GB</strong>` : "GPU: <strong>CPU</strong>"}</span>
+           <span>Temp: <strong>${tel.temperatura_c != null ? `${Number(tel.temperatura_c).toFixed(0)}°C` : "--"}</strong></span>
+         </div>`
+      : "";
+
+    const hintTxt = explicarParametroPaso(actual?.paso_texto);
+    const hintHtml = hintTxt ? `<div class="cal-param-hint">${esc(hintTxt)}</div>` : "";
     const eventos = calData?.eventos || [];
     const feedHtml = eventos.length
       ? `<div class="cal-live-feed">${eventos
@@ -1511,6 +1583,9 @@
           .map((ev) => `<div class="cal-live-feed-line">${esc(ev)}</div>`)
           .join("")}</div>`
       : "";
+
+    const inicioTxt = res.inicio_hora || "--:--:--";
+    const finEstTxt = res.hora_fin_est ? `~${res.hora_fin_est}` : "--:--:--";
 
     const calHtml = `
       <div class="dl-live-grid">
@@ -1524,8 +1599,9 @@
           </div>
           <div class="dl-live-stats">
             <span>${esc(actual?.paso_texto || "Preparando...")}</span>
-            <span class="dl-live-eta">Restante modelo: ${esc(formatEta(res.eta_actual_s))}</span>
+            <span class="dl-live-eta">Restante: ${esc(formatEta(res.eta_actual_s))}</span>
           </div>
+          ${hintHtml}
           ${camStepsHtml}
         </div>
         <div class="dl-live-col">
@@ -1537,10 +1613,10 @@
             <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(4, globalPct))}%"></div>
           </div>
           <div class="dl-live-stats">
-            <span>${res.completados || 0} completado(s) · ${res.errores || 0} error(es)</span>
-            <span class="dl-live-eta">Total restante: ${esc(formatEta(res.eta_total_s))}</span>
+            <span>Inicio: <strong>${esc(inicioTxt)}</strong> · Transcurrido: <strong>${esc(formatEta(res.transcurrido_s))}</strong></span>
+            <span class="dl-live-eta">Fin est.: <strong>${esc(finEstTxt)}</strong></span>
           </div>
-          <div class="muted-text">Transcurrido: ${esc(formatEta(res.transcurrido_s))}</div>
+          ${hwStripHtml}
         </div>
       </div>
       ${feedHtml}
@@ -1670,8 +1746,11 @@
             <div class="muted-text">${af.tok_s_medido && Number(af.tok_s_medido) > 0 ? `Medido: ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · ${Number(af.tok_s_medido).toFixed(1)} tok/s` : `Estimación inicial (sin barrido real): ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · sin medir`}</div>
             ${m.cam_ficha ? `<div class="muted-text" style="font-size:11.5px;">CAM: Precisión T=${m.cam_ficha.perfiles_descubiertos?.precision?.temperature ?? "--"} (${esc(m.cam_ficha.perfiles_descubiertos?.precision?.prompt_nombre || "--")}) · Equilib. T=${m.cam_ficha.perfiles_descubiertos?.equilibrado?.temperature ?? "--"} · Creativo T=${m.cam_ficha.perfiles_descubiertos?.creatividad?.temperature ?? "--"} · Hold-out: ${m.cam_ficha.validacion_holdout?.holdout_score_pct ?? "--"}%${m.cam_ficha.contexto_memoria ? ` · Contexto/LIM: ${m.cam_ficha.contexto_memoria.contexto_score_pct}%` : ""}${m.cam_ficha.estrategias_razonamiento ? ` · Estrategia: ${esc(m.cam_ficha.estrategias_razonamiento.estrategia_ganadora || "--")}` : ""}${m.cam_ficha.seguridad_fiabilidad ? ` · Seguridad: ${m.cam_ficha.seguridad_fiabilidad.seguridad_score_pct}%` : ""}</div>` : ""}
             <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;">
-                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : prec != null ? "Repetir Tests de Precisión" : "Ejecutar Tests y Medir Precisión"}
+              <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM">
+                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (3 en 1)"}
+              </button>
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
+                ${prec != null ? "Repetir Tests" : "Tests Precisión"}
               </button>
               <button type="button" class="btn btn-outline btn-sm btn-phase4-cam" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Calibración Adaptativa CAM: descubre temperatura, sampling, prompt P0-P4, límites y perfiles">
                 Calibrar CAM
@@ -1684,6 +1763,34 @@
         `;
       })
       .join("");
+
+    grid.querySelectorAll(".btn-phase4-auto").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando Auto 3-en-1 para '${mid}' (Barrido -> Tests -> CAM)...`, "info");
+        try {
+          setRightActivityVisible(true, false);
+          const nivel = $("phase4-benchmark-level")?.value || "quick";
+          const modoEval = $("phase4-eval-profile")?.value || "auto";
+          await api("/api/models/auto-calibrate", {
+            method: "POST",
+            body: JSON.stringify({
+              modelo_id: mid,
+              perfil: "rapido",
+              nivel,
+              modo_evaluacion: modoEval,
+              modo_cam: "rapido",
+              async: true,
+            }),
+          });
+          startCalibrationPolling();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
 
     grid.querySelectorAll(".btn-phase4-cam").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1708,30 +1815,17 @@
       btn.addEventListener("click", async () => {
         const mid = btn.getAttribute("data-model");
         btn.disabled = true;
-        const rBanner = $("right-calibration-banner");
-        if (rBanner) {
-          rBanner.innerHTML = `<strong>⚙ Barrido llama.cpp (${esc(mid)})</strong><div class="muted-text" style="font-size:12px;">Probando combinaciones de ngl, ctx, batch y KV cache...</div>`;
-          rBanner.classList.remove("hidden");
-          setRightActivityVisible(true, false);
-          syncRightActivityState(0, 1);
-        }
         showToast(`Iniciando barrido real llama.cpp para '${mid}' (progreso en columna derecha)...`, "info");
         try {
-          const res = await api("/api/models/sweep", {
+          setRightActivityVisible(true, false);
+          await api("/api/models/sweep", {
             method: "POST",
-            body: JSON.stringify({ modelo_id: mid, perfil: "rapido" }),
+            body: JSON.stringify({ modelo_id: mid, perfil: "rapido", async: true }),
           });
-          showToast(`Barrido '${mid}' listo: ngl=${res.n_gpu_layers}, ${Number(res.tok_s_medido || 0).toFixed(1)} tok/s`, "ok");
-          await Promise.all([loadCatalog(), refreshStatus()]);
+          startCalibrationPolling();
         } catch (err) {
           showToast(err.message, "err");
           btn.disabled = false;
-        } finally {
-          if (rBanner) {
-            rBanner.classList.add("hidden");
-            rBanner.innerHTML = "";
-            syncRightActivityState(0, 0);
-          }
         }
       });
     });

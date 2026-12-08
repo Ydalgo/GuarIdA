@@ -442,6 +442,40 @@ class TestCache(unittest.TestCase):
             self.cache.obtener_configuracion_optima("qwen4-35b-a3b-q4", "hw_equipo_b")
         )
 
+    def test_metricas_globales_modelos_fusion_y_markdown(self):
+        self.cache.guardar_metrica_global_modelo(
+            modelo_id="qwen3-4b-q4",
+            hash_hardware="hw_pub_1",
+            nombre_legible="Qwen3 4B",
+            sistema_operativo="Windows 11 (AMD64)",
+            cpu_modelo="Intel Core i5",
+            ram_total_gb=32.0,
+            gpu_nombre="Intel Iris Xe",
+            vram_gtt_gb=16.0,
+            barrido={"n_gpu_layers": 33, "ctx_size": 8192, "kv_cache_tipo": "f16", "batch_size": 512, "tok_s_medido": 9.1},
+        )
+        self.cache.guardar_metrica_global_modelo(
+            modelo_id="qwen3-4b-q4",
+            hash_hardware="hw_pub_1",
+            precision={"precision_pct": 92.0, "score_general": 84.5, "desglose": {"json_pct": 100.0, "codigo_pct": 85.0, "factual_pct": 90.0}},
+        )
+        self.cache.guardar_metrica_global_modelo(
+            modelo_id="qwen3-4b-q4",
+            hash_hardware="hw_pub_1",
+            cam={"perfiles_descubiertos": {"precision": {"temperature": 0.2, "prompt_nombre": "Analitico"}}, "validacion_holdout": {"holdout_score_pct": 100.0}},
+        )
+        regs = self.cache.listar_metricas_globales(modelo_id="qwen3-4b-q4")
+        self.assertEqual(len(regs), 1)
+        self.assertEqual(regs[0]["barrido"]["n_gpu_layers"], 33)
+        self.assertEqual(regs[0]["precision"]["score_general"], 84.5)
+        self.assertEqual(regs[0]["cam"]["validacion_holdout"]["holdout_score_pct"], 100.0)
+
+        md = self.cache.generar_markdown_metricas_globales(regs)
+        self.assertIn("Windows 11 (AMD64)", md)
+        self.assertIn("9.1 tok/s", md)
+        self.assertIn("84.5/100", md)
+        self.assertIn("Analitico", md)
+
 
 if __name__ == "__main__":
     unittest.main()

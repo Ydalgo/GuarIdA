@@ -413,6 +413,25 @@ class GestorCache:
                     );
                     """
                 )
+                conexion.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS metricas_globales_modelos (
+                        modelo_id TEXT NOT NULL,
+                        hash_hardware TEXT NOT NULL,
+                        nombre_legible TEXT NOT NULL DEFAULT '',
+                        sistema_operativo TEXT NOT NULL DEFAULT '',
+                        cpu_modelo TEXT NOT NULL DEFAULT '',
+                        ram_total_gb REAL NOT NULL DEFAULT 0.0,
+                        gpu_nombre TEXT NOT NULL DEFAULT '',
+                        vram_gtt_gb REAL NOT NULL DEFAULT 0.0,
+                        barrido_json TEXT NOT NULL DEFAULT '{}',
+                        precision_json TEXT NOT NULL DEFAULT '{}',
+                        cam_json TEXT NOT NULL DEFAULT '{}',
+                        fecha_actualizacion TEXT NOT NULL,
+                        PRIMARY KEY (modelo_id, hash_hardware)
+                    );
+                    """
+                )
 
                 cols_bc = [row[1] for row in conexion.execute("PRAGMA table_info(bench_configs);").fetchall()]
                 if "precision_pct" not in cols_bc:
@@ -1933,6 +1952,240 @@ class GestorCache:
                 """,
                 (str(clave), val_str, ahora),
             )
+
+    def guardar_metrica_global_modelo(
+        self,
+        modelo_id: str,
+        hash_hardware: str,
+        nombre_legible: str = "",
+        sistema_operativo: str = "",
+        cpu_modelo: str = "",
+        ram_total_gb: float = 0.0,
+        gpu_nombre: str = "",
+        vram_gtt_gb: float = 0.0,
+        barrido: Optional[dict[str, Any]] = None,
+        precision: Optional[dict[str, Any]] = None,
+        cam: Optional[dict[str, Any]] = None,
+    ) -> None:
+        """Persiste o fusiona metricas globales de barrido, precision y CAM por modelo y hardware."""
+        import json
+
+        ahora = datetime.now(timezone.utc).isoformat()
+        with self.sesion() as conexion:
+            prev = conexion.execute(
+                """
+                SELECT barrido_json, precision_json, cam_json, nombre_legible
+                FROM metricas_globales_modelos
+                WHERE modelo_id = ? AND hash_hardware = ?;
+                """,
+                (str(modelo_id), str(hash_hardware)),
+            ).fetchone()
+
+            b_cur = json.loads(prev["barrido_json"]) if prev and prev["barrido_json"] else {}
+            p_cur = json.loads(prev["precision_json"]) if prev and prev["precision_json"] else {}
+            c_cur = json.loads(prev["cam_json"]) if prev and prev["cam_json"] else {}
+            if isinstance(barrido, dict):
+                b_cur.update(barrido)
+            if isinstance(precision, dict):
+                p_cur.update(precision)
+            if isinstance(cam, dict):
+                c_cur.update(cam)
+
+            nom_final = str(nombre_legible or (prev["nombre_legible"] if prev else "") or modelo_id)
+            conexion.execute(
+                """
+                INSERT INTO metricas_globales_modelos (
+                    modelo_id, hash_hardware, nombre_legible, sistema_operativo,
+                    cpu_modelo, ram_total_gb, gpu_nombre, vram_gtt_gb,
+                    barrido_json, precision_json, cam_json, fecha_actualizacion
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(modelo_id, hash_hardware) DO UPDATE SET
+                    nombre_legible = COALESCE(NULLIF(excluded.nombre_legible, ''), metricas_globales_modelos.nombre_legible),
+                    sistema_operativo = COALESCE(NULLIF(excluded.sistema_operativo, ''), metricas_globales_modelos.sistema_operativo),
+                    cpu_modelo = COALESCE(NULLIF(excluded.cpu_modelo, ''), metricas_globales_modelos.cpu_modelo),
+                    ram_total_gb = CASE WHEN excluded.ram_total_gb > 0 THEN excluded.ram_total_gb ELSE metricas_globales_modelos.ram_total_gb END,
+                    gpu_nombre = COALESCE(NULLIF(excluded.gpu_nombre, ''), metricas_globales_modelos.gpu_nombre),
+                    vram_gtt_gb = CASE WHEN excluded.vram_gtt_gb > 0 THEN excluded.vram_gtt_gb ELSE metricas_globales_modelos.vram_gtt_gb END,
+                    barrido_json = excluded.barrido_json,
+                    precision_json = excluded.precision_json,
+                    cam_json = excluded.cam_json,
+                    fecha_actualizacion = excluded.fecha_actualizacion;
+                """,
+                (
+                    str(modelo_id),
+                    str(hash_hardware),
+                    nom_final,
+                    str(sistema_operativo or ""),
+                    str(cpu_modelo or ""),
+                    float(ram_total_gb or 0.0),
+                    str(gpu_nombre or ""),
+                    float(vram_gtt_gb or 0.0),
+                    json.dumps(b_cur, ensure_ascii=False),
+                    json.dumps(p_cur, ensure_ascii=False),
+                    json.dumps(c_cur, ensure_ascii=False),
+                    ahora,
+                ),
+            )
+
+    def listar_metricas_globales(
+        self,
+        modelo_id: Optional[str] = None,
+        hash_hardware: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """Devuelve todas las metricas globales almacenadas ordenadas por fecha descendente."""
+        import json
+
+        clauses: list[str] = []
+        params: list[Any] = []
+        if modelo_id:
+            clauses.append("modelo_id = ?")
+            params.append(str(modelo_id))
+        if hash_hardware:
+            clauses.append("hash_hardware = ?")
+            params.append(str(hash_hardware))
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self.sesion() as conexion:
+            filas = conexion.execute(
+                f"SELECT * FROM metricas_globales_modelos {where_sql} ORDER BY fecha_actualizacion DESC;",
+                tuple(params),
+            ).fetchall()
+        salida: list[dict[str, Any]] = []
+        for f in filas:
+            salida.append({
+                "modelo_id": f["modelo_id"],
+                "hash_hardware": f["hash_hardware"],
+                "nombre_legible": f["nombre_legible"],
+                "sistema_operativo": f["sistema_operativo"],
+                "cpu_modelo": f["cpu_modelo"],
+                "ram_total_gb": float(f["ram_total_gb"] or 0.0),
+                "gpu_nombre": f["gpu_nombre"],
+                "vram_gtt_gb": float(f["vram_gtt_gb"] or 0.0),
+                "barrido": json.loads(f["barrido_json"] or "{}"),
+                "precision": json.loads(f["precision_json"] or "{}"),
+                "cam": json.loads(f["cam_json"] or "{}"),
+                "fecha_actualizacion": f["fecha_actualizacion"],
+            })
+        return salida
+
+    def generar_markdown_metricas_globales(
+        self,
+        registros: Optional[list[dict[str, Any]]] = None,
+    ) -> str:
+        """Genera una pagina Markdown compatible con GitHub con todas las metricas tecnicas verificadas."""
+        datos = registros if registros is not None else self.listar_metricas_globales()
+        lineas = [
+            "# Benchmarks Publicos y Metricas Verificadas — GuarIdA",
+            "",
+            "> Registro publico de resultados reales por hardware, sistema operativo, barrido `llama.cpp`, tests de precision y Calibracion Adaptativa de Modelos (CAM). No contiene rutas locales, nombres de usuario ni credenciales.",
+            "",
+        ]
+        if not datos:
+            lineas.append("_Aun no hay metricas globales registradas._")
+            return "\n".join(lineas) + "\n"
+
+        # 1. Entornos de hardware registrados
+        entornos: dict[str, dict[str, Any]] = {}
+        for d in datos:
+            hh = str(d.get("hash_hardware") or "")[:12]
+            if hh and hh not in entornos:
+                entornos[hh] = d
+        lineas.extend([
+            "## 1. Entornos de Hardware y Sistema Operativo",
+            "",
+            "| Hash HW | Sistema Operativo | CPU | RAM | GPU | VRAM/GTT |",
+            "| :--- | :--- | :--- | ---: | :--- | ---: |",
+        ])
+        for hh, e in entornos.items():
+            lineas.append(
+                f"| `{hh}` | {e.get('sistema_operativo') or '--'} | {e.get('cpu_modelo') or '--'} | "
+                f"{float(e.get('ram_total_gb') or 0):.1f} GB | {e.get('gpu_nombre') or 'CPU'} | "
+                f"{float(e.get('vram_gtt_gb') or 0):.1f} GB |"
+            )
+
+        # 2. Barrido llama.cpp
+        lineas.extend([
+            "",
+            "## 2. Barrido Empirico `llama.cpp` (`ngl`, `ctx`, `KV`, `batch`, `flags`)",
+            "",
+            "| Modelo | HW | ngl | ctx | KV | batch | FlashAttn | Flags extra | Velocidad |",
+            "| :--- | :--- | ---: | ---: | :--- | ---: | :--- | :--- | ---: |",
+        ])
+        for d in datos:
+            b = d.get("barrido") or {}
+            if not b:
+                continue
+            hh = str(d.get("hash_hardware") or "")[:8]
+            fa = b.get("flash_attn")
+            fa_txt = "on" if fa is True else ("off" if fa is False else str(fa or "--"))
+            flags = ", ".join(b.get("flags_extra") or []) or "--"
+            tok_s = b.get("tok_s_medido")
+            vel_txt = f"{float(tok_s):.1f} tok/s" if tok_s is not None and float(tok_s) > 0 else "--"
+            lineas.append(
+                f"| `{d['modelo_id']}` | `{hh}` | {b.get('n_gpu_layers', '--')} | {b.get('ctx_size', '--')} | "
+                f"`{b.get('kv_cache_tipo', '--')}` | {b.get('batch_size', '--')} | {fa_txt} | `{flags}` | **{vel_txt}** |"
+            )
+
+        # 3. Tests de Precision
+        lineas.extend([
+            "",
+            "## 3. Tests de Precision (`JSON`, `Codigo AST`, `Factual`, `Score`)",
+            "",
+            "| Modelo | HW | Precision | JSON | Codigo AST | Factual | Inst/Raz | Tools | TTFT P95 | Score |",
+            "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        def _pct(val: Any) -> str:
+            return f"{val}%" if val is not None else "--"
+
+        for d in datos:
+            p = d.get("precision") or {}
+            if not p:
+                continue
+            hh = str(d.get("hash_hardware") or "")[:8]
+            desg = p.get("desglose") or p
+            ttft = desg.get("ttft_p95_ms")
+            ttft_txt = f"{float(ttft):.0f} ms" if ttft else "--"
+            sc = p.get("score_general")
+            sc_txt = f"{float(sc):.1f}/100" if sc is not None else "--"
+            lineas.append(
+                f"| `{d['modelo_id']}` | `{hh}` | {_pct(p.get('precision_pct'))} | {_pct(desg.get('json_pct'))} | "
+                f"{_pct(desg.get('codigo_pct'))} | {_pct(desg.get('factual_pct'))} | "
+                f"{_pct(desg.get('instrucciones_pct'))} | {_pct(desg.get('herramientas_pct'))} | "
+                f"{ttft_txt} | **{sc_txt}** |"
+            )
+
+        # 4. Calibracion Adaptativa CAM
+        lineas.extend([
+            "",
+            "## 4. Calibracion Adaptativa de Modelos (CAM)",
+            "",
+            "| Modelo | HW | Precision (T / Prompt) | Equilibrado (T) | Creativo (T) | Exploracion (T) | Sampling | Limite Fiab. / Coher. | Hold-out | Contexto/LIM | Razonamiento | Seguridad |",
+            "| :--- | :--- | :--- | ---: | ---: | ---: | :--- | :--- | ---: | ---: | :--- | ---: |",
+        ])
+        for d in datos:
+            c = d.get("cam") or {}
+            if not c:
+                continue
+            hh = str(d.get("hash_hardware") or "")[:8]
+            perf = c.get("perfiles_descubiertos") or {}
+            lim = c.get("limites_detectados") or {}
+            samp = (c.get("mejor_sampling") or {}).get("nombre") or "--"
+            hold = (c.get("validacion_holdout") or {}).get("holdout_score_pct", "--")
+            ctx_m = c.get("contexto_memoria") or {}
+            ctx_txt = f"{ctx_m.get('contexto_score_pct', '--')}% (LIM={'SI' if ctx_m.get('lost_in_middle_riesgo') else 'NO'})" if ctx_m else "--"
+            raz = (c.get("estrategias_razonamiento") or {}).get("estrategia_ganadora") or "--"
+            seg = (c.get("seguridad_fiabilidad") or {}).get("seguridad_score_pct", "--")
+            p_prec = perf.get("precision") or {}
+            lineas.append(
+                f"| `{d['modelo_id']}` | `{hh}` | T={p_prec.get('temperature', '--')} ({p_prec.get('prompt_nombre', '--')}) | "
+                f"{(perf.get('equilibrado') or {}).get('temperature', '--')} | "
+                f"{(perf.get('creatividad') or {}).get('temperature', '--')} | "
+                f"{(perf.get('exploracion') or {}).get('temperature', '--')} | "
+                f"`{samp}` | {lim.get('limite_fiabilidad', '--')} / {lim.get('limite_coherencia', '--')} | "
+                f"{hold}% | {ctx_txt} | `{raz}` | {seg}% |"
+            )
+
+        lineas.append("")
+        return "\n".join(lineas)
 
 
 if __name__ == "__main__":
