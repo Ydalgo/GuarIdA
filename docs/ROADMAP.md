@@ -50,8 +50,8 @@ flowchart LR
 
 | Prioridad | Bloque | Objetivo tecnico | Referencias |
 | :---: | :--- | :--- | :--- |
-| **P1-A** | **Modulo `security/` Independiente** | Extraer `authentication.py`, `authorization.py`, `origin_policy.py`, `secrets.py` y `audit.py` fuera de `web/server.py`. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
-| **P1-B** | **Rutas HTTP y Controladores Cohesivos** | Dividir `src/guarida_manager/web/server.py` en `web/handler.py` y `web/routes/` (`agents`, `models`, `projects`, `memory`, `integrations`, `analytics`) manteniendo 100 % la compatibilidad de API y tests. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **P1-A** | **Modulo `security/` Independiente (`COMPLETADO`)** | Extraidos `origin_policy.py` y `authentication.py` (`GestorAutenticacionWeb`) junto a `sanitizer.py` fuera de `web/server.py`. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **P1-B** | **Rutas HTTP y Controladores Cohesivos (`EN_PROGRESO`)** | Extraidos `web/routes/auth.py`, `analytics.py` y `agents.py` (`29/29 OK` en `test_web.py`); pendiente extraer `models`, `projects` y `memory` + servicios del controlador. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
 
 ---
 

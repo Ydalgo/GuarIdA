@@ -50,6 +50,17 @@ from guarida_manager.chat import (
     obtener_parejas_recomendadas,
 )
 from guarida_manager.comparator import ComparadorModelosHardware
+from guarida_manager.security import (
+    GestorAutenticacionWeb,
+    es_ip_loopback,
+    es_peticion_externa,
+    es_peticion_https,
+    es_proxy_local_confiable,
+    validar_origen_csrf,
+)
+from guarida_manager.web.routes import agents as routes_agents
+from guarida_manager.web.routes import analytics as routes_analytics
+from guarida_manager.web.routes import auth as routes_auth
 from guarida_manager.coordinador_cpu import CoordinadorCPU
 from guarida_manager.orquestador_agentes import OrquestadorMultiAgente, resolver_git_ejecutable
 from guarida_manager.opencode_integrator import (
@@ -246,7 +257,8 @@ class ControladorWebGuarida:
         self.evento_cierre_web = threading.Event()
         self.peticiones_activas: int = 0
         self.gestor_tunel = GestorTunelRemoto()
-        self._secreto_cookie = secrets.token_bytes(32)
+        self._auth = GestorAutenticacionWeb(lock=self._lock_web)
+        self._secreto_cookie = self._auth.secreto_cookie
         self.puerto_web_activo: Optional[int] = None
         self._controlador_contexto = ControladorPresupuestoContexto()
         self._estados_cache_sesion: dict[str, EstadoCacheSesion] = {}
@@ -267,9 +279,9 @@ class ControladorWebGuarida:
         self._calibracion_eventos: deque[str] = deque(maxlen=12)
         self._tel_progreso_cache_ts: float = 0.0
         self._tel_progreso_cache: Optional[dict[str, Any]] = None
-        self._token_acceso_lan: str = secrets.token_urlsafe(18)
+        self._token_acceso_lan: str = self._auth.token_acceso_lan
         self.expuesto_en_red: bool = False
-        self._auth_fallos_por_ip: dict[str, list[float]] = {}
+        self._auth_fallos_por_ip: dict[str, list[float]] = self._auth.fallos_por_ip
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
         self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
@@ -319,39 +331,19 @@ class ControladorWebGuarida:
 
     def permite_intento_auth(self, ip_origen: str, max_fallos: int = 10, ventana_s: float = 60.0) -> bool:
         """Limita intentos fallidos de autenticacion por IP (proteccion fuerza bruta)."""
-        ahora = time.monotonic()
-        ip_key = str(ip_origen or "desconocida")
-        with self._lock_web:
-            recientes = [ts for ts in self._auth_fallos_por_ip.get(ip_key, []) if (ahora - ts) <= ventana_s]
-            self._auth_fallos_por_ip[ip_key] = recientes
-            return len(recientes) < max_fallos
+        return self._auth.permite_intento_auth(ip_origen, max_fallos=max_fallos, ventana_s=ventana_s)
 
     def registrar_resultado_auth(self, ip_origen: str, exito: bool) -> None:
-        ip_key = str(ip_origen or "desconocida")
-        with self._lock_web:
-            if exito:
-                self._auth_fallos_por_ip.pop(ip_key, None)
-            else:
-                lista = self._auth_fallos_por_ip.setdefault(ip_key, [])
-                lista.append(time.monotonic())
-                if len(lista) > 30:
-                    self._auth_fallos_por_ip[ip_key] = lista[-30:]
+        self._auth.registrar_resultado_auth(ip_origen, exito)
 
     def firma_cookie_remota(self, token: str) -> str:
-        return hmac.new(self._secreto_cookie, token.encode("utf-8"), hashlib.sha256).hexdigest()
+        return self._auth.firma_cookie_remota(token)
 
     def validar_token_remoto(self, token_candidato: str) -> bool:
-        token_real = self._token_tunel_activo()
-        if not token_real or not token_candidato:
-            return False
-        return hmac.compare_digest(token_candidato.strip(), token_real)
+        return self._auth.validar_token(token_candidato, self._token_tunel_activo())
 
     def validar_cookie_remota(self, firma_candidata: str) -> bool:
-        token_real = self._token_tunel_activo()
-        if not token_real or not firma_candidata:
-            return False
-        firma_esperada = self.firma_cookie_remota(token_real)
-        return hmac.compare_digest(firma_candidata.strip(), firma_esperada)
+        return self._auth.validar_cookie(firma_candidata, self._token_tunel_activo())
 
     def obtener_estado_bunker(self) -> dict[str, Any]:
         """Devuelve el estado actual del Modo Búnker (cerrado/offline por defecto u abierto)."""
@@ -5826,89 +5818,28 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
 
     def _es_peticion_loopback_real(self) -> bool:
         """Comprueba la IP real del socket TCP mediante ipaddress (no la cabecera Host)."""
-        ip_raw = str((self.client_address or ("",))[0] or "").strip()
-        if not ip_raw:
-            return False
-        ip_sin_zona = ip_raw.split("%", 1)[0]
-        try:
-            addr = ipaddress.ip_address(ip_sin_zona)
-            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-                addr = addr.ipv4_mapped
-            return addr.is_loopback
-        except ValueError:
-            return False
+        return es_ip_loopback(self.client_address)
 
     def _es_proxy_local_confiable(self) -> bool:
         """Solo confia en cabeceras reenviadas cuando llegan por loopback con tunel activo."""
-        return self._es_peticion_loopback_real() and self.controlador.gestor_tunel.esta_activo()
+        return es_proxy_local_confiable(self.client_address, self.controlador.gestor_tunel.esta_activo())
 
     def _es_peticion_externa(self) -> bool:
         """Detecta si la petición llega desde fuera de loopback real o atravesando proxy/túnel."""
-        if not self._es_peticion_loopback_real():
-            return True
-        if (
-            self.headers.get("Cf-Connecting-Ip")
-            or self.headers.get("X-Forwarded-For")
-            or self.headers.get("X-Forwarded-Host")
-        ):
-            return True
-        host = (self.headers.get("Host") or "").strip().lower()
-        if not host:
-            return False
-        host_sin_puerto = host.split(":", 1)[0]
-        return host_sin_puerto not in ("127.0.0.1", "localhost", "::1", "[::1]")
+        return es_peticion_externa(self.client_address, self.headers)
 
     def _es_peticion_https(self) -> bool:
-        if self.controlador.gestor_tunel.esta_activo():
-            return True
-        if self._es_proxy_local_confiable():
-            proto = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
-            cf_vis = (self.headers.get("Cf-Visitor") or "").strip().lower()
-            return proto == "https" or "https" in cf_vis
-        return False
+        return es_peticion_https(self.client_address, self.headers, self.controlador.gestor_tunel.esta_activo())
 
     def _validar_origen_csrf(self) -> bool:
         """Bloquea peticiones mutadoras cross-site mediante Sec-Fetch-Site y Origin."""
-        sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
-        if sec_fetch_site == "cross-site":
-            return False
-        origin = (self.headers.get("Origin") or "").strip()
-        if not origin:
-            return True
-        if origin.lower() == "null":
-            return False
-        parsed_origin = urllib.parse.urlparse(origin)
-        origin_netloc = parsed_origin.netloc.lower()
-        if not origin_netloc:
-            return False
-        hosts_permitidos = set()
-        host_hdr = (self.headers.get("Host") or "").strip().lower()
-        if host_hdr:
-            hosts_permitidos.add(host_hdr)
-        if self._es_proxy_local_confiable():
-            xfh = (self.headers.get("X-Forwarded-Host") or "").strip().lower()
-            if xfh:
-                hosts_permitidos.add(xfh)
-        if origin_netloc in hosts_permitidos:
-            return True
-        # Permitir equivalencia 127.0.0.1 <-> localhost en el mismo puerto cuando Host es loopback
-        if host_hdr and parsed_origin.hostname in ("127.0.0.1", "localhost", "::1"):
-            host_parsed = urllib.parse.urlparse(f"http://{host_hdr}")
-            if host_parsed.hostname in ("127.0.0.1", "localhost", "::1") and parsed_origin.port == host_parsed.port:
-                return True
-        return False
+        return validar_origen_csrf(self.headers, proxy_local_confiable=self._es_proxy_local_confiable())
 
     def _construir_cookie_auth(self, firma: str) -> str:
-        base = f"guarida_auth={firma}; HttpOnly; SameSite=Lax; Path=/"
-        return f"{base}; Secure" if self._es_peticion_https() else base
+        return GestorAutenticacionWeb.construir_cookie_auth(firma, self._es_peticion_https())
 
     def _leer_cookie(self, nombre: str) -> Optional[str]:
-        cruda = self.headers.get("Cookie") or ""
-        for parte in cruda.split(";"):
-            k, sep, v = parte.strip().partition("=")
-            if sep and k == nombre:
-                return v.strip()
-        return None
+        return GestorAutenticacionWeb.leer_cookie(self.headers, nombre)
 
     def _esta_autenticado(self, qs: dict[str, list[str]]) -> tuple[bool, Optional[str]]:
         """Verifica acceso remoto o LAN cuando la petición es externa (LAN, proxy o túnel)."""
@@ -6071,15 +6002,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             elif ruta == "/api/models/recommend-for-task":
                 tarea = (qs.get("tarea") or ["general"])[0]
                 self._enviar_json(HTTPStatus.OK, ctrl.seleccionar_mejor_modelo_tarea(tarea=tarea))
-            elif ruta == "/api/tunnel/status":
-                self._enviar_json(HTTPStatus.OK, ctrl.estado_tunel_remoto())
-            elif ruta == "/api/opencode/status":
-                pid = (qs.get("proyecto_id") or [None])[0]
-                self._enviar_json(HTTPStatus.OK, ctrl.estado_opencode(proyecto_id=pid))
-            elif ruta == "/api/coordinador/status":
-                self._enviar_json(HTTPStatus.OK, ctrl.estado_coordinador_cpu())
-            elif ruta == "/api/agents/status":
-                self._enviar_json(HTTPStatus.OK, ctrl.estado_orquestador_agentes())
+            elif routes_auth.manejar_get(self, ruta, qs) or routes_agents.manejar_get(self, ruta, qs) or routes_analytics.manejar_get(self, ruta, qs):
+                return
             elif ruta == "/api/models":
                 self._enviar_json(
                     HTTPStatus.OK,
@@ -6110,8 +6034,6 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(HTTPStatus.OK, {"proyectos": ctrl.listar_proyectos()})
             elif ruta == "/api/rags/saved":
                 self._enviar_json(HTTPStatus.OK, {"rags": ctrl.listar_rags_guardados()})
-            elif ruta == "/api/feedback":
-                self._enviar_json(HTTPStatus.OK, {"reportes": ctrl.listar_reportes_usuario()})
             elif ruta == "/api/gtm/status":
                 self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_gtm())
             elif ruta == "/api/paths":
@@ -6149,13 +6071,6 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     HTTPStatus.OK,
                     {"hechos": ctrl.obtener_memoria(proyecto_id=pid, sesion_id=sid, incluir_superseded=inc)},
                 )
-            elif ruta == "/api/analytics/overview":
-                mid = (qs.get("modelo_id") or [None])[0]
-                sid = (qs.get("sesion_id") or [None])[0]
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    ctrl.obtener_analitica_laboratorio(modelo_id=mid, sesion_id=sid),
-                )
             elif ruta == "/api/clinica/pacientes":
                 self._enviar_json(
                     HTTPStatus.OK,
@@ -6177,15 +6092,6 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._enviar_json(
                     HTTPStatus.OK,
                     {"especialidad": esp, "documentos": ctrl.listar_documentos_rag_especialidad(esp)},
-                )
-            elif ruta == "/api/analytics/report":
-                sid = (qs.get("sesion_id") or [None])[0]
-                html_doc = ctrl.generar_html_informe_sesion(sesion_id=sid)
-                self._enviar_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html_doc.encode("utf-8"))
-            elif ruta == "/api/analytics/global-metrics":
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"metricas": ctrl.cache.listar_metricas_globales()},
                 )
             else:
                 self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
@@ -6223,29 +6129,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 return
 
             if ruta == "/api/auth/login":
-                ip_cli = str((self.client_address or ("",))[0] or "")
-                if not ctrl.permite_intento_auth(ip_cli):
-                    _drenar_si_pequeno()
-                    self._enviar_json(
-                        HTTPStatus.TOO_MANY_REQUESTS,
-                        {"error": "Demasiados intentos fallidos. Espera 60 segundos."},
-                    )
-                    return
-                body = self._leer_json_body(max_bytes=64_000)
-                token = str(body.get("token") or "")
-                if not ctrl.validar_token_remoto(token):
-                    ctrl.registrar_resultado_auth(ip_cli, False)
-                    self._enviar_json(HTTPStatus.UNAUTHORIZED, {"error": "Código de acceso incorrecto."})
-                    return
-                ctrl.registrar_resultado_auth(ip_cli, True)
-                firma = ctrl.firma_cookie_remota(token.strip())
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"autenticado": True},
-                    cabeceras_extra=[
-                        ("Set-Cookie", self._construir_cookie_auth(firma))
-                    ],
-                )
+                routes_auth.manejar_login_post(self, _drenar_si_pequeno)
                 return
 
             autenticado, _ = self._esta_autenticado({})
@@ -6259,13 +6143,11 @@ document.getElementById('f').addEventListener('submit', async (e) => {
 
             body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
 
+            if routes_auth.manejar_post(self, ruta, body) or routes_agents.manejar_post(self, ruta, body) or routes_analytics.manejar_post(self, ruta, body):
+                return
             if ruta == "/api/web/close":
                 motivo = str(body.get("motivo") or "tab_closed")
                 self._enviar_json(HTTPStatus.OK, ctrl.solicitar_cierre_web(motivo))
-            elif ruta == "/api/tunnel/start":
-                self._enviar_json(HTTPStatus.OK, ctrl.iniciar_tunel_remoto())
-            elif ruta == "/api/tunnel/stop":
-                self._enviar_json(HTTPStatus.OK, ctrl.detener_tunel_remoto())
             elif ruta == "/api/bunker/mode":
                 res = ctrl.configurar_modo_bunker(
                     cerrado=body.get("cerrado"),
@@ -6288,36 +6170,6 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     consulta=str(body.get("consulta") or ""),
                     autorizado=bool(body.get("autorizado", False)),
                     permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/opencode/sync":
-                res = ctrl.sincronizar_opencode(
-                    destino=str(body.get("destino") or "global"),
-                    proyecto_id=body.get("proyecto_id"),
-                    modelo_id=body.get("modelo_id"),
-                    version_esquema=body.get("version_esquema"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/coordinador/route":
-                res = ctrl.enrutar_con_coordinador_cpu(
-                    consulta=str(body.get("consulta") or ""),
-                    proyecto_id=body.get("proyecto_id"),
-                    tiene_imagen=bool(body.get("tiene_imagen")),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/agents/run":
-                if self._es_peticion_externa() and body.get("cambios") is not None:
-                    self._enviar_json(
-                        HTTPStatus.FORBIDDEN,
-                        {"error": "Por seguridad, no se permite inyectar cambios de código vía API desde red externa/LAN."},
-                    )
-                    return
-                res = ctrl.ejecutar_orquestador_agentes(
-                    tarea=str(body.get("tarea") or ""),
-                    proyecto_id=body.get("proyecto_id"),
-                    cambios_propuestos=body.get("cambios"),
-                    comando_test=body.get("comando_test"),
-                    max_iteraciones=int(body.get("max_iteraciones") or 2),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/models/tune":
@@ -6511,16 +6363,6 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     nuevo_nombre=body.get("nombre"),
                 )
                 self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/feedback":
-                res = ctrl.crear_reporte_usuario(
-                    tipo=str(body.get("tipo") or "fallo"),
-                    titulo=str(body.get("titulo") or ""),
-                    descripcion=str(body.get("descripcion") or ""),
-                    pasos_reproducir=str(body.get("pasos_reproducir") or ""),
-                    capturas=body.get("capturas"),
-                    incluir_contexto_tecnico=bool(body.get("incluir_contexto_tecnico", True)),
-                )
-                self._enviar_json(HTTPStatus.CREATED, {"reporte": res})
             elif ruta == "/api/gtm/configure":
                 res = ctrl.configurar_gtm(
                     directorio_proyecto=body.get("directorio_proyecto"),
@@ -6622,12 +6464,6 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     observacion_multimodal=body.get("observacion_multimodal"),
                 )
                 self._enviar_json(HTTPStatus.CREATED, {"informe": res})
-            elif ruta == "/api/analytics/demo-ast":
-                res = ctrl.ejecutar_demo_ast(proyecto_id=body.get("proyecto_id"))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/analytics/export-github-metrics":
-                res = ctrl.exportar_metricas_publicas_github()
-                self._enviar_json(HTTPStatus.OK, res)
             elif ruta == "/api/chat":
                 res = ctrl.procesar_turno_chat(
                     mensaje=str(body.get("mensaje") or ""),
