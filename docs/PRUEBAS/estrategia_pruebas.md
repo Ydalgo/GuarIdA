@@ -87,7 +87,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_cache.py` (`2026-12-08`): **`12/12 OK`** (`2.940s`, incluye `test_aislamiento_configuracion_optima_por_hardware`)
   - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`5.704s`, incluye `qwen3-embedding-0.6b-q5`, `nomic-embed-text-v2-moe-q4` y `validar_archivo_safetensors`)
   - `test_actualizaciones.py` (`2026-12-08`): **`6/6 OK`** (`1.481s`, incluye `test_comprueba_todas_herramientas_y_radar_tecnologico`, rollback y exposicion en `/api/status`)
-  - `test_hardware.py` (`2026-12-08`): **`12/12 OK`** (`0.675s`)
+  - `test_hardware.py` (`2026-12-08`): **`13/13 OK`** (`recomendar_motores_por_hardware` para `intel_igpu`, `nvidia_cuda`, `cpu_puro`)
   - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`43.476s`, incluye corpus ampliado de embeddings, calibracion, selector RAG, reporte de fallos y rutas personalizadas)
   - `test_ideas_077_078_079.py` (`2026-12-07`): **`3/3 OK`** (`2.249s`, motor hibrido de contexto por perfil hardware `IDEA-078`, arnes *Zero-Turn* + `<tool_call>` + GBNF `IDEA-079` y asistente copiloto de fases en CPU `IDEA-077`)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)

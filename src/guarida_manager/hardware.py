@@ -362,6 +362,91 @@ def obtener_informacion_hardware(
     )
 
 
+def recomendar_motores_por_hardware(
+    hw: InformacionHardware,
+    sistema: Optional[str] = None,
+) -> dict[str, object]:
+    """Selecciona el motor de inferencia mas optimo y alternativas segun el hardware detectado."""
+    sys_name = str(sistema or platform.system()).strip()
+    gpu_low = str(hw.nombre_gpu_principal or "").lower()
+    tipo_low = str(hw.tipo_gpu_principal or "").lower()
+    backends = {str(g.backend or "").lower() for g in (hw.gpus or ())}
+
+    if sys_name == "Darwin" or "apple" in gpu_low or "metal" in backends:
+        perfil = "apple_silicon"
+        principal = {
+            "id": "mlx",
+            "nombre": "MLX / llama.cpp (Metal)",
+            "backend": "Metal",
+            "formato_optimo": "MLX / Safetensors / GGUF",
+            "motivo": "Aprovecha la memoria unificada de Apple Silicon con maximo ancho de banda.",
+        }
+        alternativas = ["llama.cpp (Metal)", "ik_llama.cpp"]
+        nota_moe = "En Apple Silicon, MLX y llama.cpp Metal ejecutan MoE (minicpm5_moe, Qwen4) sin copiar entre RAM y VRAM."
+    elif "nvidia" in gpu_low or "cuda" in backends:
+        perfil = "nvidia_cuda"
+        principal = {
+            "id": "vllm_sglang",
+            "nombre": "vLLM / SGLang (Safetensors) · llama.cpp (CUDA)",
+            "backend": "CUDA",
+            "formato_optimo": "Safetensors / EXL2 / GGUF",
+            "motivo": "vLLM/SGLang dan soporte dia 0 a arquitecturas nuevas (minicpm5_moe) y tool calling; ExLlamaV2/llama.cpp destacan en VRAM monousuario.",
+        }
+        alternativas = ["llama.cpp (CUDA)", "ExLlamaV2 (EXL2)", "KTransformers (MoE >100B)"]
+        nota_moe = "Usa vLLM/SGLang para Safetensors nativo o llama.cpp CUDA para GGUF; reserva KTransformers para MoE gigantes."
+    elif ("amd" in gpu_low or "radeon" in gpu_low) and "dedicada" in tipo_low:
+        perfil = "amd_rocm"
+        principal = {
+            "id": "llama_cpp_rocm",
+            "nombre": "llama.cpp (ROCm / Vulkan)",
+            "backend": "ROCm / Vulkan",
+            "formato_optimo": "GGUF / Safetensors (vLLM ROCm)",
+            "motivo": "Mejor compatibilidad en escritorio con Radeon dedicadas; vLLM ROCm en Linux para concurrencia.",
+        }
+        alternativas = ["vLLM (ROCm)", "ik_llama.cpp"]
+        nota_moe = "llama.cpp ROCm/Vulkan ofrece menor friccion en Windows/Linux con GGUF."
+    elif hw.tiene_aceleracion_gpu and ("intel" in gpu_low or "iris" in gpu_low or "arc" in gpu_low or "uhd" in gpu_low):
+        perfil = "intel_igpu"
+        principal = {
+            "id": "llama_cpp_vulkan",
+            "nombre": "llama.cpp (Vulkan · ultima release)",
+            "backend": "Vulkan",
+            "formato_optimo": "GGUF (Q4_K_M / Q5_K_M)",
+            "motivo": "Mejor prefill (pp) en iGPU Intel sin dependencias oneAPI; actualizar a ultima release soporta minicpm5_moe.",
+        }
+        alternativas = ["llama.cpp (SYCL/oneAPI)", "OpenVINO (CPU+iGPU+NPU)", "ik_llama.cpp (CPU/RAM MoE)"]
+        nota_moe = "En memoria compartida Intel, prioriza llama.cpp Vulkan para prefill rapido y ik_llama.cpp si el MoE supera el heap iGPU."
+    elif hw.tiene_aceleracion_gpu:
+        perfil = "amd_igpu"
+        principal = {
+            "id": "llama_cpp_vulkan",
+            "nombre": "llama.cpp (Vulkan · ultima release)",
+            "backend": "Vulkan",
+            "formato_optimo": "GGUF",
+            "motivo": "Aceleracion grafica portable sobre memoria compartida.",
+        }
+        alternativas = ["ik_llama.cpp", "llama.cpp (CPU)"]
+        nota_moe = "Vulkan acelera la ingesta de contexto RAG; si hay cuello en memoria compartida, prueba CPU/ik_llama.cpp."
+    else:
+        perfil = "cpu_puro"
+        principal = {
+            "id": "ik_llama_cpp",
+            "nombre": "ik_llama.cpp / llama.cpp (CPU AVX2/AVX-512)",
+            "backend": "CPU",
+            "formato_optimo": "GGUF (Q4_K_M / IQ4_KSS)",
+            "motivo": "Sin GPU acelerada, ik_llama.cpp y llama.cpp CPU optimizan hilos y cuantizaciones bajas para MoE en RAM.",
+        }
+        alternativas = ["llama.cpp (CPU)", "OpenVINO (CPU)"]
+        nota_moe = "Usa modelos MoE de pocos parametros activos (2.5B-3B) con cuantizacion Q4_K_M o IQ4_KSS."
+
+    return {
+        "perfil_hardware": perfil,
+        "motor_principal": principal,
+        "motores_alternativos": alternativas,
+        "recomendacion_moe": nota_moe,
+    }
+
+
 if __name__ == "__main__":
     hardware = obtener_informacion_hardware()
     print("=== GUARIDA: DETECTOR DE HARDWARE Y LIMITES DE MEMORIA ===")

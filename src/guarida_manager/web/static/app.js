@@ -766,7 +766,7 @@
     $("hw-gpu-name").textContent = `${hw.nombre_gpu_principal || "CPU"} (${hw.tipo_gpu_principal || "CPU"})`;
     $("hw-hash").textContent = `SHA: ${(hw.hash_hardware || "").slice(0, 16)}...`;
 
-    renderPhase1Hardware(hw, tel, tier);
+    renderPhase1Hardware(hw, tel, tier, st.motores_recomendados);
 
     const pairSel = $("pair-select");
     if (pairSel) {
@@ -800,7 +800,7 @@
     }
   }
 
-  function renderPhase1Hardware(hw, tel, tier) {
+  function renderPhase1Hardware(hw, tel, tier, motoresRec) {
     const cards = $("phase1-hw-cards");
     const tierBox = $("phase1-tier-box");
     if (!cards || !tierBox) return;
@@ -826,6 +826,13 @@
         <div class="kpi-sub">Huella: ${esc((hw.hash_hardware || "").slice(0, 12))}</div>
       </div>
     `;
+    const mp = motoresRec?.motor_principal;
+    const motorHtml = mp
+      ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle);font-size:12.5px;">
+           <strong>Motor óptimo para tu hardware:</strong> ${esc(mp.nombre)} · <span class="badge badge-cyan">${esc(mp.formato_optimo)}</span>
+           <div class="muted-text" style="margin-top:2px;">${esc(mp.motivo)} ${esc(motoresRec.recomendacion_moe || "")}</div>
+         </div>`
+      : "";
     tierBox.innerHTML = `
       <div class="row-between">
         <div>
@@ -834,6 +841,7 @@
         </div>
         <span class="badge badge-emerald">Hardware verificado</span>
       </div>
+      ${motorHtml}
     `;
   }
 

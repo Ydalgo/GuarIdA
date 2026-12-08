@@ -1,6 +1,8 @@
 import unittest
 
 from guarida_manager.hardware import (
+    DispositivoGPU,
+    InformacionHardware,
     calcular_hash_hardware,
     calcular_limites_memoria_gpu,
     clasificar_tipo_gpu,
@@ -10,6 +12,7 @@ from guarida_manager.hardware import (
     obtener_modelo_cpu,
     obtener_nucleos_cpu,
     parsear_dispositivos_llama,
+    recomendar_motores_por_hardware,
 )
 
 
@@ -127,6 +130,58 @@ class TestHardware(unittest.TestCase):
         self.assertEqual(len(info.hash_hardware), 64)
         self.assertGreater(info.memoria_extrema_forzable_gb, 0.0)
         self.assertGreater(info.reserva_sistema_gb, 0.0)
+
+    def test_recomendar_motores_por_hardware(self):
+        hw_intel = InformacionHardware(
+            modelo_cpu="Intel Core i7",
+            nucleos_fisicos=8,
+            nucleos_logicos=16,
+            ram_total_bytes=32 * 1024**3,
+            ram_total_gb=32.0,
+            gpus=(DispositivoGPU("0", "Intel(R) Iris(R) Xe Graphics", 16384, 16.0, "Vulkan", tipo="Integrada / APU"),),
+            nombre_gpu_principal="Intel(R) Iris(R) Xe Graphics",
+            tiene_aceleracion_gpu=True,
+            gtt_disponible_gb=16.0,
+            hash_hardware="h1",
+            tipo_gpu_principal="Integrada / APU",
+        )
+        rec_intel = recomendar_motores_por_hardware(hw_intel, sistema="Windows")
+        self.assertEqual(rec_intel["perfil_hardware"], "intel_igpu")
+        self.assertEqual(rec_intel["motor_principal"]["backend"], "Vulkan")
+
+        hw_nvidia = InformacionHardware(
+            modelo_cpu="AMD Ryzen 9",
+            nucleos_fisicos=12,
+            nucleos_logicos=24,
+            ram_total_bytes=64 * 1024**3,
+            ram_total_gb=64.0,
+            gpus=(DispositivoGPU("0", "NVIDIA RTX 4090", 24576, 24.0, "CUDA", tipo="Dedicada"),),
+            nombre_gpu_principal="NVIDIA RTX 4090",
+            tiene_aceleracion_gpu=True,
+            gtt_disponible_gb=24.0,
+            hash_hardware="h2",
+            tipo_gpu_principal="Dedicada",
+        )
+        rec_nv = recomendar_motores_por_hardware(hw_nvidia, sistema="Linux")
+        self.assertEqual(rec_nv["perfil_hardware"], "nvidia_cuda")
+        self.assertIn("vLLM", rec_nv["motor_principal"]["nombre"])
+
+        hw_cpu = InformacionHardware(
+            modelo_cpu="Xeon",
+            nucleos_fisicos=16,
+            nucleos_logicos=32,
+            ram_total_bytes=64 * 1024**3,
+            ram_total_gb=64.0,
+            gpus=(),
+            nombre_gpu_principal="CPU",
+            tiene_aceleracion_gpu=False,
+            gtt_disponible_gb=0.0,
+            hash_hardware="h3",
+            tipo_gpu_principal="CPU",
+        )
+        rec_cpu = recomendar_motores_por_hardware(hw_cpu, sistema="Linux")
+        self.assertEqual(rec_cpu["perfil_hardware"], "cpu_puro")
+        self.assertEqual(rec_cpu["motor_principal"]["id"], "ik_llama_cpp")
 
 
 if __name__ == "__main__":

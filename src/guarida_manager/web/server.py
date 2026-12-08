@@ -70,7 +70,7 @@ from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, LlamaServerConfig
 from guarida_manager.engine.server import asegurar_puerto_disponible, puerto_esta_disponible
 from guarida_manager.acciones_so import GestorAccionesSO
-from guarida_manager.hardware import obtener_informacion_hardware
+from guarida_manager.hardware import obtener_informacion_hardware, recomendar_motores_por_hardware
 from guarida_manager.arnes_modelo import (
     ejecutar_herramienta_arnes,
     extraer_llamadas_herramienta_universal,
@@ -852,6 +852,7 @@ class ControladorWebGuarida:
             },
             "telemetria": asdict(tel),
             "tier": tier,
+            "motores_recomendados": recomendar_motores_por_hardware(hw),
             "servidor": estado_srv,
             "parejas_recomendadas": self._parejas_cache,
             "modelos_locales": menu_actions.obtener_modelos_locales(self.cache),
