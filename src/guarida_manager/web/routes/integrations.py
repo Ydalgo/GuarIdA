@@ -1,0 +1,162 @@
+"""Rutas HTTP de sistema, bunker, fases, herramientas, actualizaciones, GTM y permisos SO."""
+
+from http import HTTPStatus
+from typing import Any
+
+
+def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
+    ctrl = handler.controlador
+    if ruta == "/api/status":
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_sistema())
+        return True
+    if ruta == "/api/phases":
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_libro_fases())
+        return True
+    if ruta == "/api/settings/locale":
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_config_idioma_normativa())
+        return True
+    if ruta == "/api/tools":
+        handler._enviar_json(HTTPStatus.OK, {"herramientas": ctrl.listar_herramientas_bunker()})
+        return True
+    if ruta == "/api/updates":
+        forzar_comp = (qs.get("comprobar") or [""])[0].lower() in ("1", "true", "si")
+        datos_up = (
+            ctrl.comprobar_actualizaciones_sistema()
+            if forzar_comp or ctrl._ultimas_actualizaciones is None
+            else ctrl._ultimas_actualizaciones
+        )
+        handler._enviar_json(HTTPStatus.OK, datos_up)
+        return True
+    if ruta == "/api/community/preview":
+        handler._enviar_json(HTTPStatus.OK, ctrl.previsualizar_contribucion_comunitaria())
+        return True
+    if ruta == "/api/os/permissions":
+        solo_pend = (qs.get("pendientes") or [""])[0].lower() in ("1", "true", "si")
+        handler._enviar_json(
+            HTTPStatus.OK,
+            {"solicitudes": ctrl.listar_solicitudes_so(solo_pendientes=solo_pend)},
+        )
+        return True
+    if ruta == "/api/gtm/status":
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_gtm())
+        return True
+    if ruta == "/api/paths":
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_rutas_sistema())
+        return True
+    if ruta == "/api/bunker/mode":
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_bunker())
+        return True
+    return False
+
+
+def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
+    ctrl = handler.controlador
+    if ruta == "/api/web/close":
+        motivo = str(body.get("motivo") or "tab_closed")
+        handler._enviar_json(HTTPStatus.OK, ctrl.solicitar_cierre_web(motivo))
+        return True
+    if ruta == "/api/bunker/mode":
+        res = ctrl.configurar_modo_bunker(
+            cerrado=body.get("cerrado"),
+            modo=body.get("modo"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/paths":
+        res = ctrl.configurar_rutas_sistema(
+            datos_dir=body.get("datos_dir"),
+            modelos_dir=body.get("modelos_dir"),
+            binarios_dir=body.get("binarios_dir"),
+            restaurar_defecto=bool(body.get("restaurar_defecto", False)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/asistente_fases":
+        res = ctrl.consultar_asistente_fases(str(body.get("consulta") or ""))
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/web/search":
+        res = ctrl.consultar_internet(
+            consulta=str(body.get("consulta") or ""),
+            autorizado=bool(body.get("autorizado", False)),
+            permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/phases/complete":
+        res = ctrl.completar_fase_libro(
+            fase_num=int(body.get("fase_num") or 0),
+            resumen=body.get("resumen"),
+            datos=body.get("datos"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/fs/pick":
+        res = ctrl.seleccionar_ruta_nativa(modo=str(body.get("modo") or "folder"))
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/settings/locale":
+        res = ctrl.guardar_config_idioma_normativa(
+            idioma=body.get("idioma"),
+            region_normativa=body.get("region_normativa"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/hardware/redetect":
+        res = ctrl.redetectar_hardware()
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/tools/download":
+        res = ctrl.descargar_herramienta_bunker(str(body.get("herramienta_id") or ""))
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/gtm/configure":
+        res = ctrl.configurar_gtm(
+            directorio_proyecto=body.get("directorio_proyecto"),
+            perfil=body.get("perfil"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/gtm/exec":
+        args_cmd = body.get("args") or body.get("comando") or []
+        if isinstance(args_cmd, str):
+            args_cmd = args_cmd.split()
+        res = ctrl.ejecutar_gtm(
+            args_comando=[str(a) for a in args_cmd],
+            directorio_proyecto=body.get("directorio_proyecto"),
+            revoke_after=bool(body.get("revoke_after", False)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/updates/apply":
+        res = ctrl.actualizar_llama_server(
+            build_tag=body.get("build_tag"),
+            sha256_esperado=body.get("sha256_esperado"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/community/share":
+        res = ctrl.enviar_contribucion_comunitaria(
+            consentimiento=bool(body.get("consentimiento", False)),
+            url_colector=body.get("url_colector"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/os/permissions/request":
+        res = ctrl.solicitar_accion_so(
+            accion=str(body.get("accion") or ""),
+            objetivo=str(body.get("objetivo") or ""),
+            motivo=str(body.get("motivo") or ""),
+            proyecto_id=body.get("proyecto_id"),
+            editor=str(body.get("editor") or "vscode"),
+        )
+        handler._enviar_json(HTTPStatus.CREATED, {"solicitud": res})
+        return True
+    if ruta == "/api/os/permissions/approve":
+        res = ctrl.resolver_solicitud_so(
+            solicitud_id=str(body.get("solicitud_id") or ""),
+            aprobado=bool(body.get("aprobado", False)),
+        )
+        handler._enviar_json(HTTPStatus.OK, {"solicitud": res})
+        return True
+    return False

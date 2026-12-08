@@ -51,7 +51,7 @@ flowchart LR
 | Prioridad | Bloque | Objetivo tecnico | Referencias |
 | :---: | :--- | :--- | :--- |
 | **P1-A** | **Modulo `security/` Independiente (`COMPLETADO`)** | Extraidos `origin_policy.py` y `authentication.py` (`GestorAutenticacionWeb`) junto a `sanitizer.py` fuera de `web/server.py`. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
-| **P1-B** | **Rutas HTTP y Controladores Cohesivos (`EN_PROGRESO`)** | Extraidos `web/routes/auth.py`, `analytics.py` y `agents.py` (`29/29 OK` en `test_web.py`); pendiente extraer `models`, `projects` y `memory` + servicios del controlador. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **P1-B** | **Rutas HTTP y Controladores Cohesivos (`COMPLETADO`)** | Extraidos todos los routers HTTP a `web/routes/` (`auth`, `agents`, `analytics`, `models`, `projects`, `memory`, `integrations`), reduciendo `HandlerWebGuarida` en ~490 lineas (`29/29 OK` en `test_web.py`). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
 
 ---
 

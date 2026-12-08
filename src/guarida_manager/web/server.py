@@ -61,6 +61,21 @@ from guarida_manager.security import (
 from guarida_manager.web.routes import agents as routes_agents
 from guarida_manager.web.routes import analytics as routes_analytics
 from guarida_manager.web.routes import auth as routes_auth
+from guarida_manager.web.routes import integrations as routes_integrations
+from guarida_manager.web.routes import memory as routes_memory
+from guarida_manager.web.routes import models as routes_models
+from guarida_manager.web.routes import projects as routes_projects
+
+_ROUTERS_HTTP = (
+    routes_auth,
+    routes_agents,
+    routes_analytics,
+    routes_models,
+    routes_projects,
+    routes_memory,
+    routes_integrations,
+)
+_ROUTERS_DELETE = (routes_projects, routes_memory)
 from guarida_manager.coordinador_cpu import CoordinadorCPU
 from guarida_manager.orquestador_agentes import OrquestadorMultiAgente, resolver_git_ejecutable
 from guarida_manager.opencode_integrator import (
@@ -5984,117 +5999,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 self._servir_estatico(ruta)
                 return
 
-            if ruta == "/api/status":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_sistema())
-            elif ruta == "/api/phases":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_libro_fases())
-            elif ruta == "/api/settings/fine-tuning":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_ajuste_fino())
-            elif ruta == "/api/settings/locale":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_config_idioma_normativa())
-            elif ruta == "/api/downloads/progress":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_progreso_descargas())
-            elif ruta == "/api/calibration/progress":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_progreso_calibracion())
-            elif ruta == "/api/models/recommendations":
-                obj = (qs.get("objetivo") or ["equilibrado"])[0]
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_recomendaciones_por_hardware(objetivo=obj))
-            elif ruta == "/api/models/recommend-for-task":
-                tarea = (qs.get("tarea") or ["general"])[0]
-                self._enviar_json(HTTPStatus.OK, ctrl.seleccionar_mejor_modelo_tarea(tarea=tarea))
-            elif routes_auth.manejar_get(self, ruta, qs) or routes_agents.manejar_get(self, ruta, qs) or routes_analytics.manejar_get(self, ruta, qs):
-                return
-            elif ruta == "/api/models":
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {
-                        "modelos": ctrl.listar_catalogo_modelos(),
-                        "emb_ganadores": ctrl.obtener_ganadores_embedding(),
-                    },
-                )
-            elif ruta == "/api/tools":
-                self._enviar_json(HTTPStatus.OK, {"herramientas": ctrl.listar_herramientas_bunker()})
-            elif ruta == "/api/updates":
-                forzar_comp = (qs.get("comprobar") or [""])[0].lower() in ("1", "true", "si")
-                datos_up = (
-                    ctrl.comprobar_actualizaciones_sistema()
-                    if forzar_comp or ctrl._ultimas_actualizaciones is None
-                    else ctrl._ultimas_actualizaciones
-                )
-                self._enviar_json(HTTPStatus.OK, datos_up)
-            elif ruta == "/api/community/preview":
-                self._enviar_json(HTTPStatus.OK, ctrl.previsualizar_contribucion_comunitaria())
-            elif ruta == "/api/os/permissions":
-                solo_pend = (qs.get("pendientes") or [""])[0].lower() in ("1", "true", "si")
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"solicitudes": ctrl.listar_solicitudes_so(solo_pendientes=solo_pend)},
-                )
-            elif ruta == "/api/projects":
-                self._enviar_json(HTTPStatus.OK, {"proyectos": ctrl.listar_proyectos()})
-            elif ruta == "/api/rags/saved":
-                self._enviar_json(HTTPStatus.OK, {"rags": ctrl.listar_rags_guardados()})
-            elif ruta == "/api/gtm/status":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_gtm())
-            elif ruta == "/api/paths":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_rutas_sistema())
-            elif ruta == "/api/bunker/mode":
-                self._enviar_json(HTTPStatus.OK, ctrl.obtener_estado_bunker())
-            elif ruta == "/api/rag/capacity":
-                pid = (qs.get("proyecto_id") or [None])[0]
-                sel_raw = (qs.get("archivos") or [""])[0]
-                sel = [s for s in sel_raw.split(",") if s] if sel_raw else None
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    ctrl.obtener_prevision_capacidad_proyecto(proyecto_id=pid, archivos_seleccionados=sel),
-                )
-            elif ruta == "/api/projects/files":
-                pid = (qs.get("proyecto_id") or [""])[0]
-                if not pid:
-                    raise ValueError("Se requiere 'proyecto_id'.")
-                semilla = (qs.get("semilla") or [None])[0]
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    ctrl.obtener_archivos_y_grafo_proyecto(pid, semilla=semilla),
-                )
-            elif ruta == "/api/sessions":
-                pid = (qs.get("proyecto_id") or [None])[0]
-                self._enviar_json(HTTPStatus.OK, {"sesiones": ctrl.listar_sesiones(proyecto_id=pid)})
-            elif ruta == "/api/sessions/messages":
-                sid = (qs.get("sesion_id") or [""])[0]
-                self._enviar_json(HTTPStatus.OK, {"mensajes": ctrl.obtener_mensajes_sesion(sid)})
-            elif ruta == "/api/memory":
-                pid = (qs.get("proyecto_id") or [None])[0]
-                sid = (qs.get("sesion_id") or [None])[0]
-                inc = (qs.get("incluir_superseded") or [""])[0].lower() in ("1", "true", "si")
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"hechos": ctrl.obtener_memoria(proyecto_id=pid, sesion_id=sid, incluir_superseded=inc)},
-                )
-            elif ruta == "/api/clinica/pacientes":
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"pacientes": ctrl.listar_pacientes_clinicos()},
-                )
-            elif ruta == "/api/clinica/historial":
-                pid = (qs.get("paciente_id") or [""])[0]
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"paciente_id": pid, "sesiones": ctrl.obtener_historial_clinico(pid)},
-                )
-            elif ruta == "/api/rag/especialidades":
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"especialidades": ctrl.listar_especialidades_rag()},
-                )
-            elif ruta == "/api/rag/especialidades/documentos":
-                esp = (qs.get("especialidad") or ["psicologia_psiquiatria"])[0]
-                self._enviar_json(
-                    HTTPStatus.OK,
-                    {"especialidad": esp, "documentos": ctrl.listar_documentos_rag_especialidad(esp)},
-                )
-            else:
-                self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+            for router in _ROUTERS_HTTP:
+                if router.manejar_get(self, ruta, qs):
+                    return
+            self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
@@ -6143,370 +6051,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
 
             body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
 
-            if routes_auth.manejar_post(self, ruta, body) or routes_agents.manejar_post(self, ruta, body) or routes_analytics.manejar_post(self, ruta, body):
-                return
-            if ruta == "/api/web/close":
-                motivo = str(body.get("motivo") or "tab_closed")
-                self._enviar_json(HTTPStatus.OK, ctrl.solicitar_cierre_web(motivo))
-            elif ruta == "/api/bunker/mode":
-                res = ctrl.configurar_modo_bunker(
-                    cerrado=body.get("cerrado"),
-                    modo=body.get("modo"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/paths":
-                res = ctrl.configurar_rutas_sistema(
-                    datos_dir=body.get("datos_dir"),
-                    modelos_dir=body.get("modelos_dir"),
-                    binarios_dir=body.get("binarios_dir"),
-                    restaurar_defecto=bool(body.get("restaurar_defecto", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/asistente_fases":
-                res = ctrl.consultar_asistente_fases(str(body.get("consulta") or ""))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/web/search":
-                res = ctrl.consultar_internet(
-                    consulta=str(body.get("consulta") or ""),
-                    autorizado=bool(body.get("autorizado", False)),
-                    permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/tune":
-                res = ctrl.afinar_modelos(modelo_id=body.get("modelo_id"))
-                self._enviar_json(HTTPStatus.OK, {"afinados": res})
-            elif ruta == "/api/models/sweep":
-                res = ctrl.ejecutar_barrido_real_modelo(
-                    modelo_id=str(body.get("modelo_id") or ""),
-                    perfil=str(body.get("perfil") or "rapido"),
-                    en_segundo_plano=bool(body.get("async", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/calibrate-cam":
-                res = ctrl.calibrar_adaptativo_cam(
-                    modelo_id=body.get("modelo_id"),
-                    modo=str(body.get("modo") or "rapido"),
-                    en_segundo_plano=bool(body.get("async", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/auto-calibrate":
-                res = ctrl.ejecutar_auto_completo_modelo(
-                    modelo_id=str(body.get("modelo_id") or ""),
-                    perfil=str(body.get("perfil") or "rapido"),
-                    nivel=str(body.get("nivel") or "quick"),
-                    modo_evaluacion=str(body.get("modo_evaluacion") or "auto"),
-                    modo_cam=str(body.get("modo_cam") or "rapido"),
-                    en_segundo_plano=bool(body.get("async", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/evaluation/b2-matrix":
-                res = ctrl.evaluar_matriz_b2(
-                    embeddings_ids=body.get("embeddings_ids"),
-                    generativos_ids=body.get("generativos_ids"),
-                    split=str(body.get("split") or "TEST"),
-                    modalidad=str(body.get("modalidad") or "STANDARD"),
-                    categoria_norma=body.get("categoria_norma"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/evaluation/b3-bca":
-                res = ctrl.evaluar_agentico_b3(
-                    modelo_id=body.get("modelo_id"),
-                    capa=str(body.get("capa") or "integracion"),
-                    modalidad=str(body.get("modalidad") or "STANDARD"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/evaluation/b4-projects":
-                res = ctrl.evaluar_funcional_b4(
-                    modelo_id=body.get("modelo_id"),
-                    modalidad=str(body.get("modalidad") or "STANDARD"),
-                    categoria_norma=body.get("categoria_norma"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/evaluation/b3-services":
-                res = ctrl.evaluar_servicios_bca_s(
-                    modelo_id=body.get("modelo_id"),
-                    modalidad=str(body.get("modalidad") or "STANDARD"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/calibrate-precision":
-                if (
-                    bool(body.get("async"))
-                    or bool(body.get("todos"))
-                    or isinstance(body.get("modelos"), list)
-                ):
-                    raw_mods = body.get("modelos")
-                    mods_list = [str(m) for m in raw_mods] if isinstance(raw_mods, list) else None
-                    res = ctrl.calibrar_precision_lote(
-                        modelos_ids=mods_list,
-                        en_segundo_plano=bool(body.get("async", True)),
-                        nivel=str(body.get("nivel") or "quick"),
-                        modo_evaluacion=str(body.get("modo_evaluacion") or "auto"),
-                    )
-                else:
-                    res = ctrl.calibrar_precision_modelo_activo(
-                        modelo_id=body.get("modelo_id"),
-                        nivel=str(body.get("nivel") or "quick"),
-                        modo_evaluacion=str(body.get("modo_evaluacion") or "auto"),
-                    )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/embeddings/calibrate":
-                if (
-                    bool(body.get("async"))
-                    or bool(body.get("todos"))
-                    or isinstance(body.get("modelos"), list)
-                ):
-                    raw_mods = body.get("modelos")
-                    mods_list = [str(m) for m in raw_mods] if isinstance(raw_mods, list) else None
-                    res = ctrl.calibrar_embeddings_lote(
-                        modelos_ids=mods_list,
-                        en_segundo_plano=bool(body.get("async", True)),
-                    )
-                else:
-                    res = ctrl.calibrar_embedding(modelo_id=str(body.get("modelo_id") or ""))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/archive":
-                res = ctrl.archivar_modelo_descartado(
-                    modelo_id=str(body.get("modelo_id") or ""),
-                    motivo=str(body.get("motivo") or ""),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/phases/complete":
-                res = ctrl.completar_fase_libro(
-                    fase_num=int(body.get("fase_num") or 0),
-                    resumen=body.get("resumen"),
-                    datos=body.get("datos"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/settings/fine-tuning":
-                res = ctrl.guardar_ajuste_fino(
-                    temperatura=body.get("temperatura"),
-                    prompt_madre=body.get("prompt_madre"),
-                    objetivo_uso=body.get("objetivo_uso"),
-                    modelos_preseleccionados=body.get("modelos_preseleccionados"),
-                    restaurar_defecto=bool(body.get("restaurar_defecto")),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/fs/pick":
-                res = ctrl.seleccionar_ruta_nativa(modo=str(body.get("modo") or "folder"))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/download":
-                res = ctrl.descargar_modelo(
-                    str(body.get("modelo_id") or ""),
-                    en_segundo_plano=bool(body.get("async")),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/downloads/cancel":
-                res = ctrl.cancelar_descarga(str(body.get("modelo_id") or ""))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/download-compliant-embeddings":
-                res = ctrl.descargar_embeddings_conformes(
-                    en_segundo_plano=bool(body.get("async"))
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/models/download-selected":
-                raw_ids = body.get("modelos")
-                ids_list = [str(x) for x in raw_ids] if isinstance(raw_ids, list) else None
-                res = ctrl.descargar_modelos_seleccionados(
-                    modelos_ids=ids_list,
-                    en_segundo_plano=bool(body.get("async")),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/settings/locale":
-                res = ctrl.guardar_config_idioma_normativa(
-                    idioma=body.get("idioma"),
-                    region_normativa=body.get("region_normativa"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/hardware/redetect":
-                res = ctrl.redetectar_hardware()
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/tools/download":
-                res = ctrl.descargar_herramienta_bunker(str(body.get("herramienta_id") or ""))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/server/start":
-                srv = ctrl.iniciar_motor(
-                    modelo_id=str(body.get("modelo_id") or ""),
-                    motor_emb_id=body.get("motor_emb_id"),
-                )
-                self._enviar_json(HTTPStatus.OK, {"servidor": srv})
-            elif ruta == "/api/server/stop":
-                self._enviar_json(HTTPStatus.OK, {"servidor": ctrl.detener_motor()})
-            elif ruta == "/api/projects":
-                res = ctrl.crear_proyecto(
-                    nombre=str(body.get("nombre") or ""),
-                    ruta_directorio=str(body.get("ruta_directorio") or ""),
-                    descripcion=str(body.get("descripcion") or ""),
-                )
-                self._enviar_json(HTTPStatus.CREATED, res)
-            elif ruta == "/api/projects/from-files":
-                res = ctrl.crear_proyecto_desde_archivos(
-                    nombre=str(body.get("nombre") or ""),
-                    archivos=list(body.get("archivos") or []),
-                    descripcion=str(body.get("descripcion") or ""),
-                )
-                self._enviar_json(HTTPStatus.CREATED, res)
-            elif ruta == "/api/projects/files/add":
-                res = ctrl.agregar_archivos_proyecto(
-                    proyecto_id=str(body.get("proyecto_id") or ""),
-                    archivos=list(body.get("archivos") or []),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/rags/save":
-                res = ctrl.guardar_rag_proyecto(
-                    proyecto_id=str(body.get("proyecto_id") or ""),
-                    nombre_archivo=body.get("nombre"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/rags/load":
-                res = ctrl.cargar_rag_guardado(
-                    ruta_o_archivo=str(body.get("archivo") or body.get("ruta") or ""),
-                    nuevo_nombre=body.get("nombre"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/gtm/configure":
-                res = ctrl.configurar_gtm(
-                    directorio_proyecto=body.get("directorio_proyecto"),
-                    perfil=body.get("perfil"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/gtm/exec":
-                args_cmd = body.get("args") or body.get("comando") or []
-                if isinstance(args_cmd, str):
-                    args_cmd = args_cmd.split()
-                res = ctrl.ejecutar_gtm(
-                    args_comando=[str(a) for a in args_cmd],
-                    directorio_proyecto=body.get("directorio_proyecto"),
-                    revoke_after=bool(body.get("revoke_after", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/projects/index":
-                res = ctrl.indexar_proyecto(str(body.get("proyecto_id") or ""))
-                self._enviar_json(HTTPStatus.OK, {"resumen": res})
-            elif ruta == "/api/sessions":
-                res = ctrl.crear_sesion(
-                    modelo_id=body.get("modelo_id"),
-                    proyecto_id=body.get("proyecto_id"),
-                    titulo=str(body.get("titulo") or ""),
-                )
-                self._enviar_json(HTTPStatus.CREATED, {"sesion": res})
-            elif ruta == "/api/memory":
-                res = ctrl.registrar_memoria(
-                    sujeto=str(body.get("sujeto") or ""),
-                    predicado=str(body.get("predicado") or ""),
-                    objeto=str(body.get("objeto") or ""),
-                    proyecto_id=body.get("proyecto_id"),
-                    sesion_id=body.get("sesion_id"),
-                )
-                self._enviar_json(HTTPStatus.CREATED, {"hecho": res})
-            elif ruta == "/api/privacy":
-                res = ctrl.configurar_privacidad(str(body.get("modo") or ""))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/clinica/analizar":
-                res = ctrl.analizar_patron_clinico(str(body.get("texto") or ""))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/clinica/modo":
-                res = ctrl.configurar_modo_clinico(bool(body.get("activo", True)))
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/updates/apply":
-                res = ctrl.actualizar_llama_server(
-                    build_tag=body.get("build_tag"),
-                    sha256_esperado=body.get("sha256_esperado"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/community/share":
-                res = ctrl.enviar_contribucion_comunitaria(
-                    consentimiento=bool(body.get("consentimiento", False)),
-                    url_colector=body.get("url_colector"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/os/permissions/request":
-                res = ctrl.solicitar_accion_so(
-                    accion=str(body.get("accion") or ""),
-                    objetivo=str(body.get("objetivo") or ""),
-                    motivo=str(body.get("motivo") or ""),
-                    proyecto_id=body.get("proyecto_id"),
-                    editor=str(body.get("editor") or "vscode"),
-                )
-                self._enviar_json(HTTPStatus.CREATED, {"solicitud": res})
-            elif ruta == "/api/os/permissions/approve":
-                res = ctrl.resolver_solicitud_so(
-                    solicitud_id=str(body.get("solicitud_id") or ""),
-                    aprobado=bool(body.get("aprobado", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, {"solicitud": res})
-            elif ruta == "/api/rag/especialidades/aprovisionar":
-                res = ctrl.aprovisionar_rag_especialidad(
-                    especialidad=str(body.get("especialidad") or ""),
-                    pais=str(body.get("pais") or "ALL"),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/rag/especialidades/documento/estado":
-                res = ctrl.cambiar_estado_documento_rag_especialidad(
-                    doc_id=str(body.get("doc_id") or ""),
-                    estado=str(body.get("estado") or ""),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/rag/especialidades/documento/propio":
-                res = ctrl.incorporar_documento_propio_rag_especialidad(
-                    especialidad=str(body.get("especialidad") or ""),
-                    titulo=str(body.get("titulo") or ""),
-                    contenido=str(body.get("contenido") or ""),
-                    pais=str(body.get("pais") or "ALL"),
-                )
-                self._enviar_json(HTTPStatus.CREATED, res)
-            elif ruta == "/api/clinica/sesiones":
-                res = ctrl.registrar_sesion_clinica(
-                    paciente_id=str(body.get("paciente_id") or ""),
-                    texto_sesion=str(body.get("texto_sesion") or ""),
-                    peticion_profesional=body.get("peticion_profesional"),
-                    alias_clinico=body.get("alias_clinico"),
-                    usar_modelo=bool(body.get("usar_modelo", False)),
-                    observacion_multimodal=body.get("observacion_multimodal"),
-                )
-                self._enviar_json(HTTPStatus.CREATED, {"informe": res})
-            elif ruta == "/api/chat":
-                res = ctrl.procesar_turno_chat(
-                    mensaje=str(body.get("mensaje") or ""),
-                    sesion_id=body.get("sesion_id"),
-                    proyecto_id=body.get("proyecto_id"),
-                    modelo_id=body.get("modelo_id"),
-                    motor_emb_id=body.get("motor_emb_id"),
-                    archivos_seleccionados=body.get("archivos_seleccionados"),
-                    modo_rag=body.get("modo_rag"),
-                    autorizar_internet=bool(body.get("autorizar_internet", False)),
-                    permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
-                )
-                self._enviar_json(HTTPStatus.OK, res)
-            elif ruta == "/api/chat/stream":
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                try:
-                    for ev in ctrl.procesar_turno_chat_stream(
-                        mensaje=str(body.get("mensaje") or ""),
-                        sesion_id=body.get("sesion_id"),
-                        proyecto_id=body.get("proyecto_id"),
-                        modelo_id=body.get("modelo_id"),
-                        motor_emb_id=body.get("motor_emb_id"),
-                        archivos_seleccionados=body.get("archivos_seleccionados"),
-                        modo_rag=body.get("modo_rag"),
-                        autorizar_internet=bool(body.get("autorizar_internet", False)),
-                        permitir_fuentes_no_verificadas=bool(body.get("permitir_fuentes_no_verificadas", False)),
-                    ):
-                        linea = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
-                        self.wfile.write(linea)
-                        self.wfile.flush()
-                except Exception as exc_st:
-                    err_ev = f"data: {json.dumps({'tipo': 'error', 'error': str(exc_st)}, ensure_ascii=False)}\n\n".encode("utf-8")
-                    try:
-                        self.wfile.write(err_ev)
-                        self.wfile.flush()
-                    except Exception:
-                        pass
-            else:
-                self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+            for router in _ROUTERS_HTTP:
+                if router.manejar_post(self, ruta, body):
+                    return
+            self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
@@ -6538,21 +6086,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 )
                 return
             body = self._leer_json_body()
-            if ruta == "/api/projects":
-                pid = str(body.get("proyecto_id") or (qs.get("proyecto_id") or [""])[0])
-                self._enviar_json(HTTPStatus.OK, {"eliminado": ctrl.eliminar_proyecto(pid)})
-            elif ruta == "/api/projects/files":
-                pid = str(body.get("proyecto_id") or (qs.get("proyecto_id") or [""])[0])
-                rel = str(body.get("ruta_relativa") or (qs.get("ruta_relativa") or [""])[0])
-                self._enviar_json(HTTPStatus.OK, ctrl.eliminar_archivo_proyecto(pid, rel))
-            elif ruta == "/api/sessions":
-                sid = str(body.get("sesion_id") or (qs.get("sesion_id") or [""])[0])
-                self._enviar_json(HTTPStatus.OK, {"eliminado": ctrl.eliminar_sesion(sid)})
-            elif ruta == "/api/rag/especialidades/documento":
-                did = str(body.get("doc_id") or (qs.get("doc_id") or [""])[0])
-                self._enviar_json(HTTPStatus.OK, ctrl.borrar_documento_rag_especialidad(did))
-            else:
-                self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+            for router in _ROUTERS_DELETE:
+                if router.manejar_delete(self, ruta, qs, body):
+                    return
+            self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
