@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Etapa 3 Runtime Aislado — `execution/sandbox.py` y `execution/process_manager.py` ([`execution/`](../../src/guarida_manager/execution/__init__.py), [`orquestador_agentes.py`](../../src/guarida_manager/orquestador_agentes.py), [`test_execution_sandbox.py`](../../tests/test_execution_sandbox.py)):**
+  - Creados `execution/process_manager.py` (Windows Job Object / `taskkill /F /T` y POSIX `rlimit` + `killpg` para terminacion garantizada del arbol de procesos) y `execution/sandbox.py` (`SandboxEjecucion` con `HOME`/`USERPROFILE`/`TEMP` aislados, `GUARIDA_MODO_OFFLINE=1`, `validar_worktree_sin_symlinks` pre/post ejecucion y envoltorio `bwrap` en Linux cuando esta disponible).
+  - Integrado `SandboxEjecucion.ejecutar` dentro de `OrquestadorMultiAgente.ejecutar_tester` exponiendo `sandbox_backend` y `aislamiento_os_completo` en `ResultadoPruebasAgente`.
+  - Verificado con `test_execution_sandbox.py` (`4/4 OK`), `test_orquestador_agentes.py` (`3/3 OK`), `test_security_critical.py` (`16/16 OK`) y `test_web.py -k test_multi_agent_orchestrator_endpoints` (`1/1 OK`).
 - **Cierre Etapa 2 Routers HTTP — Extraccion de `web/routes/{models,projects,memory,integrations}.py` ([`web/routes/`](../../src/guarida_manager/web/routes/__init__.py), [`web/server.py`](../../src/guarida_manager/web/server.py)):**
   - Extraidos todos los endpoints restantes de `HandlerWebGuarida` (`GET`, `POST` y `DELETE`) en 4 routers cohesivos: `models.py` (modelos, descargas, calibracion, evaluacion, motor), `projects.py` (proyectos, AST, RAG guardado y especialidades), `memory.py` (sesiones, chat/SSE, memoria, privacidad, clinica) e `integrations.py` (estado, bunker, fases, herramientas, actualizaciones, GTM, permisos SO).
   - Despacho unificado desde `HandlerWebGuarida` mediante `_ROUTERS_HTTP` y `_ROUTERS_DELETE`, verificando 0 regresiones (`test_web.py` `29/29 OK`, `test_security_critical.py` `16/16 OK`, `test_tools.py` `3/3 OK`).

@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 from guarida_manager.calibracion import GestorPerfilesCAM, clasificar_perfil_tarea
 from guarida_manager.coordinador_cpu import CoordinadorCPU
 from guarida_manager.downloader.tools import GestorHerramientasBunker
+from guarida_manager.execution import PoliticaSandbox, SandboxEjecucion
 from guarida_manager.roles import MensajeInterModelo, RolAgente
 
 _PATRONES_ARCHIVO_PROHIBIDO = (
@@ -75,6 +76,8 @@ class ResultadoPruebasAgente:
     codigo_salida: int
     resumen: str
     salida: str = ""
+    sandbox_backend: str = ""
+    aislamiento_os_completo: bool = False
 
 
 @dataclass
@@ -275,25 +278,23 @@ class OrquestadorMultiAgente:
         timeout: float = 45.0,
     ) -> ResultadoPruebasAgente:
         cmd = self.validar_comando_test_seguro(comando_test)
-        proc = subprocess.run(
-            cmd,
-            cwd=str(raiz_worktree),
-            env=self._entorno_limpio_tester(),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
+        res = SandboxEjecucion.ejecutar(
+            cmd=cmd,
+            raiz_worktree=raiz_worktree,
+            politica=PoliticaSandbox(timeout_s=timeout),
         )
-        salida = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-        exito = proc.returncode == 0
-        resumen = "Pruebas superadas" if exito else f"Pruebas fallidas (exit={proc.returncode})"
+        salida = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+        exito = res.exito
+        resumen = "Pruebas superadas" if exito else f"Pruebas fallidas (exit={res.codigo_salida})"
         return ResultadoPruebasAgente(
             ejecutado=True,
             exito=exito,
             comando=cmd,
-            codigo_salida=proc.returncode,
+            codigo_salida=res.codigo_salida,
             resumen=resumen,
             salida=salida[-2500:],
+            sandbox_backend=res.backend_aislamiento,
+            aislamiento_os_completo=res.aislamiento_os_completo,
         )
 
     @staticmethod
