@@ -98,6 +98,86 @@ class TestOrquestadorMultiAgente(unittest.TestCase):
         self.assertFalse(rev.aprobado)
         self.assertTrue(any("secreto" in h.lower() for h in rev.hallazgos))
 
+    def test_plan_dag_aciclico_verificacion_obligatoria_y_reanudacion(self):
+        from guarida_manager.orquestador_agentes import GrafoPlanDAG, NodoDAG
+
+        # 1. Rechaza ciclos
+        dag_ciclo = GrafoPlanDAG(
+            "ciclo",
+            [
+                NodoDAG("a", "A", "coder", dependencias=["b"]),
+                NodoDAG("b", "B", "tester", dependencias=["a"]),
+            ],
+        )
+        with self.assertRaises(ValueError):
+            dag_ciclo.validar_sin_ciclos()
+
+        # 2. Ejecucion con fallo en post-condicion y reanudacion desde checkpoint
+        dag = GrafoPlanDAG(
+            "tarea_dag",
+            [
+                NodoDAG("paso1", "Paso 1", "coordinador"),
+                NodoDAG("paso2", "Paso 2", "tester", dependencias=["paso1"], verificacion_obligatoria=True),
+            ],
+        )
+        llamadas: list[str] = []
+        res1 = dag.ejecutar_plan(
+            ejecutores={"paso1": lambda _n: (llamadas.append("paso1"), "ok1")[1], "paso2": lambda _n: (llamadas.append("paso2"), "bad")[1]},
+            verificadores={"paso2": lambda _n, val: val == "ok2"},
+        )
+        self.assertFalse(res1["completado"])
+        self.assertEqual(dag.nodos["paso1"].estado, "completado")
+        self.assertEqual(dag.nodos["paso2"].estado, "fallido")
+
+        # Reanudar desde snapshot serializado: paso1 NO debe re-ejecutarse
+        dag_reanudado = GrafoPlanDAG.from_dict(res1)
+        res2 = dag_reanudado.ejecutar_plan(
+            ejecutores={"paso1": lambda _n: (llamadas.append("paso1_dup"), "ok1")[1], "paso2": lambda _n: (llamadas.append("paso2"), "ok2")[1]},
+            verificadores={"paso2": lambda _n, val: val == "ok2"},
+        )
+        self.assertTrue(res2["completado"])
+        self.assertNotIn("paso1_dup", llamadas)
+
+    def test_trazas_agentes_deteccion_bucle_y_endpoint_traces(self):
+        import http.client
+        import json
+        import threading
+        from unittest.mock import MagicMock
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.telemetry import GestorTrazasAgentes
+        from guarida_manager.web.server import ControladorWebGuarida, crear_servidor_web
+
+        trazador = GestorTrazasAgentes()
+        tid = trazador.iniciar_traza("test", "Detectar bucle")
+        trazador.registrar_span(tid, "coder", "editar")
+        trazador.registrar_span(tid, "coder", "editar")
+        trazador.registrar_span(tid, "coder", "editar")
+        bucle = trazador.detectar_bucle(tid, repeticiones_umbral=3)
+        self.assertIsNotNone(bucle)
+        trazador.cerrar_traza(tid, estado="RECHAZADO", resumen=bucle or "")
+        traza = trazador.obtener_traza(tid)
+        self.assertEqual(len(traza["spans"]), 3)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "traces.db")
+            cli = MagicMock()
+            cli.esta_disponible.return_value = False
+            ctrl = ControladorWebGuarida(gestor_cache=cache, cliente=cli)
+            srv = crear_servidor_web("127.0.0.1", 0, controlador=ctrl)
+            port = srv.server_address[1]
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("GET", "/api/agents/traces")
+                resp = conn.getresponse()
+                body = json.loads(resp.read().decode("utf-8"))
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertIn("trazas", body)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

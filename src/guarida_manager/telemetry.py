@@ -3,7 +3,9 @@ import os
 import platform
 import shutil
 import subprocess
+import threading
 import time
+import uuid
 import zlib
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -297,3 +299,122 @@ class GestorTelemetriaJSONL:
                     eventos.append(json.loads(linea_limpia))
 
         return eventos
+
+
+@dataclass
+class SpanTrazaAgente:
+    """Unidad de trazabilidad compatible OpenTelemetry para pasos de agentes y llamadas MCP."""
+
+    trace_id: str
+    span_id: str
+    padre_span_id: Optional[str]
+    agente: str
+    accion: str
+    estado: str
+    duracion_ms: float
+    tokens_in: int
+    tokens_out: int
+    timestamp_utc: str
+    detalle: dict[str, Any]
+
+
+class GestorTrazasAgentes:
+    """Registro de trazas paso a paso de agentes/MCP con deteccion de bucles y retencion acotada."""
+
+    def __init__(self, max_trazas_memoria: int = 100) -> None:
+        self._lock = threading.RLock()
+        self._max_trazas = max(10, int(max_trazas_memoria))
+        self._trazas: dict[str, dict[str, Any]] = {}
+        self._orden_ids: list[str] = []
+
+    def iniciar_traza(self, origen: str, tarea: str) -> str:
+        trace_id = uuid.uuid4().hex[:16]
+        with self._lock:
+            self._trazas[trace_id] = {
+                "trace_id": trace_id,
+                "origen": str(origen or "orquestador"),
+                "tarea": str(tarea or "")[:300],
+                "estado": "en_progreso",
+                "inicio_utc": datetime.now(timezone.utc).isoformat(),
+                "fin_utc": None,
+                "resumen": "",
+                "bucle_detectado": None,
+                "spans": [],
+            }
+            self._orden_ids.append(trace_id)
+            while len(self._orden_ids) > self._max_trazas:
+                viejo = self._orden_ids.pop(0)
+                self._trazas.pop(viejo, None)
+        return trace_id
+
+    def registrar_span(
+        self,
+        trace_id: str,
+        agente: str,
+        accion: str,
+        estado: str = "ok",
+        duracion_ms: float = 0.0,
+        tokens_in: int = 0,
+        tokens_out: int = 0,
+        detalle: Optional[dict[str, Any]] = None,
+        padre_span_id: Optional[str] = None,
+    ) -> str:
+        span_id = uuid.uuid4().hex[:12]
+        span = SpanTrazaAgente(
+            trace_id=trace_id,
+            span_id=span_id,
+            padre_span_id=padre_span_id,
+            agente=str(agente),
+            accion=str(accion),
+            estado=str(estado),
+            duracion_ms=round(float(duracion_ms), 2),
+            tokens_in=int(tokens_in),
+            tokens_out=int(tokens_out),
+            timestamp_utc=datetime.now(timezone.utc).isoformat(),
+            detalle=dict(detalle or {}),
+        )
+        with self._lock:
+            traza = self._trazas.get(trace_id)
+            if traza is not None:
+                traza["spans"].append(asdict(span))
+                bucle = self._detectar_bucle_interno(traza["spans"])
+                if bucle:
+                    traza["bucle_detectado"] = bucle
+        return span_id
+
+    @staticmethod
+    def _detectar_bucle_interno(spans: list[dict[str, Any]], umbral: int = 3) -> Optional[str]:
+        if len(spans) < umbral:
+            return None
+        ultimos = [(s.get("agente"), s.get("accion")) for s in spans[-umbral:]]
+        if len(set(ultimos)) == 1:
+            return f"Posible bucle detectado en '{ultimos[0][0]}:{ultimos[0][1]}' ({umbral} repeticiones consecutivas)."
+        return None
+
+    def detectar_bucle(self, trace_id: str, repeticiones_umbral: int = 3) -> Optional[str]:
+        with self._lock:
+            traza = self._trazas.get(trace_id)
+            if not traza:
+                return None
+            return self._detectar_bucle_interno(traza["spans"], umbral=repeticiones_umbral)
+
+    def cerrar_traza(self, trace_id: str, estado: str = "completada", resumen: str = "") -> None:
+        with self._lock:
+            traza = self._trazas.get(trace_id)
+            if traza is not None:
+                traza["estado"] = str(estado)
+                traza["fin_utc"] = datetime.now(timezone.utc).isoformat()
+                traza["resumen"] = str(resumen or "")[:400]
+
+    def obtener_traza(self, trace_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            t = self._trazas.get(trace_id)
+            return json.loads(json.dumps(t)) if t is not None else None
+
+    def listar_trazas(self, limite: int = 20) -> list[dict[str, Any]]:
+        with self._lock:
+            ids = list(reversed(self._orden_ids[-max(1, int(limite)):]))
+            return [json.loads(json.dumps(self._trazas[i])) for i in ids if i in self._trazas]
+
+
+TRAZADOR_AGENTES = GestorTrazasAgentes()

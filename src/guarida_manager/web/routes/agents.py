@@ -16,6 +16,11 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
     if ruta == "/api/agents/status":
         handler._enviar_json(HTTPStatus.OK, ctrl.estado_orquestador_agentes())
         return True
+    if ruta == "/api/agents/traces":
+        trace_id = (qs.get("trace_id") or [None])[0]
+        limite = int((qs.get("limite") or ["20"])[0] or 20)
+        handler._enviar_json(HTTPStatus.OK, ctrl.obtener_trazas_agentes(trace_id=trace_id, limite=limite))
+        return True
     return False
 
 

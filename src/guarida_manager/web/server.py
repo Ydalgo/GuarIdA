@@ -578,6 +578,15 @@ class ControladorWebGuarida:
             "proyectos_disponibles": len(self.listar_proyectos()),
         }
 
+    def obtener_trazas_agentes(self, trace_id: Optional[str] = None, limite: int = 20) -> dict[str, Any]:
+        from guarida_manager.telemetry import TRAZADOR_AGENTES
+
+        if trace_id:
+            traza = TRAZADOR_AGENTES.obtener_traza(trace_id)
+            return {"traza": traza, "encontrada": traza is not None}
+        trazas = TRAZADOR_AGENTES.listar_trazas(limite=limite)
+        return {"trazas": trazas, "total": len(trazas)}
+
     def ejecutar_orquestador_agentes(
         self,
         tarea: str,

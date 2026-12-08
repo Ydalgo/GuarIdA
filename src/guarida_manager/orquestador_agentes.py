@@ -20,6 +20,7 @@ from guarida_manager.coordinador_cpu import CoordinadorCPU
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.execution import PoliticaSandbox, SandboxEjecucion
 from guarida_manager.roles import MensajeInterModelo, RolAgente
+from guarida_manager.telemetry import TRAZADOR_AGENTES
 
 _PATRONES_ARCHIVO_PROHIBIDO = (
     ".env",
@@ -102,6 +103,125 @@ class ResultadoOrquestacionAgente:
     resultado_reviewer: Optional[dict[str, Any]] = None
     motivo_final: str = ""
     perfil_cam: Optional[dict[str, Any]] = None
+    trace_id: Optional[str] = None
+    plan_dag: Optional[dict[str, Any]] = None
+
+
+@dataclass
+class NodoDAG:
+    """Nodo de un plan DAG verificable y reanudable (IDEA-020)."""
+
+    id: str
+    titulo: str
+    rol: str
+    dependencias: list[str] = field(default_factory=list)
+    estado: str = "pendiente"  # pendiente | en_progreso | completado | fallido
+    verificacion_obligatoria: bool = True
+    intentos: int = 0
+    resultado: Optional[dict[str, Any]] = None
+
+
+class GrafoPlanDAG:
+    """Planificador DAG con validacion aciclica, checkpoints y verificacion post-condicion."""
+
+    def __init__(self, tarea: str, nodos: Optional[list[NodoDAG]] = None) -> None:
+        self.tarea = str(tarea or "")
+        self.nodos: dict[str, NodoDAG] = {}
+        for n in nodos or []:
+            self.agregar_nodo(n)
+
+    def agregar_nodo(self, nodo: NodoDAG) -> None:
+        self.nodos[nodo.id] = nodo
+
+    def validar_sin_ciclos(self) -> list[str]:
+        """Valida dependencias existentes y devuelve orden topologico o lanza ValueError si hay ciclo."""
+        for nid, nodo in self.nodos.items():
+            for dep in nodo.dependencias:
+                if dep not in self.nodos:
+                    raise ValueError(f"Dependencia inexistente '{dep}' en nodo '{nid}'.")
+        visita: dict[str, int] = {}  # 0=no, 1=en_curso, 2=hecho
+        orden: list[str] = []
+
+        def _dfs(nid: str) -> None:
+            st = visita.get(nid, 0)
+            if st == 1:
+                raise ValueError(f"Ciclo detectado en GrafoPlanDAG involucrando '{nid}'.")
+            if st == 2:
+                return
+            visita[nid] = 1
+            for dep in self.nodos[nid].dependencias:
+                _dfs(dep)
+            visita[nid] = 2
+            orden.append(nid)
+
+        for nid in self.nodos:
+            if visita.get(nid, 0) == 0:
+                _dfs(nid)
+        return orden
+
+    def siguientes_ejecutables(self) -> list[NodoDAG]:
+        return [
+            n
+            for n in self.nodos.values()
+            if n.estado in ("pendiente", "fallido")
+            and all(self.nodos[d].estado == "completado" for d in n.dependencias)
+        ]
+
+    def ejecutar_plan(
+        self,
+        ejecutores: dict[str, Callable[[NodoDAG], Any]],
+        verificadores: Optional[dict[str, Callable[[NodoDAG, Any], bool]]] = None,
+        max_reintentos: int = 1,
+    ) -> dict[str, Any]:
+        """Ejecuta nodos pendientes en orden topologico con verificacion obligatoria y soporte de reanudacion."""
+        orden = self.validar_sin_ciclos()
+        verifs = verificadores or {}
+        for nid in orden:
+            nodo = self.nodos[nid]
+            if nodo.estado == "completado":
+                continue
+            if any(self.nodos[d].estado != "completado" for d in nodo.dependencias):
+                nodo.estado = "fallido"
+                continue
+            fn = ejecutores.get(nid)
+            if fn is None:
+                nodo.estado = "fallido"
+                nodo.resultado = {"error": f"Sin ejecutor para nodo '{nid}'"}
+                continue
+
+            completado = False
+            for _ in range(max(1, int(max_reintentos))):
+                nodo.intentos += 1
+                nodo.estado = "en_progreso"
+                try:
+                    salida = fn(nodo)
+                    verif_fn = verifs.get(nid)
+                    verif_ok = bool(verif_fn(nodo, salida)) if verif_fn else (not nodo.verificacion_obligatoria or bool(salida))
+                    if verif_ok:
+                        nodo.estado = "completado"
+                        nodo.resultado = salida if isinstance(salida, dict) else {"valor": salida}
+                        completado = True
+                        break
+                    nodo.estado = "fallido"
+                    nodo.resultado = {"error": "Post-condicion de verificacion no superada"}
+                except Exception as exc:
+                    nodo.estado = "fallido"
+                    nodo.resultado = {"error": str(exc)}
+            if not completado:
+                break
+        return self.to_dict()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "tarea": self.tarea,
+            "nodos": [asdict(n) for n in self.nodos.values()],
+            "completado": all(n.estado == "completado" for n in self.nodos.values()) if self.nodos else False,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "GrafoPlanDAG":
+        nodos = [NodoDAG(**n) for n in data.get("nodos") or []]
+        return cls(tarea=str(data.get("tarea") or ""), nodos=nodos)
 
 
 class GestorWorktreeAislado:
@@ -383,7 +503,20 @@ class OrquestadorMultiAgente:
         if not tarea_limpia:
             raise ValueError("Se requiere describir la tarea para el Orquestador Multi-Agente.")
 
+        trace_id = TRAZADOR_AGENTES.iniciar_traza("orquestador_multi_agente", tarea_limpia)
+        plan_dag = GrafoPlanDAG(
+            tarea=tarea_limpia,
+            nodos=[
+                NodoDAG(id="planificar", titulo="Enrutamiento Coordinador CPU", rol=RolAgente.COORDINADOR.value),
+                NodoDAG(id="codificar", titulo="Generacion y aplicacion AST de parche", rol=RolAgente.CODER.value, dependencias=["planificar"]),
+                NodoDAG(id="verificar_tests", titulo="Ejecucion aislada en Sandbox", rol="tester", dependencias=["codificar"]),
+                NodoDAG(id="revisar_seguridad", titulo="Auditoria de diff y secretos", rol=RolAgente.REVIEWER.value, dependencias=["verificar_tests"]),
+            ],
+        )
+        plan_dag.validar_sin_ciclos()
+
         mensajes: list[dict[str, Any]] = []
+        t0_plan = time.monotonic()
         if ficha_cam:
             perfil_cam = GestorPerfilesCAM.resolver_configuracion_tarea(
                 ficha_cam=ficha_cam,
@@ -402,6 +535,15 @@ class OrquestadorMultiAgente:
         )
         msg_plan.payload["perfil_cam"] = perfil_cam
         mensajes.append(asdict(msg_plan))
+        plan_dag.nodos["planificar"].estado = "completado"
+        plan_dag.nodos["planificar"].intentos = 1
+        TRAZADOR_AGENTES.registrar_span(
+            trace_id,
+            agente=RolAgente.COORDINADOR.value,
+            accion="planificar",
+            duracion_ms=(time.monotonic() - t0_plan) * 1000.0,
+            detalle={"perfil_cam": perfil_cam.get("perfil_id")},
+        )
 
         feedback: Optional[str] = None
         ultimo_tester: Optional[ResultadoPruebasAgente] = None
@@ -415,11 +557,30 @@ class OrquestadorMultiAgente:
             assert wt.ruta_worktree is not None
             for it in range(1, max(1, int(max_iteraciones)) + 1):
                 iteraciones_reales = it
+                t0_coder = time.monotonic()
+                plan_dag.nodos["codificar"].intentos += 1
                 try:
                     cambios = generar_parche_fn(tarea_limpia, it, feedback)
                     escritos = self.aplicar_cambios_en_worktree(wt.ruta_worktree, cambios)
+                    plan_dag.nodos["codificar"].estado = "completado"
+                    TRAZADOR_AGENTES.registrar_span(
+                        trace_id,
+                        agente=RolAgente.CODER.value,
+                        accion="codificar",
+                        duracion_ms=(time.monotonic() - t0_coder) * 1000.0,
+                        detalle={"iteracion": it, "archivos": escritos},
+                    )
                 except ValueError as exc:
                     feedback = str(exc)
+                    plan_dag.nodos["codificar"].estado = "fallido"
+                    TRAZADOR_AGENTES.registrar_span(
+                        trace_id,
+                        agente=RolAgente.CODER.value,
+                        accion="codificar",
+                        estado="error",
+                        duracion_ms=(time.monotonic() - t0_coder) * 1000.0,
+                        detalle={"iteracion": it, "error": feedback},
+                    )
                     mensajes.append(
                         asdict(
                             MensajeInterModelo(
@@ -445,14 +606,36 @@ class OrquestadorMultiAgente:
                     )
                 )
 
+                t0_test = time.monotonic()
+                plan_dag.nodos["verificar_tests"].intentos += 1
                 res_tester = self.ejecutar_tester(wt.ruta_worktree, comando_test=comando_test)
                 ultimo_tester = res_tester
+                plan_dag.nodos["verificar_tests"].estado = "completado" if res_tester.exito else "fallido"
+                TRAZADOR_AGENTES.registrar_span(
+                    trace_id,
+                    agente="tester",
+                    accion="verificar_tests",
+                    estado="ok" if res_tester.exito else "error",
+                    duracion_ms=(time.monotonic() - t0_test) * 1000.0,
+                    detalle={"iteracion": it, "codigo_salida": res_tester.codigo_salida},
+                )
                 diff_txt, archivos_git = wt.obtener_diff()
                 archivos_finales = archivos_git or escritos
                 diff_final = diff_txt
 
+                t0_rev = time.monotonic()
+                plan_dag.nodos["revisar_seguridad"].intentos += 1
                 res_rev = self.ejecutar_reviewer(diff_txt, archivos_finales, res_tester)
                 ultimo_reviewer = res_rev
+                plan_dag.nodos["revisar_seguridad"].estado = "completado" if res_rev.aprobado else "fallido"
+                TRAZADOR_AGENTES.registrar_span(
+                    trace_id,
+                    agente=RolAgente.REVIEWER.value,
+                    accion="revisar_seguridad",
+                    estado="ok" if res_rev.aprobado else "error",
+                    duracion_ms=(time.monotonic() - t0_rev) * 1000.0,
+                    detalle={"iteracion": it, "aprobado": res_rev.aprobado},
+                )
                 mensajes.append(
                     asdict(
                         MensajeInterModelo(
@@ -475,6 +658,16 @@ class OrquestadorMultiAgente:
                     break
                 feedback = "; ".join(res_rev.hallazgos) + (f"\nSalida tests:\n{res_tester.salida}" if not res_tester.exito else "")
 
+            motivo_final = (
+                f"Parche verificado tras {iteraciones_reales} iteración(es) en entorno aislado."
+                if aprobado
+                else (feedback or "El parche no superó la revisión automática.")
+            )
+            TRAZADOR_AGENTES.cerrar_traza(
+                trace_id,
+                estado="APROBADO" if aprobado else "RECHAZADO",
+                resumen=motivo_final,
+            )
             return ResultadoOrquestacionAgente(
                 exito=aprobado,
                 estado="APROBADO" if aprobado else "RECHAZADO",
@@ -486,10 +679,8 @@ class OrquestadorMultiAgente:
                 diff=diff_final[:12000],
                 resultado_tester=asdict(ultimo_tester) if ultimo_tester else None,
                 resultado_reviewer=asdict(ultimo_reviewer) if ultimo_reviewer else None,
-                motivo_final=(
-                    f"Parche verificado tras {iteraciones_reales} iteración(es) en entorno aislado."
-                    if aprobado
-                    else (feedback or "El parche no superó la revisión automática.")
-                ),
+                motivo_final=motivo_final,
                 perfil_cam=perfil_cam,
+                trace_id=trace_id,
+                plan_dag=plan_dag.to_dict(),
             )

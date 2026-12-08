@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Prioridad 4 `P2-3` — Planificacion DAG Verificable y Trazabilidad de Agentes (`IDEA-020`, `IDEA-021`) ([`orquestador_agentes.py`](../../src/guarida_manager/orquestador_agentes.py), [`telemetry.py`](../../src/guarida_manager/telemetry.py), [`agents.py`](../../src/guarida_manager/web/routes/agents.py), [`server.py`](../../src/guarida_manager/web/server.py)):**
+  - `orquestador_agentes.py`: incorporado `GrafoPlanDAG` + `NodoDAG` con validacion aciclica, ejecucion topologica reanudable desde checkpoints y verificacion post-condicion obligatoria, integrado en `OrquestadorMultiAgente.ejecutar_ciclo`.
+  - `telemetry.py`: anadido `GestorTrazasAgentes` (`TRAZADOR_AGENTES`) con `trace_id`/`span_id`, deteccion de bucles repetitivos y consulta por traza; expuesto en `GET /api/agents/traces`.
+  - Movidas `IDEA-020` e `IDEA-021` a `docs/IDEAS/IMPLEMENTADAS/` y verificado con `test_orquestador_agentes.py` (`5/5 OK`), `test_servicios_bca_s.py` (`2/2 OK`) y `test_estructura_rutas.py` (`11/11 OK`).
 - **Endurecimiento Preventivo y CI/CD (`REM-P3-1..4` — Manifiesto de Herramientas, Token Tunel `one-time`, CSP y CI SHA-Pin) ([`manifest.py`](../../src/guarida_manager/downloader/manifest.py), [`tools.py`](../../src/guarida_manager/downloader/tools.py), [`tunnel.py`](../../src/guarida_manager/web/tunnel.py), [`server.py`](../../src/guarida_manager/web/server.py), [`ci.yml`](../../.github/workflows/ci.yml), [`release.yml`](../../.github/workflows/release.yml)):**
   - `REM-P3-1` (`AUD-09`): creado [`manifest.py`](../../src/guarida_manager/downloader/manifest.py) fijando versiones inmutables para `git`, `ripgrep`, `ast-grep` (`0.38.1`) y `cloudflared` (`2025.4.0`), eliminando URLs `/releases/latest/`.
   - `REM-P3-2` (`AUD-10`): canje `one-time` (`/?code=...`) en `tunnel.py`/`server.py` y enmascarado de secreto (`****`) en `/api/tunnel/status` y consola.

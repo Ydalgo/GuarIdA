@@ -97,7 +97,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_tools.py` (`2026-12-08`): **`4/4 OK`** (`1.589s`, incluye `test_manifiesto_herramientas_sin_latest`)
   - `test_security_critical.py` (`2026-12-08`): **`17/17 OK`** (`5.835s`)
   - `test_execution_sandbox.py` (`2026-12-08`): **`4/4 OK`** (`6.047s`)
-  - `test_orquestador_agentes.py` (`2026-12-08`): **`3/3 OK`** (`1.643s`)
+  - `test_orquestador_agentes.py` (`2026-12-08`): **`5/5 OK`** (`3.613s`, worktree aislado, bloqueo symlinks, `GrafoPlanDAG` aciclico reanudable con verificacion post-condicion, `GestorTrazasAgentes` con deteccion de bucles y `GET /api/agents/traces`)
   - `test_evaluacion.py` (`2026-12-08`): **`5/5 OK`** (`5.326s`)
   - `test_estructura_rutas.py` (`2026-12-08`): **`11/11 OK`** (`3.447s`)
   - `test_services_and_cli.py` (`2026-12-08`): **`4/4 OK`** (`2.250s`, `ModelService`, `ProjectService`, `DiagnosticService`, `formatear_error_humano`, subcomandos CLI `models`/`doctor` `--json`, `GET /api/doctor` y elementos UX `Simple`/`Avanzado` + asistente de 5 pasos en `GET /`)
