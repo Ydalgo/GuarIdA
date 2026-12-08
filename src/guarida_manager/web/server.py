@@ -81,6 +81,7 @@ _ROUTERS_HTTP = (
 )
 _ROUTERS_DELETE = (routes_projects, routes_memory)
 from guarida_manager.coordinador_cpu import CoordinadorCPU
+from guarida_manager.execution import SandboxEjecucion
 from guarida_manager.orquestador_agentes import OrquestadorMultiAgente, resolver_git_ejecutable
 from guarida_manager.opencode_integrator import (
     detectar_instalacion_opencode,
@@ -5882,7 +5883,11 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         """Verifica acceso externo/LAN y devuelve (autenticado, cookie_nueva, rol_sesion)."""
         ctrl = self.controlador
         if not self._es_peticion_externa():
-            return True, None, ROL_ADMIN
+            if not (
+                SandboxEjecucion.hay_sandbox_sin_red_activo()
+                and self.command in ("POST", "PUT", "DELETE", "PATCH")
+            ):
+                return True, None, ROL_ADMIN
 
         ip_cli = str((self.client_address or ("",))[0] or "")
         if not ctrl.permite_intento_auth(ip_cli):

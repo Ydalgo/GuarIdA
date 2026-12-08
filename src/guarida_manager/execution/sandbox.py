@@ -6,9 +6,11 @@ import os
 import platform
 import shutil
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from xml.sax.saxutils import escape as _xml_escape
 
 from guarida_manager.execution.process_manager import ejecutar_con_limites
 
@@ -57,6 +59,61 @@ def validar_worktree_sin_symlinks(raiz_worktree: Path) -> None:
 
 class SandboxEjecucion:
     """Ejecuta comandos de verificacion con entorno aislado, limites y backend OS disponible."""
+
+    _lock_sandboxes = threading.Lock()
+    _sandboxes_sin_red_activos = 0
+
+    @classmethod
+    def hay_sandbox_sin_red_activo(cls) -> bool:
+        """Indica si hay una ejecucion en sandbox sin aislamiento OS de red en curso."""
+        with cls._lock_sandboxes:
+            return cls._sandboxes_sin_red_activos > 0
+
+    @staticmethod
+    def detectar_windows_sandbox() -> Optional[str]:
+        """Devuelve la ruta de WindowsSandbox.exe si esta disponible en el host."""
+        if platform.system() != "Windows":
+            return None
+        encontrado = shutil.which("WindowsSandbox.exe")
+        if encontrado:
+            return encontrado
+        sys_root = os.environ.get("SystemRoot") or r"C:\Windows"
+        candidato = Path(sys_root) / "System32" / "WindowsSandbox.exe"
+        return str(candidato) if candidato.is_file() else None
+
+    @staticmethod
+    def generar_configuracion_wsb(
+        raiz_worktree: Path,
+        comando_inicio: Optional[str] = None,
+        solo_lectura: bool = False,
+    ) -> str:
+        """Genera un perfil XML .wsb de Windows Sandbox con red deshabilitada y acceso acotado al worktree."""
+        ruta_segura = _xml_escape(str(Path(raiz_worktree).resolve()))
+        ro_str = "true" if solo_lectura else "false"
+        logon_xml = (
+            f"\n  <LogonCommand>\n    <Command>{_xml_escape(comando_inicio)}</Command>\n  </LogonCommand>"
+            if comando_inicio
+            else ""
+        )
+        return (
+            "<Configuration>\n"
+            "  <VGpu>Disable</VGpu>\n"
+            "  <Networking>Disable</Networking>\n"
+            "  <AudioInput>Disable</AudioInput>\n"
+            "  <VideoInput>Disable</VideoInput>\n"
+            "  <ClipboardRedirection>Disable</ClipboardRedirection>\n"
+            "  <PrinterRedirection>Disable</PrinterRedirection>\n"
+            "  <ProtectedClient>Enable</ProtectedClient>\n"
+            "  <MappedFolders>\n"
+            "    <MappedFolder>\n"
+            f"      <HostFolder>{ruta_segura}</HostFolder>\n"
+            "      <SandboxFolder>C:\\Users\\WDAGUtilityAccount\\Desktop\\worktree</SandboxFolder>\n"
+            f"      <ReadOnly>{ro_str}</ReadOnly>\n"
+            "    </MappedFolder>\n"
+            "  </MappedFolders>"
+            f"{logon_xml}\n"
+            "</Configuration>\n"
+        )
 
     @staticmethod
     def construir_entorno_aislado(
@@ -151,13 +208,22 @@ class SandboxEjecucion:
                 if backend == "linux_bubblewrap"
                 else cmd
             )
-            res = ejecutar_con_limites(
-                cmd=cmd_efectivo,
-                cwd=str(raiz),
-                env=env,
-                timeout_s=pol.timeout_s,
-                max_memoria_mb=pol.max_memoria_mb,
-            )
+            registra_sin_red = not os_completo
+            if registra_sin_red:
+                with cls._lock_sandboxes:
+                    cls._sandboxes_sin_red_activos += 1
+            try:
+                res = ejecutar_con_limites(
+                    cmd=cmd_efectivo,
+                    cwd=str(raiz),
+                    env=env,
+                    timeout_s=pol.timeout_s,
+                    max_memoria_mb=pol.max_memoria_mb,
+                )
+            finally:
+                if registra_sin_red:
+                    with cls._lock_sandboxes:
+                        cls._sandboxes_sin_red_activos = max(0, cls._sandboxes_sin_red_activos - 1)
 
         if pol.verificar_symlinks:
             validar_worktree_sin_symlinks(raiz)

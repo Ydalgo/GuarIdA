@@ -221,18 +221,67 @@ class OrquestadorMultiAgente:
             return [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
 
         texto = " ".join(cmd)
-        if any(tok in texto for tok in ("&&", "||", ";", "|", ">", "<", "`", "$(", "..")):
+        if any(tok in texto for tok in ("&&", "||", ";", "|", ">", "<", "`", "$(", "..", "\n", "\r", "\0")):
             raise ValueError(f"Comando de test rechazado por contener operadores de shell inseguros: '{texto}'")
 
         cabecera = Path(cmd[0]).name.lower()
-        permitido = (
-            cabecera in ("pytest", "pytest.exe")
-            or ("python" in cabecera and "-m" in cmd and any(m in cmd for m in ("unittest", "pytest")))
+        es_python = (
+            cabecera in ("python", "python.exe", "python3", "python3.exe")
+            or bool(re.fullmatch(r"python3(?:\.\d+)?(?:\.exe)?", cabecera))
         )
-        if not permitido:
+        if cabecera in ("pytest", "pytest.exe"):
+            modulo = "pytest"
+            args = cmd[1:]
+        elif es_python:
+            if len(cmd) < 3 or cmd[1] != "-m" or cmd[2] not in ("unittest", "pytest"):
+                raise ValueError(
+                    "El rol Tester exige 'python -m unittest ...' o 'python -m pytest ...' "
+                    "sin flags previos a '-m' (prohibido '-c', '--eval', etc.)."
+                )
+            modulo = cmd[2]
+            args = cmd[3:]
+        else:
             raise ValueError(
-                "El rol Tester solo permite ejecutar 'python -m unittest ...' o 'pytest ...' dentro del worktree."
+                "El rol Tester solo permite ejecutar 'python -m unittest ...', 'python -m pytest ...' o 'pytest ...' dentro del worktree."
             )
+
+        if modulo == "unittest":
+            flags_sin_valor = {"discover", "-v", "--verbose", "-q", "--quiet", "-f", "--failfast", "-b", "--buffer", "--catch", "--locals"}
+            flags_con_valor = {"-s", "--start-directory", "-t", "--top-level-directory", "-p", "--pattern", "-k"}
+        else:
+            flags_sin_valor = {"-v", "--verbose", "-q", "--quiet", "-x", "--exitfirst", "-s", "--no-header"}
+            flags_con_valor = {"-k", "-m", "--maxfail", "--tb", "--durations", "--color", "--capture"}
+
+        esperando_valor = False
+        ultimo_flag = ""
+        for arg in args:
+            if esperando_valor:
+                if ultimo_flag in ("-s", "--start-directory", "-t", "--top-level-directory"):
+                    if Path(arg).is_absolute() or arg.startswith(("/", "\\")):
+                        raise ValueError(f"Ruta absoluta no permitida en '{ultimo_flag}': '{arg}'")
+                esperando_valor = False
+                ultimo_flag = ""
+                continue
+
+            if arg in flags_sin_valor:
+                continue
+            if arg in flags_con_valor:
+                esperando_valor = True
+                ultimo_flag = arg
+                continue
+            if arg.startswith("--") and "=" in arg:
+                prefijo, val = arg.split("=", 1)
+                if prefijo in flags_con_valor:
+                    if prefijo in ("--start-directory", "--top-level-directory") and (Path(val).is_absolute() or val.startswith(("/", "\\"))):
+                        raise ValueError(f"Ruta absoluta no permitida en '{prefijo}': '{val}'")
+                    continue
+            if arg.startswith("-"):
+                raise ValueError(f"Flag '{arg}' no permitido en comando de test '{modulo}'.")
+            if Path(arg).is_absolute() or arg.startswith(("/", "\\")):
+                raise ValueError(f"Ruta absoluta no permitida en argumento de test: '{arg}'")
+
+        if esperando_valor:
+            raise ValueError(f"Falta el valor para el flag '{ultimo_flag}' en el comando de test.")
         return cmd
 
     @staticmethod

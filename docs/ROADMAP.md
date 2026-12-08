@@ -1,103 +1,81 @@
-# Roadmap Vivo de GuarIdA (Mapa de Ruta y Estado Actual)
+# Roadmap Vivo de GuarIdA (Mapa de Ruta Reclasificado y Priorizado)
 
-> **Documento de apoyo operativo** para no perder el hilo entre sesiones ni tener que revisar toda la carpeta `docs/`. Resume donde estamos, que esta terminado (incluidas las auditorias tecnicas de seguridad), que toca hacer ahora y enlaza directamente con cada ficha tecnica e idea.
+> **Documento de apoyo operativo** alineado con la Auditoria Integral de Seguridad ([`INFORME_AUDITORIA_SEGURIDAD.md`](auditoria/INFORME_AUDITORIA_SEGURIDAD.md) y [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md)), las metricas reales ([`BENCHMARKS/README.md`](BENCHMARKS/README.md)) y la evolucion UX/TUI.
 
 ---
 
 ## 1. Foto Rapida: Donde Estamos Hoy (2026-12-08)
 
-- **Rama activa:** `main` (commits [`0f0d50a`](https://github.com/Ydalgo/GuarIdA/commit/0f0d50a) y [`666be5a`](https://github.com/Ydalgo/GuarIdA/commit/666be5a) ya publicados, con CI en [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) y release en [`.github/workflows/release.yml`](../.github/workflows/release.yml)).
-- **Estructura del codigo:** Codigo fuente en `src/` ([`ADR-019`](DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)), alineado con `binarios/` y `compilaciones/` ([`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md)) bajo gobernanza [`AGENTS.md`](../AGENTS.md).
-- **Motor e Inferencia:** `llama-server b12823` (Vulkan / CPU) con afinamiento empirico por hardware, subetapa A/B, calibracion adaptativa CAM ([`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md)), arnes JSON estandar + `ast-grep` ([`ADR-029`](DECISIONES/ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md)) y capa SIL/BCA-S ([`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md)).
-- **Interfaz Web (Libro de 10 Fases) y Benchmarks:** Panel derecho en vivo con telemetria cacheada, horarios estimados, checklist por fase, flujo unificado `Auto (3 en 1)` (`Barrido -> Tests -> CAM`) y tabla SQLite global `metricas_globales_modelos` exportable a [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md).
-- **Seguridad P0 Base (Completado 2026-12-08):** Origen TCP real (`client_address[0]`) en lugar de `Host`, auth obligatoria en LAN (`0.0.0.0`) y tunel, rate limit `429`, cookies `Secure`, cierre de `cambios` externos en `POST /api/agents/run`, bloqueo de symlinks y entorno saneado en `OrquestadorMultiAgente`, politica *fail-closed* SHA-256 en `GestorHerramientasBunker` y CI continuo.
-
-### Tres Decisiones de Diseno Innegociables
-
-1. **El modelo nunca es la autoridad:** puede proponer una accion, seleccionar una herramienta o solicitar permisos, pero la autorizacion se resuelve siempre en un componente determinista independiente.
-2. **Ningun codigo no confiable se ejecuta fuera de su aislamiento:** proceda de un modelo local, de un repositorio GitHub o de un documento, la procedencia no demuestra seguridad.
-3. **Todas las acciones importantes deben ser verificables:** GuarIdA debe poder demostrar que una operacion ocurrio y cual fue su resultado con evidencias reales, no limitarse a interpretar la respuesta del modelo.
+- **Rama activa:** `main` (`0b6ed13`), con CI verde en `ubuntu-latest` y `windows-latest` ([`ci.yml`](../.github/workflows/ci.yml)).
+- **Lo ya consolidado:**
+  - **Frontera HTTP base:** Auth obligatoria fuera de loopback, CSRF `Origin`/`Sec-Fetch-Site`, RBAC *deny-by-default* en `POST`, rechazo de `?token=` en `/api/*`, rate-limit en `/api/auth/login` y extraccion de `security/` + `web/routes/` (`test_web.py` `29/29 OK`, `test_security_critical.py` `17/17 OK`, `tests/security/` `5/5 OK`).
+  - **Infraestructura de ejecucion base:** `execution/process_manager.py` (terminacion de arbol de procesos) y `execution/sandbox.py` (`HOME`/`TEMP` aislados, `bwrap` en Linux con `/home` y `/root` enmascarados), aunque en Windows **aun no aisla FS ni red**.
+  - **Integridad de herramientas:** Politica *fail-closed* SHA-256 en `GestorHerramientasBunker`, bloqueo absoluto de `/refs/heads/` y retirada de URL HTML en `github-token-manager`.
+  - **Benchmarks reales:** 22 registros exportados en [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md), incluyendo la primera ficha completa `Auto (3 en 1)` + CAM (`smollm2-360m-instruct-q8`).
+- **Por que reclasificamos ahora:** La auditoria integral confirmo **1 hallazgo CRITICO (`AUD-01`)** y **2 ALTOS (`AUD-02`, `AUD-03`)** en la capa de ejecucion de codigo, ademas de **5 MEDIOS (`AUD-04..08`)** en HTTP/supply-chain/persistencia. Antes de ampliar capacidades autonomas o redisenar la UX, **cerrar la ejecucion de codigo y el aislamiento es bloqueante**.
 
 ```mermaid
 flowchart LR
-    E1["ETAPA 1: CERRAR SEGURIDAD\nP0-1..4 hechos + CSRF/Origin,\nauth-antes-de-body, proxy confiable\ny pin de GTM"]
-    E2["ETAPA 2: MODULARIZAR\nExtraer security/, web/routes/\ny controladores desde server.py"]
-    E3["ETAPA 3: RUNTIME Y SANDBOX\nexecution/sandbox.py (OS real)\n+ agents/ + HITL y permisos"]
-    E4["ETAPA 4: EVALUACION Y TOOLS\ntools/manifest.py + SIL/BCA-S\n+ Benchmarks reales en GitHub"]
-    E5["ETAPA 5: CI/CD Y RELEASE\ntests/security/, matriz Win/Linux,\nRuff/pip-audit, SHA-pin y v0.2.0"]
+    B1["BLOQUE 1 (COMPLETADO)\nP0+P1 Auditoria:\nAUD-01 python -c\nAUD-03 project_runner\nAUD-02 Sandbox Win+API"]
+    B2["BLOQUE 2 (SIGUIENTE - FRONTERA)\nP2 Auditoria:\nAUD-04 Host, AUD-05 Bearer\nAUD-08 Slowloris\nAUD-06 GGUF, AUD-07 pickle"]
+    B3["BLOQUE 3 (UX + SERVICIOS)\nP2-4 Simple vs Avanzado\n+ Asistente 5 pasos\nP1-C Servicios + P2-5 TUI/CLI"]
+    B4["BLOQUE 4 (ESCALA + RELEASE)\nP2-1 Auto 3-en-1 (qwen2.5)\nP3 Auditoria (manifest, CSP, SHA-pin)\nGPU dedicada + v0.2.0"]
 
-    E1 --> E2 --> E3 --> E4 --> E5
+    B1 --> B2 --> B3 --> B4
 ```
 
 ---
 
-## 2. Plan de Evolucion en 5 Etapas (Post-Auditoria)
+## 2. Nuevo Orden de Prioridades (Reclasificado)
 
-### Etapa 1 — Cerrar Seguridad por Completo (Base P0 + Refinamientos Bloqueantes)
+### Prioridad 1 — Bloqueante: Cierre RCE Tester y Aislamiento Real (`P0` + `P1` Auditoria) — `COMPLETADA`
 
-| ID | Bloque | Estado | Alcance y siguiente paso | Verificacion |
-| :--- | :--- | :---: | :--- | :--- |
-| **P0-1** | **Auth LAN/Tunel, Origen Real y Rate Limit** | `COMPLETADO` (`0f0d50a`) | Loopback por `client_address[0]`, auth obligatoria en `0.0.0.0` y tunel, rate limit `429` (10 fallos / 60s) y cookie `Secure` en HTTPS (`web/server.py`). | `test_security_critical.py` (`15/15 OK`) |
-| **P0-1b** | **CSRF/Origin, Auth-antes-de-Body y Proxy Confiable** | `COMPLETADO` | Validacion CSRF (`Origin` / `Sec-Fetch-Site`), auth previa a `_leer_json_body`, loopback con `ipaddress` y `_es_proxy_local_confiable()` (`web/server.py`). | `test_security_critical.py` (`16/16 OK`), `test_web.py` (`29/29 OK`) |
-| **P0-2** | **Cierre RCE en `/api/agents/run` y Entorno Tester** | `COMPLETADO` (`0f0d50a`) | Bloqueo `403` a `cambios` externos/LAN, rechazo de symlinks en `validar_ruta_relativa_segura` y entorno minimo saneado `_entorno_limpio_tester()` (`orquestador_agentes.py`). | `test_orquestador_agentes.py` (`3/3 OK`) |
-| **P0-3** | **Politica *Fail-Closed* SHA-256 en Herramientas** | `COMPLETADO` (`666be5a`) | Eliminado `permitir_inseguro=(sha is None)` en `GestorHerramientasBunker.descargar_y_desplegar` y resolucion de `digest` via GitHub Releases API (`downloader/tools.py`). | `test_tools.py` (`3/3 OK`) |
-| **P0-3b** | **Eliminar Descarga de Rama Mutable (`main.zip`)** | `COMPLETADO` | Eliminada URL `archive/refs/heads/main.zip` en `github-token-manager` y anadido bloqueo explicito de `/refs/heads/` en `GestorHerramientasBunker.descargar_y_desplegar`. | `test_security_critical.py` (`16/16 OK`), `test_tools.py` (`3/3 OK`) |
-| **P0-4** | **CI Continuo Base en GitHub Actions** | `COMPLETADO` (`666be5a`) | Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) en `push`/`pull_request` a `main` con `compileall`, validacion ASCII en `docs/` y `unittest` offline. | Activo en `main` |
+| Orden | ID | Bloque | Estado | Objetivo y criterio de cierre | Referencias |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **1** | **REM-P0-1** | **Cerrar bypass `python -c ... -m unittest` (`AUD-01`, CRITICO)** | `COMPLETADO` | Exigido `cmd[1] == "-m"` y `cmd[2] in ("unittest", "pytest")` en `validar_comando_test_seguro`, prohibiendo `-c`, `--eval` y flags arbitrarios antes/despues del modulo (`tests/security/test_rce_and_tester.py`). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **2** | **REM-P0-2** | **Aislar `project_runner.py` B4 (`AUD-03`, ALTO)** | `COMPLETADO` | Reemplazado `subprocess.run` directo en `_ejecutar_tests_aislados` por `SandboxEjecucion.ejecutar(..., PoliticaSandbox(timeout_s=timeout_s, permitir_red=False))`. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **3** | **REM-P1-1** | **Endurecer Sandbox Windows (`AUD-02`, ALTO)** | `COMPLETADO` | Activados `JOB_OBJECT_LIMIT_JOB_MEMORY` y `CREATE_SUSPENDED` + `ResumeThread` en `process_manager.py`, generador `.wsb` sin red en `sandbox.py` y bloqueo de mutaciones loopback sin credenciales en `server.py` mientras hay un sandbox sin aislamiento de red activo. | [`INFORME_AUDITORIA_SEGURIDAD.md`](auditoria/INFORME_AUDITORIA_SEGURIDAD.md) |
 
 ---
 
-### Etapa 2 — Separar Responsabilidades (Monolito Modular sin Regresiones)
+### Prioridad 2 — Frontera HTTP, Supply Chain GGUF y Persistencia (`P2` Auditoria)
 
-| Prioridad | Bloque | Objetivo tecnico | Referencias |
-| :---: | :--- | :--- | :--- |
-| **P1-A** | **Modulo `security/` Independiente (`COMPLETADO`)** | Extraidos `origin_policy.py` y `authentication.py` (`GestorAutenticacionWeb`) junto a `sanitizer.py` fuera de `web/server.py`. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
-| **P1-B** | **Rutas HTTP y Controladores Cohesivos (`COMPLETADO`)** | Extraidos todos los routers HTTP a `web/routes/` (`auth`, `agents`, `analytics`, `models`, `projects`, `memory`, `integrations`), reduciendo `HandlerWebGuarida` en ~490 lineas (`29/29 OK` en `test_web.py`). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
-| **P1-C** | **Capa Comun de Servicios (Web + TUI/CLI)** | Extraer servicios de dominio compartidos (`ModelService`, `ProjectService`, `DiagnosticService`) para que Web y TUI/CLI compartan exactamente las mismas garantias y contratos. | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
-
----
-
-### Etapa 3 — Nuevo Runtime de Agentes, Sandbox de SO y Permisos HITL
-
-| Prioridad | Bloque | Objetivo tecnico | Referencias |
-| :---: | :--- | :--- | :--- |
-| **P1-1** | **Sandbox de SO (`execution/sandbox.py`) (`EN_PROGRESO`)** | Creados `execution/process_manager.py` (Windows Job Object / POSIX `rlimit` + terminacion completa de arbol de procesos) y `execution/sandbox.py` (`SandboxEjecucion` con `HOME`/`TEMP` aislados, `GUARIDA_MODO_OFFLINE=1`, `validar_worktree_sin_symlinks` y soporte `bwrap` en Linux), integrados en `OrquestadorMultiAgente.ejecutar_tester` (`test_execution_sandbox.py` `4/4 OK`). Pendiente adaptador AppContainer / Windows Sandbox para aislamiento total de FS en Windows. | [`IDEA-061`](IDEAS/PENDIENTES/IDEA-061-guarida-security-core-independiente.md) · [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
-| **P1-2** | **Permisos Lectura/Escritura, Sesiones y HITL (`COMPLETADO`)** | Creado `security/authorization.py` (`solo_lectura`, `operador`, `admin`), tokens con scope en `GestorAutenticacionWeb`, rechazo de `?token=` en `/api/*` y control de acceso por rol en `HandlerWebGuarida` (`test_security_critical.py` `17/17 OK`). | [`IDEA-043`](IDEAS/PENDIENTES/IDEA-043-gestion-permisos-autorizaciones-y-aprobacion-humana.md) · [`ADR-027`](DECISIONES/ADR-027-acciones-so-con-permiso-previo.md) |
-| **P1-3** | **Pruebas de Carrera TOCTOU y Procesos Descendientes (`COMPLETADO`)** | Cubiertos en `test_execution_sandbox.py` (`4/4 OK`) y `tests/security/test_sandbox_and_toctou.py` (`2/2 OK`) la terminacion del arbol de procesos en timeout y la deteccion de symlinks concurrentes TOCTOU. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
+| Orden | ID | Bloque | Estado | Objetivo | Referencias |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **4** | **REM-P2-1** | **Parseo estricto de `Host` (`AUD-04`)** | `PENDIENTE` | Reemplazar `host.split(":", 1)[0]` por `urlparse(f"http://{host}")` en `origin_policy.py` (cerrar `127.0.0.1:p.evil.example` y aceptar `[::1]:p`). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **5** | **REM-P2-2** | **Rate-limit en `Bearer` sin DoS colateral (`AUD-05`)** | `PENDIENTE` | Contabilizar fallos `Bearer` por IP sin invalidar cookies HMAC legitimas ya emitidas. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **6** | **REM-P2-5** | **Timeout HTTP y tope de conexiones (`AUD-08`)** | `PENDIENTE` | Establecer `timeout = 15` en `ManejadorHTTPGuarida` y limite de concurrencia anti-Slowloris. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **7** | **REM-P2-3** | **Eliminar `permitir_inseguro=True` por defecto en GGUF (`AUD-06`)** | `PENDIENTE` | Exigir SHA-256 LFS o confirmacion explicita del usuario en `models.py`, `provisioning.py`, `server.py`, `chat.py` y `menu.py`. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **8** | **REM-P2-4** | **Retirar `pickle.load` en snapshots (`AUD-07`)** | `PENDIENTE` | Migrar `cache_proyectos/*.pkl` en `proyectos.py` a JSON/SQLite comprimido (sin deserializacion arbitraria). | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
 
 ---
 
-### Etapa 4 — Evaluacion Empirica, Manifiesto de Herramientas y SIL
+### Prioridad 3 — Redisenio UX Web, Capa de Servicios y TUI/CLI
 
-| Prioridad | Bloque | Objetivo tecnico | Referencias |
-| :---: | :--- | :--- | :--- |
-| **P2-1** | **Poblar y Publicar Benchmarks Reales** | Ejecutar `Auto (3 en 1)` (`Barrido llama.cpp -> Tests de Precision -> Calibrar CAM`) en hardware real y exportar metricas completas a [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md). | [`BENCHMARKS/README.md`](BENCHMARKS/README.md) · [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
-| **P2-2** | **Manifiesto Versionado de Herramientas (`tools/manifest.py`)** | Migrar el catalogo de `downloader/tools.py` a un manifiesto estructurado con version fijada, plataforma, tag/commit inmutable, SHA-256 obligatorio y politica de actualizacion. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
-| **P2-3** | **Trazabilidad, Planificacion DAG y SIL/BCA-S** | Consolidar [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md) con registro inmutable de acciones de agentes, planificacion DAG verificable, seleccion dinamica de modelo y recuperacion autonoma. | [`IDEA-020`](IDEAS/PENDIENTES/IDEA-020-planificacion-autonoma-y-ejecucion-verificable.md) · [`IDEA-021`](IDEAS/PENDIENTES/IDEA-021-observabilidad-auditoria-y-trazabilidad-agentes.md) · [`IDEA-045`](IDEAS/PENDIENTES/IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md) · [`IDEA-046`](IDEAS/PENDIENTES/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md) |
-| **P2-4** | **Redisenio UX Web: `GuarIdA Simple` vs `Avanzado` + Asistente 5 Pasos** | Separar la experiencia predeterminada (`Inicio`, `Chat`, `Documentos`, `Proyectos`, `Modelos`, `Ajustes`) del `Laboratorio avanzado`, convertir las 10 fases en asistente inicial de 5 pasos saltables y mostrar errores humanos (*Que paso / Por que / Que hacer / Detalles tecnicos*). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
-| **P2-5** | **TUI Simplificada + CLI (`guarida setup/chat/models/doctor/web`)** | Sustituir la navegacion de `menu.py` centrada en internos por una TUI de 5 acciones funcionales (evaluando `Textual` de forma aislada) y subcomandos CLI automatizables sobre la capa comun de servicios. | [`ROADMAP.md`](ROADMAP.md) |
+| Orden | ID | Bloque | Estado | Objetivo | Referencias |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **9** | **P2-4** | **`GuarIdA Simple` vs `Avanzado` + Asistente 5 Pasos** | `PENDIENTE` | Vista predeterminada limpia (`Inicio`, `Chat`, `Documentos`, `Proyectos`, `Modelos`, `Ajustes`), `Laboratorio avanzado` opcional, asistente inicial de 5 pasos saltables (sin bloqueo secuencial de 10 fases) y mensajes de error humanos (*Que paso / Por que / Que hacer / Detalles tecnicos*). | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **10** | **P1-C** | **Capa Comun de Servicios (Web + TUI/CLI)** | `PENDIENTE` | Extraer servicios compartidos (`ModelService`, `ProjectService`, `DiagnosticService`) para que Web y TUI/CLI compartan exactamente las mismas garantias y contratos. | [`ARQUITECTURA.md`](ARQUITECTURA.md) |
+| **11** | **P2-5** | **TUI Simplificada + CLI (`guarida setup/chat/models/doctor/web`)** | `PENDIENTE` | Reemplazar la navegacion interna de `menu.py` por TUI de 5 acciones funcionales (evaluando `Textual` de forma aislada) y subcomandos CLI automatizables. | [`ROADMAP.md`](ROADMAP.md) |
 
 ---
 
-### Etapa 5 — Validacion de Seguridad, CI Endurecido y Publicacion
+### Prioridad 4 — Benchmarks Reales, Manifiesto, Endurecimiento Preventivo y Release
 
-| Prioridad | Bloque | Objetivo tecnico | Referencias |
-| :---: | :--- | :--- | :--- |
-| **P3-1** | **Suite `tests/security/` por Dominio (`COMPLETADO`)** | Creada suite `tests/security/` (`test_auth_and_origin.py` y `test_sandbox_and_toctou.py`, `5/5 OK`) cubriendo `AUTH`, `ORIGIN`, `RBAC`, `CSRF`, `SANDBOX`, `PROCESS` y `TOCTOU`, junto a `test_security_critical.py` (`17/17 OK`). | [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
-| **P3-2** | **CI Matriz Windows+Linux, Ruff y `pip-audit` (`EN_PROGRESO`)** | Ampliado [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) con matriz `windows-latest` + `ubuntu-latest`, `compileall`, `ruff` (critico), `pip-audit`, validacion ASCII en `docs/` y suites de seguridad/unitarias; pendiente SHA-pin de acciones y SBOM en `release.yml`. | [`ci.yml`](../.github/workflows/ci.yml) · [`release.yml`](../.github/workflows/release.yml) |
-| **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial** | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release `v0.2.0` / `v0.3.0`. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) |
+| Orden | ID | Bloque | Estado | Objetivo | Referencias |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **12** | **P2-1** | **Benchmarks Reales `Auto (3 en 1)` (Ejecucion paralela segura)** | `EN_PROGRESO` | `smollm2-360m-instruct-q8` completado (22 registros en [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md)). Siguiente: `qwen2.5-0.5b-chat-q4` y `qwen2.5-3b-chat-q4`. | [`BENCHMARKS/README.md`](BENCHMARKS/README.md) · [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
+| **13** | **REM-P3** | **Manifiesto `tools/manifest.py`, Token Tunel `one-time`, CSP y CI SHA-Pin (`AUD-09..13`)** | `PENDIENTE` | Fijar versiones/hashes en `ast-grep` y `cloudflared`, canje `one-time` de token en tunel, `Content-Security-Policy` + `Referrer-Policy`, `permissions` por job y acciones fijadas por SHA + SBOM en `ci.yml`/`release.yml`. | [`PLAN_REMEDIACION.md`](auditoria/PLAN_REMEDIACION.md) |
+| **14** | **P2-3** | **Trazabilidad, Planificacion DAG y SIL/BCA-S** | `PENDIENTE` | Consolidar [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md) con auditoria de acciones, DAG verificable y recuperacion autonoma. | [`IDEA-020`](IDEAS/PENDIENTES/IDEA-020-planificacion-autonoma-y-ejecucion-verificable.md) · [`IDEA-021`](IDEAS/PENDIENTES/IDEA-021-observabilidad-auditoria-y-trazabilidad-agentes.md) |
+| **15** | **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial `v0.2.0`** | `PENDIENTE` | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release oficial. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) · [`release.yml`](../.github/workflows/release.yml) |
 
 ---
 
-## 3. Lo Ya Construido y Descartado (Mapa Rapido)
+## 3. Hitos Completados (Resumen de Referencia)
 
-- **Nucleo, Hardware, RAG Clinico y Seguridad:** [`ADR-001`](DECISIONES/ADR-001-arquitectura-base-fase-1.md) a [`ADR-005`](DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md), [`ADR-025`](DECISIONES/ADR-025-herramientas-apoyo-clinico-psicologia-psiquiatria.md), [`ADR-028`](DECISIONES/ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md).
-- **Motor, CAM, Arnes JSON y SIL:** [`ADR-006`](DECISIONES/ADR-006-motor-inferencia-local-y-control-de-procesos.md) a [`ADR-017`](DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md), [`ADR-029`](DECISIONES/ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md), [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md), [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md).
+- **Seguridad Base Cerrada (2026-12-08):** `P0-1`, `P0-1b`, `P0-2`, `P0-3`, `P0-3b`, `P0-4`, `P1-2` (RBAC), `P1-3` (TOCTOU/procesos) y `P3-1` (`tests/security/`).
+- **Modularizacion Web Base (2026-12-08):** `P1-A` (`security/`) y `P1-B` (`web/routes/`).
+- **Nucleo, Motor, RAG Clinico, CAM, Arnes JSON y SIL:** [`ADR-001`](DECISIONES/ADR-001-arquitectura-base-fase-1.md) a [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md).
 - **Descartado (no repetir):** Motores `DynaLM`, `mistral.rs`, `OpenVINO GenAI` y motor propio N4 ([`IDEA-009`](IDEAS/DESCARTADAS/IDEA-009-motores-alternativos-n2-n4.md)).
-
----
-
-## 4. Como Usar Este Roadmap Entre Sesiones
-
-Al empezar una sesion nueva, basta con leer este archivo para saber exactamente que esta hecho y que toca; y al cerrar cada hito importante, actualizar la tabla correspondiente, [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) y [`CHANGELOG.md`](HISTORIAL/CHANGELOG.md).
 
 [Volver al indice principal de documentacion](README.md) · [Ver Historial (CHANGELOG)](HISTORIAL/CHANGELOG.md)

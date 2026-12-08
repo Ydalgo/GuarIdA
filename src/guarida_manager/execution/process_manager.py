@@ -22,8 +22,8 @@ class ResultadoProceso:
     backend_procesos: str
 
 
-def _crear_job_object_windows() -> Optional[int]:
-    """Crea un Job Object de Windows con KILL_ON_JOB_CLOSE cuando kernel32 esta disponible."""
+def _crear_job_object_windows(max_memoria_mb: int = 1024) -> Optional[int]:
+    """Crea un Job Object de Windows con KILL_ON_JOB_CLOSE y JOB_MEMORY cuando kernel32 esta disponible."""
     if platform.system() != "Windows":
         return None
     try:
@@ -71,9 +71,14 @@ def _crear_job_object_windows() -> Optional[int]:
                 ("PeakJobMemoryUsed", ctypes.c_size_t),
             ]
 
+        JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+        mem_bytes = max(64, int(max_memoria_mb)) * 1024 * 1024
         info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        info.BasicLimitInformation.LimitFlags = (
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY
+        )
+        info.JobMemoryLimit = mem_bytes
 
         kernel32.SetInformationJobObject.argtypes = [
             wintypes.HANDLE,
@@ -109,6 +114,81 @@ def _asignar_proceso_a_job_windows(job_handle: Optional[int], proc_handle: Any) 
         return bool(kernel32.AssignProcessToJobObject(wintypes.HANDLE(job_handle), wintypes.HANDLE(int(proc_handle))))
     except Exception:
         return False
+
+
+def _reanudar_proceso_windows(pid: int, proc_handle: Any = None) -> bool:
+    """Reanuda los hilos de un proceso creado con CREATE_SUSPENDED via ResumeThread (fallback NtResumeProcess)."""
+    if platform.system() != "Windows":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32
+        TH32CS_SNAPTHREAD = 0x00000004
+        THREAD_SUSPEND_RESUME = 0x0002
+        INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+
+        class _THREADENTRY32(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ThreadID", wintypes.DWORD),
+                ("th32OwnerProcessID", wintypes.DWORD),
+                ("tpBasePri", wintypes.LONG),
+                ("tpDeltaPri", wintypes.LONG),
+                ("dwFlags", wintypes.DWORD),
+            ]
+
+        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        kernel32.Thread32First.argtypes = [wintypes.HANDLE, ctypes.POINTER(_THREADENTRY32)]
+        kernel32.Thread32First.restype = wintypes.BOOL
+        kernel32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(_THREADENTRY32)]
+        kernel32.Thread32Next.restype = wintypes.BOOL
+        kernel32.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenThread.restype = wintypes.HANDLE
+        kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+        kernel32.ResumeThread.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)
+        if snap and snap != INVALID_HANDLE_VALUE:
+            reanudados = 0
+            try:
+                te = _THREADENTRY32()
+                te.dwSize = ctypes.sizeof(_THREADENTRY32)
+                if kernel32.Thread32First(snap, ctypes.byref(te)):
+                    while True:
+                        if int(te.th32OwnerProcessID) == int(pid):
+                            hth = kernel32.OpenThread(THREAD_SUSPEND_RESUME, False, te.th32ThreadID)
+                            if hth:
+                                try:
+                                    if kernel32.ResumeThread(hth) != 0xFFFFFFFF:
+                                        reanudados += 1
+                                finally:
+                                    kernel32.CloseHandle(hth)
+                        if not kernel32.Thread32Next(snap, ctypes.byref(te)):
+                            break
+            finally:
+                kernel32.CloseHandle(snap)
+            if reanudados > 0:
+                return True
+    except Exception:
+        pass
+
+    if proc_handle:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            ntdll = ctypes.windll.ntdll
+            ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
+            ntdll.NtResumeProcess.restype = ctypes.c_long
+            return ntdll.NtResumeProcess(wintypes.HANDLE(int(proc_handle))) == 0
+        except Exception:
+            pass
+    return False
 
 
 def _cerrar_job_windows(job_handle: Optional[int], terminar: bool = True) -> bool:
@@ -191,10 +271,14 @@ def ejecutar_con_limites(
     """Ejecuta un comando con aislamiento de grupo/Job y limpieza total de descendientes."""
     inicio = time.monotonic()
     es_win = platform.system() == "Windows"
-    job_handle = _crear_job_object_windows() if es_win else None
+    job_handle = _crear_job_object_windows(max_memoria_mb=max_memoria_mb) if es_win else None
     creationflags = 0
+    usar_suspended = False
     if es_win:
         creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if job_handle:
+            creationflags |= 0x00000004  # CREATE_SUSPENDED
+            usar_suspended = True
 
     kwargs: dict[str, Any] = {
         "cwd": cwd,
@@ -213,6 +297,10 @@ def ejecutar_con_limites(
 
     proc = subprocess.Popen(cmd, **kwargs)
     asignado_job = _asignar_proceso_a_job_windows(job_handle, getattr(proc, "_handle", None)) if es_win else False
+    if es_win and usar_suspended:
+        if not _reanudar_proceso_windows(proc.pid, getattr(proc, "_handle", None)):
+            terminar_arbol_procesos(proc.pid, job_handle=job_handle)
+            raise RuntimeError("No se pudo reanudar el proceso suspendido tras asignarlo al Job Object.")
     backend = (
         "windows_job_object"
         if (es_win and asignado_job)

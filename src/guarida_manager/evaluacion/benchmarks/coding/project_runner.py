@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import ast
 import re
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from guarida_manager.execution import PoliticaSandbox, SandboxEjecucion
 from guarida_manager.orquestador_agentes import validar_ruta_relativa_segura
 
 
@@ -128,16 +128,13 @@ GenerarParcheB4Fn = Callable[[ProyectoFuncionalB4, str], list[dict[str, str]]]
 
 
 def _ejecutar_tests_aislados(raiz: Path, timeout_s: float) -> tuple[bool, str]:
-    proc = subprocess.run(
-        [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", str(raiz), "-v"],
-        cwd=str(raiz),
-        capture_output=True,
-        text=True,
-        timeout=timeout_s,
-        check=False,
+    res = SandboxEjecucion.ejecutar(
+        cmd=[sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"],
+        raiz_worktree=raiz,
+        politica=PoliticaSandbox(timeout_s=timeout_s, permitir_red=False),
     )
-    salida = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-    return proc.returncode == 0, salida[-2000:]
+    salida = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+    return res.exito, salida[-2000:]
 
 
 def _validar_ast_y_estatico(raiz: Path) -> tuple[bool, bool, list[str]]:
