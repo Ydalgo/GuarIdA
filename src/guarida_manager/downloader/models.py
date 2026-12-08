@@ -343,6 +343,179 @@ class CatalogoModelos:
             es_sin_censura=False,
             descripcion="Modelo de Mistral especializado en programación con soporte nativo de fill-in-the-middle y 32k contexto.",
         ),
+        # =========================================================================
+        # NUEVA GENERACIÓN: QWEN4, QWEN3.8, GLM-4.7, GEMMA 4, GPT-OSS, MINISTRAL 3, MINICPM5
+        # =========================================================================
+        "qwen4-35b-a3b-q4": DefinicionModeloCatalogo(
+            id="qwen4-35b-a3b-q4",
+            nombre_legible="Qwen4-35B-A3B MoE (Q4_K_M - 3B Activos, 1M Contexto, Visión)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="código, razonamiento, visión, es, en",
+            repo_hf="Qwen/Qwen4-35B-A3B-GGUF",
+            filename="Qwen4-35B-A3B-Q4_K_M.gguf",
+            tamano_gb=25.00,
+            ram_minima_gb=28.0,
+            ram_recomendada_gb=36.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/Qwen/Qwen4-35B-A3B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="MoE 35B (~3B activos) con visión y contexto hasta 1M. Excelente para razonamiento, programación y agentes.",
+        ),
+        "qwen3.8-27b-q4": DefinicionModeloCatalogo(
+            id="qwen3.8-27b-q4",
+            nombre_legible="Qwen3.8-27B Denso (Q4_K_M - Equilibrio General)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="código, razonamiento, es, en",
+            repo_hf="Qwen/Qwen3.8-27B-GGUF",
+            filename="Qwen3.8-27B-Q4_K_M.gguf",
+            tamano_gb=16.50,
+            ram_minima_gb=20.0,
+            ram_recomendada_gb=28.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/Qwen/Qwen3.8-27B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Modelo denso de 27B para programación, razonamiento y tareas complejas cuando prima la calidad.",
+        ),
+        "glm-4.7-flash-q4": DefinicionModeloCatalogo(
+            id="glm-4.7-flash-q4",
+            nombre_legible="GLM-4.7-Flash MoE (Q4_K_M - 3B Activos, Agentes)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="código, herramientas, agentes, en, zh",
+            repo_hf="zai-org/GLM-4.7-Flash-GGUF",
+            filename="GLM-4.7-Flash-Q4_K_M.gguf",
+            tamano_gb=18.50,
+            ram_minima_gb=22.0,
+            ram_recomendada_gb=32.0,
+            licencia="mit",
+            training_summary_url="https://huggingface.co/zai-org/GLM-4.7-Flash",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="MoE de ~30B (~3B activos) especialmente optimizado para programación, tool calling y agentes.",
+        ),
+        "gemma-4-26b-a4b-q4": DefinicionModeloCatalogo(
+            id="gemma-4-26b-a4b-q4",
+            nombre_legible="Gemma 4 26B-A4B MoE (Q4_K_M - 3.8B Activos, Multimodal)",
+            categoria="vision",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="multimodal, visión, es, en",
+            repo_hf="google/gemma-4-26B-A4B-it-GGUF",
+            filename="gemma-4-26b-a4b-it-Q4_K_M.gguf",
+            tamano_gb=16.00,
+            ram_minima_gb=20.0,
+            ram_recomendada_gb=28.0,
+            licencia="gemma",
+            training_summary_url="https://huggingface.co/google/gemma-4-26B-A4B-it",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="MoE de 26B (~3.8B activos) con gran equilibrio entre velocidad, comprensión y capacidades multimodales.",
+        ),
+        "gpt-oss-20b-mxfp4": DefinicionModeloCatalogo(
+            id="gpt-oss-20b-mxfp4",
+            nombre_legible="gpt-oss-20b MoE (MXFP4 - 3.6B Activos, Apache 2.0)",
+            categoria="chat",
+            cuantizacion="MXFP4",
+            idiomas_destacados="razonamiento, herramientas, es, en",
+            repo_hf="openai/gpt-oss-20b-GGUF",
+            filename="gpt-oss-20b-MXFP4.gguf",
+            tamano_gb=12.10,
+            ram_minima_gb=16.0,
+            ram_recomendada_gb=24.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/openai/gpt-oss-20b",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="MoE de 21B (~3.6B activos) en formato MXFP4 ideal para razonamiento, herramientas y asistentes locales.",
+        ),
+        "ministral-3-14b-q4": DefinicionModeloCatalogo(
+            id="ministral-3-14b-q4",
+            nombre_legible="Ministral 3 14B (Q4_K_M - Compacto)",
+            categoria="chat",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="multilingüe, es, en, fr",
+            repo_hf="mistralai/Ministral-3-14B-Instruct-GGUF",
+            filename="Ministral-3-14B-Instruct-Q4_K_M.gguf",
+            tamano_gb=9.00,
+            ram_minima_gb=12.0,
+            ram_recomendada_gb=16.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/mistralai/Ministral-3-14B-Instruct",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Modelo compacto de 14B para ejecución local con recursos moderados, asistentes generales y tareas diarias.",
+        ),
+        "minicpm5-15b-a2.5b-q4": DefinicionModeloCatalogo(
+            id="minicpm5-15b-a2.5b-q4",
+            nombre_legible="MiniCPM5-15B-A2.5B MoE (Q4_K_M - 2.5B Activos)",
+            categoria="chat",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="multilingüe, es, en, zh",
+            repo_hf="openbmb/MiniCPM5-15B-A2.5B-GGUF",
+            filename="MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+            tamano_gb=9.50,
+            ram_minima_gb=12.0,
+            ram_recomendada_gb=16.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="MoE de 15B (2.5B activos) de bajo coste de inferencia. Verificar compatibilidad de runtime y cuantización.",
+        ),
+        "deepseek-r1-distill-qwen-32b-q4": DefinicionModeloCatalogo(
+            id="deepseek-r1-distill-qwen-32b-q4",
+            nombre_legible="DeepSeek-R1-Distill-Qwen-32B (Q4_K_M - Especialista Razonamiento)",
+            categoria="reasoning",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="razonamiento, matemáticas, código, es, en",
+            repo_hf="bartowski/DeepSeek-R1-Distill-Qwen-32B-GGUF",
+            filename="DeepSeek-R1-Distill-Qwen-32B-Q4_K_M.gguf",
+            tamano_gb=20.00,
+            ram_minima_gb=24.0,
+            ram_recomendada_gb=32.0,
+            licencia="mit",
+            training_summary_url="https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-32B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Especializado en razonamiento profundo, matemáticas, resolución de problemas y análisis.",
+        ),
+        "qwen3-coder-next-80b-a3b-q4": DefinicionModeloCatalogo(
+            id="qwen3-coder-next-80b-a3b-q4",
+            nombre_legible="Qwen3-Coder-Next 80B MoE (Q4_K_M - 3B Activos, Agentes Dev)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="código, agentes, terminal, es, en",
+            repo_hf="Qwen/Qwen3-Coder-Next-GGUF",
+            filename="Qwen3-Coder-Next-Q4_K_M.gguf",
+            tamano_gb=48.00,
+            ram_minima_gb=56.0,
+            ram_recomendada_gb=64.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/Qwen/Qwen3-Coder-Next",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Especializado en programación y agentes de desarrollo sobre repositorios y terminal. Requiere mucha RAM.",
+        ),
+        "gemma-4-12b-q4": DefinicionModeloCatalogo(
+            id="gemma-4-12b-q4",
+            nombre_legible="Gemma 4 12B Denso (Q4_K_M - Asistente Permanente)",
+            categoria="chat",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="multilingüe, clasificación, es, en",
+            repo_hf="google/gemma-4-12b-it-GGUF",
+            filename="gemma-4-12b-it-Q4_K_M.gguf",
+            tamano_gb=7.50,
+            ram_minima_gb=10.0,
+            ram_recomendada_gb=16.0,
+            licencia="gemma",
+            training_summary_url="https://huggingface.co/google/gemma-4-12b-it",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Alternativa densa más ligera que 26B, ideal para asistentes permanentes y tareas de clasificación.",
+        ),
         "qwen2.5-coder-32b-q8": DefinicionModeloCatalogo(
             id="qwen2.5-coder-32b-q8",
             nombre_legible="Qwen2.5-Coder 32B (Q8_0 - Máxima Precisión Coder)",
@@ -719,6 +892,24 @@ class CatalogoModelos:
             descripcion="Pesos Safetensors de Qwen2.5 0.5B para carga directa en tensores.",
             formato="safetensors",
         ),
+        "qwen3-1.7b-safetensors": DefinicionModeloCatalogo(
+            id="qwen3-1.7b-safetensors",
+            nombre_legible="Qwen3 1.7B (Pesos Safetensors Nativo)",
+            categoria="chat",
+            cuantizacion="BF16",
+            idiomas_destacados="es, en, código",
+            repo_hf="Qwen/Qwen3-1.7B",
+            filename="model.safetensors",
+            tamano_gb=3.44,
+            ram_minima_gb=6.0,
+            ram_recomendada_gb=10.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/Qwen/Qwen3-1.7B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Pesos originales Safetensors de Qwen3 1.7B ejecutables directamente con transformers/torch.",
+            formato="safetensors",
+        ),
         # =========================================================================
         # VISIÓN MULTIMODAL / VLM (INGESTA DE DIAGRAMAS, CAPTURAS E IMÁGENES)
         # =========================================================================
@@ -948,6 +1139,35 @@ def validar_archivo_gguf(ruta: Path, tamano_minimo_gb: float = 0.0) -> tuple[boo
     return True, "OK"
 
 
+def validar_archivo_safetensors(ruta: Path) -> tuple[bool, str]:
+    """Verifica que un archivo .safetensors tenga cabecera JSON válida y no sea HTML/error."""
+    import json
+
+    if not ruta.exists() or not ruta.is_file():
+        return False, f"El archivo '{ruta.name}' no existe en disco."
+    tamano_bytes = ruta.stat().st_size
+    if tamano_bytes < 16:
+        return False, f"El archivo '{ruta.name}' es demasiado pequeño ({tamano_bytes} bytes)."
+    try:
+        with open(ruta, "rb") as f:
+            raw_len = f.read(8)
+            header_len = struct.unpack("<Q", raw_len)[0]
+            if header_len == 0 or header_len > 100_000_000 or 8 + header_len > tamano_bytes:
+                f.seek(0)
+                muestra = f.read(512).decode("utf-8", errors="replace")
+                if "<html" in muestra.lower() or "<!doctype" in muestra.lower():
+                    return False, f"El archivo '{ruta.name}' es una página HTML (modelo restringido o error HTTP)."
+                return False, f"Cabecera Safetensors inválida (header_len={header_len})."
+            header_bytes = f.read(min(header_len, 2_000_000))
+            if header_len <= 2_000_000:
+                parsed = json.loads(header_bytes.decode("utf-8"))
+                if not isinstance(parsed, dict) or not parsed:
+                    return False, "Cabecera JSON de Safetensors vacía o no válida."
+    except Exception as e:
+        return False, f"No se pudo validar Safetensors '{ruta.name}': {e}"
+    return True, "OK"
+
+
 GGML_TYPE_BLOCK_INFO: dict[int, tuple[int, int]] = {
     0: (1, 4),
     1: (1, 2),
@@ -1100,6 +1320,35 @@ def validar_integridad_gguf_estricta(ruta: Path) -> tuple[bool, str]:
     return True, "OK"
 
 
+def validar_archivo_safetensors(ruta: Path) -> tuple[bool, str]:
+    """Verifica que un archivo .safetensors tenga cabecera JSON válida y no sea HTML/error."""
+    import json
+
+    if not ruta.exists() or not ruta.is_file():
+        return False, f"El archivo '{ruta.name}' no existe en disco."
+    tamano_bytes = ruta.stat().st_size
+    if tamano_bytes < 16:
+        return False, f"El archivo '{ruta.name}' es demasiado pequeño ({tamano_bytes} bytes)."
+    try:
+        with open(ruta, "rb") as f:
+            raw_len = f.read(8)
+            header_len = struct.unpack("<Q", raw_len)[0]
+            if header_len == 0 or header_len > 100_000_000 or 8 + header_len > tamano_bytes:
+                f.seek(0)
+                muestra = f.read(512).decode("utf-8", errors="replace")
+                if "<html" in muestra.lower() or "<!doctype" in muestra.lower():
+                    return False, f"El archivo '{ruta.name}' es una página HTML (modelo restringido o error HTTP)."
+                return False, f"Cabecera Safetensors inválida (header_len={header_len})."
+            header_bytes = f.read(min(header_len, 2_000_000))
+            if header_len <= 2_000_000:
+                parsed = json.loads(header_bytes.decode("utf-8"))
+                if not isinstance(parsed, dict) or not parsed:
+                    return False, "Cabecera JSON de Safetensors vacía o no válida."
+    except Exception as e:
+        return False, f"No se pudo validar Safetensors '{ruta.name}': {e}"
+    return True, "OK"
+
+
 def limpiar_archivos_modelos_danados(
     directorio_modelos: Optional[Path] = None,
     gestor_cache: Optional[GestorCache] = None,
@@ -1229,10 +1478,16 @@ class DescargadorModelos:
             if not def_mod:
                 raise ValueError(f"Modelo '{modelo}' no encontrado en el catálogo.")
             modelo = def_mod
-        ruta_archivo_final = self.directorio_modelos / modelo.filename
+        es_pesos_nativos = getattr(modelo, "formato", "gguf") in ("safetensors", "pytorch")
+        if es_pesos_nativos:
+            dir_destino_pesos = self.directorio_modelos / modelo.id
+            dir_destino_pesos.mkdir(parents=True, exist_ok=True)
+            ruta_archivo_final = dir_destino_pesos / modelo.filename
+        else:
+            ruta_archivo_final = self.directorio_modelos / modelo.filename
 
         # Limpiar posibles restos de versiones antiguas (.partial)
-        ruta_antigua_partial = self.directorio_modelos / f"{modelo.filename}.partial"
+        ruta_antigua_partial = ruta_archivo_final.with_name(f"{modelo.filename}.partial")
         if ruta_antigua_partial.exists():
             try:
                 ruta_antigua_partial.unlink()
@@ -1245,8 +1500,15 @@ class DescargadorModelos:
             else:
                 print(f"[{pct:.1f}%] {msg}")
 
+        def _validar_peso(ruta_obj: Path) -> tuple[bool, str]:
+            if es_pesos_nativos:
+                if ruta_obj.suffix.lower() == ".safetensors":
+                    return validar_archivo_safetensors(ruta_obj)
+                return (ruta_obj.exists() and ruta_obj.stat().st_size > 16, "Archivo de pesos válido" if ruta_obj.exists() else "No existe")
+            return validar_archivo_gguf(ruta_obj, modelo.tamano_gb)
+
         if ruta_archivo_final.exists() and ruta_archivo_final.stat().st_size > 0:
-            es_val, mot_inval = validar_archivo_gguf(ruta_archivo_final, modelo.tamano_gb)
+            es_val, mot_inval = _validar_peso(ruta_archivo_final)
             if not es_val:
                 log(f"Archivo previo descartado por inválido/incompleto ({mot_inval}). Re-descargando...", 0.0)
                 try:
@@ -1303,8 +1565,8 @@ class DescargadorModelos:
                 else:
                     raise err_primario
 
-            es_val_desc, mot_desc = validar_archivo_gguf(ruta_archivo_final, modelo.tamano_gb)
-            if es_val_desc and ruta_archivo_final.stat().st_size >= 1024 * 1024:
+            es_val_desc, mot_desc = _validar_peso(ruta_archivo_final)
+            if not es_pesos_nativos and es_val_desc and ruta_archivo_final.stat().st_size >= 1024 * 1024:
                 es_val_desc, mot_desc = validar_integridad_gguf_estricta(ruta_archivo_final)
             if not es_val_desc:
                 try:
@@ -1312,6 +1574,27 @@ class DescargadorModelos:
                 except OSError:
                     pass
                 raise ValueError(f"Fallo de integridad tras descarga en {modelo.filename}: {mot_desc}")
+
+            if es_pesos_nativos:
+                for comp in ("config.json", "tokenizer.json", "tokenizer_config.json", "generation_config.json"):
+                    ruta_comp = ruta_archivo_final.parent / comp
+                    if not ruta_comp.exists():
+                        url_comp = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{comp}"
+                        try:
+                            DescargadorSeguro.descargar_archivo(
+                                url=url_comp,
+                                ruta_destino=ruta_comp,
+                                sha256_esperado=None,
+                                permitir_reanudacion=False,
+                                permitir_inseguro=True,
+                                user_agent="GuarIdA-Bunker-Downloader/1.0",
+                            )
+                        except Exception:
+                            if ruta_comp.exists():
+                                try:
+                                    ruta_comp.unlink()
+                                except OSError:
+                                    pass
 
             if modelo.sha256_esperado:
                 log(f"Modelo {modelo.filename} verificado criptográficamente con SHA-256 e integrado.", 100.0)

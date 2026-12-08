@@ -400,6 +400,42 @@ class TestDownloader(unittest.TestCase):
             res_exec = ctrl._ejecutar_descarga_modelo_sync("qwen2.5-3b-chat-q4")
             self.assertTrue(res_exec["cancelado"])
 
+    def test_catalogo_nuevos_modelos_y_validacion_safetensors(self) -> None:
+        import json
+        import struct
+        from guarida_manager.downloader.models import validar_archivo_safetensors
+
+        esperados = [
+            "qwen4-35b-a3b-q4",
+            "qwen3.8-27b-q4",
+            "glm-4.7-flash-q4",
+            "gemma-4-26b-a4b-q4",
+            "gpt-oss-20b-mxfp4",
+            "ministral-3-14b-q4",
+            "minicpm5-15b-a2.5b-q4",
+            "deepseek-r1-distill-qwen-32b-q4",
+            "qwen3-coder-next-80b-a3b-q4",
+            "gemma-4-12b-q4",
+            "qwen3-1.7b-safetensors",
+        ]
+        for mid in esperados:
+            self.assertIsNotNone(
+                CatalogoModelos.obtener_modelo(mid),
+                f"Falta el modelo '{mid}' en CatalogoModelos",
+            )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ruta_st = Path(tmpdir) / "model.safetensors"
+            cabecera = json.dumps({"__metadata__": {"format": "pt"}}).encode("utf-8")
+            ruta_st.write_bytes(struct.pack("<Q", len(cabecera)) + cabecera + b"\x00" * 16)
+            ok, msg = validar_archivo_safetensors(ruta_st)
+            self.assertTrue(ok, msg)
+
+            ruta_html = Path(tmpdir) / "bad.safetensors"
+            ruta_html.write_bytes(b"<!doctype html><html>Error 403</html>")
+            ok_bad, _ = validar_archivo_safetensors(ruta_html)
+            self.assertFalse(ok_bad)
+
 
 if __name__ == "__main__":
     unittest.main()

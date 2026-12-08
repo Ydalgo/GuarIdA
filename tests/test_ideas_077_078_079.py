@@ -146,6 +146,25 @@ class TestIdeas077078079(unittest.TestCase):
         self.assertEqual(res_mod["intencion"], "filtrar_modelos")
         self.assertEqual(res_mod["modelos_sugeridos"][0]["id"], "qwen2.5-coder-7b-q4")
 
+        res_upd = coord.asistente_fases_lenguaje_natural(
+            "esta actualizado llama?",
+            hw_info=hw,
+            modelos_catalogo=catalogo,
+            estado_sistema={
+                "actualizaciones": {
+                    "llama_cpp": {
+                        "version_local": "b12823",
+                        "version_remota": "b12900",
+                        "hay_actualizacion": True,
+                    }
+                }
+            },
+        )
+        self.assertEqual(res_upd["intencion"], "estado_motor_y_actualizaciones")
+        self.assertIn("b12823", res_upd["respuesta"])
+        self.assertIn("b12900", res_upd["respuesta"])
+        self.assertTrue(any(a["endpoint"] == "/api/updates/apply" for a in res_upd["acciones_propuestas"]))
+
         with tempfile.TemporaryDirectory() as tmp:
             cache = GestorCache(Path(tmp) / "c.db")
             cli = MagicMock()

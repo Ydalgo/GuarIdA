@@ -706,17 +706,18 @@ class ControladorWebGuarida:
 
             if precision_pct is None:
                 try:
+                    hw_prec = self._obtener_hw()
                     with self.cache.sesion() as conn:
                         fila = conn.execute(
                             """
                             SELECT bc.precision_pct
                             FROM bench_configs bc
                             JOIN bench_sesiones bs ON bc.sesion_id = bs.id
-                            WHERE bs.modelo_id = ? AND bc.estado = 'ok' AND bc.precision_pct IS NOT NULL
+                            WHERE bs.modelo_id = ? AND bs.hash_hardware = ? AND bc.estado = 'ok' AND bc.precision_pct IS NOT NULL
                             ORDER BY bc.score DESC
                             LIMIT 1;
                             """,
-                            (modelo_id,),
+                            (modelo_id, hw_prec.hash_hardware),
                         ).fetchone()
                         if fila and fila["precision_pct"] is not None:
                             precision_pct = float(fila["precision_pct"])
@@ -1384,16 +1385,6 @@ class ControladorWebGuarida:
                 """,
                 (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id, hw.hash_hardware),
             )
-            if cur.rowcount == 0:
-                cur = conn.execute(
-                    """
-                    UPDATE configuraciones_optimas
-                    SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
-                        tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
-                    WHERE modelo_id = ?;
-                    """,
-                    (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id),
-                )
             necesita_afinado = cur.rowcount == 0
 
         if necesita_afinado:
@@ -1716,16 +1707,6 @@ class ControladorWebGuarida:
                 """,
                 (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id, hw.hash_hardware),
             )
-            if cur.rowcount == 0:
-                cur = conn.execute(
-                    """
-                    UPDATE configuraciones_optimas
-                    SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
-                        tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
-                    WHERE modelo_id = ?;
-                    """,
-                    (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id),
-                )
             necesita_afinado = cur.rowcount == 0
 
         if necesita_afinado:
@@ -3364,6 +3345,26 @@ class ControladorWebGuarida:
         hw = self._obtener_hw()
         catalogo = self.listar_catalogo_modelos()
         fases = self.obtener_libro_fases()
+        estados_herr = GestorHerramientasBunker.verificar_todas_herramientas()
+        herramientas = [
+            {
+                "id": h.id,
+                "nombre": h.nombre,
+                "instalada": bool(h.instalada),
+                "version": str(h.version or ""),
+            }
+            for h in estados_herr
+        ]
+        llama_ver = ""
+        for h in herramientas:
+            if h.get("id") == "llama-server":
+                llama_ver = h["version"]
+                break
+        cli_activo = (
+            self.cliente
+            if self.cliente is not None and getattr(self.cliente, "esta_disponible", lambda: False)()
+            else None
+        )
         return self.coordinador_cpu.asistente_fases_lenguaje_natural(
             consulta=consulta,
             hw_info=hw,
@@ -3371,6 +3372,13 @@ class ControladorWebGuarida:
             fases_info=fases,
             privacidad_modo=self.proyectos.sanitizador.modo,
             bunker_cerrado=self.modo_bunker_cerrado,
+            cliente_cpu=cli_activo,
+            estado_sistema={
+                "llama_version": llama_ver,
+                "actualizaciones": getattr(self, "_ultimas_actualizaciones", None) or {},
+                "herramientas": herramientas,
+                "modelo_activo": self.modelo_activo_id,
+            },
         )
 
     def consultar_internet(

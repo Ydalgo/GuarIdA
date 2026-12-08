@@ -79,7 +79,11 @@ def obtener_modelos_locales(
                     continue
                 candidato = dir_mod / m_def.filename
                 if not candidato.exists() or not candidato.is_file():
-                    continue
+                    candidato_dir = dir_mod / m_def.id / m_def.filename
+                    if candidato_dir.exists() and candidato_dir.is_file():
+                        candidato = candidato_dir
+                    else:
+                        continue
                 try:
                     if candidato.stat().st_size <= 4:
                         continue
@@ -110,6 +114,11 @@ def obtener_modelos_locales(
         if ruta.exists() and ruta.is_file() and ruta.stat().st_size > 0:
             d["tamano_mb"] = round(ruta.stat().st_size / (1024 * 1024), 1)
             resultado.append(d)
+        elif ruta.exists() and ruta.is_dir():
+            total_b = sum(p.stat().st_size for p in ruta.iterdir() if p.is_file())
+            if total_b > 0:
+                d["tamano_mb"] = round(total_b / (1024 * 1024), 1)
+                resultado.append(d)
     return resultado
 
 

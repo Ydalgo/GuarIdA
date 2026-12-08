@@ -4,6 +4,15 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
+
+### Funcionalidades y Correcciones
+- **Aislamiento Estricto de Configuracion `llama.cpp` por `hash_hardware` ([`cache.py`](../../src/guarida_manager/cache.py), [`web/server.py`](../../src/guarida_manager/web/server.py)):** eliminados los *fallbacks* globales sin `hash_hardware` en `obtener_configuracion_optima`, `_obtener_precision_modelo_activo` y la calibracion de Fase 4 para evitar heredar parametros (`n_gpu_layers`, `ctx_size`, `threads`, `kv_cache_tipo`, etc.) de otros equipos con distinto hardware.
+- **Ampliacion del Catalogo con Qwen 4 y Nueva Generacion + Soporte de Pesos Safetensors ([`downloader/models.py`](../../src/guarida_manager/downloader/models.py), [`menu_actions.py`](../../src/guarida_manager/menu_actions.py)):** incorporados `qwen4-35b-a3b-q4`, `qwen3.8-27b-q4`, `glm-4.7-flash-q4`, `gemma-4-26b-a4b-q4`, `gpt-oss-20b-mxfp4`, `ministral-3-14b-q4`, `minicpm5-15b-a2.5b-q4`, `deepseek-r1-distill-qwen-32b-q4`, `qwen3-coder-next-80b-a3b-q4`, `gemma-4-12b-q4` y `qwen3-1.7b-safetensors`. Anadida validacion de cabecera JSON `validar_archivo_safetensors`, aislamiento por subcarpeta `datos/modelos/<modelo_id>/`, descarga de metadatos (`config.json`, `tokenizer.json`, `tokenizer_config.json`, `generation_config.json`) y deteccion local de directorios de pesos.
+- **Mejoras de UI: Contraste de Badges, Filtros `Microchats` / `Especialistas` / `Pesos` y Asistente Central ([`index.html`](../../src/guarida_manager/web/static/index.html), [`styles.css`](../../src/guarida_manager/web/static/styles.css), [`app.js`](../../src/guarida_manager/web/static/app.js)):** corregido el contraste de `.badge-emerald`, `.badge-indigo`, `.badge-cyan` y `.badge-amber` en tema claro; anadidos filtros `Microchats`, `Especialistas` y `Pesos (Safetensors)` junto a etiqueta de formato (`GGUF`/`SAFETENSORS`); reubicado `#phase-copilot-box` ("Asistente Rapido de GuarIdA (CPU)") en la parte central superior de `.book-stage` con chips de consulta rapida (oculto automaticamente en `workspace-clean-mode`).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-07
 
 ### Funcionalidades

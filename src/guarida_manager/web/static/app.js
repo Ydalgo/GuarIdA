@@ -1142,7 +1142,7 @@
           </div>
           ${estadoBadge}
         </div>
-        <div class="dl-card-meta">${compPill}<span class="badge">${esc(m.categoria || "general")}</span></div>
+        <div class="dl-card-meta">${compPill}<span class="badge">${esc(m.categoria || "general")}</span><span class="badge ${m.formato && m.formato !== "gguf" ? "badge-cyan" : "badge-muted"}">${esc((m.formato || "gguf").toUpperCase())}</span></div>
         ${progressHtml}
         <div class="row-between">
           <span class="muted-text">${esc(m.idiomas_destacados || "")}</span>
@@ -1192,6 +1192,15 @@
       if (f === "all") return true;
       if (f === "selected") return state.selectedRecModels.has(m.id);
       if (f === "local") return m.en_disco;
+      if (f === "microchat") {
+        return m.categoria === "microchat" || ((m.categoria === "chat" || m.categoria === "coder") && Number(m.tamano_gb || 0) <= 1.2);
+      }
+      if (f === "especialistas") {
+        return ["reasoning", "clinico", "especialista"].includes(m.categoria);
+      }
+      if (f === "weights") {
+        return Boolean(m.formato && m.formato !== "gguf");
+      }
       return m.categoria === f;
     });
     filtrados.sort((a, b) => {
@@ -3269,6 +3278,15 @@
     }
 
     $("btn-phase-copilot-ask")?.addEventListener("click", askPhaseCopilot);
+    document.querySelectorAll("[data-copilot-q]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const inp = $("phase-copilot-input");
+        if (inp) {
+          inp.value = chip.getAttribute("data-copilot-q") || "";
+          askPhaseCopilot();
+        }
+      });
+    });
     $("phase-copilot-input")?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();

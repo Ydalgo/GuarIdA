@@ -206,6 +206,7 @@ class CoordinadorCPU:
         privacidad_modo: str = "estandar",
         bunker_cerrado: bool = True,
         cliente_cpu: Optional[Any] = None,
+        estado_sistema: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         """Asistente copiloto determinista/CPU (IDEA-077) que traduce lenguaje natural a acciones confirmables."""
         q = (consulta or "").strip()
@@ -213,6 +214,7 @@ class CoordinadorCPU:
             raise ValueError("Se requiere una consulta para el asistente de fases.")
         q_low = q.lower()
         catalogo = list(modelos_catalogo or [])
+        sys_info = dict(estado_sistema or {})
         acciones: list[dict[str, Any]] = []
         modelos_sugeridos: list[dict[str, Any]] = []
 
@@ -321,6 +323,92 @@ class CoordinadorCPU:
             else:
                 respuesta = "No he encontrado modelos compatibles en el catálogo actual para ese criterio."
 
+        # 2b. Intencion de actualizaciones, llama-server o herramientas del bunker
+        elif any(p in q_low for p in ("actualiz", "llama", "version", "versión", "motor", "binario", "herramienta", "ripgrep", "ast-grep", "cloudflared", "gtm")):
+            intencion = "estado_motor_y_actualizaciones"
+            act = sys_info.get("actualizaciones") or {}
+            llama_info = act.get("llama_cpp") or {}
+            ver_loc = llama_info.get("version_local") or sys_info.get("llama_version") or "no detectada"
+            ver_rem = llama_info.get("version_remota")
+            hay_act = bool(llama_info.get("hay_actualizacion"))
+            err_act = llama_info.get("error") or ""
+            herrs = sys_info.get("herramientas") or []
+            faltantes = [h.get("nombre") or h.get("id") for h in herrs if not h.get("instalada")]
+
+            if hay_act and ver_rem:
+                respuesta = (
+                    f"Tu llama-server local está en `{ver_loc}` y hay una versión más reciente disponible (`{ver_rem}`)."
+                )
+                acciones.append({
+                    "id": "apply_llama_update",
+                    "titulo": f"Actualizar llama-server a {ver_rem}",
+                    "endpoint": "/api/updates/apply",
+                    "metodo": "POST",
+                    "payload": {},
+                })
+            elif ver_rem:
+                respuesta = f"llama-server está actualizado en `{ver_loc}` (última comprobada: `{ver_rem}`)."
+            else:
+                nota_offline = (
+                    " El Modo Búnker está cerrado (offline), por lo que no se consulta GitHub automáticamente."
+                    if bunker_cerrado
+                    else (f" ({err_act})" if err_act else "")
+                )
+                respuesta = f"llama-server local detectado: `{ver_loc}`.{nota_offline}"
+
+            if faltantes:
+                respuesta += f" Herramientas opcionales pendientes: {', '.join(faltantes)}."
+                acciones.append({
+                    "id": "dl_missing_tools",
+                    "titulo": "Descargar herramientas pendientes",
+                    "endpoint": "/api/tools/download",
+                    "metodo": "POST",
+                    "payload": {},
+                })
+
+        # 2c. Intencion sobre pesos nativos (Safetensors / PyTorch)
+        elif any(p in q_low for p in ("peso", "pesos", "safetensor", "pytorch", "formato")):
+            intencion = "pesos_nativos_safetensors"
+            st_mods = [m for m in catalogo if str(m.get("formato") or "gguf") != "gguf"]
+            en_disco_st = [m["id"] for m in st_mods if m.get("en_disco")]
+            if st_mods:
+                ejemplos = ", ".join(m["id"] for m in st_mods[:4])
+                respuesta = (
+                    f"GuarIdA soporta pesos nativos Safetensors mediante `MotorTensoresLocales` (transformers/torch), "
+                    f"descargándolos en subcarpetas aisladas con su `config.json` y tokenizador. "
+                    f"Disponibles en catálogo: {ejemplos}."
+                )
+                if en_disco_st:
+                    respuesta += f" Ya en disco: {', '.join(en_disco_st)}."
+                elif not st_mods[0].get("en_disco"):
+                    acciones.append({
+                        "id": f"dl_{st_mods[0]['id']}",
+                        "titulo": f"Descargar {st_mods[0]['id']} ({st_mods[0].get('tamano_gb', '?')} GB)",
+                        "endpoint": "/api/models/download-selected",
+                        "metodo": "POST",
+                        "payload": {"modelos": [st_mods[0]["id"]], "async": True},
+                    })
+            else:
+                respuesta = "GuarIdA soporta pesos Safetensors además de GGUF; puedes filtrarlos en Fase 3 con 'Pesos (Safetensors)'."
+
+        # 2d. Intencion sobre pruebas, calibracion o modelos en disco
+        elif any(p in q_low for p in ("prueba", "pruebas", "test", "tests", "calibr", "afin", "score", "en disco", "descargad", "instalad")):
+            intencion = "estado_pruebas_y_modelos"
+            en_disco = [m for m in catalogo if m.get("en_disco")]
+            calibrados = [m for m in en_disco if (m.get("afinamiento") or {}).get("precision_pct") is not None]
+            respuesta = (
+                f"Tienes {len(en_disco)} modelo(s) en disco y {len(calibrados)} calibrado(s) en Fase 4. "
+                f"Cada equipo usa su propio `hash_hardware` para no heredar parámetros de llama.cpp de otro PC."
+            )
+            if en_disco:
+                acciones.append({
+                    "id": "refresh_hw",
+                    "titulo": "Redetectar hardware actual",
+                    "endpoint": "/api/hardware/refresh",
+                    "metodo": "POST",
+                    "payload": {},
+                })
+
         # 3. Explicacion de fases o hardware detectado
         else:
             intencion = "explicar_fase_o_hardware"
@@ -349,19 +437,31 @@ class CoordinadorCPU:
         fuente = "determinista_cpu"
         if cliente_cpu is not None and getattr(cliente_cpu, "esta_disponible", lambda: False)():
             try:
+                ram_ctx = float(getattr(hw_info, "ram_total_gb", 0.0) or 0.0) if hw_info else 0.0
+                gpu_ctx = str(getattr(hw_info, "nombre_gpu_principal", "") or "CPU") if hw_info else "CPU"
+                en_disco_ids = [m["id"] for m in catalogo if m.get("en_disco")][:8]
+                act_ctx = (sys_info.get("actualizaciones") or {}).get("llama_cpp") or {}
+                contexto_vivo = (
+                    f"Hardware: {ram_ctx:.1f} GB RAM, GPU {gpu_ctx}. "
+                    f"llama-server: {act_ctx.get('version_local') or sys_info.get('llama_version') or 'desconocida'} "
+                    f"(actualizacion={act_ctx.get('hay_actualizacion', False)}). "
+                    f"Bunker cerrado={bunker_cerrado}, Privacidad={privacidad_modo}. "
+                    f"Modelos en disco={en_disco_ids}. "
+                    f"Resumen base: {respuesta}"
+                )
                 resp_llm = cliente_cpu.completar_chat(
                     mensajes=[
                         {
                             "role": "system",
                             "content": (
-                                "Eres el asistente rapido de GuarIdA en CPU. Resume en 1-2 frases claras en espanol "
-                                "solo usando los datos verificados que se te pasan, sin inventar modelos ni cifras."
+                                "Eres el asistente rapido de GuarIdA. Responde de forma directa y util en 1-3 frases en espanol "
+                                "usando solo los datos verificados del sistema, sin inventar modelos ni cifras."
                             ),
                         },
-                        {"role": "user", "content": f"Pregunta: {q}\nDatos verificados: {respuesta}"},
+                        {"role": "user", "content": f"Pregunta: {q}\nDatos verificados: {contexto_vivo}"},
                     ],
                     temperature=0.1,
-                    max_tokens=140,
+                    max_tokens=160,
                 )
                 txt_llm = (
                     ((resp_llm.get("choices") or [{}])[0].get("message") or {}).get("content") or ""

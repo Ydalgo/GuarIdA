@@ -72,19 +72,31 @@
           <span id="book-progress-count" class="badge badge-indigo">0/10</span>
         </div>
         <div id="book-phases-list" class="book-phases-list"></div>
-        <div id="phase-copilot-box" class="card" style="margin:10px 8px 8px;padding:10px;font-size:12px;">
-          <div style="font-weight:700;margin-bottom:6px;">Asistente Rápido (CPU)</div>
-          <div style="display:flex;gap:4px;">
-            <input id="phase-copilot-input" type="text" placeholder="Ej: ¿qué modelo cabe en mi PC?" style="flex:1;min-width:0;padding:5px 7px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
-            <button id="btn-phase-copilot-ask" class="btn btn-primary btn-xs" type="button">Ir</button>
-          </div>
-          <div id="phase-copilot-reply" class="muted-text" style="margin-top:6px;line-height:1.35;"></div>
-          <div id="phase-copilot-actions" style="display:flex;flex-direction:column;gap:4px;margin-top:6px;"></div>
-        </div>
       </nav>
 
       <main class="book-stage">
         <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
+
+        <section id="phase-copilot-box" class="copilot-hero-card" aria-label="Asistente Rápido de GuarIdA">
+          <div class="copilot-hero-head">
+            <div class="copilot-hero-title">
+              <span>&#9889; Asistente Rápido de GuarIdA (CPU)</span>
+              <span class="badge badge-indigo">Siempre disponible</span>
+            </div>
+            <span class="muted-text" style="font-size:12px;">Pregunta en lenguaje natural sobre hardware, modelos, pesos Safetensors o pruebas</span>
+          </div>
+          <div class="copilot-hero-form">
+            <input id="phase-copilot-input" class="copilot-hero-input" type="text" placeholder="Ej: ¿Qué modelo cabe en mi PC? ¿Cómo pruebo Qwen 4 o pesos Safetensors?" />
+            <button id="btn-phase-copilot-ask" class="btn btn-primary btn-sm" type="button">Preguntar</button>
+          </div>
+          <div class="copilot-chips">
+            <button type="button" class="copilot-chip" data-copilot-q="¿Qué modelo cabe en mi PC?">¿Qué modelo cabe en mi PC?</button>
+            <button type="button" class="copilot-chip" data-copilot-q="Recomiéndame modelos para código y agentes">Modelos para código</button>
+            <button type="button" class="copilot-chip" data-copilot-q="¿Cómo uso modelos de pesos Safetensors?">Pesos Safetensors</button>
+          </div>
+          <div id="phase-copilot-reply" class="muted-text" style="margin-top:8px;line-height:1.45;font-size:13px;"></div>
+          <div id="phase-copilot-actions" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
+        </section>
 
         <!-- FASE 1: DETECCIÓN DE HARDWARE -->
         <section class="phase-page" id="phase-1" data-phase="1">
@@ -220,10 +232,13 @@
                     <button class="filter-btn active" data-filter="all" type="button">Todos</button>
                     <button class="filter-btn" data-filter="selected" type="button">Seleccionados ★</button>
                     <button class="filter-btn" data-filter="local" type="button">En disco</button>
+                    <button class="filter-btn" data-filter="microchat" type="button">Microchats</button>
                     <button class="filter-btn" data-filter="chat" type="button">Chat</button>
                     <button class="filter-btn" data-filter="coder" type="button">Código</button>
-                    <button class="filter-btn" data-filter="uncensored" type="button">Sin censura</button>
+                    <button class="filter-btn" data-filter="especialistas" type="button">Especialistas</button>
                     <button class="filter-btn" data-filter="vision" type="button">Visión/OCR</button>
+                    <button class="filter-btn" data-filter="uncensored" type="button">Sin censura</button>
+                    <button class="filter-btn" data-filter="weights" type="button">Pesos (Safetensors)</button>
                   </div>
                 </div>
               </div>

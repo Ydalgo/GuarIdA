@@ -79,8 +79,11 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_acciones_so.py` (`2026-12-06`): **`3/3 OK`** (`0.385s`, lista blanca de acciones SO, bloqueo de `.env`/path traversal, aprobacion/denegacion previa en MCP y controlador web).
   - `test_idea012_codegraph.py` (`2026-12-07`): **`5/5 OK`** (`1.339s`, AST poliglota JS, blast radius/codigo muerto/ciclos, MCP `guarida_explorar`/`guarida_analizar_impacto`, watcher con debounce e instalador MCP multi-agente).
   - `test_proyectos.py` (`2026-12-07`): **`26/26 OK`** (`9.554s`, incluye `test_busqueda_hibrida_filtra_por_archivos_seleccionados`).
-  - `test_tuning.py`: **`23/23 OK`** (`4.566s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
-  - `test_web.py` (`2026-12-07`): **`28/28 OK`** (incluye `test_consulta_internet_requiere_bunker_abierto_y_autorizacion`, `test_modo_bunker_optativo_cerrado_por_defecto_y_toggle`, `test_reporte_fallos_y_sugerencias_con_captura`, `test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats`, `test_chat_selector_documentos_y_modo_llm_puro` y lienzo limpio claro/oscuro)
+  - `test_tuning.py` (`2026-12-08`): **`23/23 OK`** (`3.896s`, incluye `test_subetapa_ab_flags_avanzados_idea002`)
+  - `test_cache.py` (`2026-12-08`): **`12/12 OK`** (`2.940s`, incluye `test_aislamiento_configuracion_optima_por_hardware`)
+  - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`2.139s`, incluye `test_catalogo_nuevos_modelos_y_validacion_safetensors`)
+  - `test_hardware.py` (`2026-12-08`): **`12/12 OK`** (`0.675s`)
+  - `test_web.py` (`2026-12-08`): **`29/29 OK`** (`56.062s`, incluye calibracion, embeddings, selector RAG, reporte de fallos y rutas personalizadas)
   - `test_ideas_077_078_079.py` (`2026-12-07`): **`3/3 OK`** (`2.249s`, motor hibrido de contexto por perfil hardware `IDEA-078`, arnes *Zero-Turn* + `<tool_call>` + GBNF `IDEA-079` y asistente copiloto de fases en CPU `IDEA-077`)
   - `test_estructura_rutas.py` (`2026-12-07`): **`11/11 OK`** (`3.116s`, incluye migracion `binarios/`, `compilaciones/` y runner `IDEA-003`)
   - `test_security_critical.py`: **`13/13 OK`** (`2.793s`)
@@ -103,6 +106,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.1 | 2026-12-02 | Ficha oficial + auditoría completa de 213 tests | Gobernanza documental | Trazabilidad real de cobertura |
 | 1.2 | 2026-12-03 | Saneamiento de 3 tests heredados y suite 221/221 OK | Resolver deuda en `test_engine` e `indice_hibrido` | Suite unitaria 100 % en verde |
 | 1.3 | 2026-12-03 | Auditoria completa y suite global `240/240 OK` | Incorporar cobertura `ADR-020`..`024` e `IDEA-003` | Verificacion integral sin fallos |
+| 1.4 | 2026-12-08 | Aislamiento por hardware, catalogo Qwen 4 + Safetensors | Correccion multi-equipo y soporte de pesos | `cache`, `downloader`, `web`, `tuning`, `hardware` en verde |
 
 ## 10. Referencias y trazabilidad
 

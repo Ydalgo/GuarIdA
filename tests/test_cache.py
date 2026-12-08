@@ -411,6 +411,37 @@ class TestCache(unittest.TestCase):
         self.assertIsNotNone(proyecto)
         self.assertEqual(proyecto["nombre"], "TIES")
 
+    def test_aislamiento_configuracion_optima_por_hardware(self):
+        """Verifica que no se heredan parametros de configuracion de otro hash_hardware."""
+        self.cache.guardar_modelo(
+            ModeloRegistro(
+                id="qwen4-35b-a3b-q4",
+                repo_hf="Qwen/Qwen4-35B-A3B-GGUF",
+                filename="Qwen4-35B-A3B-Q4_K_M.gguf",
+                ruta_local="/models/qwen4.gguf",
+                estado="descargado",
+            )
+        )
+        self.cache.guardar_configuracion_optima(
+            ConfiguracionOptimaRegistro(
+                modelo_id="qwen4-35b-a3b-q4",
+                hash_hardware="hw_equipo_a",
+                n_gpu_layers=33,
+                ctx_size=8192,
+                batch_size=512,
+                kv_cache_tipo="f16",
+                tok_s_medido=42.0,
+                gtt_pico_mb=12000.0,
+                fecha_afinamiento="2026-12-08T08:00:00Z",
+            )
+        )
+        self.assertIsNotNone(
+            self.cache.obtener_configuracion_optima("qwen4-35b-a3b-q4", "hw_equipo_a")
+        )
+        self.assertIsNone(
+            self.cache.obtener_configuracion_optima("qwen4-35b-a3b-q4", "hw_equipo_b")
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
