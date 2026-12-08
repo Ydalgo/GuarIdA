@@ -313,16 +313,79 @@
     if (lblEl) lblEl.textContent = next === "dark" ? "Claro" : "Oscura";
   }
 
+  function setLeftRailVisible(visible) {
+    const rail = $("book-rail") || document.querySelector(".book-rail");
+    const split = $("splitter-left");
+    const btn = $("btn-toggle-left-rail");
+    if (rail) rail.classList.toggle("hidden", !visible);
+    if (split) split.classList.toggle("hidden", !visible);
+    if (btn) btn.classList.toggle("active", visible);
+  }
+
+  function setRightActivityVisible(visible, manual = false) {
+    const panel = $("right-activity-panel");
+    const split = $("splitter-right");
+    const btn = $("btn-toggle-activity");
+    if (manual) state.rightPanelUserClosed = !visible;
+    if (panel) panel.classList.toggle("hidden", !visible);
+    if (split) split.classList.toggle("hidden", !visible);
+    if (btn) btn.classList.toggle("active", visible);
+  }
+
+  function syncRightActivityState(activeDownloadsCount = 0) {
+    const dlHidden = $("global-download-banner")?.classList.contains("hidden");
+    const updHidden = $("updates-live-banner")?.classList.contains("hidden");
+    const hasContent = !dlHidden || !updHidden;
+    const emptyEl = $("right-activity-empty");
+    if (emptyEl) emptyEl.classList.toggle("hidden", hasContent);
+    const badge = $("activity-count-badge");
+    if (badge) {
+      const count = activeDownloadsCount || (!dlHidden ? 1 : 0) + (!updHidden ? 1 : 0);
+      badge.textContent = String(count);
+      badge.className = `badge ${count > 0 ? "badge-indigo" : "badge-muted"}`;
+    }
+    if (activeDownloadsCount > 0 && !state.rightPanelUserClosed) {
+      setRightActivityVisible(true, false);
+    }
+  }
+
+  function initWorkbenchSplitters() {
+    const bindSplitter = (splitId, targetEl, isRight) => {
+      const split = $(splitId);
+      if (!split || !targetEl) return;
+      split.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        split.classList.add("is-dragging");
+        const startX = ev.clientX;
+        const startW = targetEl.getBoundingClientRect().width;
+        const onMove = (mEv) => {
+          const dx = mEv.clientX - startX;
+          const nextW = isRight ? startW - dx : startW + dx;
+          const clamped = isRight
+            ? Math.max(260, Math.min(560, nextW))
+            : Math.max(180, Math.min(440, nextW));
+          targetEl.style.width = `${clamped}px`;
+        };
+        const onUp = () => {
+          split.classList.remove("is-dragging");
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    };
+    bindSplitter("splitter-left", $("book-rail") || document.querySelector(".book-rail"), false);
+    bindSplitter("splitter-right", $("right-activity-panel"), true);
+  }
+
   function setPhasesRailVisible(visible) {
-    const rail = document.querySelector(".book-rail");
     const btn = $("btn-toggle-phases");
     document.body.classList.toggle("workspace-clean-mode", !visible);
-    if (rail) {
-      rail.classList.toggle("hidden", !visible);
-    }
+    setLeftRailVisible(visible);
     if (btn) {
       btn.classList.toggle("active", visible);
-      const countTxt = state.book ? `${state.book.completadas_count || 0}/${state.book.total_fases || 10}` : "10";
+      const countTxt = state.book ? `${state.book.completadas_count || 0}/${state.book.total_fases || 9}` : "9";
       btn.innerHTML = visible
         ? `&larr; Volver al cuaderno`
         : `&#9881; Configuración (${countTxt})`;
@@ -351,35 +414,38 @@
   function renderBookRail() {
     if (!state.book) return;
     const fases = state.book.fases || [];
-    $("book-progress-count").textContent = `${state.book.completadas_count || 0}/${state.book.total_fases || 10}`;
+    const fasesVisibles = fases.filter((f) => f.num !== 2);
+    const doneVisibles = fasesVisibles.filter((f) => f.completada).length;
+    $("book-progress-count").textContent = `${doneVisibles}/${fasesVisibles.length || 9}`;
 
     const segs = $("topbar-progress-segments");
     if (segs) {
-      segs.innerHTML = fases
-        .map((f) => {
+      segs.innerHTML = fasesVisibles
+        .map((f, idx) => {
           const cls = f.completada ? "done" : f.num === state.currentPhase ? "current" : "";
-          return `<span class="progress-seg ${cls}" title="Fase ${f.num}: ${esc(f.titulo)}"></span>`;
+          return `<span class="progress-seg ${cls}" title="Fase ${idx + 1}: ${esc(f.titulo)}"></span>`;
         })
         .join("");
     }
 
     const list = $("book-phases-list");
     if (!list) return;
-    list.innerHTML = fases
-      .map((f) => {
+    list.innerHTML = fasesVisibles
+      .map((f, idx) => {
+        const pasoNum = idx + 1;
         const clsList = ["book-phase-item"];
         if (f.completada) clsList.push("done");
         else if (f.desbloqueada) clsList.push("current");
         else clsList.push("locked");
         if (f.num === state.currentPhase) clsList.push("active");
 
-        const icon = f.completada ? "&#10003;" : f.desbloqueada ? String(f.num) : "&#128274;";
+        const icon = f.completada ? "&#10003;" : f.desbloqueada ? String(pasoNum) : "&#128274;";
         const sub = f.completada ? f.resumen : f.desbloqueada ? (f.resumen_vivo || "Pendiente") : "Bloqueada";
         return `
           <button type="button" class="${clsList.join(" ")}" data-phase-nav="${f.num}">
             <span class="book-phase-top">
               <span class="book-phase-icon">${icon}</span>
-              <span>${f.num}. ${esc(f.titulo)}</span>
+              <span>${pasoNum}. ${esc(f.titulo)}</span>
             </span>
             <span class="book-phase-sub">${esc(sub)}</span>
           </button>
@@ -394,9 +460,10 @@
       });
     });
 
-    const curObj = fases.find((f) => f.num === state.currentPhase);
+    const curIdx = fasesVisibles.findIndex((f) => f.num === state.currentPhase);
+    const curObj = curIdx >= 0 ? fasesVisibles[curIdx] : null;
     if (curObj && $("topbar-phase-pill")) {
-      $("topbar-phase-pill").textContent = `Fase ${curObj.num} de 10 · ${curObj.titulo}`;
+      $("topbar-phase-pill").textContent = `Fase ${curIdx + 1} de ${fasesVisibles.length} · ${curObj.titulo}`;
     }
 
     // Actualizar botones de completar fase con requisitos
@@ -563,12 +630,22 @@
         body: JSON.stringify({ fase_num: num }),
       });
       state.book = data;
-      const nextPhase = Math.min(10, num + 1);
+      let nextPhase = Math.min(10, num + 1);
+      if (num === 1) {
+        state.book = await api("/api/phases/complete", {
+          method: "POST",
+          body: JSON.stringify({ fase_num: 2, resumen: "Integrado en Descargas" }),
+        });
+        nextPhase = 3;
+      }
       state.currentPhase = nextPhase;
       renderBookRail();
       openPhase(nextPhase, true);
-      if (num < 10) {
-        showToast(`Fase ${num} completada. Pasando a la Fase ${nextPhase}.`, "ok");
+      if (num === 1) {
+        await Promise.all([loadTools(), loadCatalog(), loadRecommendations()]);
+        showToast("Hardware verificado. Mostrando recomendaciones en Descargas.", "ok");
+      } else if (num < 10) {
+        showToast(`Fase ${num} completada. Pasando a la siguiente fase.`, "ok");
       } else {
         state.currentPhase = 8;
         openPhase(8, true);
@@ -804,95 +881,44 @@
       state.selectedRecModels = new Set(state.fineTuning.modelos_preseleccionados);
     }
 
-    $("phase2-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
+    $("phase3-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-goal") === obj);
     });
-
-    if ($("phase2-hw-banner")) {
-      $("phase2-hw-banner").innerHTML = `<strong>Tu equipo:</strong> ${esc(data.hardware_resumen || "")} · <strong>Normativa:</strong> ${esc(data.normativa_descripcion || "")}`;
+    if ($("phase3-hw-rec-banner")) {
+      const recNames = (data.recomendado || []).slice(0, 3).map((r) => esc(r.nombre_legible)).join(", ");
+      $("phase3-hw-rec-banner").innerHTML = `<strong>★ Recomendado para tu equipo</strong> (${esc(data.hardware_resumen || "")} · ${esc(data.normativa_descripcion || "")}): ${recNames || "consulta las tarjetas marcadas"}`;
     }
+    renderPhase3Models();
+    return;
+  }
 
-    const cols = [
-      { key: "por_debajo", title: "1. Por debajo del límite", sub: "Muy ligeros y veloces", cls: "" },
-      { key: "recomendado", title: "2. Recomendado para tu PC", sub: "Equilibrio calidad/velocidad (incluye Qwen3 y sin censura)", cls: "rec-col-ideal" },
-      { key: "por_encima", title: "3. Por encima del límite", sub: "Para probar el techo de tu hardware", cls: "" },
-    ];
-
-    const cont = $("phase2-rec-columns");
-    if (!cont) return;
-    cont.innerHTML = cols
-      .map((col) => {
-        const items = data[col.key] || [];
-        const cardsHtml = items.length
-          ? items
-              .map((m) => {
-                const checked = state.selectedRecModels.has(m.id) ? "checked" : "";
-                const langBadge = m.soporta_idioma ? `<span class="badge badge-cyan">Tu idioma</span>` : "";
-                const compPill = renderCompliancePill(m.cumplimiento);
-                return `
-                  <label class="rec-card">
-                    <div class="rec-card-head">
-                      <strong>${esc(m.nombre_legible)}</strong>
-                      <input type="checkbox" class="chk-rec-model" data-model="${esc(m.id)}" ${checked} />
-                    </div>
-                    <div class="dl-card-meta">${compPill}${langBadge}<span class="badge">${esc(m.categoria)}</span></div>
-                    <div class="muted-text">${Number(m.tamano_gb).toFixed(1)} GB · ~${Number(m.tok_s_estimado).toFixed(0)} tok/s · ${m.en_disco ? "En disco" : "Para descargar"}</div>
-                    <div class="muted-text">${esc(m.descripcion || "")}</div>
-                  </label>
-                `;
-              })
-              .join("")
-          : `<div class="muted-text">No hay modelos en este tramo para tu memoria.</div>`;
-        return `
-          <div class="rec-col ${col.cls}">
-            <div>
-              <h3>${col.title}</h3>
-              <p class="muted-text">${col.sub}</p>
-            </div>
-            ${cardsHtml}
-          </div>
-        `;
-      })
-      .join("");
-
-    const archBox = $("phase2-arch-box");
-    if (archBox) {
-      const coord = data.modelo_coordinador_ligero || {};
-      const embCount = (data.embeddings_conformes || []).length;
-      archBox.innerHTML = `
-        <div class="row-between">
-          <div>
-            <strong>Arquitectura Multi-Modelo del Búnker</strong>
-            <p class="muted-text">Coordinador ultraligero (<code>${esc(coord.id || "qwen2.5-0.5b-chat-q4")}</code>) para chat inmediato y enrutamiento hacia especialistas (Chat, Código, Visión/OCR y ${embCount} motor(es) de Embeddings conformes con ${esc(data.region_normativa || "ES_EU")}).</p>
-          </div>
-          <span class="badge badge-indigo">Coordinador + Especialistas</span>
-        </div>
-      `;
+  function getRecommendationInfo(modelId) {
+    const rec = state.recommendations || {};
+    const hitRec = (rec.recomendado || []).find((r) => r.id === modelId);
+    if (hitRec) {
+      return {
+        tier: "recomendado",
+        item: hitRec,
+        badge: `<span class="badge badge-emerald" title="Recomendado para tu hardware (~${Number(hitRec.tok_s_estimado || 0).toFixed(0)} tok/s)">★ Recomendado</span>`,
+      };
     }
-
-    if ($("phase2-selection-note")) {
-      $("phase2-selection-note").textContent = state.selectedRecModels.size
-        ? `${state.selectedRecModels.size} modelo(s) marcado(s) para Fase 3.`
-        : "Marca los modelos que quieras probar o continúa con los recomendados.";
+    const hitBajo = (rec.por_debajo || []).find((r) => r.id === modelId);
+    if (hitBajo) {
+      return {
+        tier: "por_debajo",
+        item: hitBajo,
+        badge: `<span class="badge badge-cyan" title="Por debajo del límite: muy rápido en tu equipo (~${Number(hitBajo.tok_s_estimado || 0).toFixed(0)} tok/s)">⚡ Ligero</span>`,
+      };
     }
-
-    cont.querySelectorAll(".chk-rec-model").forEach((chk) => {
-      chk.addEventListener("change", async () => {
-        const mid = chk.getAttribute("data-model");
-        if (chk.checked) state.selectedRecModels.add(mid);
-        else state.selectedRecModels.delete(mid);
-        const saved = await api("/api/settings/fine-tuning", {
-          method: "POST",
-          body: JSON.stringify({ modelos_preseleccionados: [...state.selectedRecModels] }),
-        });
-        state.fineTuning = saved;
-        if ($("phase2-selection-note")) {
-          $("phase2-selection-note").textContent = `${state.selectedRecModels.size} modelo(s) marcado(s) para Fase 3.`;
-        }
-        renderPhase3Models();
-        renderBookRail();
-      });
-    });
+    const hitEncima = (rec.por_encima || []).find((r) => r.id === modelId);
+    if (hitEncima) {
+      return {
+        tier: "por_encima",
+        item: hitEncima,
+        badge: `<span class="badge badge-amber" title="Por encima del límite de tu hardware">⛰ Exigente</span>`,
+      };
+    }
+    return null;
   }
 
   // --- Fase 3, 4 y 6: Herramientas, Embeddings, Modelos, Tests y Descartes ---
@@ -908,12 +934,14 @@
     if (!banner) return;
     if (bunkerCerrado || state.updatesBannerDismissed) {
       banner.classList.add("hidden");
+      syncRightActivityState();
       return;
     }
     const lista = (actualizaciones?.herramientas || []).filter((h) => h.hay_actualizacion);
     const radar = actualizaciones?.novedades_tecnologicas || [];
     if (!lista.length && !radar.length) {
       banner.classList.add("hidden");
+      syncRightActivityState();
       return;
     }
     const llamaUpd = lista.find((h) => h.herramienta === "llama-server");
@@ -941,7 +969,9 @@
     $("btn-dismiss-updates-banner")?.addEventListener("click", () => {
       state.updatesBannerDismissed = true;
       banner.classList.add("hidden");
+      syncRightActivityState();
     });
+    syncRightActivityState();
     $("btn-apply-other-tools-update")?.addEventListener("click", async () => {
       const btn = $("btn-apply-other-tools-update");
       if (btn) btn.disabled = true;
@@ -1088,6 +1118,7 @@
     if (!progressData || !progressData.activas) {
       banner.classList.add("hidden");
       banner.innerHTML = "";
+      syncRightActivityState(0);
       return;
     }
 
@@ -1171,6 +1202,7 @@
       cbtn.addEventListener("click", () => cancelarDescargaModelo(cbtn.getAttribute("data-cancel-id")));
     });
     banner.classList.remove("hidden");
+    syncRightActivityState(Number(res.pendientes || trabajos.length || 1));
   }
 
   async function cancelarDescargaModelo(mid) {
@@ -1200,6 +1232,8 @@
     const queued = job && job.estado === "en_cola";
     const busy = downloading || queued;
     const star = state.selectedRecModels.has(m.id) ? "★ " : "";
+    const recInfo = getRecommendationInfo(m.id);
+    const recBadge = recInfo ? recInfo.badge : "";
     const compPill = renderCompliancePill(m.cumplimiento);
     const estadoBadge = m.en_disco
       ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>`
@@ -1247,7 +1281,7 @@
           </div>
           ${estadoBadge}
         </div>
-        <div class="dl-card-meta">${compPill}<span class="badge">${esc(m.categoria || "general")}</span><span class="badge ${m.formato && m.formato !== "gguf" ? "badge-cyan" : "badge-muted"}">${esc((m.formato || "gguf").toUpperCase())}</span></div>
+        <div class="dl-card-meta">${recBadge}${compPill}<span class="badge">${esc(m.categoria || "general")}</span><span class="badge ${m.formato && m.formato !== "gguf" ? "badge-cyan" : "badge-muted"}">${esc((m.formato || "gguf").toUpperCase())}</span></div>
         ${progressHtml}
         <div class="row-between">
           <span class="muted-text">${esc(m.idiomas_destacados || "")}</span>
@@ -1295,6 +1329,10 @@
     const filtrados = state.models.filter((m) => {
       if (m.categoria === "embedding") return false;
       if (f === "all") return true;
+      if (f === "recommended") {
+        const r = getRecommendationInfo(m.id);
+        return r?.tier === "recomendado" || r?.tier === "por_debajo";
+      }
       if (f === "selected") return state.selectedRecModels.has(m.id);
       if (f === "local") return m.en_disco;
       if (f === "microchat") {
@@ -1311,7 +1349,12 @@
     filtrados.sort((a, b) => {
       const aSel = state.selectedRecModels.has(a.id) ? 0 : 1;
       const bSel = state.selectedRecModels.has(b.id) ? 0 : 1;
-      return aSel - bSel;
+      if (aSel !== bSel) return aSel - bSel;
+      const rankRec = (id) => {
+        const r = getRecommendationInfo(id);
+        return r?.tier === "recomendado" ? 0 : r?.tier === "por_debajo" ? 1 : 2;
+      };
+      return rankRec(a.id) - rankRec(b.id);
     });
     grid.innerHTML = filtrados.length
       ? filtrados.map(renderDownloadCard).join("")
@@ -1460,6 +1503,7 @@
       cbtn.addEventListener("click", () => cancelarDescargaModelo(cbtn.getAttribute("data-cancel-id")));
     });
     banner.classList.remove("hidden");
+    syncRightActivityState(Number(res.pendientes || trabajos.length || 1));
   }
 
   async function cancelarDescargaModelo(mid) {
@@ -2961,6 +3005,33 @@
       }
     });
 
+    $("btn-toggle-left-rail")?.addEventListener("click", () => {
+      const rail = $("book-rail") || document.querySelector(".book-rail");
+      setLeftRailVisible(rail ? rail.classList.contains("hidden") : true);
+    });
+
+    $("btn-collapse-left-rail")?.addEventListener("click", () => {
+      setLeftRailVisible(false);
+    });
+
+    $("btn-toggle-activity")?.addEventListener("click", () => {
+      const panel = $("right-activity-panel");
+      setRightActivityVisible(panel ? panel.classList.contains("hidden") : true, true);
+    });
+
+    $("btn-collapse-right-panel")?.addEventListener("click", () => {
+      setRightActivityVisible(false, true);
+    });
+
+    $("btn-toggle-copilot")?.addEventListener("click", () => {
+      const body = $("phase-copilot-body");
+      if (!body) return;
+      const hidden = body.classList.toggle("hidden");
+      $("btn-toggle-copilot").innerHTML = hidden ? "&#9656;" : "&#9662;";
+    });
+
+    initWorkbenchSplitters();
+
     $("btn-toggle-theme")?.addEventListener("click", () => {
       applyTheme(state.theme === "dark" ? "light" : "dark");
     });
@@ -3256,7 +3327,7 @@
       }
     });
 
-    $("phase2-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
+    $("phase3-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const obj = btn.getAttribute("data-goal");
         await api("/api/settings/fine-tuning", {

@@ -49,11 +49,17 @@
           <span id="theme-icon" aria-hidden="true">&#9790;</span>
           <span id="theme-label">Oscura</span>
         </button>
-        <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 10 fases">
+        <button id="btn-toggle-left-rail" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel izquierdo de fases">
+          &#9703; Fases
+        </button>
+        <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 9 fases">
           &#9881; Configuración
         </button>
         <button id="btn-open-feedback" class="btn btn-ghost btn-sm btn-pill" type="button" title="Reportar un fallo o enviar una sugerencia con capturas">
           &#9998; Reportar
+        </button>
+        <button id="btn-toggle-activity" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel derecho de cola de descargas y acciones">
+          &#11015; Cola <span id="activity-count-badge" class="badge badge-muted" style="margin-left:4px;">0</span>
         </button>
         <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Mostrar u ocultar monitor técnico de hardware" aria-label="Monitor HW">
           HW
@@ -66,37 +72,43 @@
 
     <!-- Cuerpo Principal: Índice de Configuración (Oculto en modo limpio) + Lienzo Central + Inspector Opcional -->
     <div class="workbench">
-      <nav class="book-rail hidden" aria-label="Configuración y 10 Fases de GuarIdA">
+      <nav class="book-rail hidden" id="book-rail" aria-label="Configuración y 9 Fases de GuarIdA">
         <div class="book-rail-head">
-          <span>CONFIGURACIÓN (10 FASES)</span>
-          <span id="book-progress-count" class="badge badge-indigo">0/10</span>
+          <span>CONFIGURACIÓN (9 FASES)</span>
+          <div style="display:flex;align-items:center;gap:4px;">
+            <span id="book-progress-count" class="badge badge-indigo">0/9</span>
+            <button id="btn-collapse-left-rail" class="btn btn-ghost btn-xs" type="button" title="Ocultar panel izquierdo">&lsaquo;</button>
+          </div>
         </div>
         <div id="book-phases-list" class="book-phases-list"></div>
       </nav>
+      <div id="splitter-left" class="workbench-splitter hidden" title="Arrastra para redimensionar el panel izquierdo"></div>
 
-      <main class="book-stage">
-        <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
-        <div id="updates-live-banner" class="download-live-banner hidden" aria-live="polite"></div>
-
+      <main class="book-stage" id="book-stage">
         <section id="phase-copilot-box" class="copilot-hero-card" aria-label="Asistente Rápido de GuarIdA">
           <div class="copilot-hero-head">
             <div class="copilot-hero-title">
               <span>&#9889; Asistente Rápido de GuarIdA (CPU)</span>
               <span class="badge badge-indigo">Siempre disponible</span>
             </div>
-            <span class="muted-text" style="font-size:12px;">Pregunta en lenguaje natural sobre hardware, modelos, pesos Safetensors o pruebas</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="muted-text" style="font-size:12px;">Pregunta en lenguaje natural sobre hardware, modelos o pruebas</span>
+              <button id="btn-toggle-copilot" class="btn btn-ghost btn-xs" type="button" title="Colapsar o expandir asistente">&#9662;</button>
+            </div>
           </div>
-          <div class="copilot-hero-form">
-            <input id="phase-copilot-input" class="copilot-hero-input" type="text" placeholder="Ej: ¿Qué modelo cabe en mi PC? ¿Cómo pruebo Qwen 4 o pesos Safetensors?" />
-            <button id="btn-phase-copilot-ask" class="btn btn-primary btn-sm" type="button">Preguntar</button>
+          <div id="phase-copilot-body">
+            <div class="copilot-hero-form">
+              <input id="phase-copilot-input" class="copilot-hero-input" type="text" placeholder="Ej: ¿Qué modelo cabe en mi PC? ¿Cómo pruebo Qwen 4 o pesos Safetensors?" />
+              <button id="btn-phase-copilot-ask" class="btn btn-primary btn-sm" type="button">Preguntar</button>
+            </div>
+            <div class="copilot-chips">
+              <button type="button" class="copilot-chip" data-copilot-q="¿Qué modelo cabe en mi PC?">¿Qué modelo cabe en mi PC?</button>
+              <button type="button" class="copilot-chip" data-copilot-q="Recomiéndame modelos para código y agentes">Modelos para código</button>
+              <button type="button" class="copilot-chip" data-copilot-q="¿Cómo uso modelos de pesos Safetensors?">Pesos Safetensors</button>
+            </div>
+            <div id="phase-copilot-reply" class="muted-text" style="margin-top:8px;line-height:1.45;font-size:13px;"></div>
+            <div id="phase-copilot-actions" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
           </div>
-          <div class="copilot-chips">
-            <button type="button" class="copilot-chip" data-copilot-q="¿Qué modelo cabe en mi PC?">¿Qué modelo cabe en mi PC?</button>
-            <button type="button" class="copilot-chip" data-copilot-q="Recomiéndame modelos para código y agentes">Modelos para código</button>
-            <button type="button" class="copilot-chip" data-copilot-q="¿Cómo uso modelos de pesos Safetensors?">Pesos Safetensors</button>
-          </div>
-          <div id="phase-copilot-reply" class="muted-text" style="margin-top:8px;line-height:1.45;font-size:13px;"></div>
-          <div id="phase-copilot-actions" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
         </section>
 
         <!-- FASE 1: DETECCIÓN DE HARDWARE -->
@@ -148,49 +160,20 @@
             </div>
           </div>
           <div class="phase-footer">
-            <span class="phase-footer-note">Comprueba tus datos y pasa a la página siguiente para elegir qué modelos encajan en tu equipo.</span>
+            <span class="phase-footer-note">Comprueba tus datos y pasa a Descargas para ver los modelos recomendados para tu equipo.</span>
             <button class="btn btn-primary btn-phase-next" data-complete-phase="1" type="button">
-              Completar Fase 1 y pasar a Recomendaciones &rarr;
+              Completar Fase 1 y pasar a Descargas &rarr;
             </button>
           </div>
         </section>
 
-        <!-- FASE 2: RECOMENDACIONES POR HARDWARE -->
-        <section class="phase-page" id="phase-2" data-phase="2">
-          <div class="phase-header">
-            <div>
-              <span class="phase-kicker">PÁGINA 2 DE 10</span>
-              <h1>Recomendaciones según tu hardware</h1>
-              <p class="muted-text">Elige para qué quieres usar GuarIdA. Verás modelos <strong>por debajo</strong> (muy rápidos), <strong>recomendados</strong> (equilibrio ideal) y <strong>por encima</strong> (para probar los límites en Fase 4).</p>
-            </div>
-            <div class="filter-group" id="phase2-goal-group">
-              <button class="filter-btn active" data-goal="equilibrado" type="button">Equilibrado</button>
-              <button class="filter-btn" data-goal="chat" type="button">Chat general</button>
-              <button class="filter-btn" data-goal="codigo" type="button">Programación</button>
-              <button class="filter-btn" data-goal="documentos" type="button">Documentos</button>
-            </div>
-          </div>
-          <div class="phase-body">
-            <div id="phase2-hw-banner" class="mini-card"></div>
-            <div id="phase2-rec-columns" class="rec-columns-3"></div>
-            <div id="phase2-arch-box" class="card analytics-card"></div>
-          </div>
-          <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Fase 1</button>
-            <span id="phase2-selection-note" class="phase-footer-note">Marca los modelos que quieras probar o continúa con los recomendados.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="2" type="button">
-              Completar Fase 2 y pasar a Descargas &rarr;
-            </button>
-          </div>
-        </section>
-
-        <!-- FASE 3: DESCARGAS -->
+        <!-- FASE 3: DESCARGAS Y RECOMENDACIONES -->
         <section class="phase-page" id="phase-3" data-phase="3">
           <div class="phase-header">
             <div>
-              <span class="phase-kicker">PÁGINA 3 DE 10</span>
+              <span class="phase-kicker">DESCARGAS Y RECOMENDACIONES</span>
               <h1>Descargas del Búnker</h1>
-              <p class="muted-text">Necesitas el motor local (<code>llama-server</code>) y al menos un modelo descargado en tu disco para poder pasar a los tests.</p>
+              <p class="muted-text">Necesitas el motor local (<code>llama-server</code>) y al menos un modelo descargado en tu disco. Los modelos ideales para tu hardware aparecen destacados con <strong>★ Recomendado</strong>.</p>
             </div>
             <div class="toolbar-actions">
               <button id="btn-refresh-tools" class="btn btn-outline btn-sm" type="button">Actualizar</button>
@@ -225,12 +208,19 @@
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
                   <h3>3. Modelos de IA Local</h3>
-                  <p class="muted-text">Los marcados con ★ son los que seleccionaste en la Fase 2.</p>
+                  <p class="muted-text">Los recomendados para tu hardware llevan etiqueta e icono (<strong>★ Recomendado</strong> / <strong>⚡ Ligero</strong> / <strong>⛰ Exigente</strong>).</p>
                 </div>
-                <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;">
+                <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px;">
+                  <div class="filter-group" id="phase3-goal-group" title="Ajusta las recomendaciones según el uso principal">
+                    <button class="filter-btn active" data-goal="equilibrado" type="button">Equilibrado</button>
+                    <button class="filter-btn" data-goal="chat" type="button">Chat</button>
+                    <button class="filter-btn" data-goal="codigo" type="button">Código</button>
+                    <button class="filter-btn" data-goal="documentos" type="button">Docs</button>
+                  </div>
                   <button id="btn-download-selected-models" class="btn btn-primary btn-sm" type="button">Descargar seleccionados ★</button>
                   <div class="filter-group" id="downloads-model-filters">
                     <button class="filter-btn active" data-filter="all" type="button">Todos</button>
+                    <button class="filter-btn" data-filter="recommended" type="button">★ Recomendados</button>
                     <button class="filter-btn" data-filter="selected" type="button">Seleccionados ★</button>
                     <button class="filter-btn" data-filter="local" type="button">En disco</button>
                     <button class="filter-btn" data-filter="microchat" type="button">Microchats</button>
@@ -243,11 +233,12 @@
                   </div>
                 </div>
               </div>
+              <div id="phase3-hw-rec-banner" class="mini-card" style="margin-bottom:10px;"></div>
               <div id="phase3-models-grid" class="phase3-cards-grid"></div>
             </div>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="2" type="button">&larr; Volver a Fase 2</button>
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Fase 1</button>
             <span id="phase3-req-note" class="phase-footer-note">Requisito para avanzar: motor <code>llama-server</code> y al menos 1 modelo en disco.</span>
             <button class="btn btn-primary btn-phase-next" data-complete-phase="3" type="button">
               Completar Fase 3 y pasar a Afinamiento &rarr;
@@ -1022,6 +1013,19 @@
           </div>
         </section>
       </main>
+
+      <div id="splitter-right" class="workbench-splitter hidden" title="Arrastra para redimensionar el panel derecho"></div>
+      <aside class="right-activity-panel hidden" id="right-activity-panel" aria-label="Cola de descargas y acciones en curso">
+        <div class="book-rail-head">
+          <span>COLA Y ACCIONES EN CURSO</span>
+          <button id="btn-collapse-right-panel" class="btn btn-ghost btn-xs" type="button" title="Ocultar panel derecho">&rsaquo;</button>
+        </div>
+        <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
+        <div id="updates-live-banner" class="download-live-banner hidden" aria-live="polite"></div>
+        <div id="right-activity-empty" class="muted-text" style="font-size:12px;padding:10px;border:1px dashed var(--border-subtle);border-radius:8px;">
+          No hay descargas ni acciones en segundo plano activas en este momento.
+        </div>
+      </aside>
 
       <!-- Monitor Técnico de Hardware (Oculto por defecto para mantener la vista limpia) -->
       <aside class="inspector-panel hidden" id="inspector-panel">
