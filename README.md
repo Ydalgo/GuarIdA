@@ -318,6 +318,7 @@ Este proyecto se construye y evoluciona mediante desarrollo asistido en colabora
 - **DeepSeek:** Por su valiosa colaboración en los inicios del proyecto, ayudando a plantear los primeros experimentos y la conceptualización de la inferencia local offline.
 - **Claude:** Por su apoyo fundamental en la definición de la arquitectura, el enfoque de seguridad desacoplado del modelo y la estructuración del diseño general.
 - **Gemini:** Por la ingeniería de software y el desarrollo técnico activo de la Fase 1 (detección de hardware nativo, persistencia en SQLite, gestión de binarios y construcción del entorno).
+- **ChatGPT:** Por sus auditorías técnicas y de seguridad independientes sobre el repositorio público, la detección de vectores críticos (LAN/túnel, cadena RCE, integridad de descargas) y la definición de la arquitectura modular objetivo.
 
 ---
 

@@ -7,6 +7,7 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-08
 
 ### Funcionalidades y Correcciones
+- **Actualizacion del Roadmap Post-Auditoria ([`ROADMAP.md`](../ROADMAP.md)):** actualizado el mapa de ruta a `2026-12-08` reflejando el cierre de **P0-1 a P0-4** y definiendo las fases **P1** (sandbox OS para agentes, permisos lectura/escritura + HITL, pruebas TOCTOU), **P2** (benchmarks reales en GitHub, modularizacion de `web/server.py`, trazabilidad) y **P3** (SIL/DAG, GPU dedicada y release).
 - **Endurecimiento de Seguridad P0-3 y P0-4 — Politica Fail-Closed SHA-256 en Herramientas y CI Continuo ([`downloader/tools.py`](../../src/guarida_manager/downloader/tools.py), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`test_security_critical.py`](../../tests/test_security_critical.py)):**
   - `tools.py`: eliminada la excepcion automatica `permitir_inseguro=(sha256_esperado is None)` en `GestorHerramientasBunker.descargar_y_desplegar`, aplicando politica *fail-closed* por defecto (`permitir_inseguro=False`) y anadida la resolucion automatica del campo `digest` (`sha256:...`) desde GitHub Releases API (`_resolver_sha256_remoto_github`) para binarios con release oficial.
   - `.github/workflows/ci.yml`: anadido workflow de integracion continua en `push` y `pull_request` sobre `main` con permisos minimos (`contents: read`), validacion sintactica (`compileall`), comprobacion de nombres ASCII bajo `docs/` y ejecucion completa de `unittest` en modo offline (`GUARIDA_MODO_OFFLINE=1`).

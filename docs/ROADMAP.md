@@ -1,93 +1,100 @@
 # Roadmap Vivo de GuarIdA (Mapa de Ruta y Estado Actual)
 
-> **Documento de apoyo operativo** para no perder el hilo entre sesiones ni tener que revisar toda la carpeta `docs/`. Resume donde estamos, que esta terminado, que toca hacer ahora y enlaza directamente con cada ficha tecnica e idea.
+> **Documento de apoyo operativo** para no perder el hilo entre sesiones ni tener que revisar toda la carpeta `docs/`. Resume donde estamos, que esta terminado (incluidas las auditorias tecnicas de seguridad), que toca hacer ahora y enlaza directamente con cada ficha tecnica e idea.
 
 ---
 
-## 1. Foto Rapida: Donde Estamos Hoy (2026-12-03)
+## 1. Foto Rapida: Donde Estamos Hoy (2026-12-08)
 
-- **Rama activa:** `main` (unica rama activa; historial previo consolidado)
-- **Estructura del codigo:** Migrada a `src/` ([`ADR-019`](DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)) y alineada con `binarios/` y `compilaciones/` ([`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md)) bajo gobernanza [`AGENTS.md`](../AGENTS.md).
-- **Motor por defecto:** `llama-server b12823` (Vulkan / CPU) con Base Universal + validacion empirica por hardware ([`ADR-014`](DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md), [`ADR-016`](DECISIONES/ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md), [`ADR-023`](DECISIONES/ADR-023-subetapa-ab-flags-avanzados-tuning.md)).
-- **Interfaz Web (Libro de 10 Fases):** Fases 1 a 10 implementadas y pulidas, incluyendo mantenimiento GGUF al arranque, tests automaticos de embeddings en Fase 4 ([`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md)), OpenCode, Coordinador CPU y Orquestador Multi-Agente en Fase 9 ([`ADR-020`](DECISIONES/ADR-020-integracion-automatizada-opencode.md), [`ADR-021`](DECISIONES/ADR-021-orquestador-multi-agente-worktree.md)).
-- **Estado de pruebas:** Suite global verificada al 100 % (**`240/240 OK`** en `123.374s` en [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md)).
+- **Rama activa:** `main` (commits [`0f0d50a`](https://github.com/Ydalgo/GuarIdA/commit/0f0d50a) y [`666be5a`](https://github.com/Ydalgo/GuarIdA/commit/666be5a) ya publicados, con CI en [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) y release en [`.github/workflows/release.yml`](../.github/workflows/release.yml)).
+- **Estructura del codigo:** Codigo fuente en `src/` ([`ADR-019`](DECISIONES/ADR-019-migracion-app-a-src-y-estandar-de-estructura.md)), alineado con `binarios/` y `compilaciones/` ([`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md)) bajo gobernanza [`AGENTS.md`](../AGENTS.md).
+- **Motor e Inferencia:** `llama-server b12823` (Vulkan / CPU) con afinamiento empirico por hardware, subetapa A/B, calibracion adaptativa CAM ([`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md)), arnes JSON estandar + `ast-grep` ([`ADR-029`](DECISIONES/ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md)) y capa SIL/BCA-S ([`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md)).
+- **Interfaz Web (Libro de 10 Fases) y Benchmarks:** Panel derecho en vivo con telemetria cacheada, horarios estimados, checklist por fase, flujo unificado `Auto (3 en 1)` (`Barrido -> Tests -> CAM`) y tabla SQLite global `metricas_globales_modelos` exportable a [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md).
+- **Seguridad P0 Base (Completado 2026-12-08):** Origen TCP real (`client_address[0]`) en lugar de `Host`, auth obligatoria en LAN (`0.0.0.0`) y tunel, rate limit `429`, cookies `Secure`, cierre de `cambios` externos en `POST /api/agents/run`, bloqueo de symlinks y entorno saneado en `OrquestadorMultiAgente`, politica *fail-closed* SHA-256 en `GestorHerramientasBunker` y CI continuo.
+
+### Tres Decisiones de Diseno Innegociables
+
+1. **El modelo nunca es la autoridad:** puede proponer una accion, seleccionar una herramienta o solicitar permisos, pero la autorizacion se resuelve siempre en un componente determinista independiente.
+2. **Ningun codigo no confiable se ejecuta fuera de su aislamiento:** proceda de un modelo local, de un repositorio GitHub o de un documento, la procedencia no demuestra seguridad.
+3. **Todas las acciones importantes deben ser verificables:** GuarIdA debe poder demostrar que una operacion ocurrio y cual fue su resultado con evidencias reales, no limitarse a interpretar la respuesta del modelo.
 
 ```mermaid
 flowchart LR
-    DONE["COMPLETADO EN MAIN\n- Fases 1-10 Web + OpenCode\n- CPU Coordinador + Multi-Agente\n- Binarios/Compilaciones + A/B + int8"]
-    NEXT1["PENDIENTE 1\nPrueba en vivo real\nllama-server b12823"]
-    NEXT2["PENDIENTE 2\nIDEA-003 (GPU dedicada)\nbench_perfiles_cd_gpu.py"]
-    REL["RELEASE\nPaquete v0.2.0\nen compilaciones/"]
+    E1["ETAPA 1: CERRAR SEGURIDAD\nP0-1..4 hechos + CSRF/Origin,\nauth-antes-de-body, proxy confiable\ny pin de GTM"]
+    E2["ETAPA 2: MODULARIZAR\nExtraer security/, web/routes/\ny controladores desde server.py"]
+    E3["ETAPA 3: RUNTIME Y SANDBOX\nexecution/sandbox.py (OS real)\n+ agents/ + HITL y permisos"]
+    E4["ETAPA 4: EVALUACION Y TOOLS\ntools/manifest.py + SIL/BCA-S\n+ Benchmarks reales en GitHub"]
+    E5["ETAPA 5: CI/CD Y RELEASE\ntests/security/, matriz Win/Linux,\nRuff/pip-audit, SHA-pin y v0.2.0"]
 
-    DONE --> NEXT1 --> NEXT2 --> REL
+    E1 --> E2 --> E3 --> E4 --> E5
 ```
 
 ---
 
-## 2. Que Nos Toca Hacer Ahora (Orden Recomendado)
+## 2. Plan de Evolucion en 5 Etapas (Post-Auditoria)
 
-| Prioridad | Bloque | Que hay que hacer | Referencias |
+### Etapa 1 — Cerrar Seguridad por Completo (Base P0 + Refinamientos Bloqueantes)
+
+| ID | Bloque | Estado | Alcance y siguiente paso | Verificacion |
+| :--- | :--- | :---: | :--- | :--- |
+| **P0-1** | **Auth LAN/Tunel, Origen Real y Rate Limit** | `COMPLETADO` (`0f0d50a`) | Loopback por `client_address[0]`, auth obligatoria en `0.0.0.0` y tunel, rate limit `429` (10 fallos / 60s) y cookie `Secure` en HTTPS (`web/server.py`). | `test_security_critical.py` (`15/15 OK`) |
+| **P0-1b** | **CSRF/Origin, Auth-antes-de-Body y Proxy Confiable** | `PENDIENTE` | Validar `Origin` / proteccion CSRF en mutaciones, comprobar autenticacion **antes** de leer el cuerpo `POST` y aceptar `CF-Connecting-IP` / `X-Forwarded-For` solo desde proxies/tuneles explicitamente confiables. | Regresion en `tests/security/` |
+| **P0-2** | **Cierre RCE en `/api/agents/run` y Entorno Tester** | `COMPLETADO` (`0f0d50a`) | Bloqueo `403` a `cambios` externos/LAN, rechazo de symlinks en `validar_ruta_relativa_segura` y entorno minimo saneado `_entorno_limpio_tester()` (`orquestador_agentes.py`). | `test_orquestador_agentes.py` (`3/3 OK`) |
+| **P0-3** | **Politica *Fail-Closed* SHA-256 en Herramientas** | `COMPLETADO` (`666be5a`) | Eliminado `permitir_inseguro=(sha is None)` en `GestorHerramientasBunker.descargar_y_desplegar` y resolucion de `digest` via GitHub Releases API (`downloader/tools.py`). | `test_tools.py` (`3/3 OK`) |
+| **P0-3b** | **Eliminar Descarga de Rama Mutable (`main.zip`)** | `PENDIENTE` | Sustituir `GitHub-Token-Manager/archive/refs/heads/main.zip` por release etiquetada con SHA-256 verificado y exigir confirmacion explicita cuando un modelo GGUF no tenga hash previo. | Regresion en `tests/security/` |
+| **P0-4** | **CI Continuo Base en GitHub Actions** | `COMPLETADO` (`666be5a`) | Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) en `push`/`pull_request` a `main` con `compileall`, validacion ASCII en `docs/` y `unittest` offline. | Activo en `main` |
+
+---
+
+### Etapa 2 — Separar Responsabilidades (Monolito Modular sin Regresiones)
+
+| Prioridad | Bloque | Objetivo tecnico | Referencias |
 | :---: | :--- | :--- | :--- |
-| **1** | **Validacion en vivo (Manual)** | Probar en la web real con `llama-server b12823`: descarga y mantenimiento GGUF (Fases 1-3), tests de embeddings (Fase 4), descartes/tunel/AST (Fases 6-10) y probar `Sincronizar OpenCode` con tu instalacion local de `opencode`. | [`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) · [`ADR-020`](DECISIONES/ADR-020-integracion-automatizada-opencode.md) · [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
-| **2A** | **Optimizacion CPU pura en `llama-server`** | **Completado (2026-12-03):** `poll=50`, `threads=nucleos_fisicos` y `--mlock` con holgura `>= modelo + 4 GB` cuando `n_gpu_layers == 0` (`test_engine.py` `30/30 OK`). | [`ADR-017`](DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md) · [`motor_inferencia_llama.md`](MODULOS/motor_inferencia_llama.md) |
-| **2B** | **Coordinador ultraligero en CPU (Fase 9)** | **Completado (2026-12-03):** `CoordinadorCPU` (`coordinador_cpu.py`) + `BackendLlmAsm` (`llm_asm_client.py` con fallback transparente), enrutamiento `MensajeInterModelo`, endpoints `/api/coordinador/*` y tarjeta en Fase 9 (`test_coordinador_cpu.py` `3/3 OK`). | [`ADR-017`](DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md) · [`IDEA-001`](IDEAS/IMPLEMENTADAS/IDEA-001-coordinador-cpu-y-backend-llm-asm.md) |
-| **3** | **Orquestador Multi-Agente (Fase 9)** | **Completado (2026-12-03):** `OrquestadorMultiAgente` + `GestorWorktreeAislado` (`orquestador_agentes.py`), endpoints `/api/agents/*` y panel en Fase 9 (`test_orquestador_agentes.py` `3/3 OK`). | [`ADR-021`](DECISIONES/ADR-021-orquestador-multi-agente-worktree.md) · [`IDEA-005`](IDEAS/IMPLEMENTADAS/IDEA-005-orquestador-multi-agente-fase9.md) · [`VISION_FUTURA`](VISION_FUTURA/README.md) |
+| **P1-A** | **Modulo `security/` Independiente** | Extraer `authentication.py`, `authorization.py`, `origin_policy.py`, `secrets.py` y `audit.py` fuera de `web/server.py`. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
+| **P1-B** | **Rutas HTTP y Controladores Cohesivos** | Dividir `src/guarida_manager/web/server.py` en `web/handler.py` y `web/routes/` (`agents`, `models`, `projects`, `memory`, `integrations`, `analytics`) manteniendo 100 % la compatibilidad de API y tests. | [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) |
 
 ---
 
-## 3. Backlog Secundario y Mejoras Opcionales
+### Etapa 3 — Nuevo Runtime de Agentes, Sandbox de SO y Permisos HITL
 
-| ID | Estado | Objetivo | Cuando abordarlo |
-| :--- | :--- | :--- | :--- |
-| [`IDEA-010`](IDEAS/IMPLEMENTADAS/IDEA-010-alinear-binarios-y-estructura-con-estandar.md) | `IMPLEMENTADAS` | Mover ejecutables de `datos/bin/` a `binarios/` y empaquetados a `compilaciones/` | **Completado (2026-12-03):** [`ADR-022`](DECISIONES/ADR-022-alineacion-binarios-y-compilaciones-estandar.md) con migracion automatica al arranque |
-| [`IDEA-002`](IDEAS/IMPLEMENTADAS/IDEA-002-ab-testing-flags-llama-bench.md) | `IMPLEMENTADAS` | Sub-etapa A/B para `--lookup-cache`, `-md` y `--ctx-shift` | **Completado (2026-12-03):** [`ADR-023`](DECISIONES/ADR-023-subetapa-ab-flags-avanzados-tuning.md) en perfil `exhaustivo` |
-| [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) | `PLANIFICADAS` | Mediciones de inferencia en GPU dedicada NVIDIA/AMD (Perfiles C y D) | Runner [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) y [`07_protocolo_perfiles_cd_gpu.md`](estudio_inferencia/07_protocolo_perfiles_cd_gpu.md) listos; solo falta ejecutar en GPU dedicada |
-| [`IDEA-004`](IDEAS/IMPLEMENTADAS/IDEA-004-indice-vectorial-hnsw-y-cuantizacion-vectores.md) | `IMPLEMENTADAS` | Escalar `IndiceVectorial` con cuantizacion `int8` | **Completado (2026-12-03):** [`ADR-024`](DECISIONES/ADR-024-cuantizacion-int8-indice-vectorial.md) (`int8` + `GIVQ1` `mmap`) |
-
----
-
-## 4. Vision de Plataforma Independiente del Modelo (5 Niveles y Top-10)
-
-Para evolucionar GuarIdA sin convertirlo en un monolito ni saturar el contexto de modelos locales pequenos, las nuevas ideas (`IDEA-012` a `IDEA-050`) se organizan en **5 niveles**:
-
-1. **Nivel 1 — Nucleo de GuarIdA:** Coordinacion, memoria multicapa, planificacion DAG, enrutamiento de modelos y presupuestos.
-2. **Nivel 2 — Sistema de Habilidades:** Hub MCP, descubrimiento bajo demanda, triggers y compatibilidad entre modelos.
-3. **Nivel 3A y 3B — Capacidades Universales y Especialidades:** Herramientas base (archivos, terminal, web, Git, BD) y packs opcionales por disciplina.
-4. **Nivel 4 — Ejecucion y Aislamiento:** Sandbox, motor de permisos y aprobacion humana (*Human-in-the-Loop*).
-5. **Nivel 5 — Evaluacion y Evolucion:** Observabilidad, tests automaticos desde errores, recuperacion y mejora continua aislada.
-
-**Top-10 de prioridades para las proximas implementaciones:**
-
-1. [`IDEA-020`](IDEAS/PENDIENTES/IDEA-020-planificacion-autonoma-y-ejecucion-verificable.md) — Planificacion DAG y ejecucion verificable
-2. [`IDEA-043`](IDEAS/PENDIENTES/IDEA-043-gestion-permisos-autorizaciones-y-aprobacion-humana.md) — Permisos y aprobacion humana
-3. [`IDEA-021`](IDEAS/PENDIENTES/IDEA-021-observabilidad-auditoria-y-trazabilidad-agentes.md) — Observabilidad y trazabilidad
-4. [`IDEA-019`](IDEAS/PENDIENTES/IDEA-019-memoria-persistente-y-conocimiento-personal.md) — Memoria persistente multicapa
-5. [`IDEA-045`](IDEAS/PENDIENTES/IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md) — Enrutamiento inteligente de modelos
-6. [`IDEA-046`](IDEAS/PENDIENTES/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md) — Recuperacion autonoma de errores
-7. [`IDEA-014`](IDEAS/PENDIENTES/IDEA-014-pack-habilidades-agente-mcp-open-source.md) — Pack base de habilidades MCP
-8. [`IDEA-033`](IDEAS/PENDIENTES/IDEA-033-aprendizaje-continuo-y-autoevaluacion.md) — Evaluacion y mejora continua
-9. [`IDEA-012`](IDEAS/IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md) — Grafo AST y MCP estilo CodeGraph *(Implementada en `ADR-028`)*
-10. [`IDEA-041`](IDEAS/PENDIENTES/IDEA-041-descubrimiento-automatico-herramientas-y-servicios.md) — Descubrimiento dinamico de herramientas
-
-**Pilar Estrategico de Autoampliacion (`GuarIdA Capability Factory`):** [`IDEA-051`](IDEAS/PENDIENTES/IDEA-051-fabrica-autonoma-capacidades-self-extending.md) a [`IDEA-060`](IDEAS/PENDIENTES/IDEA-060-optimizacion-y-sustitucion-capacidades.md) introducen una fabrica de capacidades como servicio de plataforma (desacoplando `Capability`, `Implementation` y `Policy`), con arbol de decision (*Reutilizar -> Descubrir -> Conectar -> Instalar -> Construir -> Combinar -> Delegar*) y 4 niveles de autonomia gobernados por sandbox y aprobacion humana.
-
-**Pilar Estrategico de Seguridad, Autoproteccion y Postcuantica (`GuarIdA Security Core`):** [`IDEA-061`](IDEAS/PENDIENTES/IDEA-061-guarida-security-core-independiente.md) a [`IDEA-072`](IDEAS/PENDIENTES/IDEA-072-secure-recovery-y-copias-protegidas.md) establecen un `Security Supervisor` determinista e independiente del modelo (5 fases: Seguridad arquitectonica -> Proteccion de agentes/modelos -> Proteccion del host -> Deteccion/respuesta/Red Team -> Agilidad criptografica postcuantica NIST FIPS 203/204/205), con `GuarIdA Security Center` y *kill-switch* externo.
+| Prioridad | Bloque | Objetivo tecnico | Referencias |
+| :---: | :--- | :--- | :--- |
+| **P1-1** | **Sandbox de SO (`execution/sandbox.py`)** | Sustituir la ejecucion directa de `subprocess.run()` en `ejecutar_tester` por un adaptador de aislamiento real del sistema operativo: en Windows mediante AppContainer / Windows Sandbox (no solo Job Objects, aunque estos limiten arbol de procesos) y en Linux mediante namespaces / seccomp / runtime endurecido, sin red por defecto y con limites de CPU, RAM, disco y tiempo. | [`IDEA-061`](IDEAS/PENDIENTES/IDEA-061-guarida-security-core-independiente.md) · [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
+| **P1-2** | **Permisos Lectura/Escritura, Sesiones y HITL** | Separar scopes de sesion (`solo_lectura`, `operador`, `admin`), evitar credenciales en URLs de tunel (intercambio temporal o cabecera) y exigir aprobacion humana (*Human-in-the-Loop*) para mutaciones de archivos o acciones de SO. | [`IDEA-043`](IDEAS/PENDIENTES/IDEA-043-gestion-permisos-autorizaciones-y-aprobacion-humana.md) · [`ADR-027`](DECISIONES/ADR-027-acciones-so-con-permiso-previo.md) |
+| **P1-3** | **Pruebas de Carrera TOCTOU y Procesos Descendientes** | Incorporar pruebas de enlaces simbólicos concurrentes en worktrees y verificacion de terminacion completa del arbol de procesos hijos en `execution/process_manager.py`. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
 
 ---
 
-## 5. Lo Ya Construido (Mapa Rapido de Referencia)
+### Etapa 4 — Evaluacion Empirica, Manifiesto de Herramientas y SIL
 
-- **Nucleo, Hardware y Seguridad:** [`ADR-001`](DECISIONES/ADR-001-arquitectura-base-fase-1.md), [`ADR-002`](DECISIONES/ADR-002-verificacion-empirica-memoria-gpu.md), [`ADR-003`](DECISIONES/ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md), [`ADR-004`](DECISIONES/ADR-004-arquitectura-multi-rol-aprovisionamiento-flexible.md), [`ADR-005`](DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md) -> Modulos [`core_y_persistencia.md`](MODULOS/core_y_persistencia.md), [`deteccion_hardware.md`](MODULOS/deteccion_hardware.md), [`roles_y_seguridad_bunker.md`](MODULOS/roles_y_seguridad_bunker.md).
-- **Descargas y Validacion GGUF:** [`ADR-008`](DECISIONES/ADR-008-adopcion-capacidades-maya-inspeccion-gguf-cache-y-telemetria.md), [`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md) -> Modulo [`aprovisionamiento_y_modelos.md`](MODULOS/aprovisionamiento_y_modelos.md) + Algoritmo [`validacion_estricta_gguf.md`](ALGORITMOS/validacion_estricta_gguf.md).
-- **Motor y Afinamiento Empirico:** [`ADR-006`](DECISIONES/ADR-006-motor-inferencia-local-y-control-de-procesos.md), [`ADR-007`](DECISIONES/ADR-007-afinamiento-empirico-y-benchmarking-reproducible.md), [`ADR-013`](DECISIONES/ADR-013-estudio-arquitectura-inferencia.md), [`ADR-014`](DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md), [`ADR-016`](DECISIONES/ADR-016-afinamiento-universal-empirico-y-explicacion-usuario.md) -> Modulos [`motor_inferencia_llama.md`](MODULOS/motor_inferencia_llama.md), [`motor_afinamiento_y_tuning.md`](MODULOS/motor_afinamiento_y_tuning.md) + [`afinamiento_empirico_y_scoring.md`](ALGORITMOS/afinamiento_empirico_y_scoring.md) + [`benchmark_embeddings_rag.md`](ALGORITMOS/benchmark_embeddings_rag.md).
-- **AST, RAG Hibrido, Memoria L1 y KV Cache:** [`ADR-009`](DECISIONES/ADR-009-arbol-nodos-ast-compresion-bpe-y-comparativa-modelos.md), [`ADR-010`](DECISIONES/ADR-010-optimizaciones-motor-proyectos-y-rag-repositorio.md), [`ADR-011`](DECISIONES/ADR-011-correcciones-auditoria-rag-proyectos.md), [`ADR-012`](DECISIONES/ADR-012-arquitectura-persistencia-grafo-ast-y-vlm.md), [`ADR-015`](DECISIONES/ADR-015-optimizacion-adaptativa-contexto-y-memoria.md) -> Modulos [`proyectos_rag_y_grafo_ast.md`](MODULOS/proyectos_rag_y_grafo_ast.md), [`contexto_adaptativo_y_memoria.md`](MODULOS/contexto_adaptativo_y_memoria.md), [`cache_kv_y_slots.md`](MODULOS/cache_kv_y_slots.md).
-- **Interfaz Web 10 Fases y OpenCode:** [`ADR-018`](DECISIONES/ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md), [`ADR-020`](DECISIONES/ADR-020-integracion-automatizada-opencode.md) -> [`interfaz_web_y_tuneles.md`](MODULOS/interfaz_web_y_tuneles.md) + [`IDEA-006`](IDEAS/IMPLEMENTADAS/IDEA-006-libro-web-10-fases-y-consola-en-vivo.md), [`IDEA-007`](IDEAS/IMPLEMENTADAS/IDEA-007-mantenimiento-automatico-gguf-al-inicio.md), [`IDEA-008`](IDEAS/IMPLEMENTADAS/IDEA-008-tests-automaticos-embeddings-rag.md), [`IDEA-011`](IDEAS/IMPLEMENTADAS/IDEA-011-integracion-automatizada-opencode.md).
+| Prioridad | Bloque | Objetivo tecnico | Referencias |
+| :---: | :--- | :--- | :--- |
+| **P2-1** | **Poblar y Publicar Benchmarks Reales** | Ejecutar `Auto (3 en 1)` (`Barrido llama.cpp -> Tests de Precision -> Calibrar CAM`) en hardware real y exportar metricas completas a [`docs/BENCHMARKS/README.md`](BENCHMARKS/README.md). | [`BENCHMARKS/README.md`](BENCHMARKS/README.md) · [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
+| **P2-2** | **Manifiesto Versionado de Herramientas (`tools/manifest.py`)** | Migrar el catalogo de `downloader/tools.py` a un manifiesto estructurado con version fijada, plataforma, tag/commit inmutable, SHA-256 obligatorio y politica de actualizacion. | [`IDEA-069`](IDEAS/PENDIENTES/IDEA-069-supply-chain-security-skills-y-dependencias.md) |
+| **P2-3** | **Trazabilidad, Planificacion DAG y SIL/BCA-S** | Consolidar [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md) con registro inmutable de acciones de agentes, planificacion DAG verificable, seleccion dinamica de modelo y recuperacion autonoma. | [`IDEA-020`](IDEAS/PENDIENTES/IDEA-020-planificacion-autonoma-y-ejecucion-verificable.md) · [`IDEA-021`](IDEAS/PENDIENTES/IDEA-021-observabilidad-auditoria-y-trazabilidad-agentes.md) · [`IDEA-045`](IDEAS/PENDIENTES/IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md) · [`IDEA-046`](IDEAS/PENDIENTES/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md) |
+
+---
+
+### Etapa 5 — Validacion de Seguridad, CI Endurecido y Publicacion
+
+| Prioridad | Bloque | Objetivo tecnico | Referencias |
+| :---: | :--- | :--- | :--- |
+| **P3-1** | **Suite `tests/security/` por Dominio** | Organizar pruebas de regresion especificas para `AUTH`, `ORIGIN`, `RCE`, `SANDBOX`, `PROCESS`, `DOWNLOAD`, `PATH` y `API`. | [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) |
+| **P3-2** | **CI Matriz Windows+Linux, Ruff, `pip-audit` y SHA-Pin** | Ampliar [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) con matriz `windows-latest` + `ubuntu-latest`, `ruff`, `pip-audit`, `mypy` progresivo, acciones externas fijadas por SHA de commit y SBOM/atestacion en [`release.yml`](../.github/workflows/release.yml). | [`ci.yml`](../.github/workflows/ci.yml) · [`release.yml`](../.github/workflows/release.yml) |
+| **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial** | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release `v0.2.0` / `v0.3.0`. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) |
+
+---
+
+## 3. Lo Ya Construido y Descartado (Mapa Rapido)
+
+- **Nucleo, Hardware, RAG Clinico y Seguridad:** [`ADR-001`](DECISIONES/ADR-001-arquitectura-base-fase-1.md) a [`ADR-005`](DECISIONES/ADR-005-persistencia-afinamiento-optimo-y-herramientas-bunker.md), [`ADR-025`](DECISIONES/ADR-025-herramientas-apoyo-clinico-psicologia-psiquiatria.md), [`ADR-028`](DECISIONES/ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md).
+- **Motor, CAM, Arnes JSON y SIL:** [`ADR-006`](DECISIONES/ADR-006-motor-inferencia-local-y-control-de-procesos.md) a [`ADR-017`](DECISIONES/ADR-017-adopcion-selectiva-llm-asm-y-coordinador-cpu.md), [`ADR-029`](DECISIONES/ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md), [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md), [`ADR-032`](DECISIONES/ADR-032-service-integration-layer-autoridad-y-bca-s.md).
 - **Descartado (no repetir):** Motores `DynaLM`, `mistral.rs`, `OpenVINO GenAI` y motor propio N4 ([`IDEA-009`](IDEAS/DESCARTADAS/IDEA-009-motores-alternativos-n2-n4.md)).
 
 ---
 
-## 6. Como Usar Este Roadmap Entre Sesiones
+## 4. Como Usar Este Roadmap Entre Sesiones
 
-Al empezar una sesion nueva, basta con leer este archivo para saber exactamente que esta hecho y que toca; y al cerrar cada hito importante, actualizar la tabla de la Seccion 2 y enlazar el nuevo ADR o idea correspondiente.
+Al empezar una sesion nueva, basta con leer este archivo para saber exactamente que esta hecho y que toca; y al cerrar cada hito importante, actualizar la tabla correspondiente, [`estrategia_pruebas.md`](PRUEBAS/estrategia_pruebas.md) y [`CHANGELOG.md`](HISTORIAL/CHANGELOG.md).
 
 [Volver al indice principal de documentacion](README.md) · [Ver Historial (CHANGELOG)](HISTORIAL/CHANGELOG.md)
