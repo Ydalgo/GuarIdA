@@ -79,13 +79,18 @@ def obtener_modelos_locales(
                     continue
                 candidato = dir_mod / m_def.filename
                 if not candidato.exists() or not candidato.is_file():
-                    candidato_dir = dir_mod / m_def.id / m_def.filename
+                    carpeta_pesos = dir_mod / m_def.id
+                    candidato_dir = carpeta_pesos / m_def.filename
                     if candidato_dir.exists() and candidato_dir.is_file():
                         candidato = candidato_dir
+                    elif carpeta_pesos.is_dir() and any(carpeta_pesos.glob("*.safetensors")):
+                        candidato = carpeta_pesos
                     else:
                         continue
                 try:
-                    if candidato.stat().st_size <= 4:
+                    if candidato.is_file() and candidato.stat().st_size <= 4:
+                        continue
+                    if candidato.is_dir() and not any(p.stat().st_size > 16 for p in candidato.glob("*.safetensors")):
                         continue
                 except OSError:
                     continue

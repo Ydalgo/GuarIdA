@@ -352,7 +352,7 @@ class CatalogoModelos:
             categoria="coder",
             cuantizacion="Q4_K_M",
             idiomas_destacados="código, razonamiento, visión, es, en",
-            repo_hf="Qwen/Qwen4-35B-A3B-GGUF",
+            repo_hf="bartowski/Qwen4-35B-A3B-GGUF",
             filename="Qwen4-35B-A3B-Q4_K_M.gguf",
             tamano_gb=25.00,
             ram_minima_gb=28.0,
@@ -1581,7 +1581,21 @@ class DescargadorModelos:
             except DescargaCanceladaError:
                 raise
             except Exception as err_primario:
-                if "404" in str(err_primario) and not modelo.sha256_esperado:
+                err_txt = str(err_primario)
+                es_not_found_o_unauth = ("404" in err_txt or "401" in err_txt) and not modelo.sha256_esperado
+                if es_pesos_nativos and es_not_found_o_unauth:
+                    ruta_sharded = self._descargar_pesos_sharded_hf(
+                        modelo=modelo,
+                        dir_destino=ruta_archivo_final.parent,
+                        callback_progreso=callback_progreso,
+                        debe_cancelar=debe_cancelar,
+                    )
+                    if ruta_sharded is not None:
+                        log(f"Pesos Safetensors sharded de '{modelo.id}' integrados en {ruta_sharded.name}.", 100.0)
+                        self._registrar_en_cache(modelo, str(ruta_sharded))
+                        return ruta_sharded
+                    raise err_primario
+                if es_not_found_o_unauth:
                     url_alt = self._resolver_url_hf_fallback(modelo)
                     if url_alt and url_alt != url_hf:
                         log(f"Resolviendo espejo/nombre exacto en Hugging Face: {url_alt.split('/')[-1]}...", 5.0)
@@ -1593,6 +1607,7 @@ class DescargadorModelos:
                             permitir_inseguro=True,
                             callback_progreso=callback_progreso,
                             user_agent="GuarIdA-Bunker-Downloader/1.0",
+                            debe_cancelar=debe_cancelar,
                         )
                     else:
                         raise err_primario
@@ -1647,6 +1662,13 @@ class DescargadorModelos:
         import urllib.request
 
         espejos_por_id: dict[str, list[str]] = {
+            "qwen4-35b-a3b-q4": [
+                "bartowski/Qwen4-35B-A3B-GGUF",
+                "unsloth/Qwen4-35B-A3B-GGUF",
+                "ggml-org/Qwen4-35B-A3B-GGUF",
+                "lmstudio-community/Qwen3.5-35B-A3B-GGUF",
+                "ggml-org/Qwen3.5-35B-A3B-GGUF",
+            ],
             "bge-m3-q4": ["gpustack/bge-m3-GGUF", "cstr/bge-m3-GGUF", "CompendiumLabs/bge-m3-gguf"],
             "qwen3-embedding-0.6b-q5": ["smarttasks/Qwen3-Embedding-0.6B-GGUF", "Qwen/Qwen3-Embedding-0.6B-GGUF"],
             "nomic-embed-text-v2-moe-q4": ["nomic-ai/nomic-embed-text-v2-moe-GGUF"],
@@ -1721,6 +1743,68 @@ class DescargadorModelos:
             rutas_descargadas.append(ruta)
 
         return rutas_descargadas
+
+    @staticmethod
+    def _descargar_pesos_sharded_hf(
+        modelo: DefinicionModeloCatalogo,
+        dir_destino: Path,
+        callback_progreso: Optional[Callable[[str, float], None]] = None,
+        debe_cancelar: Optional[Callable[[], bool]] = None,
+    ) -> Optional[Path]:
+        """Descarga pesos Safetensors fragmentados (model-00001-of-0000N.safetensors) + metadatos desde HF."""
+        import json
+        import urllib.request
+
+        api_url = f"https://huggingface.co/api/models/{modelo.repo_hf}"
+        try:
+            req = urllib.request.Request(api_url, headers={"User-Agent": "GuarIdA-Bunker-Downloader/1.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                datos = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return None
+
+        siblings = [s.get("rfilename", "") for s in datos.get("siblings", [])]
+        shards = sorted(
+            r for r in siblings
+            if r.lower().endswith(".safetensors") and "/" not in r and ".." not in r
+        )
+        if not shards:
+            return None
+
+        extras = [
+            r for r in siblings
+            if r in (
+                "model.safetensors.index.json",
+                "config.json",
+                "tokenizer.json",
+                "tokenizer_config.json",
+                "generation_config.json",
+                "special_tokens_map.json",
+            )
+        ]
+        dir_destino.mkdir(parents=True, exist_ok=True)
+        for idx, nombre in enumerate(shards + extras):
+            dest = dir_destino / nombre
+            url = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{nombre}"
+            DescargadorSeguro.descargar_archivo(
+                url=url,
+                ruta_destino=dest,
+                sha256_esperado=None,
+                permitir_reanudacion=nombre.endswith(".safetensors"),
+                permitir_inseguro=True,
+                callback_progreso=callback_progreso if idx < len(shards) else None,
+                user_agent="GuarIdA-Bunker-Downloader/1.0",
+                debe_cancelar=debe_cancelar,
+            )
+            if nombre.endswith(".safetensors"):
+                ok_st, mot_st = validar_archivo_safetensors(dest)
+                if not ok_st:
+                    try:
+                        dest.unlink()
+                    except OSError:
+                        pass
+                    raise ValueError(f"Fallo de integridad en fragmento {nombre}: {mot_st}")
+        return dir_destino
 
     def archivar_modelo_sin_archivo(self, modelo_id: str) -> bool:
         """Elimina el archivo .gguf para liberar espacio en disco manteniendo el registro en SQLite."""
