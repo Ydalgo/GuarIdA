@@ -12,6 +12,7 @@
 
 | Modelo | HW | ngl | ctx | KV | batch | FlashAttn | Flags extra | Velocidad |
 | :--- | :--- | ---: | ---: | :--- | ---: | :--- | :--- | ---: |
+| `smollm2-360m-instruct-q8` | `731271e2` | 99 | 2048 | `f16` | 512 | off | `--` | **--** |
 | `llama-3.2-3b-chat-q4` | `731271e2` | 0 | 2048 | `f16` | 512 | off | `--` | **14.3 tok/s** |
 | `minicpm5-15b-a2.5b-q4` | `731271e2` | 33 | 8192 | `f16` | 512 | off | `--` | **38.0 tok/s** |
 | `nomic-embed-text-v2-moe-q4` | `731271e2` | 16 | 2048 | `f16` | 512 | off | `--` | **6.1 tok/s** |
@@ -38,6 +39,7 @@
 
 | Modelo | HW | Precision | JSON | Codigo AST | Factual | Inst/Raz | Tools | TTFT P95 | Score |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `smollm2-360m-instruct-q8` | `731271e2` | 38.0% | 90.0% | 0.0% | 100.0% | 0.0% | 0.0% | 1819 ms | **38.0/100** |
 | `llama-3.2-3b-chat-q4` | `731271e2` | 91.41% | -- | -- | -- | -- | -- | -- | **--** |
 | `nomic-embed-text-v2-moe-q4` | `731271e2` | 81.0% | -- | 67.3% | -- | -- | -- | -- | **74.4/100** |
 | `qwen3-embedding-0.6b-q5` | `731271e2` | 94.3% | -- | 89.1% | -- | -- | -- | -- | **81.7/100** |
@@ -61,3 +63,4 @@
 
 | Modelo | HW | Precision (T / Prompt) | Equilibrado (T) | Creativo (T) | Exploracion (T) | Sampling | Limite Fiab. / Coher. | Hold-out | Contexto/LIM | Razonamiento | Seguridad |
 | :--- | :--- | :--- | ---: | ---: | ---: | :--- | :--- | ---: | ---: | :--- | ---: |
+| `smollm2-360m-instruct-q8` | `731271e2` | T=0.1 (Base) | 0.4 | 0.7 | 1.0 | `diverso` | 0.1 / 0.4 | 50.0% | 66.7% (LIM=NO) | `directo` | 33.3% |
