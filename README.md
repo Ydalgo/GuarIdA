@@ -331,7 +331,7 @@ Este proyecto se construye y evoluciona mediante desarrollo asistido en colabora
 
 ## Invítame a un café
 
-GuarIdA es software libre (**GPL-3.0**), 100 % local y sin telemetría. Si el proyecto te resulta útil y quieres apoyar de forma voluntaria su desarrollo y las pruebas en hardware doméstico, puedes invitarme a un café:
+GuarIdA es software libre (**EUPL-1.2 OR AGPL-3.0-only**), 100 % local y sin telemetría. Si el proyecto te resulta útil y quieres apoyar de forma voluntaria su desarrollo y las pruebas en hardware doméstico, puedes invitarme a un café:
 
 [![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
 [![Volver arriba](https://img.shields.io/badge/%E2%AC%86%EF%B8%8F%20Volver%20arriba-Inicio-555555)](#guarida)
