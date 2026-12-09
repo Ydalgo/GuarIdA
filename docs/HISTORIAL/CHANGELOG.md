@@ -7,6 +7,8 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-09
 
 ### Funcionalidades y Correcciones
+- **Fallback Determinista ante `ERROR node` en `ast-grep` ([`arnes_modelo.py`](../../src/guarida_manager/arnes_modelo.py)):**
+  - `buscar_patron_ast_externo`: cuando `ast-grep` devuelve codigo distinto de `0` o emite `ERROR node` en `stderr` al parsear un patron parcial (p. ej. `def $FUNC($$$ARGS):`), se descarta su resultado vacio y se activa automaticamente el fallback determinista en Python.
 - **Modelo de Doble Licencia Disyuntiva (`EUPL-1.2 OR AGPL-3.0-only`), DCO 1.1 y Trazabilidad REUSE ([`LICENSING.md`](../../LICENSING.md), [`CONTRIBUTING.md`](../../CONTRIBUTING.md), [`LICENSE`](../../LICENSE), [`REUSE.toml`](../../REUSE.toml), [`DCO`](../../DCO), [`LICENSES/EUPL-1.2.txt`](../../LICENSES/EUPL-1.2.txt), [`LICENSES/AGPL-3.0-only.txt`](../../LICENSES/AGPL-3.0-only.txt), [`README.md`](../../README.md)):**
   - Adoptada la doble licencia libre alternativa `EUPL-1.2 OR AGPL-3.0-only` sobre una unica base de codigo (especificando la variante exacta `AGPL-3.0-only` y precisando que tanto EUPL-1.2 como AGPL-3.0-only contemplan la comunicacion por red, diferenciandose por su regimen de compatibilidad e interoperabilidad).
   - Documentada en `CONTRIBUTING.md` y `LICENSING.md` la incorporacion obligatoria de cada contribucion bajo ambas licencias y la certificacion de origen mediante `DCO 1.1` (`Signed-off-by`) sin cesion de copyright.

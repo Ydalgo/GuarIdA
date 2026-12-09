@@ -262,7 +262,8 @@ def buscar_patron_ast_externo(
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
             salida = (proc.stdout or "").strip()
-            if salida:
+            errores = (proc.stderr or "").strip()
+            if proc.returncode == 0 and salida and "ERROR node" not in errores:
                 res_json = importar_json_tolerante(salida)
                 if res_json.ok and isinstance(res_json.datos, list):
                     coincidencias: list[dict[str, Any]] = []
