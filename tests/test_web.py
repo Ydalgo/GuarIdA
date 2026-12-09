@@ -100,6 +100,8 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn('data-theme="light"', html)
         self.assertIn("workspace-clean-mode", html)
         self.assertIn("btn-toggle-theme", html)
+        self.assertIn("btn-toggle-assistant", html)
+        self.assertIn('id="phase-copilot-box" class="copilot-hero-card hidden"', html)
         self.assertIn("Vamos a empezar con tu cuaderno...", html)
 
         code_css, css, _ = self._get("/styles.css")
@@ -109,10 +111,13 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("--bg-canvas: #090b10", css)
         self.assertIn("color-scheme: dark", css)
         self.assertIn("select option", css)
+        self.assertIn("body:not(.is-chat-view)", css)
 
         code_js, js, _ = self._get("/app.js")
         self.assertEqual(code_js, 200)
         self.assertIn("applyTheme", js)
+        self.assertIn("is-chat-view", js)
+        self.assertIn("toggleAssistantPanel", js)
         self.assertIn("/api/status", js)
         self.assertIn("/api/chat", js)
         self.assertIn("Contexto enviado", js)
@@ -310,6 +315,33 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertFalse(self.ctrl.debe_finalizar_por_cierre_web())
         self._post("/api/web/close", {"motivo": "manual"})
         self.assertTrue(self.ctrl.debe_finalizar_por_cierre_web())
+
+    def test_cierre_inactividad_opcional_endpoint(self):
+        import time
+
+        self.ctrl.reiniciar_monitor_cierre()
+        code_st, raw_st, _ = self._get("/api/status")
+        self.assertEqual(code_st, 200)
+        self.assertTrue(json.loads(raw_st)["cierre_inactividad_activo"])
+
+        # Desactivar cierre por inactividad
+        code_off, res_off = self._post("/api/system/idle-shutdown", {"activo": False})
+        self.assertEqual(code_off, 200)
+        self.assertFalse(res_off["cierre_inactividad_activo"])
+
+        time.sleep(0.08)
+        self.assertFalse(
+            self.ctrl.debe_finalizar_por_cierre_web(timeout_inactividad_s=0.02)
+        )
+
+        # Reactivar cierre por inactividad
+        code_on, res_on = self._post("/api/system/idle-shutdown", {"activo": True})
+        self.assertEqual(code_on, 200)
+        self.assertTrue(res_on["cierre_inactividad_activo"])
+        self.assertTrue(
+            self.ctrl.debe_finalizar_por_cierre_web(timeout_inactividad_s=0.02)
+        )
+        self.ctrl.reiniciar_monitor_cierre()
 
     def test_tunel_remoto_y_autenticacion(self):
         import urllib.error

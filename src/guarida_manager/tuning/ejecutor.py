@@ -129,15 +129,31 @@ class EjecutorIntentoLlama:
     def clasificar_fallo(texto_log: str, returncode: Optional[int]) -> tuple[str, str]:
         """Clasifica la causa del fallo analizando el log de llama.cpp."""
         low = texto_log.lower()
+        if "unable to allocate cpu_repack buffer" in low or "cpu_repack" in low:
+            return "oom", "Memoria RAM insuficiente para buffer CPU_REPACK (requiere --no-repack y mmap)"
         if "out of memory" in low or "cuda error: out of memory" in low or "ggml_backend_alloc_ctx_tensors: failed" in low or "vk::device::allocatememory" in low:
             return "oom", "Memoria insuficiente (OOM / alloc failed en GPU/VRAM)"
         if any(k in low for k in ("unknown argument", "error: unknown option", "unrecognized option", "invalid argument", "error: invalid option")):
             return "flag_invalido", "Argumento o flag no soportado por el binario"
+        if "unknown pre-tokenizer" in low or "unknown model architecture" in low:
+            detalle = ""
+            for linea in texto_log.splitlines():
+                lin_low = linea.lower()
+                if any(k in lin_low for k in ("unknown pre-tokenizer", "unknown model architecture", "error loading model")):
+                    detalle = linea.strip()
+                    break
+            msg = (
+                "Arquitectura o tokenizador no soportado por tu versión actual de llama-server "
+                "(actualiza llama-server en Descargas)"
+            )
+            if detalle:
+                msg = f"{msg}: {detalle}"
+            return "crash", msg
         if "failed to load model" in low or "error loading model" in low:
             detalle = ""
             for linea in texto_log.splitlines():
                 lin_low = linea.lower()
-                if any(k in lin_low for k in ("error loading model", "failed to load model", "invalid magic", "error reading", "mmap failed", "unknown model architecture", "unsupported", "cannot open", "not enough space")):
+                if any(k in lin_low for k in ("error loading model", "failed to load model", "invalid magic", "error reading", "mmap failed", "unsupported", "cannot open", "not enough space")):
                     detalle = linea.strip()
                     break
             msg = f"Fallo al cargar pesos del modelo: {detalle}" if detalle else "Fallo al cargar pesos del modelo"

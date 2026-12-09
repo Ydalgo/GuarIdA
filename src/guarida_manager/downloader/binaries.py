@@ -393,19 +393,37 @@ class GestorBinariosLlama:
                 "version_actual": version_instalada or cls.BUILD_PREDETERMINADO,
             }
 
-        tag_remoto = str(datos.get("tag_name") or "").strip()
-        perfil_base = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=tag_remoto or None)
-        sha_remoto: Optional[str] = None
-        url_asset: Optional[str] = None
+        def _buscar_asset_release(rel: dict[str, Any]) -> tuple[str, Any, Optional[str], Optional[str]]:
+            tag_r = str(rel.get("tag_name") or "").strip()
+            perfil_r = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=tag_r or None)
+            sha_r: Optional[str] = None
+            url_r: Optional[str] = None
+            for asset in rel.get("assets") or []:
+                nombre_a = str(asset.get("name") or "")
+                if nombre_a == perfil_r.nombre_archivo:
+                    url_r = str(asset.get("browser_download_url") or "") or None
+                    digest = str(asset.get("digest") or "")
+                    if digest.startswith("sha256:"):
+                        sha_r = digest.split("sha256:", 1)[1].strip()
+                    break
+            return tag_r, perfil_r, url_r, sha_r
 
-        for asset in datos.get("assets") or []:
-            nombre_a = str(asset.get("name") or "")
-            if nombre_a == perfil_base.nombre_archivo:
-                url_asset = str(asset.get("browser_download_url") or "") or None
-                digest = str(asset.get("digest") or "")
-                if digest.startswith("sha256:"):
-                    sha_remoto = digest.split("sha256:", 1)[1].strip()
-                break
+        tag_remoto, perfil_base, url_asset, sha_remoto = _buscar_asset_release(datos)
+        if url_asset is None:
+            url_lista = f"https://api.github.com/repos/{cls.REPO_GITHUB}/releases?per_page=10"
+            try:
+                lista_rel = lector(url_lista, timeout_s)
+                if isinstance(lista_rel, list):
+                    for rel in lista_rel:
+                        if not isinstance(rel, dict) or rel.get("draft"):
+                            continue
+                        t_cand, p_cand, u_cand, s_cand = _buscar_asset_release(rel)
+                        if u_cand:
+                            datos = rel
+                            tag_remoto, perfil_base, url_asset, sha_remoto = t_cand, p_cand, u_cand, s_cand
+                            break
+            except Exception:
+                pass
 
         ver_actual_str = version_instalada or cls.BUILD_PREDETERMINADO
         n_actual = cls._extraer_numero_build(ver_actual_str)

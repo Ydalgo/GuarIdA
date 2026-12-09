@@ -38,6 +38,45 @@ class TestActualizacionesOnline(unittest.TestCase):
             "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
         )
 
+    def test_fallback_releases_cuando_latest_no_tiene_binario(self):
+        perfil = GestorBinariosLlama.resolver_perfil_sistema(build_tag="b13098")
+        latest_sin_assets = {
+            "tag_name": "v1.1.1",
+            "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1",
+            "assets": [],
+        }
+        lista_releases = [
+            {
+                "tag_name": "b13098",
+                "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13098",
+                "assets": [
+                    {
+                        "name": perfil.nombre_archivo,
+                        "browser_download_url": f"https://example.invalid/{perfil.nombre_archivo}",
+                        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                    }
+                ],
+            }
+        ]
+
+        def _fake_fetch(url: str, _t: float):
+            if "releases/latest" in url:
+                return latest_sin_assets
+            return lista_releases
+
+        with patch.dict(os.environ, {"GUARIDA_MODO_OFFLINE": "0"}):
+            res = GestorBinariosLlama.comprobar_actualizacion_online(
+                version_instalada="version: 1.1.0-dev (build 12823, commit 3ab385146)",
+                fetch_json=_fake_fetch,
+            )
+        self.assertTrue(res["comprobado"])
+        self.assertTrue(res["hay_actualizacion"])
+        self.assertEqual(res["version_remota"], "b13098")
+        self.assertEqual(
+            res["sha256_remoto"],
+            "1111111111111111111111111111111111111111111111111111111111111111",
+        )
+
     def test_respeta_modo_offline_estricto(self):
         with patch.dict(os.environ, {"GUARIDA_MODO_OFFLINE": "1"}):
             res = GestorBinariosLlama.comprobar_actualizacion_online(version_instalada="b12823")

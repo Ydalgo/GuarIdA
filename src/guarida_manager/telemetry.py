@@ -81,17 +81,29 @@ class MonitorTelemetriaHardware:
         except Exception:
             pass
 
-        # 3. WMI en Windows (MSAcpi_ThermalZoneTemperature)
+        # 3. WMI / CIM en Windows (ACPI, ThermalZoneInformation sin Admin y LibreHardwareMonitor)
         if platform.system() == "Windows":
+            ps_script = (
+                "$temps = @();"
+                "try { $temps += Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | ForEach-Object { ($_.CurrentTemperature - 2732) / 10.0 } } catch {};"
+                "if (-not $temps) { try { $temps += Get-CimInstance -Namespace root/cimv2 -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction Stop | ForEach-Object { if ($_.HighPrecisionTemperature -gt 2000) { ($_.HighPrecisionTemperature - 2732) / 10.0 } elseif ($_.Temperature -gt 200) { $_.Temperature - 273.15 } else { $_.Temperature } } } catch {} };"
+                "if (-not $temps) { foreach ($ns in @('root/LibreHardwareMonitor','root/OpenHardwareMonitor')) { try { $temps += Get-CimInstance -Namespace $ns -ClassName Sensor -Filter \"SensorType='Temperature'\" -ErrorAction Stop | Select-Object -ExpandProperty Value } catch {} } };"
+                "$valid = $temps | Where-Object { $_ -gt 0 -and $_ -lt 120 };"
+                "if ($valid) { ($valid | Measure-Object -Maximum).Maximum }"
+            )
             try:
-                cmd = ["powershell", "-NoProfile", "-Command", "Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -ExpandProperty CurrentTemperature"]
-                p = subprocess.run(cmd, capture_output=True, text=True, timeout=2, check=False)
-                salida = p.stdout.strip()
-                if salida and salida.isdigit():
-                    kelvin_dec = float(salida)
-                    celsius = (kelvin_dec - 2732) / 10.0
-                    if 0 < celsius < 120:
-                        return round(celsius, 1)
+                cmd = ["powershell", "-NoProfile", "-Command", ps_script]
+                p = subprocess.run(cmd, capture_output=True, text=True, timeout=3, check=False)
+                for linea in (p.stdout or "").splitlines():
+                    txt = linea.strip().replace(",", ".")
+                    if not txt:
+                        continue
+                    try:
+                        celsius = float(txt)
+                        if 0 < celsius < 120:
+                            return round(celsius, 1)
+                    except ValueError:
+                        continue
             except Exception:
                 pass
 

@@ -582,6 +582,118 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
             self.assertIn("<svg", html_doc)
             self.assertIn("96.0%", html_doc)
 
+    def test_pre_filtro_llama_bench_fast_path(self):
+        from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
+        from guarida_manager.tuning.capacidades import CapacidadesBinario
+        from guarida_manager.tuning.ejecutor import ResultadoIntentoConfig
+        from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            modelo = base / "llama-3.2-3b-q4.gguf"
+            modelo.write_bytes(b"GGUF" + b"\x00" * 1024)
+            fake_bench = base / "llama-bench.exe"
+            fake_bench.write_bytes(b"MZ")
+            cache = GestorCache(base / "bench_fast.db")
+            caps = CapacidadesBinario(
+                sha256_binario="abc",
+                version_build="b12823",
+                ruta_binario="llama-server",
+                soporta_llama_bench=True,
+                ruta_llama_bench=str(fake_bench),
+            )
+            buscador = BuscadorAfinamientoEtapas(
+                modelo_path=modelo,
+                modelo_id="llama-3.2-3b-chat-q4",
+                capacidades=caps,
+                perfil_barrido=GestorPerfilesTuning.obtener_perfil_barrido("rapido"),
+                gestor_cache=cache,
+            )
+
+            def fake_bench_json(args_extra, timeout_s=120):
+                if "-ngl" in args_extra and "," in args_extra[args_extra.index("-ngl") + 1]:
+                    return [
+                        {"n_gpu_layers": 0, "n_threads": 4, "n_batch": 512, "type_k": "f16", "flash_attn": 0, "n_prompt": 64, "n_gen": 0, "avg_ts": 20.0},
+                        {"n_gpu_layers": 0, "n_threads": 4, "n_batch": 512, "type_k": "f16", "flash_attn": 0, "n_prompt": 0, "n_gen": 24, "avg_ts": 14.0},
+                        {"n_gpu_layers": 99, "n_threads": 4, "n_batch": 512, "type_k": "f16", "flash_attn": 0, "n_prompt": 64, "n_gen": 0, "avg_ts": 180.0},
+                        {"n_gpu_layers": 99, "n_threads": 4, "n_batch": 512, "type_k": "f16", "flash_attn": 0, "n_prompt": 0, "n_gen": 24, "avg_ts": 14.2},
+                    ]
+                return [
+                    {"n_gpu_layers": 99, "n_threads": 4, "n_batch": 512, "type_k": "f16", "flash_attn": 0, "n_prompt": 64, "n_gen": 0, "avg_ts": 180.0},
+                    {"n_gpu_layers": 99, "n_threads": 4, "n_batch": 512, "type_k": "f16", "flash_attn": 0, "n_prompt": 0, "n_gen": 24, "avg_ts": 14.2},
+                ]
+
+            llamadas = []
+
+            def fake_probar(etapa, n_gpu_layers, threads, batch_size, ubatch_size, kv_cache_tipo, flash_attn, ctx_size, sesion_id, **_kw):
+                llamadas.append((etapa, n_gpu_layers))
+                sc = 15.0 if n_gpu_layers == 99 else 10.0
+                res = ResultadoIntentoConfig(
+                    hash_config=f"h_{etapa}",
+                    etapa=etapa,
+                    args={
+                        "n_gpu_layers": n_gpu_layers,
+                        "threads": threads,
+                        "batch_size": batch_size,
+                        "ubatch_size": ubatch_size,
+                        "kv_cache_tipo": kv_cache_tipo,
+                        "flash_attn": flash_attn,
+                        "ctx_size": ctx_size,
+                    },
+                    estado="ok",
+                    score=sc,
+                    ejecuciones_crudo=[{"tg_tok_s": 14.2 if n_gpu_layers == 99 else 10.0, "pp_tok_s": 180.0, "ttft_ms": 200.0}],
+                )
+                if buscador.mejor_resultado is None or sc > buscador.mejor_score_global:
+                    buscador.mejor_resultado = res
+                    buscador.mejor_score_global = sc
+                return res
+
+            buscador._ejecutar_llama_bench_json = fake_bench_json
+            buscador.probar_configuracion = fake_probar
+            ganador = buscador.ejecutar_barrido_completo()
+            self.assertIsNotNone(ganador)
+            self.assertEqual(ganador.args["n_gpu_layers"], 99)
+            self.assertLessEqual(len(llamadas), 4)
+
+            # Verificar fast-path para modelo de embedding (-embd 1)
+            mod_emb = base / "bge-m3-q4.gguf"
+            mod_emb.write_bytes(b"GGUF" + b"\x00" * 512)
+            busc_emb = BuscadorAfinamientoEtapas(
+                modelo_path=mod_emb,
+                modelo_id="bge-m3-q4",
+                capacidades=caps,
+                perfil_barrido=GestorPerfilesTuning.obtener_perfil_barrido("rapido"),
+                gestor_cache=cache,
+            )
+            self.assertTrue(busc_emb.es_modelo_embedding)
+            busc_emb._ejecutar_llama_bench_json = lambda args, timeout_s=120: [
+                {"n_gpu_layers": 0, "n_threads": 2, "n_batch": 1024, "avg_ts": 420.0},
+                {"n_gpu_layers": 0, "n_threads": 1, "n_batch": 512, "avg_ts": 250.0},
+            ] if "-embd" in args else []
+            llamadas_emb = []
+            def fake_probar_emb(etapa, n_gpu_layers, threads, batch_size, ubatch_size, kv_cache_tipo, flash_attn, ctx_size, sesion_id, **_kw):
+                llamadas_emb.append((etapa, n_gpu_layers, threads, batch_size))
+                r = ResultadoIntentoConfig(
+                    hash_config=f"he_{etapa}",
+                    etapa=etapa,
+                    args={"n_gpu_layers": n_gpu_layers, "threads": threads, "batch_size": batch_size, "ubatch_size": ubatch_size, "kv_cache_tipo": kv_cache_tipo, "flash_attn": flash_attn, "ctx_size": ctx_size},
+                    estado="ok",
+                    score=18.0 if batch_size == 1024 else 12.0,
+                    ejecuciones_crudo=[{"tg_tok_s": 0.0, "pp_tok_s": 420.0, "ttft_ms": 40.0, "embeddings_por_s": 120.0}],
+                )
+                if busc_emb.mejor_resultado is None or r.score > busc_emb.mejor_score_global:
+                    busc_emb.mejor_resultado = r
+                    busc_emb.mejor_score_global = r.score
+                return r
+            busc_emb.probar_configuracion = fake_probar_emb
+            gan_emb = busc_emb.ejecutar_barrido_completo()
+            self.assertIsNotNone(gan_emb)
+            self.assertEqual(gan_emb.args["n_gpu_layers"], 0)
+            self.assertEqual(gan_emb.args["batch_size"], 1024)
+            self.assertEqual(gan_emb.args["threads"], 2)
+            self.assertLessEqual(len(llamadas_emb), 2)
+
     def test_subetapa_ab_flags_avanzados_idea002(self):
         from types import SimpleNamespace
         from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
@@ -793,6 +905,24 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
             tarea="analisis",
         )
         self.assertEqual(elegido_ana["id"], "modelo-analitico")
+
+    def test_clasificar_fallo_pretokenizer_no_soportado(self):
+        from guarida_manager.tuning.ejecutor import EjecutorIntentoLlama
+
+        tipo, msg = EjecutorIntentoLlama.clasificar_fallo(
+            "0.00.322 E llama_model_load: error loading model: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'",
+            1,
+        )
+        self.assertEqual(tipo, "crash")
+        self.assertIn("no soportado", msg.lower())
+        self.assertIn("qwen4", msg.lower())
+
+        tipo_rep, msg_rep = EjecutorIntentoLlama.clasificar_fallo(
+            "0.00.993 E llama_model_load: error loading model: unable to allocate CPU_REPACK buffer",
+            1,
+        )
+        self.assertEqual(tipo_rep, "oom")
+        self.assertIn("cpu_repack", msg_rep.lower())
 
 
 if __name__ == "__main__":

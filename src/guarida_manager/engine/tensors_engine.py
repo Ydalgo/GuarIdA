@@ -17,6 +17,7 @@ class MotorTensoresLocales:
         self._dispositivo = dispositivo
         self._modelo = None
         self._tokenizador = None
+        self._usa_openvino = False
 
     @staticmethod
     def es_modelo_tensores(ruta: Path) -> bool:
@@ -109,19 +110,66 @@ class MotorTensoresLocales:
         return "cpu"
 
     def cargar_modelo(self) -> bool:
-        """Carga el modelo y tokenizador en memoria mediante transformers y torch."""
+        """Carga el modelo y tokenizador en memoria (OpenVINO optimum-intel si está disponible, o PyTorch)."""
         if not self.ruta_modelo or not self.ruta_modelo.exists():
             raise FileNotFoundError(f"Ruta de modelo no encontrada: {self.ruta_modelo}")
 
         try:
-            import torch
-            from transformers import AutoModelForCausalLM, AutoTokenizer
-
-            dispositivo = self.resolver_dispositivo()
-            logger.info(f"Cargando modelo de tensores desde '{self.ruta_modelo}' en dispositivo '{dispositivo}'...")
+            from transformers import AutoTokenizer
 
             ruta_dir = self.ruta_modelo.parent if self.ruta_modelo.is_file() else self.ruta_modelo
             self._tokenizador = AutoTokenizer.from_pretrained(str(ruta_dir), trust_remote_code=True)
+            self._usa_openvino = False
+
+            # Preferir OpenVINO (optimum-intel) si no se forzo CUDA y esta instalado
+            if (self._dispositivo or "").lower() != "cuda":
+                try:
+                    import openvino as ov
+                    from optimum.intel import OVModelForCausalLM
+
+                    devs = ov.Core().available_devices
+                    if self._dispositivo and self._dispositivo.upper().startswith("OPENVINO:"):
+                        ov_cand = [self._dispositivo.split(":", 1)[1].upper()]
+                    elif self._dispositivo and self._dispositivo.upper() in ("CPU", "GPU"):
+                        ov_cand = [self._dispositivo.upper()]
+                    else:
+                        ov_cand = ["GPU", "CPU"] if "GPU" in devs else ["CPU"]
+
+                    ov_cache = ruta_dir / ".ov_cache"
+                    tiene_cache = (ov_cache / "openvino_model.xml").exists()
+                    origen_ov = ov_cache if tiene_cache else ruta_dir
+                    for ov_dev in ov_cand:
+                        try:
+                            logger.info(
+                                f"Cargando modelo Safetensors con OpenVINO ({ov_dev}, cache={tiene_cache}) desde '{origen_ov}'..."
+                            )
+                            self._modelo = OVModelForCausalLM.from_pretrained(
+                                str(origen_ov),
+                                export=not tiene_cache,
+                                device=ov_dev,
+                                trust_remote_code=True,
+                            )
+                            if not tiene_cache:
+                                try:
+                                    ov_cache.mkdir(parents=True, exist_ok=True)
+                                    self._modelo.save_pretrained(str(ov_cache))
+                                except Exception:
+                                    pass
+                            self._usa_openvino = True
+                            self._dispositivo = f"openvino:{ov_dev.lower()}"
+                            return True
+                        except Exception as e_ov_dev:
+                            logger.warning(f"OpenVINO en {ov_dev} fallo ({e_ov_dev}); probando respaldo...")
+                except ImportError:
+                    pass
+
+            import torch
+            from transformers import AutoModelForCausalLM
+
+            dispositivo = self.resolver_dispositivo()
+            if dispositivo.startswith("openvino:"):
+                dispositivo = "cpu"
+            logger.info(f"Cargando modelo de tensores PyTorch desde '{self.ruta_modelo}' en '{dispositivo}'...")
             self._modelo = AutoModelForCausalLM.from_pretrained(
                 str(ruta_dir),
                 torch_dtype=torch.float16 if dispositivo == "cuda" else torch.float32,
@@ -131,6 +179,13 @@ class MotorTensoresLocales:
             self._modelo.to(dispositivo)
             self._modelo.eval()
             return True
+        except ModuleNotFoundError as e:
+            logger.error(f"Dependencia faltante para modelo de tensores: {e}", exc_info=True)
+            raise RuntimeError(
+                f"Los modelos Safetensors requieren '{e.name}' (torch/transformers), no preinstalado en runtime/python (~2 GB). "
+                "Instálalo con '.\\runtime\\python\\python.exe -m pip install torch transformers safetensors accelerate' "
+                "o utiliza modelos GGUF con llama-server."
+            ) from e
         except Exception as e:
             logger.error(f"Error cargando modelo de tensores: {e}", exc_info=True)
             raise RuntimeError(f"Fallo cargando tensores con transformers/torch: {e}") from e
@@ -151,7 +206,9 @@ class MotorTensoresLocales:
         dispositivo = self.resolver_dispositivo()
         t_ini = time.perf_counter()
 
-        inputs = self._tokenizador(prompt, return_tensors="pt").to(dispositivo)
+        inputs = self._tokenizador(prompt, return_tensors="pt")
+        if not self._usa_openvino:
+            inputs = inputs.to(dispositivo)
         prompt_tokens = inputs.input_ids.shape[1]
 
         with torch.no_grad():

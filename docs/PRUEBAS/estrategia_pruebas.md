@@ -87,6 +87,15 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_orquestador_agentes.py` (`2026-12-08`): **`3/3 OK`** (`1.593s`, worktree aislado, bloqueo de symlinks en ruta/padres, entorno saneado en `ejecutar_tester`, seguridad de rutas/comandos, deteccion de secretos en diff y perfil CAM)
   - `test_cache.py` (`2026-12-08`): **`13/13 OK`** (`test_metricas_globales_modelos_fusion_y_markdown`, `test_aislamiento_configuracion_optima_por_hardware`)
   - `test_downloader.py` (`2026-12-08`): **`11/11 OK`** (`1.710s`, incluye `qwen3-embedding-0.6b-q5`, `nomic-embed-text-v2-moe-q4` y `validar_archivo_safetensors`)
+  - `test_tuning.py` (`2026-12-09`): **`28/28 OK`** (`4.994s`, incluye `test_pre_filtro_llama_bench_fast_path` y `test_clasificar_fallo_pretokenizer_no_soportado`)
+  - `test_cam.py` (`2026-12-09`): **`5/5 OK`** (`9.213s`, escala CAM `0.1..1.0`, perfiles por categoria, chat hibrido, ETA Fase 4, `tiempos_calibracion` e `hitos_ia` secuenciales ES/EN)
+  - `test_cache.py` (`2026-12-09`): **`13/13 OK`** (`3.366s`)
+  - `test_services_and_cli.py` (`2026-12-09`): **`4/4 OK`** (`5.754s`).
+  - `test_web.py -k test_estaticos` (`2026-12-09`): **`1/1 OK`** (`1.404s`, valida `btn-toggle-assistant`, `#phase-copilot-box.hidden`, `is-chat-view` y `body:not(.is-chat-view)`).
+  - `test_web.py` (`2026-12-09`): **`30/30 OK`** (`69.810s`, incluye `test_cierre_inactividad_opcional_endpoint`)
+  - `test_security_critical.py` (`2026-12-09`): **`17/17 OK`** (`6.225s`)
+  - `test_estructura_rutas.py` (`2026-12-09`): **`11/11 OK`** (`5.638s`)
+  - `test_actualizaciones.py` (`2026-12-09`): **`7/7 OK`** (`1.766s`, incluye `test_fallback_releases_cuando_latest_no_tiene_binario` ante tags sin assets como `v1.1.1`)
   - `test_actualizaciones.py` (`2026-12-08`): **`6/6 OK`** (`1.511s`, incluye `test_comprueba_todas_herramientas_y_radar_tecnologico`, rollback y exposicion en `/api/status`)
   - `test_tools.py` (`2026-12-08`): **`3/3 OK`** (`1.516s`, catalogo de herramientas del bunker e integracion `github-token-manager`)
   - `test_hardware.py` (`2026-12-08`): **`13/13 OK`** (`recomendar_motores_por_hardware` para `intel_igpu`, `nvidia_cuda`, `cpu_puro`)

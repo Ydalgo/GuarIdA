@@ -432,6 +432,33 @@ class GestorCache:
                     );
                     """
                 )
+                conexion.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS tiempos_calibracion (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        modelo_id TEXT NOT NULL,
+                        hash_hardware TEXT NOT NULL,
+                        tipo_proceso TEXT NOT NULL,
+                        tamano_gb REAL NOT NULL DEFAULT 0.0,
+                        parametros_b REAL NOT NULL DEFAULT 0.0,
+                        duracion_s REAL NOT NULL,
+                        exito INTEGER NOT NULL DEFAULT 1,
+                        fecha TEXT NOT NULL
+                    );
+                    """
+                )
+                conexion.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS hitos_ia (
+                        id INTEGER PRIMARY KEY,
+                        anio INTEGER NOT NULL,
+                        titulo_es TEXT NOT NULL,
+                        descripcion_es TEXT NOT NULL,
+                        titulo_en TEXT NOT NULL,
+                        descripcion_en TEXT NOT NULL
+                    );
+                    """
+                )
 
                 cols_bc = [row[1] for row in conexion.execute("PRAGMA table_info(bench_configs);").fetchall()]
                 if "precision_pct" not in cols_bc:
@@ -2186,6 +2213,191 @@ class GestorCache:
 
         lineas.append("")
         return "\n".join(lineas)
+
+    # ------------------------------------------------------------------
+    # Tiempos historicos de calibracion y estimacion por modelo/tamano
+    # ------------------------------------------------------------------
+
+    def registrar_tiempo_calibracion(
+        self,
+        modelo_id: str,
+        hash_hardware: str,
+        tipo_proceso: str,
+        duracion_s: float,
+        tamano_gb: float = 0.0,
+        parametros_b: float = 0.0,
+        exito: bool = True,
+    ) -> None:
+        """Guarda la duracion real de una fase o Auto 3-en-1 para mejorar estimaciones futuras."""
+        dur = round(max(0.1, float(duracion_s)), 2)
+        ahora_iso = datetime.now(timezone.utc).isoformat()
+        with self.sesion() as conn:
+            conn.execute(
+                """
+                INSERT INTO tiempos_calibracion
+                    (modelo_id, hash_hardware, tipo_proceso, tamano_gb, parametros_b, duracion_s, exito, fecha)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    str(modelo_id or ""),
+                    str(hash_hardware or ""),
+                    str(tipo_proceso or "general"),
+                    float(tamano_gb or 0.0),
+                    float(parametros_b or 0.0),
+                    dur,
+                    1 if exito else 0,
+                    ahora_iso,
+                ),
+            )
+
+    def estimar_duracion_calibracion(
+        self,
+        tipo_proceso: str,
+        hash_hardware: str = "",
+        modelo_id: str = "",
+        tamano_gb: float = 0.0,
+    ) -> Optional[float]:
+        """Estima duracion en segundos usando historico del mismo modelo, tamano similar o tipo de proceso."""
+        with self.sesion() as conn:
+            if modelo_id and hash_hardware:
+                rows = conn.execute(
+                    """
+                    SELECT duracion_s FROM tiempos_calibracion
+                    WHERE tipo_proceso = ? AND modelo_id = ? AND hash_hardware = ? AND exito = 1
+                    ORDER BY id DESC LIMIT 5;
+                    """,
+                    (tipo_proceso, modelo_id, hash_hardware),
+                ).fetchall()
+                if rows:
+                    return round(sum(float(r[0]) for r in rows) / len(rows), 1)
+
+            if hash_hardware:
+                rows_hw = conn.execute(
+                    """
+                    SELECT duracion_s, tamano_gb FROM tiempos_calibracion
+                    WHERE tipo_proceso = ? AND hash_hardware = ? AND exito = 1
+                    ORDER BY id DESC LIMIT 20;
+                    """,
+                    (tipo_proceso, hash_hardware),
+                ).fetchall()
+                if rows_hw:
+                    if tamano_gb and tamano_gb > 0:
+                        ratios = [float(r[0]) / float(r[1]) for r in rows_hw if float(r[1] or 0.0) > 0.1]
+                        if ratios:
+                            media_s_por_gb = sum(ratios) / len(ratios)
+                            return round(max(10.0, media_s_por_gb * float(tamano_gb)), 1)
+                    return round(sum(float(r[0]) for r in rows_hw) / len(rows_hw), 1)
+
+            rows_all = conn.execute(
+                """
+                SELECT duracion_s FROM tiempos_calibracion
+                WHERE tipo_proceso = ? AND exito = 1
+                ORDER BY id DESC LIMIT 20;
+                """,
+                (tipo_proceso,),
+            ).fetchall()
+            if rows_all:
+                return round(sum(float(r[0]) for r in rows_all) / len(rows_all), 1)
+        return None
+
+    def resumen_tiempos_calibracion(self, hash_hardware: str = "") -> list[dict[str, Any]]:
+        """Devuelve medias historicas agrupadas por tipo de proceso y modelo."""
+        with self.sesion() as conn:
+            if hash_hardware:
+                filas = conn.execute(
+                    """
+                    SELECT tipo_proceso, modelo_id, ROUND(AVG(duracion_s), 1) AS media_s,
+                           ROUND(AVG(tamano_gb), 2) AS tamano_gb, COUNT(*) AS muestras
+                    FROM tiempos_calibracion
+                    WHERE hash_hardware = ? AND exito = 1
+                    GROUP BY tipo_proceso, modelo_id
+                    ORDER BY MAX(id) DESC;
+                    """,
+                    (hash_hardware,),
+                ).fetchall()
+            else:
+                filas = conn.execute(
+                    """
+                    SELECT tipo_proceso, modelo_id, ROUND(AVG(duracion_s), 1) AS media_s,
+                           ROUND(AVG(tamano_gb), 2) AS tamano_gb, COUNT(*) AS muestras
+                    FROM tiempos_calibracion
+                    WHERE exito = 1
+                    GROUP BY tipo_proceso, modelo_id
+                    ORDER BY MAX(id) DESC;
+                    """,
+                ).fetchall()
+            return [dict(f) for f in filas]
+
+    # ------------------------------------------------------------------
+    # Hitos de la Inteligencia Artificial (bilingue ES/EN secuencial)
+    # ------------------------------------------------------------------
+
+    _HITOS_IA_BASE: tuple[tuple[int, int, str, str, str, str], ...] = (
+        (1, 1950, "Test de Turing", "Alan Turing propone en 'Computing Machinery and Intelligence' el criterio operacional para evaluar la inteligencia en máquinas.", "Turing Test", "Alan Turing proposes in 'Computing Machinery and Intelligence' an operational criterion for machine intelligence."),
+        (2, 1956, "Conferencia de Dartmouth", "John McCarthy acuña el término 'Inteligencia Artificial' y nace oficialmente la disciplina como campo científico.", "Dartmouth Conference", "John McCarthy coins the term 'Artificial Intelligence', founding AI as a formal research field."),
+        (3, 1958, "El Perceptrón", "Frank Rosenblatt presenta la primera red neuronal artificial entrenable para reconocimiento de patrones.", "The Perceptron", "Frank Rosenblatt introduces the first trainable artificial neural network for pattern recognition."),
+        (4, 1966, "ELIZA", "Joseph Weizenbaum crea el primer sistema conversacional por reglas que simula una entrevista terapéutica.", "ELIZA", "Joseph Weizenbaum builds the first rule-based conversational program simulating a psychotherapist."),
+        (5, 1986, "Retropropagación (Backpropagation)", "Rumelhart, Hinton y Williams popularizan el entrenamiento eficiente de redes neuronales multicapa.", "Backpropagation", "Rumelhart, Hinton, and Williams popularize efficient gradient-based training of multi-layer neural networks."),
+        (6, 1997, "Deep Blue vence a Kasparov", "Por primera vez un sistema de búsqueda heurística derrota al campeón mundial vigente de ajedrez.", "Deep Blue defeats Kasparov", "A heuristic search computer defeats the reigning world chess champion in a regulation match."),
+        (7, 2012, "AlexNet e ImageNet", "Las redes convolucionales profundas en GPU reducen drásticamente el error en visión artificial e inician la era del Deep Learning.", "AlexNet & ImageNet", "GPU-accelerated deep convolutional networks slash image classification error, sparking the modern Deep Learning era."),
+        (8, 2014, "Redes Generativas Antagónicas (GAN)", "Ian Goodfellow introduce el aprendizaje adversarial entre generador y discriminador para síntesis realista.", "Generative Adversarial Networks (GAN)", "Ian Goodfellow introduces adversarial training between a generator and discriminator for realistic synthesis."),
+        (9, 2016, "AlphaGo", "DeepMind combina redes profundas y búsqueda Monte Carlo para vencer al campeón mundial de Go.", "AlphaGo", "DeepMind combines deep neural networks with Monte Carlo tree search to defeat the world Go champion."),
+        (10, 2017, "Arquitectura Transformer", "El artículo 'Attention Is All You Need' introduce la autoatención, base de todos los LLM modernos.", "Transformer Architecture", "The paper 'Attention Is All You Need' introduces self-attention, the foundation of all modern LLMs."),
+        (11, 2018, "BERT y GPT-1", "El preentrenamiento autosupervisado bidireccional y autoregresivo transforma el procesamiento del lenguaje natural.", "BERT & GPT-1", "Self-supervised bidirectional and autoregressive pretraining transforms natural language processing."),
+        (12, 2020, "GPT-3 y RAG", "Los modelos de 175B parámetros muestran aprendizaje few-shot y nace Retrieval-Augmented Generation para anclar hechos.", "GPT-3 & RAG", "175B-parameter models demonstrate few-shot learning while Retrieval-Augmented Generation grounds answers in documents."),
+        (13, 2022, "Alineamiento RLHF e InstructGPT", "El ajuste con instrucciones y preferencia humana hace accesibles los asistentes conversacionales de propósito general.", "RLHF Alignment & InstructGPT", "Instruction tuning and human-preference alignment unlock general-purpose conversational assistants."),
+        (14, 2023, "LLaMA, llama.cpp y GGUF", "Los modelos abiertos eficientes y la cuantización en CPU/GPU local democratizan la IA 100% privada sin nube.", "LLaMA, llama.cpp & GGUF", "Efficient open-weight models and local CPU/GPU quantization democratize 100% private offline AI."),
+        (15, 2024, "Mixtures of Experts (MoE) y Long Context", "El enrutamiento disperso de expertos y ventanas de contexto amplias multiplican la eficiencia por token.", "Mixture of Experts & Long Context", "Sparse expert routing and extended context windows dramatically improve quality per compute unit."),
+        (16, 2025, "Agentes Locales, MCP y Razonamiento", "Los modelos locales combinan herramientas estructuradas, grafos AST y verificación paso a paso en el propio equipo.", "Local Agents, MCP & Reasoning", "Local models combine structured tool use, AST graphs, and step-by-step verification directly on-device."),
+    )
+
+    def asegurar_hitos_ia(self) -> int:
+        """Inserta los hitos historicos de la IA en SQLite si la tabla esta vacia."""
+        with self.sesion() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM hitos_ia;").fetchone()[0]
+            if int(total or 0) == 0:
+                conn.executemany(
+                    """
+                    INSERT INTO hitos_ia (id, anio, titulo_es, descripcion_es, titulo_en, descripcion_en)
+                    VALUES (?, ?, ?, ?, ?, ?);
+                    """,
+                    self._HITOS_IA_BASE,
+                )
+                return len(self._HITOS_IA_BASE)
+            return int(total)
+
+    def obtener_siguiente_hito_ia(self, idioma: str = "es", avanzar: bool = True) -> dict[str, Any]:
+        """Devuelve el siguiente hito secuencial en espanol (si idioma=='es*') o ingles y persiste la posicion."""
+        total = self.asegurar_hitos_ia()
+        es_espanol = str(idioma or "es").strip().lower().startswith("es")
+        ultimo = self.obtener_preferencia("hitos_ia_ultimo_indice", 0)
+        try:
+            idx_actual = int(ultimo) % max(1, total)
+        except (TypeError, ValueError):
+            idx_actual = 0
+
+        with self.sesion() as conn:
+            filas = conn.execute(
+                "SELECT id, anio, titulo_es, descripcion_es, titulo_en, descripcion_en FROM hitos_ia ORDER BY id ASC;"
+            ).fetchall()
+
+        if not filas:
+            return {"id": 0, "anio": 1950, "titulo": "AI", "descripcion": "", "indice": 0, "total": 0, "idioma": "es" if es_espanol else "en"}
+
+        fila = filas[idx_actual]
+        if avanzar:
+            siguiente = (idx_actual + 1) % len(filas)
+            self.guardar_preferencia("hitos_ia_ultimo_indice", siguiente)
+
+        return {
+            "id": int(fila[0]),
+            "anio": int(fila[1]),
+            "titulo": str(fila[2] if es_espanol else fila[4]),
+            "descripcion": str(fila[3] if es_espanol else fila[5]),
+            "indice": idx_actual + 1,
+            "total": len(filas),
+            "idioma": "es" if es_espanol else "en",
+        }
 
 
 if __name__ == "__main__":

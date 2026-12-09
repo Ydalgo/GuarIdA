@@ -11,6 +11,9 @@
     <!-- Barra Superior Minimalista estilo Cuaderno -->
     <header class="command-bar">
       <div class="brand-cluster">
+        <button id="btn-toggle-left-rail" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel izquierdo de fases">
+          &#9703; Fases
+        </button>
         <div class="brand-orb" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -43,11 +46,11 @@
           <span id="theme-icon" aria-hidden="true">&#9790;</span>
           <span id="theme-label">Oscura</span>
         </button>
-        <button id="btn-toggle-ux-mode" class="btn btn-outline btn-sm btn-pill" type="button" title="Alternar entre modo Simple y Laboratorio avanzado">
+        <button id="btn-toggle-ux-mode" class="btn btn-outline btn-sm btn-pill hidden" type="button" title="Alternar entre modo Simple y Laboratorio avanzado">
           Modo: Simple
         </button>
-        <button id="btn-toggle-left-rail" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel izquierdo de fases">
-          &#9703; Fases
+        <button id="btn-toggle-assistant" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar Asistente Rápido de GuarIdA">
+          &#9889; Asistente
         </button>
         <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 9 fases">
           &#9881; Configuración
@@ -55,11 +58,11 @@
         <button id="btn-open-feedback" class="btn btn-ghost btn-sm btn-pill" type="button" title="Reportar un fallo o enviar una sugerencia con capturas">
           &#9998; Reportar
         </button>
-        <button id="btn-toggle-activity" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel derecho de cola de descargas y acciones">
-          &#11015; Cola <span id="activity-count-badge" class="badge badge-muted" style="margin-left:4px;">0</span>
-        </button>
         <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Mostrar u ocultar monitor técnico de hardware" aria-label="Monitor HW">
           HW
+        </button>
+        <button id="btn-toggle-activity" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel derecho de cola de descargas y acciones">
+          &#11015; Cola <span id="activity-count-badge" class="badge badge-muted" style="margin-left:4px;">0</span>
         </button>
         <button id="btn-close-web" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Cerrar interfaz web y detener GuarIdA" aria-label="Cerrar Web">
           &#10005;
@@ -67,8 +70,8 @@
       </div>
     </header>
 
-    <!-- Navegación limpia Modo Simple (6 vistas directas + acceso a Laboratorio avanzado) -->
-    <nav id="simple-nav-bar" class="simple-nav-bar" aria-label="Navegación principal GuarIdA Simple">
+    <!-- Navegación Simple (oculta: navegación unificada mediante botones superiores y panel de fases) -->
+    <nav id="simple-nav-bar" class="simple-nav-bar hidden" aria-label="Navegación principal GuarIdA Simple">
       <button type="button" class="simple-nav-btn" data-simple-view="inicio">Inicio</button>
       <button type="button" class="simple-nav-btn active" data-simple-view="chat">Chat</button>
       <button type="button" class="simple-nav-btn" data-simple-view="documentos">Documentos</button>
@@ -111,15 +114,15 @@
           </div>
         </section>
 
-        <section id="phase-copilot-box" class="copilot-hero-card" aria-label="Asistente Rápido de GuarIdA">
+        <section id="phase-copilot-box" class="copilot-hero-card hidden" aria-label="Asistente Rápido de GuarIdA">
           <div class="copilot-hero-head">
             <div class="copilot-hero-title">
               <span>&#9889; Asistente Rápido de GuarIdA (CPU)</span>
-              <span class="badge badge-indigo">Siempre disponible</span>
+              <span class="badge badge-indigo">Bajo demanda</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="muted-text" style="font-size:12px;">Pregunta en lenguaje natural sobre hardware, modelos o pruebas</span>
-              <button id="btn-toggle-copilot" class="btn btn-ghost btn-xs" type="button" title="Colapsar o expandir asistente">&#9662;</button>
+              <button id="btn-toggle-copilot" class="btn btn-ghost btn-xs" type="button" title="Cerrar asistente">&#10005;</button>
             </div>
           </div>
           <div id="phase-copilot-body">
@@ -614,6 +617,13 @@
                     Estado: <strong id="bunker-mode-label">Cerrado (Offline)</strong>
                   </button>
                 </div>
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+                  <div style="font-size:12.5px;font-weight:600;margin-bottom:4px;">Cierre automático por inactividad (30 min)</div>
+                  <p class="muted-text" style="margin-bottom:8px;">Opcional: desactívalo si usas modelos lentos (&lt; 2 t/s) o procesos desatendidos para evitar que GuarIdA se cierre solo.</p>
+                  <button id="btn-idle-shutdown-toggle" class="btn btn-outline btn-sm" type="button">
+                    Cierre por inactividad: <strong id="idle-shutdown-label">Activo (30 min)</strong>
+                  </button>
+                </div>
               </div>
               <div class="card analytics-card">
                 <h3>2. Protección de Datos (RGPD / PII)</h3>
@@ -1049,9 +1059,11 @@
         <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
         <div id="right-calibration-banner" class="download-live-banner hidden" aria-live="polite"></div>
         <div id="updates-live-banner" class="download-live-banner hidden" aria-live="polite"></div>
+        <div id="right-model-detail" class="model-detail-drawer hidden" aria-live="polite"></div>
         <div id="right-activity-empty" class="muted-text" style="font-size:12px;padding:10px;border:1px dashed var(--border-subtle);border-radius:8px;">
           No hay descargas ni acciones en segundo plano activas en este momento.
         </div>
+        <div id="right-ai-milestone-banner" class="ai-milestone-ticker hidden" aria-live="polite"></div>
       </aside>
 
       <!-- Monitor Técnico de Hardware (Oculto por defecto para mantener la vista limpia) -->

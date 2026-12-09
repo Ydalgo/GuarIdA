@@ -1,6 +1,7 @@
 import datetime
 import hashlib
 import json
+import subprocess
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -54,7 +55,7 @@ class BuscadorAfinamientoEtapas:
         self.modelo_id = modelo_id
         self.capacidades = capacidades
         self.perfil_barrido = perfil_barrido or GestorPerfilesTuning.obtener_perfil_barrido("estandar")
-        self.perfil_bateria = perfil_bateria or GestorPerfilesTuning.obtener_perfil_bateria("estandar")
+        self.perfil_bateria = perfil_bateria or GestorPerfilesTuning.obtener_perfil_bateria(self.perfil_barrido.nombre)
         self.es_modelo_embedding = any(
             k in self.modelo_id.lower() for k in ("embed", "bge", "minilm", "jina", "snowflake")
         )
@@ -467,11 +468,27 @@ class BuscadorAfinamientoEtapas:
         except OSError:
             tamano_modelo_gb = 0.0
         hw_info = obtener_informacion_hardware()
+        excede_ram = tamano_modelo_gb > 0 and tamano_modelo_gb >= (hw_info.ram_total_gb * 0.85)
         excede_gtt = tamano_modelo_gb > 0 and tamano_modelo_gb >= (hw_info.gtt_disponible_gb * 0.90)
         extra_args_intento: list[str] = []
-        if excede_gtt:
+        if excede_gtt and not excede_ram:
             # Evitar que Vulkan reserve el modelo entero de >16 GB en memoria host-pinned WDDM o desborde KV
             extra_args_intento = self._obtener_extra_args_gtt()
+        elif excede_ram:
+            # Si el modelo supera la RAM fisica, NO desactivar mmap (-lm none) y desactivar CPU_REPACK
+            if self.capacidades.tiene_flag("-nkvo"):
+                extra_args_intento.append("-nkvo")
+            elif self.capacidades.tiene_flag("--no-kv-offload"):
+                extra_args_intento.append("--no-kv-offload")
+            if self.capacidades.tiene_flag("--no-repack"):
+                extra_args_intento.append("--no-repack")
+            elif self.capacidades.tiene_flag("-nr"):
+                extra_args_intento.append("-nr")
+        if getattr(self, "_forzar_no_repack", False):
+            if self.capacidades.tiene_flag("--no-repack") and "--no-repack" not in extra_args_intento:
+                extra_args_intento.append("--no-repack")
+            elif self.capacidades.tiene_flag("-nr") and "-nr" not in extra_args_intento:
+                extra_args_intento.append("-nr")
 
         estrategia_moe = self.evaluar_estrategia_moe(hw_info, tamano_modelo_gb)
         usar_cpu_moe = bool(estrategia_moe["usar_moe_offload"] and n_gpu_layers > 0)
@@ -516,7 +533,15 @@ class BuscadorAfinamientoEtapas:
 
         # Si el modelo supera la GTT de Windows y falló en ngl=0 por host-pinning de Vulkan, reintentar desactivando dispositivo Vulkan
         if excede_gtt and n_gpu_layers == 0 and res.estado in ("crash", "oom"):
-            cfg_server.extra_args = self._obtener_extra_args_cpu_puro()
+            if excede_ram:
+                args_cpu = list(extra_args_intento)
+                if self.capacidades.tiene_flag("--device"):
+                    args_cpu.extend(["--device", "none"])
+                elif self.capacidades.tiene_flag("-dev"):
+                    args_cpu.extend(["-dev", "none"])
+                cfg_server.extra_args = args_cpu
+            else:
+                cfg_server.extra_args = self._obtener_extra_args_cpu_puro()
             res = self.ejecutor.ejecutar_intento(
                 config=cfg_server,
                 hash_config=hash_cfg,
@@ -525,6 +550,8 @@ class BuscadorAfinamientoEtapas:
             )
 
         if res.estado == "ok":
+            if isinstance(res.args, dict) and getattr(cfg_server, "extra_args", None):
+                res.args["extra_args"] = list(cfg_server.extra_args)
             score = EvaluadorScoring.calcular_score(
                 res.ejecuciones_crudo,
                 res.metricas_memoria.ram_pico_mb + res.metricas_memoria.vram_pico_mb,
@@ -664,6 +691,190 @@ class BuscadorAfinamientoEtapas:
         except Exception as e:
             logger.error(f"Fallo al registrar config en BD SQLite: {e}", exc_info=True)
 
+    def _ejecutar_llama_bench_json(self, args_extra: list[str], timeout_s: int = 120) -> list[dict[str, Any]]:
+        """Ejecuta llama-bench.exe con salida JSON y devuelve las filas parseadas."""
+        ruta_bench = getattr(self.capacidades, "ruta_llama_bench", None)
+        if not ruta_bench or not Path(ruta_bench).exists():
+            return []
+        cmd = [
+            str(ruta_bench),
+            "-m",
+            str(self.modelo_path),
+            "-p",
+            "64",
+            "-n",
+            "24",
+            "-r",
+            "1",
+            "--no-warmup",
+            "-o",
+            "json",
+            *args_extra,
+        ]
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
+            salida = proc.stdout or ""
+            ini = salida.find("[")
+            fin = salida.rfind("]")
+            if ini != -1 and fin > ini:
+                data = json.loads(salida[ini : fin + 1])
+                if isinstance(data, list):
+                    return [d for d in data if isinstance(d, dict)]
+        except Exception as exc:
+            logger.debug(f"Fallo ejecutando llama-bench pre-filtro: {exc}")
+        return []
+
+    def _pre_filtrar_con_llama_bench(
+        self,
+        hw: Any,
+        hilos_def: int,
+    ) -> Optional[list[dict[str, Any]]]:
+        """Pre-filtra rapidamente ngl, threads, batch, kv_cache y flash_attn con llama-bench (incluyendo -embd 1)."""
+        if (
+            not getattr(self.capacidades, "soporta_llama_bench", False)
+            or not getattr(self.capacidades, "ruta_llama_bench", None)
+            or not self.modelo_path.exists()
+        ):
+            return None
+
+        if self.es_modelo_embedding:
+            max_coop = max(2, (int(getattr(hw, "nucleos_fisicos", 4) or 4)) // 2)
+            hilos_emb = sorted({1, 2, max_coop})
+            self._notificar(
+                f"Pre-filtro nativo llama-bench (-embd 1): evaluando hilos {hilos_emb} y batch 512/1024/2048...",
+                0.18,
+            )
+            filas_emb = self._ejecutar_llama_bench_json(
+                [
+                    "-embd",
+                    "1",
+                    "-n",
+                    "0",
+                    "-ngl",
+                    "0",
+                    "-t",
+                    ",".join(str(x) for x in hilos_emb),
+                    "-b",
+                    "512,1024,2048",
+                    "-ub",
+                    "512",
+                ],
+                timeout_s=120,
+            )
+            if not filas_emb:
+                return None
+            cands_emb: list[dict[str, Any]] = []
+            for f in filas_emb:
+                pp_ts = float(f.get("avg_ts", 0.0) or 0.0)
+                if pp_ts <= 0:
+                    continue
+                cands_emb.append({
+                    "ngl": 0,
+                    "threads": int(f.get("n_threads", hilos_def)),
+                    "batch": int(f.get("n_batch", 512)),
+                    "kv": "f16",
+                    "flash_attn": False,
+                    "pp_ts": pp_ts,
+                    "tg_ts": 0.0,
+                    "score_bench": pp_ts,
+                })
+            if not cands_emb:
+                return None
+            cands_emb.sort(key=lambda x: x["score_bench"], reverse=True)
+            return cands_emb[:2]
+
+        tamano_gb = 0.0
+        try:
+            tamano_gb = self.modelo_path.stat().st_size / (1024**3)
+        except OSError:
+            pass
+
+        gtt_gb = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
+        if tamano_gb > 0 and gtt_gb > 0 and tamano_gb >= gtt_gb * 0.90:
+            max_ngl = max(4, int(18 * (gtt_gb * 0.55 / tamano_gb)))
+            ngl_lista = sorted({0, max(4, max_ngl // 2), max_ngl})
+        else:
+            ngl_lista = [0, 22, 99] if hw.tiene_aceleracion_gpu else [0]
+
+        self._notificar(f"Pre-filtro nativo llama-bench: evaluando capas GPU {ngl_lista}...", 0.14)
+        filas_ngl = self._ejecutar_llama_bench_json(
+            ["-ngl", ",".join(str(x) for x in ngl_lista), "-t", str(hilos_def), "-b", "512"],
+            timeout_s=150,
+        )
+        if not filas_ngl:
+            return None
+
+        def _puntuar_grupos(filas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            grupos: dict[tuple[Any, ...], dict[str, Any]] = {}
+            for f in filas:
+                clave = (
+                    int(f.get("n_gpu_layers", 0)),
+                    int(f.get("n_threads", hilos_def)),
+                    int(f.get("n_batch", 512)),
+                    str(f.get("type_k", "f16")),
+                    bool(int(f.get("flash_attn", 0)) > 0),
+                )
+                reg = grupos.setdefault(
+                    clave,
+                    {
+                        "ngl": clave[0],
+                        "threads": clave[1],
+                        "batch": clave[2],
+                        "kv": clave[3],
+                        "flash_attn": clave[4],
+                        "pp_ts": 0.0,
+                        "tg_ts": 0.0,
+                    },
+                )
+                if int(f.get("n_prompt", 0) or 0) > 0:
+                    reg["pp_ts"] = float(f.get("avg_ts", 0.0) or 0.0)
+                if int(f.get("n_gen", 0) or 0) > 0:
+                    reg["tg_ts"] = float(f.get("avg_ts", 0.0) or 0.0)
+            lista = [g for g in grupos.values() if g["tg_ts"] > 0]
+            for g in lista:
+                g["score_bench"] = (0.75 * g["tg_ts"]) + (0.25 * min(g["pp_ts"], 400.0) / 10.0)
+            lista.sort(key=lambda x: x["score_bench"], reverse=True)
+            return lista
+
+        ranking_ngl = _puntuar_grupos(filas_ngl)
+        if not ranking_ngl:
+            return None
+
+        best_ngl = ranking_ngl[0]["ngl"]
+        hilos_cand = [hilos_def]
+        kv_cand = ["f16"]
+        fa_cand = ["0", "1"] if getattr(self.capacidades, "soporta_flash_attn", False) else ["0"]
+        self._notificar(
+            f"Pre-filtro llama-bench: afinando hilos/batch/KV en ngl={best_ngl}...",
+            0.28,
+        )
+        filas_det = self._ejecutar_llama_bench_json(
+            [
+                "-ngl",
+                str(best_ngl),
+                "-t",
+                ",".join(str(x) for x in hilos_cand),
+                "-b",
+                "512,1024",
+                "-ctk",
+                ",".join(kv_cand),
+            ],
+            timeout_s=180,
+        )
+        ranking_det = _puntuar_grupos(filas_det) if filas_det else ranking_ngl
+        candidatos = ranking_det[:2]
+        if ranking_ngl[0]["ngl"] != candidatos[0]["ngl"]:
+            candidatos.append(ranking_ngl[0])
+        elif len(ranking_ngl) > 1 and all(c["ngl"] != ranking_ngl[1]["ngl"] for c in candidatos):
+            candidatos.append(ranking_ngl[1])
+        return candidatos
+
     def ejecutar_barrido_completo(self) -> Optional[ResultadoIntentoConfig]:
         """Ejecuta las etapas ordenadas: baseline -> ngl -> threads -> batch/ubatch -> flash-attn/kv -> ctx -> refinado top-K."""
         self.tiempo_inicio = time.time()
@@ -711,7 +922,7 @@ class BuscadorAfinamientoEtapas:
         GestorLlamaServer.terminar_procesos_huerfanos("llama-server")
         self._notificar("Iniciando afinamiento por etapas...", 0.05)
 
-        # ETAPA 0: Baseline
+        # ETAPA 0: Pre-filtro rapido con llama-bench (si disponible) o Baseline CPU
         hilos_def = hw.nucleos_fisicos if hw.nucleos_fisicos > 0 else 4
         if self.es_modelo_embedding:
             self._notificar(
@@ -719,6 +930,120 @@ class BuscadorAfinamientoEtapas:
                 0.08,
             )
             hilos_def = max(1, hilos_def // 2)
+
+        candidatos_bench = self._pre_filtrar_con_llama_bench(hw=hw, hilos_def=hilos_def)
+        if candidatos_bench:
+            self._notificar(
+                f"Validando Top-{len(candidatos_bench)} de llama-bench en llama-server real...",
+                0.45,
+            )
+            for idx_c, cand in enumerate(candidatos_bench):
+                if self._presupuesto_agotado():
+                    break
+                kv_c = str(cand["kv"])
+                fa_c = bool(cand["flash_attn"]) or (kv_c != "f16" and getattr(self.capacidades, "soporta_flash_attn", False))
+                self.probar_configuracion(
+                    etapa=f"etapa_bench_top_{idx_c + 1}",
+                    n_gpu_layers=int(cand["ngl"]),
+                    threads=int(cand["threads"]),
+                    batch_size=int(cand["batch"]),
+                    ubatch_size=min(512, int(cand["batch"])),
+                    kv_cache_tipo=kv_c,
+                    kv_cache_tipo_v=kv_c,
+                    flash_attn=fa_c,
+                    ctx_size=2048,
+                    sesion_id=sesion_id,
+                    progreso_etapa=0.50 + (idx_c * 0.12),
+                    spec_type="none",
+                )
+
+            gan_b = self.mejor_resultado
+            args_g = gan_b.args if (gan_b and gan_b.estado == "ok") else {}
+            ngl_opt = int(args_g.get("n_gpu_layers", candidatos_bench[0]["ngl"]))
+            hilos_opt = int(args_g.get("threads", candidatos_bench[0]["threads"]))
+            b_opt = int(args_g.get("batch_size", candidatos_bench[0]["batch"]))
+            ub_opt = int(args_g.get("ubatch_size", min(512, b_opt)))
+            kv_opt = str(args_g.get("kv_cache_tipo", candidatos_bench[0]["kv"]))
+            kv_v_opt = str(args_g.get("kv_cache_tipo_v", kv_opt))
+            fa_opt = bool(args_g.get("flash_attn", candidatos_bench[0]["flash_attn"]))
+
+            if not self.es_modelo_embedding and self.capacidades.soporta_spec_ngram and not self._presupuesto_agotado():
+                vars_bin = getattr(self.capacidades, "variantes_spec_ngram", []) or []
+                sp_cand = "ngram-simple" if "ngram-simple" in vars_bin else (vars_bin[0] if vars_bin else "ngram-simple")
+                self.probar_configuracion(
+                    etapa="etapa_bench_spec",
+                    n_gpu_layers=ngl_opt,
+                    threads=hilos_opt,
+                    batch_size=b_opt,
+                    ubatch_size=ub_opt,
+                    kv_cache_tipo=kv_opt,
+                    kv_cache_tipo_v=kv_v_opt,
+                    flash_attn=fa_opt,
+                    ctx_size=2048,
+                    sesion_id=sesion_id,
+                    progreso_etapa=0.80,
+                    spec_type=sp_cand,
+                )
+
+            if not self.es_modelo_embedding and 4096 in getattr(self.perfil_barrido, "ctx_escalones", []) and not self._presupuesto_agotado():
+                self.probar_configuracion(
+                    etapa="etapa_bench_ctx_4096",
+                    n_gpu_layers=ngl_opt,
+                    threads=hilos_opt,
+                    batch_size=b_opt,
+                    ubatch_size=ub_opt,
+                    kv_cache_tipo=kv_opt,
+                    kv_cache_tipo_v=kv_v_opt,
+                    flash_attn=fa_opt,
+                    ctx_size=4096,
+                    sesion_id=sesion_id,
+                    progreso_etapa=0.92,
+                    spec_type="none",
+                )
+
+            with self.cache.sesion() as conn:
+                conn.execute(
+                    "UPDATE bench_sesiones SET estado = 'completada', fin = ? WHERE id = ?;",
+                    (datetime.datetime.now(datetime.timezone.utc).isoformat(), sesion_id),
+                )
+            if self.mejor_resultado and self.mejor_resultado.estado == "ok":
+                args = self.mejor_resultado.args
+                metricas = EvaluadorScoring.extraer_metricas_resumen(self.mejor_resultado.ejecuciones_crudo)
+                tg_tok_s = metricas["tg_stats"]["mediana"] or 15.0
+                extra_meta = {
+                    "kv_cache_type_v": args.get("kv_cache_tipo_v") or args.get("kv_cache_tipo", kv_opt),
+                    "spec_type": args.get("spec_type"),
+                    "poll": args.get("poll"),
+                    "cache_ram_mib": args.get("cache_ram_mib"),
+                    "reasoning_mode": args.get("reasoning_mode"),
+                    "ctx_shift": args.get("ctx_shift", False),
+                    "lookup_cache": args.get("lookup_cache"),
+                    "model_draft_path": args.get("model_draft_path"),
+                    "draft_max": args.get("draft_max"),
+                    "extra_args": list(args.get("extra_args") or []),
+                    "sesion_id": sesion_id,
+                    "pre_filtrado_llama_bench": True,
+                }
+                opt_reg = ConfiguracionOptimaRegistro(
+                    modelo_id=self.modelo_id,
+                    hash_hardware=hw.hash_hardware,
+                    n_gpu_layers=args.get("n_gpu_layers", 0),
+                    ctx_size=args.get("ctx_size", 2048),
+                    batch_size=args.get("batch_size", 512),
+                    kv_cache_tipo=args.get("kv_cache_tipo", kv_opt),
+                    tok_s_medido=round(tg_tok_s, 2),
+                    gtt_pico_mb=self.mejor_resultado.metricas_memoria.gtt_pico_mb,
+                    fecha_afinamiento=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    motivo_descarte_o_nota=f"Ganador afinamiento (llama-bench + server, Score: {self.mejor_resultado.score:.2f})",
+                    es_recomendada=True,
+                    threads=args.get("threads", hilos_opt),
+                    ubatch_size=args.get("ubatch_size", 512),
+                    flash_attn=bool(args.get("flash_attn", False)),
+                    extra_args_json=json.dumps(extra_meta),
+                )
+                self.cache.guardar_configuracion_optima(opt_reg)
+            self._notificar("Afinamiento y benchmarking completado.", 1.0)
+            return self.mejor_resultado
 
         res_base = self.probar_configuracion(
             etapa="etapa_0_baseline",
@@ -736,11 +1061,47 @@ class BuscadorAfinamientoEtapas:
             cache_ram_mib=0 if self.capacidades.soporta_cache_ram else None,
         )
         self.baseline_resultado = res_base
+        err_base_low = (res_base.error_resumen or "").lower()
+        if (
+            res_base.estado != "ok"
+            and ("cpu_repack" in err_base_low or "unable to allocate" in err_base_low)
+            and not getattr(self, "_forzar_no_repack", False)
+            and (self.capacidades.tiene_flag("--no-repack") or self.capacidades.tiene_flag("-nr"))
+        ):
+            self._forzar_no_repack = True
+            self.memo_configs.clear()
+            self._notificar("Reintentando baseline con --no-repack para reducir uso de RAM...", 0.11)
+            res_base = self.probar_configuracion(
+                etapa="etapa_0_baseline",
+                n_gpu_layers=0,
+                threads=hilos_def,
+                batch_size=512,
+                ubatch_size=512,
+                kv_cache_tipo="f16",
+                flash_attn=False,
+                ctx_size=2048,
+                sesion_id=sesion_id,
+                progreso_etapa=0.12,
+                spec_type="none",
+                poll=50 if self.capacidades.soporta_poll else None,
+                cache_ram_mib=0 if self.capacidades.soporta_cache_ram else None,
+            )
+            self.baseline_resultado = res_base
+            err_base_low = (res_base.error_resumen or "").lower()
+
         if res_base.estado == "ok" and self.mejor_resultado is None:
             self.mejor_resultado = res_base
-        elif res_base.estado != "ok" and "cargar pesos" in (res_base.error_resumen or "").lower():
+        elif res_base.estado != "ok" and (
+            "cargar pesos" in err_base_low
+            or "no soportado" in err_base_low
+            or "tokenizador" in err_base_low
+            or "arquitectura" in err_base_low
+            or "cpu_repack" in err_base_low
+            or "unable to allocate" in err_base_low
+        ):
+            self.ultimo_error_resumen = res_base.error_resumen
             self._notificar(
-                f"[CRITICAL] {res_base.error_resumen}. Abortando: verifique la integridad del archivo GGUF o la memoria libre.",
+                f"[CRITICAL] {res_base.error_resumen}. Abortando barrido.",
                 1.0,
             )
             with self.cache.sesion() as conn:
@@ -1208,6 +1569,7 @@ class BuscadorAfinamientoEtapas:
                 "lookup_cache": args.get("lookup_cache"),
                 "model_draft_path": args.get("model_draft_path"),
                 "draft_max": args.get("draft_max"),
+                "extra_args": list(args.get("extra_args") or []),
                 "sesion_id": sesion_id,
             }
             opt_reg = ConfiguracionOptimaRegistro(

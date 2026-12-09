@@ -67,6 +67,10 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
+    if ruta == "/api/system/idle-shutdown":
+        res = ctrl.configurar_cierre_inactividad(bool(body.get("activo", True)))
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
     if ruta == "/api/paths":
         res = ctrl.configurar_rutas_sistema(
             datos_dir=body.get("datos_dir"),

@@ -36,10 +36,42 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
         "min_p": 0.02,
         "repeat_penalty": 1.12,
     },
+    "matematicas": {
+        "nombre": "Matemáticas y Lógica",
+        "rango_temp": (0.0, 0.3),
+        "temp_defecto": 0.10,
+        "top_p": 0.80,
+        "min_p": 0.08,
+        "repeat_penalty": 1.05,
+    },
+    "codigo_refactor": {
+        "nombre": "Código y Refactorización",
+        "rango_temp": (0.1, 0.4),
+        "temp_defecto": 0.20,
+        "top_p": 0.85,
+        "min_p": 0.06,
+        "repeat_penalty": 1.06,
+    },
+    "analisis": {
+        "nombre": "Análisis y Síntesis",
+        "rango_temp": (0.3, 0.6),
+        "temp_defecto": 0.40,
+        "top_p": 0.90,
+        "min_p": 0.05,
+        "repeat_penalty": 1.08,
+    },
+    "redaccion": {
+        "nombre": "Redacción y Estilo",
+        "rango_temp": (0.6, 0.9),
+        "temp_defecto": 0.80,
+        "top_p": 0.95,
+        "min_p": 0.03,
+        "repeat_penalty": 1.10,
+    },
 }
 
-ESCALA_TEMPERATURA_RAPIDA: tuple[float, ...] = (0.1, 0.4, 0.7, 1.0)
-ESCALA_TEMPERATURA_COMPLETA: tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2)
+ESCALA_TEMPERATURA_RAPIDA: tuple[float, ...] = (0.1, 0.2, 0.4, 0.7, 1.0)
+ESCALA_TEMPERATURA_COMPLETA: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
 
 CANDIDATOS_SAMPLING: tuple[dict[str, Any], ...] = (
     {"nombre": "estandar", "top_p": 0.90, "min_p": 0.05, "repeat_penalty": 1.05},

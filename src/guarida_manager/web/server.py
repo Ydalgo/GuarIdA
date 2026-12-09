@@ -670,6 +670,25 @@ class ControladorWebGuarida:
                 self.cierre_pendiente_ts = time.monotonic()
         return {"ok": True, "motivo": motivo}
 
+    def obtener_cierre_inactividad_activo(self) -> bool:
+        """Indica si GuarIdA debe cerrarse automáticamente tras un periodo prolongado de inactividad."""
+        val = self.cache.obtener_preferencia("cierre_inactividad_activo", True)
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() not in ("0", "false", "no", "off")
+        return bool(val)
+
+    def configurar_cierre_inactividad(self, activo: bool) -> dict[str, Any]:
+        """Activa o desactiva el cierre automático por inactividad (útil para modelos lentos o tareas largas)."""
+        estado = bool(activo)
+        self.cache.guardar_preferencia("cierre_inactividad_activo", estado)
+        self._consola(
+            f"Cierre automático por inactividad: {'activado (30 min)' if estado else 'desactivado (permanece abierto)'}.",
+            "CONFIG",
+        )
+        return {"ok": True, "cierre_inactividad_activo": estado}
+
     def debe_finalizar_por_cierre_web(
         self,
         gracia_beacon_s: float = 8.0,
@@ -685,6 +704,7 @@ class ControladorWebGuarida:
                 t.get("estado") in ("probando", "en_cola")
                 for t in self._calibracion_trabajos.values()
             )
+        cierre_inact = self.obtener_cierre_inactividad_activo()
         with self._lock_web:
             if self.evento_cierre_web.is_set():
                 return True
@@ -698,7 +718,8 @@ class ControladorWebGuarida:
                 self.evento_cierre_web.set()
                 return True
             if (
-                self.cliente_web_conectado
+                cierre_inact
+                and self.cliente_web_conectado
                 and (ahora - self.ultimo_latido_web) >= timeout_inactividad_s
             ):
                 self.evento_cierre_web.set()
@@ -935,6 +956,7 @@ class ControladorWebGuarida:
                 "eventos_hmac": len(self.proyectos.sanitizador.historial_auditoria),
             },
             "bunker": self.obtener_estado_bunker(),
+            "cierre_inactividad_activo": self.obtener_cierre_inactividad_activo(),
             "perfil_rag": determinar_perfil_hardware_rag(hw).a_dict(),
         }
 
@@ -1225,6 +1247,17 @@ class ControladorWebGuarida:
             "region": region_enum.value,
         }
 
+    @staticmethod
+    def _es_modelo_safetensors(modelo_id: str, ruta_local: Optional[str] = None) -> bool:
+        """Indica si un modelo usa pesos nativos Safetensors/PyTorch en lugar de GGUF."""
+        if "safetensors" in str(modelo_id or "").lower():
+            return True
+        if ruta_local:
+            p = Path(ruta_local)
+            if p.suffix.lower() in (".safetensors", ".bin", ".pt") or p.is_dir():
+                return True
+        return False
+
     def ejecutar_barrido_real_modelo(
         self,
         modelo_id: str,
@@ -1239,11 +1272,16 @@ class ControladorWebGuarida:
         mod_loc = locales.get(target_id)
         if not mod_loc:
             raise ValueError(f"El modelo '{target_id}' no está descargado en disco.")
+        if self._es_modelo_safetensors(target_id, mod_loc.get("ruta_local")):
+            raise ValueError(
+                f"El modelo '{target_id}' usa formato Safetensors nativo (PyTorch) y no requiere barrido llama.cpp; ejecuta 'Tests Precisión' y 'Calibrar CAM'."
+            )
 
         mod_def = CatalogoModelos.obtener_modelo(target_id)
         nombre_mod = f"Barrido · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar_barrido() -> dict[str, Any]:
+            t_inicio_barrido = time.monotonic()
             try:
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
@@ -1290,6 +1328,15 @@ class ControladorWebGuarida:
                 res_opt = buscador.ejecutar_barrido_completo()
                 self._invalidar_caches_modelos()
                 if res_opt is None:
+                    detalle_err = getattr(buscador, "ultimo_error_resumen", None) or (
+                        buscador.baseline_resultado.error_resumen
+                        if getattr(buscador, "baseline_resultado", None) is not None
+                        else None
+                    )
+                    if detalle_err:
+                        raise RuntimeError(
+                            f"No se encontró ninguna configuración válida en el barrido para '{target_id}': {detalle_err}"
+                        )
                     raise RuntimeError(f"No se encontró ninguna configuración válida en el barrido para '{target_id}'.")
 
                 args_opt = dict(res_opt.args or {})
@@ -1326,6 +1373,7 @@ class ControladorWebGuarida:
                     paso_texto=f"Barrido listo: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s",
                     tg_mediana=tok_s,
                 )
+                self._registrar_tiempo_proceso(target_id, "barrido", t_inicio_barrido, exito=True)
                 return {
                     "ok": True,
                     "modelo_id": target_id,
@@ -1509,13 +1557,47 @@ class ControladorWebGuarida:
         total_modelos = len(trabajos)
 
         pasos_totales = sum(max(1, t["total_pasos"]) for t in trabajos)
-        pasos_hechos = sum(
-            max(1, t["total_pasos"]) if t["estado"] in ("ok", "error") else max(0, t["paso"] - 1)
-            for t in trabajos
-        )
+        pasos_hechos = 0.0
+        for t, t_raw in zip(trabajos, crudos):
+            tot_t = max(1, t["total_pasos"])
+            if t["estado"] in ("ok", "error"):
+                pasos_hechos += tot_t
+            elif t["estado"] == "probando":
+                hechos_base = max(0, t["paso"] - 1)
+                ini_t = t_raw.get("iniciado_ts")
+                elapsed_t = max(0.0, ahora - float(ini_t)) if ini_t else 0.0
+                dur_paso_est = (sum(dur_ok) / len(dur_ok) / tot_t) if dur_ok else (180.0 if "Auto" in t["nombre"] else 90.0)
+                frac_intra = min(0.85, elapsed_t / max(30.0, dur_paso_est)) if elapsed_t >= 1.0 else 0.0
+                pasos_hechos += min(float(tot_t) - 0.05, hechos_base + frac_intra)
         pct_global = round(min(100.0, (pasos_hechos / pasos_totales) * 100.0), 1) if pasos_totales > 0 else 0.0
 
-        dur_media_modelo = sum(dur_ok) / len(dur_ok) if dur_ok else 48.0
+        def _estimacion_base_trabajo(trab: Optional[dict[str, Any]]) -> float:
+            nom_t = str((trab or {}).get("nombre") or "").lower()
+            mid_t = str((trab or {}).get("modelo_id") or "")
+            tipo_p = "auto_3_en_1" if "auto 3-en-1" in nom_t else ("barrido" if ("barrido" in nom_t or "sweep" in nom_t) else ("cam" if "cam" in nom_t else "precision"))
+            try:
+                hw_t = self._obtener_hw()
+                mod_def = CatalogoModelos.obtener_modelo(mid_t) if mid_t else None
+                tam_gb = float(mod_def.tamano_gb) if mod_def else 0.0
+                est_hist = self.cache.estimar_duracion_calibracion(
+                    tipo_proceso=tipo_p,
+                    hash_hardware=hw_t.hash_hardware,
+                    modelo_id=mid_t,
+                    tamano_gb=tam_gb,
+                )
+                if est_hist is not None and est_hist > 0:
+                    return float(est_hist)
+            except Exception:
+                pass
+            if dur_ok:
+                return sum(dur_ok) / len(dur_ok)
+            if "auto 3-en-1" in nom_t:
+                return 900.0
+            if "barrido" in nom_t or "sweep" in nom_t:
+                return 600.0
+            return 120.0
+
+        dur_media_modelo = _estimacion_base_trabajo(actual_raw)
         eta_actual_s: Optional[float] = None
         if actual_raw and actual_raw["estado"] == "probando":
             ini = actual_raw.get("iniciado_ts")
@@ -1524,9 +1606,12 @@ class ControladorWebGuarida:
             elapsed_act = max(0.0, ahora - float(ini)) if ini else 0.0
             if paso_act > 1 and elapsed_act >= 1.0:
                 sec_por_paso = elapsed_act / (paso_act - 1)
-                eta_actual_s = round(max(1.0, (tot_p - (paso_act - 1)) * sec_por_paso), 1)
+                eta_actual_s = round(max(5.0, (tot_p - (paso_act - 1)) * sec_por_paso), 1)
+            elif elapsed_act >= dur_media_modelo * 0.85:
+                # Si la etapa 1 supera la estimación inicial, extrapolamos por pasos restantes
+                eta_actual_s = round(max(30.0, elapsed_act * max(1, tot_p - 1)), 1)
             else:
-                eta_actual_s = round(max(2.0, dur_media_modelo - elapsed_act), 1)
+                eta_actual_s = round(max(15.0, dur_media_modelo - elapsed_act), 1)
         elif actual_raw:
             eta_actual_s = round(dur_media_modelo, 1)
 
@@ -1571,6 +1656,39 @@ class ControladorWebGuarida:
             },
         }
 
+    def _registrar_tiempo_proceso(
+        self,
+        modelo_id: str,
+        tipo_proceso: str,
+        t_inicio: float,
+        exito: bool = True,
+    ) -> None:
+        """Persiste en SQLite la duracion real de una etapa o Auto 3-en-1."""
+        try:
+            dur = max(0.1, time.monotonic() - float(t_inicio))
+            hw = self._obtener_hw()
+            mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+            tam_gb = float(mod_def.tamano_gb) if mod_def else 0.0
+            self.cache.registrar_tiempo_calibracion(
+                modelo_id=modelo_id,
+                hash_hardware=hw.hash_hardware,
+                tipo_proceso=tipo_proceso,
+                duracion_s=dur,
+                tamano_gb=tam_gb,
+                exito=exito,
+            )
+        except Exception:
+            pass
+
+    def obtener_hito_ia_secuencial(self, avanzar: bool = True) -> dict[str, Any]:
+        """Devuelve el siguiente hito de la IA en espanol (si idioma=='es*') o ingles."""
+        try:
+            loc = self.obtener_config_idioma_normativa()
+            idioma = str(loc.get("idioma") or "es")
+        except Exception:
+            idioma = "es"
+        return self.cache.obtener_siguiente_hito_ia(idioma=idioma, avanzar=avanzar)
+
     def calibrar_adaptativo_cam(
         self,
         modelo_id: Optional[str] = None,
@@ -1586,6 +1704,7 @@ class ControladorWebGuarida:
         nombre_mod = f"CAM · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar() -> dict[str, Any]:
+            t_inicio_cam = time.monotonic()
             try:
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
@@ -1650,6 +1769,7 @@ class ControladorWebGuarida:
                     paso_texto=f"CAM listo (Punto dulce T={lim.get('punto_dulce')})",
                     precision_pct=hold_pct,
                 )
+                self._registrar_tiempo_proceso(target_id, "cam", t_inicio_cam, exito=True)
                 return {"ok": True, "ficha": ficha}
             except Exception as exc:
                 self._actualizar_progreso_calibracion(
@@ -1698,22 +1818,33 @@ class ControladorWebGuarida:
         nombre_mod = f"Auto 3-en-1 · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar_auto() -> dict[str, Any]:
+            t_inicio_auto = time.monotonic()
             try:
+                locales_auto = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
+                ruta_auto = (locales_auto.get(target_id) or {}).get("ruta_local")
+                es_tensores_auto = self._es_modelo_safetensors(target_id, ruta_auto)
                 self._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM)...", "TESTS")
-                self._actualizar_progreso_calibracion(
-                    modelo_id=target_id,
-                    nombre=nombre_mod,
-                    estado="probando",
-                    paso=1,
-                    total_pasos=3,
-                    paso_texto="Auto 1/3: Barrido empírico llama.cpp (ngl, ctx, KV)...",
-                    reiniciar_si_inactivo=not en_segundo_plano,
-                )
-                res_sweep = self.ejecutar_barrido_real_modelo(
-                    modelo_id=target_id,
-                    perfil=perfil,
-                    en_segundo_plano=False,
-                )
+                if es_tensores_auto:
+                    self._consola(
+                        f"[{target_id}] Modelo Safetensors nativo detectado: omitiendo barrido llama.cpp y pasando a Tests + CAM.",
+                        "TESTS",
+                    )
+                    res_sweep = {"ok": True, "omitido_safetensors": True, "tok_s_medido": None}
+                else:
+                    self._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_mod,
+                        estado="probando",
+                        paso=1,
+                        total_pasos=3,
+                        paso_texto="Auto 1/3: Barrido empírico llama.cpp (ngl, ctx, KV)...",
+                        reiniciar_si_inactivo=not en_segundo_plano,
+                    )
+                    res_sweep = self.ejecutar_barrido_real_modelo(
+                        modelo_id=target_id,
+                        perfil=perfil,
+                        en_segundo_plano=False,
+                    )
 
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
@@ -1756,6 +1887,7 @@ class ControladorWebGuarida:
                     tg_mediana=tok_s,
                 )
                 self._consola(f"[{target_id}] Auto completo 3-en-1 finalizado correctamente.", "TESTS")
+                self._registrar_tiempo_proceso(target_id, "auto_3_en_1", t_inicio_auto, exito=True)
                 return {
                     "ok": True,
                     "modelo_id": target_id,
@@ -3909,9 +4041,10 @@ class ControladorWebGuarida:
                         host=cfg.host,
                         port=cfg.port,
                         n_gpu_layers=cfg.n_gpu_layers,
-                        ctx_size=2048,
-                        batch_size=512,
-                        ubatch_size=512,
+                        ctx_size=max(2048, int(getattr(cfg, "ctx_size", 2048) or 2048)),
+                        batch_size=max(512, int(getattr(cfg, "batch_size", 512) or 512)),
+                        ubatch_size=max(512, int(getattr(cfg, "ubatch_size", 512) or 512)),
+                        threads=int(getattr(cfg, "threads", 4) or 4),
                         embedding=True,
                         api_key=clave_api,
                         cache_reuse=None,
@@ -3938,6 +4071,12 @@ class ControladorWebGuarida:
                 _sincronizar_puerto(cfg, self.cliente, host_cfg, port_cfg)
                 self.cliente.api_key = clave_api
 
+                try:
+                    tam_modelo_gb = Path(ruta_m).stat().st_size / (1024**3)
+                except OSError:
+                    tam_modelo_gb = 0.0
+                intentos_carga = max(40, min(240, int(tam_modelo_gb * 6)))
+
                 ruta_log_srv = DIRECTORIO_LOGS / "llama-server.log"
                 offset_log = _tamano_archivo_seguro(ruta_log_srv)
                 self._consola(
@@ -3945,7 +4084,9 @@ class ControladorWebGuarida:
                     "MOTOR",
                 )
                 self.gestor_server.iniciar_servidor(cfg, ruta_log=ruta_log_srv)
-                arranco_ok = _esperar_servidor_chat(self.gestor_server, self.cliente)
+                arranco_ok = _esperar_servidor_chat(
+                    self.gestor_server, self.cliente, intentos=intentos_carga
+                )
 
                 if not arranco_ok:
                     detalle_intento = _leer_log_desde(ruta_log_srv, offset_log)
@@ -3959,16 +4100,26 @@ class ControladorWebGuarida:
                         _sincronizar_puerto(cfg, self.cliente, host_cfg, port_cfg)
                         offset_log = _tamano_archivo_seguro(ruta_log_srv)
                         self.gestor_server.iniciar_servidor(cfg, ruta_log=ruta_log_srv)
-                        arranco_ok = _esperar_servidor_chat(self.gestor_server, self.cliente)
+                        arranco_ok = _esperar_servidor_chat(
+                            self.gestor_server, self.cliente, intentos=intentos_carga
+                        )
 
                 if (
                     not arranco_ok
-                    and isinstance(getattr(cfg, "n_gpu_layers", None), int)
-                    and not isinstance(cfg.n_gpu_layers, bool)
-                    and cfg.n_gpu_layers > 0
+                    and (
+                        (
+                            isinstance(getattr(cfg, "n_gpu_layers", None), int)
+                            and not isinstance(cfg.n_gpu_layers, bool)
+                            and cfg.n_gpu_layers > 0
+                        )
+                        or any(
+                            k in (detalle_intento or "").lower()
+                            for k in ("vulkan_host", "cpu_repack", "unable to allocate")
+                        )
+                    )
                 ):
                     self._consola(
-                        f"Fallo en modo GPU para '{modelo_id}'; cambiando a modo seguro CPU (ctx=2048)...",
+                        f"Fallo en modo GPU/Vulkan para '{modelo_id}'; reintentando en modo seguro CPU puro (-dev none --no-repack)...",
                         "MOTOR",
                     )
                     self.gestor_server.detener_servidor()
@@ -3977,15 +4128,26 @@ class ControladorWebGuarida:
                     _sincronizar_puerto(cfg, self.cliente, host_cfg, port_cfg)
                     cfg.n_gpu_layers = 0
                     cfg.ctx_size = min(cfg.ctx_size, 2048)
-                    cfg.batch_size = 256
-                    cfg.ubatch_size = 128
+                    cfg.batch_size = min(int(getattr(cfg, "batch_size", 512) or 512), 256)
+                    cfg.ubatch_size = min(int(getattr(cfg, "ubatch_size", 512) or 512), 128)
                     cfg.kv_cache_type = "f16"
                     cfg.flash_attn = False
-                    if "-nkvo" not in cfg.extra_args:
-                        cfg.extra_args.append("-nkvo")
+                    extra_safe = [
+                        x for idx_x, x in enumerate(cfg.extra_args or [])
+                        if x not in ("-lm", "none", "--no-mmap")
+                    ]
+                    if "-nkvo" not in extra_safe:
+                        extra_safe.append("-nkvo")
+                    if "--no-repack" not in extra_safe and "-nr" not in extra_safe:
+                        extra_safe.append("--no-repack")
+                    if "-dev" not in extra_safe and "--device" not in extra_safe:
+                        extra_safe.extend(["-dev", "none"])
+                    cfg.extra_args = extra_safe
                     offset_log = _tamano_archivo_seguro(ruta_log_srv)
                     self.gestor_server.iniciar_servidor(cfg, ruta_log=ruta_log_srv)
-                    arranco_ok = _esperar_servidor_chat(self.gestor_server, self.cliente)
+                    arranco_ok = _esperar_servidor_chat(
+                        self.gestor_server, self.cliente, intentos=intentos_carga
+                    )
 
                 if not arranco_ok:
                     detalle_err = (
@@ -5407,6 +5569,80 @@ class ControladorWebGuarida:
             "comando": False,
         }
 
+    def _ejecutar_turno_hibrido_cam(
+        self,
+        prep: dict[str, Any],
+        segmentos_hib: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], str]:
+        """Resuelve cada segmento de una consulta hibrida con su temperatura optima y reunifica la respuesta."""
+        mensajes_base = list(prep["mensajes_envio"])
+        respuestas_parciales: list[dict[str, Any]] = []
+        ultimo_resp: dict[str, Any] = {}
+        max_tok_seg = max(256, int(prep["max_tokens"]) // max(1, len(segmentos_hib)))
+
+        self._consola(
+            f"Consulta híbrida CAM detectada ({len(segmentos_hib)} segmentos): "
+            + ", ".join(f"{s['categoria']}@T={s['temperature']}" for s in segmentos_hib),
+            "CHAT",
+        )
+        for seg in segmentos_hib:
+            mensajes_seg = [dict(m) for m in mensajes_base]
+            if mensajes_seg and mensajes_seg[-1].get("role") == "user":
+                mensajes_seg[-1]["content"] = seg["texto"]
+            if seg.get("prompt_texto") and mensajes_seg and mensajes_seg[0].get("role") == "system":
+                mensajes_seg[0]["content"] = f"{seg['prompt_texto']}\n\n{mensajes_seg[0]['content']}"
+            r_seg = self.cliente.completar_chat(
+                mensajes=mensajes_seg,
+                temperatura=float(seg.get("temperature", 0.3)),
+                max_tokens=max_tok_seg,
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            ultimo_resp = r_seg
+            el = r_seg.get("choices", [])
+            txt_seg = (el[0].get("message", {}).get("content", "") if el else "").strip()
+            respuestas_parciales.append({
+                "categoria": seg["categoria"],
+                "etiqueta": seg.get("etiqueta") or seg["categoria"],
+                "temperature": seg.get("temperature"),
+                "contenido": txt_seg,
+            })
+
+        bloques_validos = [p for p in respuestas_parciales if p["contenido"]]
+        if len(bloques_validos) <= 1:
+            return ultimo_resp, (bloques_validos[0]["contenido"] if bloques_validos else "")
+
+        resumen_bloques = "\n\n".join(
+            f"### Parte {i + 1} ({p['etiqueta']}, T={p['temperature']})\n{p['contenido']}"
+            for i, p in enumerate(bloques_validos)
+        )
+        try:
+            r_sint = self.cliente.completar_chat(
+                mensajes=[
+                    {
+                        "role": "system",
+                        "content": "Integra y unifica las respuestas parciales en una sola respuesta coherente, ordenada y con buen formato, sin perder datos ni código.",
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Consulta original:\n{prep['msg']}\n\nRespuestas parciales a integrar:\n{resumen_bloques}",
+                    },
+                ],
+                temperatura=0.25,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=False,
+            )
+            el_s = r_sint.get("choices", [])
+            txt_s = (el_s[0].get("message", {}).get("content", "") if el_s else "").strip()
+            if txt_s:
+                return r_sint, txt_s
+        except Exception:
+            pass
+        return ultimo_resp, resumen_bloques
+
     def procesar_turno_chat(
         self,
         mensaje: str,
@@ -5438,23 +5674,35 @@ class ControladorWebGuarida:
         temp_turno = float(
             prep.get("temperatura_turno", self.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
         )
-        self._consola(
-            f"Consultando modelo '{self.modelo_activo_id or 'local'}' "
-            f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
-            "CHAT",
+        cam_perfil = prep.get("cam_perfil") or {}
+        segmentos_hib = cam_perfil.get("segmentos_hibridos") or []
+        es_hibrida_activa = (
+            bool(cam_perfil.get("aplicado"))
+            and bool(cam_perfil.get("es_hibrida"))
+            and len(segmentos_hib) >= 2
+            and not prep.get("modo_clinico")
+            and not bool(self.obtener_ajuste_fino().get("modificado_manual"))
         )
-        resp = self.cliente.completar_chat(
-            mensajes=prep["mensajes_envio"],
-            temperatura=temp_turno,
-            max_tokens=prep["max_tokens"],
-            timeout=300.0,
-            id_slot=0,
-            cache_prompt=True,
-        )
-        elecciones = resp.get("choices", [])
-        contenido_asistente = (
-            elecciones[0].get("message", {}).get("content", "") if elecciones else ""
-        )
+        if es_hibrida_activa:
+            resp, contenido_asistente = self._ejecutar_turno_hibrido_cam(prep, segmentos_hib)
+        else:
+            self._consola(
+                f"Consultando modelo '{self.modelo_activo_id or 'local'}' "
+                f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
+                "CHAT",
+            )
+            resp = self.cliente.completar_chat(
+                mensajes=prep["mensajes_envio"],
+                temperatura=temp_turno,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            elecciones = resp.get("choices", [])
+            contenido_asistente = (
+                elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+            )
 
         # Bucle autonomo de herramientas clinicas (hasta 2 rondas)
         if prep.get("modo_clinico"):

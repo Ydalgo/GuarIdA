@@ -28,6 +28,20 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
             {"metricas": ctrl.cache.listar_metricas_globales()},
         )
         return True
+    if ruta == "/api/analytics/ai-milestone":
+        avanzar = (qs.get("avanzar") or ["1"])[0] != "0"
+        handler._enviar_json(
+            HTTPStatus.OK,
+            ctrl.obtener_hito_ia_secuencial(avanzar=avanzar),
+        )
+        return True
+    if ruta == "/api/analytics/calibration-times":
+        hw = ctrl._obtener_hw()
+        handler._enviar_json(
+            HTTPStatus.OK,
+            {"tiempos": ctrl.cache.resumen_tiempos_calibracion(hw.hash_hardware)},
+        )
+        return True
     return False
 
 
@@ -50,6 +64,10 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         return True
     if ruta == "/api/analytics/export-github-metrics":
         res = ctrl.exportar_metricas_publicas_github()
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/analytics/ai-milestone/next":
+        res = ctrl.obtener_hito_ia_secuencial(avanzar=True)
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     return False

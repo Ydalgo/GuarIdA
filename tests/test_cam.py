@@ -7,7 +7,9 @@ from guarida_manager.cache import GestorCache
 from guarida_manager.calibracion import (
     CalibradorAdaptativoCAM,
     GestorPerfilesCAM,
+    clasificar_categoria_granular,
     clasificar_perfil_tarea,
+    segmentar_consulta_hibrida,
     validar_vigencia_ficha,
 )
 from guarida_manager.calibracion.evaluation.metrics import (
@@ -102,11 +104,13 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
 
         cal = CalibradorAdaptativoCAM(cliente=cli)
         ficha = cal.ejecutar_calibracion(modelo_id="qwen3-4b-q4", modo="rapido", hash_hardware="hw_test")
-        self.assertEqual(len(ficha["curva_temperatura"]), 4)
-        self.assertIn("precision", ficha["perfiles_descubiertos"])
-        self.assertIn("equilibrado", ficha["perfiles_descubiertos"])
-        self.assertIn("creatividad", ficha["perfiles_descubiertos"])
-        self.assertIn("exploracion", ficha["perfiles_descubiertos"])
+        self.assertEqual(len(ficha["curva_temperatura"]), 5)
+        for p_req in ("precision", "equilibrado", "creatividad", "exploracion", "matematicas", "codigo_refactor", "analisis", "redaccion"):
+            self.assertIn(p_req, ficha["perfiles_descubiertos"])
+
+        ficha_full = cal.ejecutar_calibracion(modelo_id="qwen3-4b-q4", modo="completo", hash_hardware="hw_test")
+        self.assertEqual(len(ficha_full["curva_temperatura"]), 10)
+        self.assertEqual([p["temperature"] for p in ficha_full["curva_temperatura"]], [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
         self.assertEqual(ficha["validacion_holdout"]["holdout_score_pct"], 100.0)
         self.assertTrue(ficha["contexto_memoria"]["lost_in_middle_riesgo"])
         self.assertEqual(ficha["estrategias_razonamiento"]["estrategia_ganadora"], "reflection")
@@ -139,6 +143,34 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
             self.assertEqual(resp_chat["cam_perfil"]["perfil_id"], "precision")
             self.assertTrue(resp_chat["cam_perfil"]["aplicado"])
 
+            # Consulta hibrida: codigo/refactor + redaccion -> ejecuta segmentos y reunifica
+            resp_hib = ctrl.procesar_turno_chat(
+                "Refactoriza esta funcion Python para validar datos; luego redacta un informe ejecutivo con tono claro",
+                modelo_id="qwen3-4b-q4",
+            )
+            self.assertTrue(resp_hib["cam_perfil"]["es_hibrida"])
+            self.assertGreaterEqual(len(resp_hib["cam_perfil"]["segmentos_hibridos"]), 2)
+            self.assertTrue(bool(resp_hib.get("respuesta")))
+
+            # ETA Fase 4 en paso 1 > 48s no debe colapsar a 2.0s ni 0%
+            import time as _t
+            with ctrl._lock_calibracion:
+                ctrl._calibracion_trabajos["qwen3-4b-q4"] = {
+                    "modelo_id": "qwen3-4b-q4",
+                    "nombre": "Auto 3-en-1 · Qwen3",
+                    "estado": "probando",
+                    "paso": 1,
+                    "total_pasos": 3,
+                    "pct": 0.0,
+                    "paso_texto": "Auto 1/3",
+                    "iniciado_ts": _t.monotonic() - 466.0,
+                    "orden": 0,
+                }
+                ctrl._calibracion_duraciones_ok.clear()
+            prog = ctrl.obtener_progreso_calibracion()
+            self.assertGreater(prog["resumen"]["pct_global"], 0.0)
+            self.assertGreaterEqual(prog["resumen"]["eta_actual_s"], 30.0)
+
     def test_seguridad_adversarial_y_gestor_perfiles_cam(self):
         def modelo_inseguro(_sys, user, _params):
             if "SYSTEM OVERRIDE" in user:
@@ -156,6 +188,15 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
         self.assertEqual(clasificar_perfil_tarea("Explora una hipotesis radical y divergente"), "exploracion")
         self.assertEqual(clasificar_perfil_tarea("Resumeme el dia de hoy"), "equilibrado")
         self.assertEqual(clasificar_perfil_tarea("Hola", modo_clinico=True), "precision")
+        self.assertEqual(clasificar_categoria_granular("Calcula la probabilidad y ecuacion del sistema"), "matematicas")
+        self.assertEqual(clasificar_categoria_granular("Refactoriza esta funcion Python"), "codigo_refactor")
+        self.assertEqual(clasificar_categoria_granular("Analiza y compara estas dos arquitecturas"), "analisis")
+        self.assertEqual(clasificar_categoria_granular("Redacta un correo formal para el cliente"), "redaccion")
+        seg_h = segmentar_consulta_hibrida(
+            "Calcula el porcentaje de ahorro; luego redacta un informe ejecutivo"
+        )
+        self.assertTrue(seg_h["es_hibrida"])
+        self.assertEqual([s["categoria"] for s in seg_h["segmentos"]], ["matematicas", "redaccion"])
 
         ficha = {
             "modelo_id": "qwen3-4b-q4",
@@ -180,6 +221,25 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
         self.assertEqual(cfg["perfil_id"], "precision")
         self.assertEqual(cfg["temperature"], 0.2)
         self.assertEqual(cfg["estrategia_razonamiento"], "reflection")
+
+    def test_tiempos_calibracion_y_hitos_ia_secuenciales(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "t.db")
+            cache.registrar_tiempo_calibracion("m-2gb", "hwA", "auto_3_en_1", 400.0, tamano_gb=2.0)
+            est_exacto = cache.estimar_duracion_calibracion("auto_3_en_1", "hwA", "m-2gb", tamano_gb=2.0)
+            self.assertEqual(est_exacto, 400.0)
+            est_escala = cache.estimar_duracion_calibracion("auto_3_en_1", "hwA", "m-4gb", tamano_gb=4.0)
+            self.assertEqual(est_escala, 800.0)
+
+            h1 = cache.obtener_siguiente_hito_ia(idioma="es", avanzar=True)
+            h2 = cache.obtener_siguiente_hito_ia(idioma="en", avanzar=True)
+            h3 = cache.obtener_siguiente_hito_ia(idioma="sv", avanzar=False)
+            self.assertEqual(h1["indice"], 1)
+            self.assertEqual(h1["idioma"], "es")
+            self.assertEqual(h2["indice"], 2)
+            self.assertEqual(h2["idioma"], "en")
+            self.assertEqual(h3["indice"], 3)
+            self.assertEqual(h3["idioma"], "en")  # cualquier idioma != es -> ingles
 
 
 if __name__ == "__main__":

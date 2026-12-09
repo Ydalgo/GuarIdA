@@ -2,7 +2,8 @@
 
 > **IA local offline para desarrollo.** Un agente de programación que corre en tu máquina, sin internet, sin telemetría, con permisos por rol aplicados fuera del modelo.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Licencia: EUPL-1.2 OR AGPL-3.0-only](https://img.shields.io/badge/License-EUPL--1.2%20OR%20AGPL--3.0--only-blue.svg)](LICENSING.md)
+[![DCO](https://img.shields.io/badge/DCO-1.1-blue.svg)](DCO)
 ![Estado](https://img.shields.io/badge/estado-Libro%20Web%2010%20Fases%20%2B%20OpenCode-brightgreen)
 ![Plataforma](https://img.shields.io/badge/plataforma-Linux%20%7C%20Windows-lightgrey)
 [![Invítame a un café](https://img.shields.io/badge/%E2%98%95%20Inv%C3%ADtame%20a%20un%20caf%C3%A9-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/ydalgo)
@@ -305,9 +306,15 @@ Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md)
 
 ## Licencia
 
-GuarIdA se distribuye bajo **GNU General Public License v3.0 (GPL-3.0)**. Es una licencia *copyleft*: cualquier derivado distribuido debe mantener la misma licencia y publicar su código fuente. El proyecto es y será siempre OpenSource; quien lo siga no puede cerrarlo.
+GuarIdA se distribuye bajo **doble licencia libre disyuntiva** sobre una unica base de codigo: puedes elegir **[EUPL-1.2](LICENSES/EUPL-1.2.txt)** (*European Union Public Licence v. 1.2*, promovida por la Comision Europea) o **[AGPL-3.0-only](LICENSES/AGPL-3.0-only.txt)** (*GNU Affero General Public License v3.0*, estrictamente version 3):
 
-Consulta [LICENSE](LICENSE) para el texto completo.
+```text
+SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+```
+
+Ambas opciones garantizan las libertades del software libre e incluyen obligaciones respecto a la comunicacion/interaccion por red, diferenciandose en su regimen de compatibilidad e interoperabilidad. Todas las contribuciones aceptadas se incorporan bajo ambas licencias y requieren certificacion **[DCO 1.1](DCO)** (`Signed-off-by`).
+
+Consulta [LICENSING.md](LICENSING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICENSE](LICENSE) y [REUSE.toml](REUSE.toml) para el detalle completo.
 
 ---
 

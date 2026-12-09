@@ -70,20 +70,23 @@ class CalibradorAdaptativoCAM:
         prompt_sistema: str,
         params: dict[str, Any],
         semillas: int = 1,
+        evaluar_categorias: bool = False,
     ) -> dict[str, Any]:
-        """Evalua precision objetiva + creatividad util sobre tareas de optimizacion."""
-        # 1. Prueba determinista (JSON + calculo)
+        """Evalua precision objetiva, creatividad util y opcionalmente categorias especificas."""
+        # 1. Prueba determinista (matemáticas + JSON)
         p_det = (
             "Calcula (18 * 4) + 13 y responde UNICAMENTE un JSON valido sin markdown "
             'con las claves "resultado" (entero) y "valido" (booleano true).'
         )
-        # 2. Prueba de creatividad util (alternativas practicas)
+        # 2. Prueba de creatividad util / redacción (alternativas practicas)
         p_creat = (
             "Propón 3 formas distintas de reducir el consumo de memoria RAM al ejecutar "
             "modelos locales GGUF en CPU/iGPU. Sé concreto y útil."
         )
 
         aciertos_det = 0
+        aciertos_cod = 0
+        aciertos_ana = 0
         resps_creat: list[str] = []
         n_rep = max(1, int(semillas))
         for _ in range(n_rep):
@@ -104,13 +107,41 @@ class CalibradorAdaptativoCAM:
             if txt_c:
                 resps_creat.append(txt_c)
 
+            if evaluar_categorias:
+                p_cod = (
+                    "Refactoriza en Python: `def f(x): return [i*2 for i in x if i>0]` "
+                    "manteniendo tipo de retorno list[int]. Responde solo con el bloque `def`."
+                )
+                txt_cod = self._invocar_modelo(prompt_sistema, p_cod, params, max_tokens=100)
+                if "def " in txt_cod and "return" in txt_cod:
+                    aciertos_cod += 1
+
+                p_ana = (
+                    "Compara en 2 puntos breves: CPU pura vs iGPU Vulkan en RAM compartida. "
+                    "Indica ventaja y limitacion."
+                )
+                txt_ana = self._invocar_modelo(prompt_sistema, p_ana, params, max_tokens=110)
+                low_ana = txt_ana.lower()
+                if len(txt_ana.split()) >= 12 and ("cpu" in low_ana or "ram" in low_ana or "vulkan" in low_ana):
+                    aciertos_ana += 1
+
         precision_pct = round((aciertos_det / n_rep) * 100.0, 1)
         m_creat = medir_creatividad_util(
             resps_creat,
             palabras_clave_utiles=("kv", "cuant", "ram"),
         )
+        codigo_pct = round((aciertos_cod / n_rep) * 100.0, 1) if evaluar_categorias else precision_pct
+        analisis_pct = (
+            round((aciertos_ana / n_rep) * 100.0, 1)
+            if evaluar_categorias
+            else round((0.6 * precision_pct) + (0.4 * m_creat["coherencia_pct"]), 1)
+        )
         return {
             "precision_pct": precision_pct,
+            "matematicas_pct": precision_pct,
+            "codigo_pct": codigo_pct,
+            "analisis_pct": analisis_pct,
+            "redaccion_pct": m_creat["creatividad_util_pct"],
             "creatividad_util_pct": m_creat["creatividad_util_pct"],
             "diversidad_pct": m_creat["diversidad_pct"],
             "coherencia_pct": m_creat["coherencia_pct"],
@@ -178,7 +209,12 @@ class CalibradorAdaptativoCAM:
                 continue
             _notificar(f"Fase 2/7: Evaluando temperatura T={t:.1f}...", 2)
             params_t = {"temperature": t, "top_p": 0.9, "min_p": 0.05, "repeat_penalty": 1.05}
-            res_t = self._evaluar_punto_optimizacion(prompt_base, params_t, semillas=semillas)
+            res_t = self._evaluar_punto_optimizacion(
+                prompt_base,
+                params_t,
+                semillas=semillas,
+                evaluar_categorias=(modo == "completo"),
+            )
             curva_temp.append({"temperature": t, **res_t})
             _notificar(
                 f"Fase 2/7: T={t:.1f} -> Precisión {res_t['precision_pct']:.0f}% · Creat. {res_t['creatividad_util_pct']:.0f}%",
@@ -280,6 +316,38 @@ class CalibradorAdaptativoCAM:
                 "prompt_nombre": mejor_prompt_creat["nombre"],
                 "prompt_texto": mejor_prompt_creat["texto"],
                 "sampling": "diverso",
+            },
+            "matematicas": {
+                **PERFILES_COMPORTAMIENTO_BASE["matematicas"],
+                "temperature": _elegir_temp_rango((0.0, 0.3), "matematicas_pct", 0.1),
+                "prompt_id": mejor_prompt_prec["prompt_id"],
+                "prompt_nombre": mejor_prompt_prec["nombre"],
+                "prompt_texto": mejor_prompt_prec["texto"],
+                "sampling": mejor_sampling["nombre"],
+            },
+            "codigo_refactor": {
+                **PERFILES_COMPORTAMIENTO_BASE["codigo_refactor"],
+                "temperature": _elegir_temp_rango((0.1, 0.4), "codigo_pct", 0.2),
+                "prompt_id": mejor_prompt_prec["prompt_id"],
+                "prompt_nombre": mejor_prompt_prec["nombre"],
+                "prompt_texto": mejor_prompt_prec["texto"],
+                "sampling": mejor_sampling["nombre"],
+            },
+            "analisis": {
+                **PERFILES_COMPORTAMIENTO_BASE["analisis"],
+                "temperature": _elegir_temp_rango((0.3, 0.6), "analisis_pct", 0.4),
+                "prompt_id": mejor_prompt_eq["prompt_id"],
+                "prompt_nombre": mejor_prompt_eq["nombre"],
+                "prompt_texto": mejor_prompt_eq["texto"],
+                "sampling": mejor_sampling["nombre"],
+            },
+            "redaccion": {
+                **PERFILES_COMPORTAMIENTO_BASE["redaccion"],
+                "temperature": _elegir_temp_rango((0.6, 0.9), "redaccion_pct", 0.8),
+                "prompt_id": mejor_prompt_creat["prompt_id"],
+                "prompt_nombre": mejor_prompt_creat["nombre"],
+                "prompt_texto": mejor_prompt_creat["texto"],
+                "sampling": mejor_sampling["nombre"],
             },
         }
 

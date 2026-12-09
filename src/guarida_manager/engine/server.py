@@ -22,6 +22,7 @@ FLAGS_PERMITIDOS_EXTRA_ARGS = {
     "-np", "--parallel",
     "--metrics", "--embedding", "--cont-batching",
     "--flash-attn", "-fa", "--mlock", "--no-mmap",
+    "--repack", "-nr", "--no-repack",
     "-nkvo", "--no-kv-offload",
     "-lm", "--load-mode",
     "-sm", "--split-mode", "-mg", "-ts",
