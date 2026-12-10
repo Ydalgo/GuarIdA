@@ -314,7 +314,7 @@ SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
 Ambas opciones garantizan las libertades del software libre e incluyen obligaciones respecto a la comunicacion/interaccion por red, diferenciandose en su regimen de compatibilidad e interoperabilidad. Todas las contribuciones aceptadas se incorporan bajo ambas licencias y requieren certificacion **[DCO 1.1](DCO)** (`Signed-off-by`).
 
-Consulta [LICENSING.md](LICENSING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICENSE](LICENSE) y [REUSE.toml](REUSE.toml) para el detalle completo.
+Consulta [LICENSING.md](LICENSING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICENSE](LICENSE), [REUSE.toml](REUSE.toml) y [EUPL [European Union Public Licence]](https://eupl.eu/) (para consultar la EUPL en más idiomas) para el detalle completo.
 
 ---
 

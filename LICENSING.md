@@ -41,7 +41,7 @@ Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para las instrucciones practicas de 
 | Archivo | Responsabilidad |
 | :--- | :--- |
 | [LICENSE](LICENSE) | Aviso principal de doble licencia disyuntiva (`EUPL-1.2 OR AGPL-3.0-only`) |
-| [LICENSES/EUPL-1.2.txt](LICENSES/EUPL-1.2.txt) | Texto oficial completo de EUPL-1.2 |
+| [LICENSES/EUPL-1.2.txt](LICENSES/EUPL-1.2.txt) | Texto oficial completo de EUPL-1.2 (en espanol; otros idiomas en [EUPL [European Union Public Licence]](https://eupl.eu/)) |
 | [LICENSES/AGPL-3.0-only.txt](LICENSES/AGPL-3.0-only.txt) | Texto oficial completo de AGPL-3.0-only |
 | [DCO](DCO) | Texto oficial del Developer Certificate of Origin v1.1 |
 | [LICENSING.md](LICENSING.md) | Explicacion detallada del modelo de doble licencia y decisiones juridicas |
