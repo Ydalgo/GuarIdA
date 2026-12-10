@@ -7,6 +7,8 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-10
 
 ### Funcionalidades y Correcciones
+- **Actualizacion de `llama.cpp` predeterminado a `b13132` con soporte `qwen4exp` (Issue #4, [`downloader/binaries.py`](../../src/guarida_manager/downloader/binaries.py), [`test_engine.py`](../../tests/test_engine.py)):**
+  - Actualizado `GestorBinariosLlama.BUILD_PREDETERMINADO` de `b12823` a `b13132` (`2026-12-09`) incorporando los checksums SHA-256 verificados de GitHub Releases para Windows (Vulkan/CPU), Ubuntu (Vulkan/CPU) y macOS ARM64, habilitando la arquitectura `qwen4exp` requerida por `Qwen4-9B-A3B`.
 - **Proteccion Pre-vuelo de Espacio en Disco, Limpieza `ENOSPC` y Resiliencia SQLite WAL (Issue #3, [`downloader/core.py`](../../src/guarida_manager/downloader/core.py), [`downloader/models.py`](../../src/guarida_manager/downloader/models.py), [`cache.py`](../../src/guarida_manager/cache.py), [`test_downloader.py`](../../tests/test_downloader.py)):**
   - `DescargadorModelos.descargar_modelo` y `DescargadorSeguro.descargar_archivo`: verifican el espacio libre en disco (`shutil.disk_usage`) con margen de seguridad antes de iniciar la descarga o tras leer `Content-Length`.
   - Ante `ENOSPC` (`[Errno 28] No space left on device`) durante la descarga, se elimina inmediatamente el archivo temporal `.part` (incluso con reanudación habilitada) y se aborta sin reintentos para no agotar la partición.

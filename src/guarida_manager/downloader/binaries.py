@@ -39,13 +39,21 @@ class PerfilBinarioLlama:
 class GestorBinariosLlama:
     """Descarga, verifica y despliega los binarios oficiales precompilados de llama.cpp."""
 
-    BUILD_PREDETERMINADO = "b12823"
+    BUILD_PREDETERMINADO = "b13132"
     REPO_GITHUB = "ggml-org/llama.cpp"
 
     # SHA-256 oficiales extraídos del campo `digest` de los assets de las releases oficiales
-    # (API de GitHub: ggml-org/llama.cpp). Verificados: b12823 (2026-11-28) y b12017 (2026-11-15).
+    # (API de GitHub: ggml-org/llama.cpp). Verificados: b13132 (2026-12-09), b12823 (2026-11-28) y b12017 (2026-11-15).
     CHECKSUMS_CONOCIDOS = {
-        # llama.cpp b12823 (v1.1.0-dev) Windows
+        # llama.cpp b13132 Windows
+        "llama-b13132-bin-win-vulkan-x64.zip": "19059082b3e4d7bc300a0283c15238fb0e3050d366195a4d1248df429b3c33fa",
+        "llama-b13132-bin-win-cpu-x64.zip": "a6e7c6fc3473e09dd2af53cb6a1ee5db97278afa27e8e423d88098e698819938",
+        # llama.cpp b13132 Linux Ubuntu x64
+        "llama-b13132-bin-ubuntu-vulkan-x64.tar.gz": "96e875d4870a1d0607132b4447a19ef01ea1551f51c25515e97ff4fbf6ad5b2f",
+        "llama-b13132-bin-ubuntu-x64.tar.gz": "881768c96a88784bfd9e90e68855612ab3929a03c2e58c80b5492fa396588529",
+        # llama.cpp b13132 macOS ARM64 Metal
+        "llama-b13132-bin-macos-arm64.tar.gz": "32af61fb235f2cced4a291977c425926884e6f2dc59bdd72017fa8285cabe7db",
+        # llama.cpp b12823 (v1.1.0-dev) Windows (retrocompatibilidad)
         "llama-b12823-bin-win-vulkan-x64.zip": "57f0d96e28222142112cd47e49b6c3519b0df692caa837e2f7239456f1781110",
         "llama-b12823-bin-win-cpu-x64.zip": "1988ce5b0945f404b19c7dd7778ce64a489983f7ee0f9b0957c016496d380a91",
         # llama.cpp b12823 (v1.1.0-dev) Linux Ubuntu x64

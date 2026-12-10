@@ -63,6 +63,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 
 ## 8. Integración y pruebas
 
+**Resultado verificado de binarios `llama.cpp b13132` (`2026-12-10` — Issue #4):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_engine.py" -v` → **`30/30 OK`** (`1.584s`) y `test_actualizaciones.py` → **`7/7 OK`** (`1.768s`).
+
 **Resultado verificado de protección `ENOSPC` y descargador (`2026-12-10` — Issue #3):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_downloader.py" -v`

@@ -514,10 +514,10 @@ class TestMotorInferenciaT16(unittest.TestCase):
 
 
 class TestChecksumsBinarios(unittest.TestCase):
-    def test_build_predeterminado_es_b12823(self):
+    def test_build_predeterminado_es_b13132(self):
         from guarida_manager.downloader.binaries import GestorBinariosLlama
 
-        self.assertEqual(GestorBinariosLlama.BUILD_PREDETERMINADO, "b12823")
+        self.assertEqual(GestorBinariosLlama.BUILD_PREDETERMINADO, "b13132")
     def test_todos_los_perfiles_tienen_checksum_real(self):
         from guarida_manager.downloader.binaries import GestorBinariosLlama
 
