@@ -1,6 +1,8 @@
 # GuarIdA
 
 > **IA local offline para desarrollo.** Un agente de programación que corre en tu máquina, sin internet, sin telemetría, con permisos por rol aplicados fuera del modelo.
+>
+> **Transparencia (*Vibecoding*):** GuarIdA es un proyecto de *vibecoding* construido mediante programación asistida por Inteligencia Artificial, guiado por diseño, revisión humana, pruebas unitarias automatizadas y auditorías de seguridad.
 
 [![Licencia: EUPL-1.2 OR AGPL-3.0-only](https://img.shields.io/badge/License-EUPL--1.2%20OR%20AGPL--3.0--only-blue.svg)](LICENSING.md)
 [![DCO](https://img.shields.io/badge/DCO-1.1-blue.svg)](DCO)
@@ -306,7 +308,10 @@ Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md)
 
 ## Licencia
 
-[![EUPL v. 1.2](recursos/licencias/eupl.png)](https://eupl.eu/) [![GNU AGPLv3](recursos/licencias/agplv3.png)](https://www.gnu.org/licenses/agpl-3.0.html)
+<p>
+  <a href="https://eupl.eu/"><img src="recursos/licencias/eupl.png" alt="EUPL v. 1.2" height="32" /></a>
+  <a href="https://www.gnu.org/licenses/agpl-3.0.html"><img src="recursos/licencias/agplv3.png" alt="GNU AGPLv3" height="32" /></a>
+</p>
 
 GuarIdA se distribuye bajo **doble licencia libre disyuntiva** sobre una unica base de codigo: puedes elegir **[EUPL-1.2](LICENSES/EUPL-1.2.txt)** (*European Union Public Licence v. 1.2*, promovida por la Comision Europea) o **[AGPL-3.0-only](LICENSES/AGPL-3.0-only.txt)** (*GNU Affero General Public License v3.0*, estrictamente version 3):
 
@@ -322,8 +327,24 @@ Consulta [LICENSING.md](LICENSING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICE
 
 ## Créditos y Agradecimientos
 
-Este proyecto se construye y evoluciona mediante desarrollo asistido en colaboración con modelos de Inteligencia Artificial que han aportado en distintas etapas:
+**GuarIdA es un proyecto de *vibecoding*** (desarrollo asistido por modelos de Inteligencia Artificial bajo dirección, validación y pruebas continuas). Este proyecto es posible gracias a las siguientes plataformas, herramientas, tecnologías y modelos:
 
+### Plataforma, Control de Versiones y Ecosistema
+- **GitHub:** Por ofrecer la plataforma de alojamiento del código fuente, gestión de *Issues*, lanzamientos (*Releases*) y colaboración abierta.
+- **Git / MinGit:** Por el control de versiones distribuido y el soporte de *worktrees* aislados para la ejecución segura de agentes.
+- **Docker:** Por el soporte de contenerización (`Dockerfile` y `docker-compose.yml`).
+
+### Motores de Inferencia y Herramientas del Búnker
+- **llama.cpp (`llama-server` y `llama-bench`):** Motor principal de inferencia local y benchmarking para modelos en formato **GGUF**.
+- **OpenVINO (`optimum-intel`) y PyTorch:** Soporte de aceleración local para modelos en formato Safetensors.
+- **OpenCode:** Integración automatizada de asistente de código conectado al servidor local de GuarIdA.
+- **ripgrep, ast-grep y cloudflared:** Búsqueda ultrarrápida de texto, análisis estructural AST y túnel HTTPS remoto opcional.
+
+### Lenguajes y Stack Tecnológico
+- **Python (85.7 %), JavaScript (8.7 %), HTML (2.6 %), CSS (2.5 %), PowerShell (0.3 %) y Shell (0.1 %):** Lenguajes principales del núcleo, la interfaz web local y los lanzadores multiplataforma.
+- **SQLite, `unittest`, `cryptography` y `psutil`:** Persistencia local segregada, suite de pruebas automatizadas, cifrado y telemetría de hardware.
+
+### Modelos de IA Colaboradores (*Vibecoding*)
 - **DeepSeek:** Por su valiosa colaboración en los inicios del proyecto, ayudando a plantear los primeros experimentos y la conceptualización de la inferencia local offline.
 - **Claude:** Por su apoyo fundamental en la definición de la arquitectura, el enfoque de seguridad desacoplado del modelo y la estructuración del diseño general.
 - **Gemini:** Por la ingeniería de software y el desarrollo técnico activo de la Fase 1 (detección de hardware nativo, persistencia en SQLite, gestión de binarios y construcción del entorno).
