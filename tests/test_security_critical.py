@@ -503,6 +503,28 @@ class TestSecurityCritical(unittest.TestCase):
             )
             self.assertEqual(sha_resuelto, sha_mock)
 
+            urls_consultadas: list[str] = []
+
+            def _fetch_por_tag(url_api: str, _t: float) -> dict:
+                urls_consultadas.append(url_api)
+                return {
+                    "assets": [
+                        {"name": "app-x86_64-pc-windows-msvc.zip", "digest": f"sha256:{'b' * 64}"}
+                    ]
+                }
+
+            sha_ast = GestorHerramientasBunker._resolver_sha256_remoto_github(
+                "ast-grep",
+                "app-x86_64-pc-windows-msvc.zip",
+                fetch_json=_fetch_por_tag,
+                url_descarga="https://github.com/ast-grep/ast-grep/releases/download/0.38.1/app-x86_64-pc-windows-msvc.zip",
+            )
+            self.assertEqual(sha_ast, "b" * 64)
+            self.assertEqual(
+                urls_consultadas,
+                ["https://api.github.com/repos/ast-grep/ast-grep/releases/tags/0.38.1"],
+            )
+
             bin_cf = GestorHerramientasBunker.HERRAMIENTAS["cloudflared"].nombre_binario_final
             with patch("guarida_manager.downloader.tools.DIRECTORIO_HERRAMIENTAS", tmp_path), \
                  patch.object(GestorHerramientasBunker, "resolver_ruta_ejecutable", side_effect=[None, tmp_path / "cloudflared" / bin_cf]), \

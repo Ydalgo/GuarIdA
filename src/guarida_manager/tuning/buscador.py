@@ -523,8 +523,19 @@ class BuscadorAfinamientoEtapas:
             extra_args=extra_args_intento,
         )
 
+        deadline_ts = (
+            (self.tiempo_inicio + self.perfil_barrido.presupuesto_minutos * 60.0)
+            if (self.tiempo_inicio > 0 and self.perfil_barrido.presupuesto_minutos > 0)
+            else None
+        )
+
         def _bateria(cliente) -> list[dict[str, Any]]:
-            bat = BateriaEstresLlama(cliente, self.perfil_bateria, cliente_embedding=cliente)
+            bat = BateriaEstresLlama(
+                cliente,
+                self.perfil_bateria,
+                cliente_embedding=cliente,
+                deadline_ts=deadline_ts,
+            )
             return bat.ejecutar_bateria_completa(ctx_size=ctx_size)
 
         res = self.ejecutor.ejecutar_intento(
@@ -802,7 +813,8 @@ class BuscadorAfinamientoEtapas:
             pass
 
         gtt_gb = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
-        if tamano_gb > 0 and gtt_gb > 0 and tamano_gb >= gtt_gb * 0.90:
+        gtt_segura_gb = min(gtt_gb * 0.70, max(0.0, gtt_gb - 1.2)) if gtt_gb > 0 else 0.0
+        if tamano_gb > 0 and gtt_gb > 0 and tamano_gb >= gtt_segura_gb:
             max_ngl = max(4, int(18 * (gtt_gb * 0.55 / tamano_gb)))
             ngl_lista = sorted({0, max(4, max_ngl // 2), max_ngl})
         else:
@@ -1160,13 +1172,15 @@ class BuscadorAfinamientoEtapas:
                     tamano_gb = self.modelo_path.stat().st_size / (1024**3)
             except OSError:
                 tamano_gb = 0.0
-            if tamano_gb > 0 and tamano_gb >= (hw.gtt_disponible_gb * 0.90):
-                # Si el modelo supera la apertura GTT (ej. 17.7 GB > 15.8 GB GTT), limitar capas GPU para no agotar RAM/GTT
-                limite_capas_max = max(4, int(18 * (hw.gtt_disponible_gb * 0.55 / tamano_gb)))
+            gtt_disp = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
+            gtt_segura = min(gtt_disp * 0.70, max(0.0, gtt_disp - 1.2)) if gtt_disp > 0 else 0.0
+            if tamano_gb > 0 and gtt_disp > 0 and tamano_gb >= gtt_segura:
+                # Si el modelo se acerca o supera la apertura GTT segura, limitar capas GPU para no agotar RAM/GTT
+                limite_capas_max = max(4, int(18 * (gtt_disp * 0.55 / tamano_gb)))
             else:
                 limite_capas_max = 45  # Límite práctico general para modelos 7B-14B
 
-            if (tamano_gb <= 0 or tamano_gb < (hw.gtt_disponible_gb * 0.85)) and not self._presupuesto_agotado():
+            if (tamano_gb <= 0 or gtt_disp <= 0 or tamano_gb < gtt_segura) and not self._presupuesto_agotado():
                 res_99 = self.probar_configuracion(
                     etapa="etapa_1_ngl",
                     n_gpu_layers=99,

@@ -110,5 +110,6 @@
 | **IDEA-092** | `IMPLEMENTADAS` | Evaluacion Integral de Combinaciones, Banco Ground-Truth (`D1-D5`) y Benchmark Agentico (`BCA`) | Evaluacion / RAG / Agentes | [`IDEA-092`](IMPLEMENTADAS/IDEA-092-evaluacion-integral-combinaciones-ground-truth-y-bca.md) |
 | **IDEA-093** | `PLANIFICADAS` | Service Integration Layer (SIL), Gestor de Autoridad y Benchmark `BCA-S` | Servicios / Seguridad / Agentes | [`IDEA-093`](PLANIFICADAS/IDEA-093-service-integration-layer-sil-y-benchmark-bca-s.md) |
 | **IDEA-094** | `PENDIENTES` | Ingesta de enlaces web/intranet (unico, mismo dominio o profundidad X) en RAG y grafo AST | RAG / Proyectos / Web | [`IDEA-094`](PENDIENTES/IDEA-094-ingesta-enlaces-web-intranet-recursiva-rag.md) |
+| **IDEA-095** | `PENDIENTES` | Buzon anonimo de reportes de fallos y sugerencias sin login obligatorio en GitHub | Web UI / Reportes | [`IDEA-095`](PENDIENTES/IDEA-095-buzon-anonimo-reportes-sin-login.md) |
 
 [Volver al indice principal de documentacion](../README.md)

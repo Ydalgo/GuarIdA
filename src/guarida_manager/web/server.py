@@ -1340,7 +1340,10 @@ class ControladorWebGuarida:
                     self.gestor_server.detener_servidor()
 
                 def _on_sweep_prog(linea: str, pct: float) -> None:
-                    paso_est = max(1, min(6, int((float(pct or 0.0) / 100.0) * 5) + 1))
+                    pct_val = float(pct or 0.0)
+                    pct_norm = pct_val if pct_val <= 1.0 else (pct_val / 100.0)
+                    pct_norm = max(0.0, min(1.0, pct_norm))
+                    paso_est = max(1, min(6, int(pct_norm * 5) + 1))
                     self._actualizar_progreso_calibracion(
                         modelo_id=target_id,
                         nombre=nombre_mod,
@@ -6367,11 +6370,16 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 if router.manejar_get(self, ruta, qs):
                     return
             self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            return
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
             logger.error(f"Error en GET {ruta}: {exc}", exc_info=True)
-            self._enviar_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            try:
+                self._enviar_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                pass
         finally:
             with ctrl._lock_web:
                 ctrl.peticiones_activas = max(0, ctrl.peticiones_activas - 1)
@@ -6433,12 +6441,17 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 if router.manejar_post(self, ruta, body):
                     return
             self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            return
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
             ctrl._consola(f"Error en POST {ruta}: {exc}", "ERROR")
             logger.error(f"Error en POST {ruta}: {exc}", exc_info=True)
-            self._enviar_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            try:
+                self._enviar_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+                pass
         finally:
             with ctrl._lock_web:
                 ctrl.peticiones_activas = max(0, ctrl.peticiones_activas - 1)

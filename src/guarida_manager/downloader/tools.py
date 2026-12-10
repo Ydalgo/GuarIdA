@@ -240,15 +240,25 @@ class GestorHerramientasBunker:
         nombre_archivo: str,
         timeout_s: float = 4.0,
         fetch_json: Optional[Callable[[str, float], dict]] = None,
+        url_descarga: Optional[str] = None,
     ) -> Optional[str]:
         """Intenta resolver el SHA-256 oficial (campo `digest`) desde GitHub Releases API."""
         import json
+        import re
         import urllib.request
 
         repo = cls.REPOS_GITHUB_HERRAMIENTAS.get(herramienta_id)
         if not repo:
             return None
-        url_api = f"https://api.github.com/repos/{repo}/releases/latest"
+        tag_release: Optional[str] = None
+        if url_descarga:
+            m_tag = re.search(r"/releases/download/([^/]+)/", url_descarga)
+            if m_tag:
+                tag_release = m_tag.group(1)
+        if tag_release:
+            url_api = f"https://api.github.com/repos/{repo}/releases/tags/{tag_release}"
+        else:
+            url_api = f"https://api.github.com/repos/{repo}/releases/latest"
         try:
             if fetch_json is not None:
                 datos = fetch_json(url_api, timeout_s)
@@ -336,7 +346,11 @@ class GestorHerramientasBunker:
             herramienta.sha256_win_x64 if sistema == "Windows" else herramienta.sha256_linux_x64
         )
         if not sha_efectivo and "/releases/" in url:
-            sha_efectivo = cls._resolver_sha256_remoto_github(herramienta_id, nombre_archivo_temp)
+            sha_efectivo = cls._resolver_sha256_remoto_github(
+                herramienta_id,
+                nombre_archivo_temp,
+                url_descarga=url,
+            )
 
         try:
             DescargadorSeguro.descargar_archivo(

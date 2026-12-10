@@ -132,6 +132,9 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `tests/security/` (`2026-12-10`): **`16/16 OK`** (`4.629s`, incluyendo `test_descarga_modelo_fail_closed_sin_sha256`)
   - `test_services_and_cli.py` (`2026-12-09`): **`4/4 OK`** (`5.754s`).
   - `test_web.py -k test_estaticos` (`2026-12-09`): **`1/1 OK`** (`1.404s`, valida `btn-toggle-assistant`, `#phase-copilot-box.hidden`, `is-chat-view` y `body:not(.is-chat-view)`).
+  - `test_tuning.py` (`2026-12-10`): **`29/29 OK`** (`5.212s`, incluye `test_bateria_respeta_timeout_por_peticion_y_deadline`)
+  - `test_security_critical.py` (`2026-12-10`): **`17/17 OK`** (`8.475s`, incluye resolucion SHA-256 por tag en `_resolver_sha256_remoto_github` para `ast-grep` `0.38.1`)
+  - `test_web.py` (`2026-12-10`): **`30/30 OK`** (`82.247s`)
   - `test_web.py` (`2026-12-09`): **`30/30 OK`** (`69.810s`, incluye `test_cierre_inactividad_opcional_endpoint`)
   - `test_security_critical.py` (`2026-12-09`): **`17/17 OK`** (`6.225s`)
   - `test_estructura_rutas.py` (`2026-12-09`): **`11/11 OK`** (`5.638s`)

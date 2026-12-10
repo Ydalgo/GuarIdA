@@ -161,10 +161,22 @@ class BateriaEstresLlama:
         cliente: ClienteLlamaOffline,
         perfil: Optional[PerfilBateria] = None,
         cliente_embedding: Optional[ClienteLlamaOffline] = None,
+        deadline_ts: Optional[float] = None,
     ):
         self.cliente = cliente
         self.cliente_embedding = cliente_embedding or cliente
         self.perfil = perfil or PerfilBateria(nombre="defecto", descripcion="Batería por defecto")
+        self.deadline_ts = deadline_ts
+
+    def _presupuesto_agotado(self) -> bool:
+        return self.deadline_ts is not None and time.time() >= self.deadline_ts
+
+    def _timeout_peticion(self) -> float:
+        base = float(getattr(self.perfil, "timeout_por_peticion_s", 90.0) or 90.0)
+        if self.deadline_ts is not None:
+            restante = max(5.0, self.deadline_ts - time.time())
+            return min(base, restante)
+        return base
 
     def _ejecutar_repeticiones_adaptativas(
         self,
@@ -176,6 +188,8 @@ class BateriaEstresLlama:
 
         # 1. Calentamientos descartados
         for c in range(self.perfil.calentamientos_descartados):
+            if self._presupuesto_agotado():
+                break
             try:
                 res = funcion_ejecutar_una_rep(rep_idx=c, es_calentamiento=True)
                 res["es_calentamiento"] = True
@@ -187,6 +201,8 @@ class BateriaEstresLlama:
         # 2. Repeticiones válidas
         metricas_clave: list[float] = []
         for r in range(self.perfil.repeticiones_max):
+            if r > 0 and self._presupuesto_agotado():
+                break
             try:
                 res = funcion_ejecutar_una_rep(rep_idx=r + 1, es_calentamiento=False)
                 res["es_calentamiento"] = False
@@ -225,6 +241,7 @@ class BateriaEstresLlama:
                 temperatura=0.0,
                 cache_prompt=False,
                 seed=self.perfil.seed,
+                timeout=self._timeout_peticion(),
             )
             latencia_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -263,6 +280,7 @@ class BateriaEstresLlama:
                 cache_prompt=False,
                 ignore_eos=True,
                 seed=self.perfil.seed,
+                timeout=self._timeout_peticion(),
             )
             latencia_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -331,6 +349,7 @@ class BateriaEstresLlama:
                         temperatura=0.0,
                         max_tokens=64,
                         cache_prompt=False,
+                        timeout=self._timeout_peticion(),
                     )
                     if isinstance(resp_chat, dict) and isinstance(resp_chat.get("choices"), list) and resp_chat["choices"]:
                         resp = resp_chat
@@ -346,6 +365,7 @@ class BateriaEstresLlama:
                     temperatura=0.0,
                     cache_prompt=False,
                     seed=self.perfil.seed,
+                    timeout=self._timeout_peticion(),
                 )
                 texto = resp.get("content", "").strip()
             latencia_ms = (time.perf_counter() - t0) * 1000.0
@@ -548,6 +568,7 @@ class BateriaEstresLlama:
                         temperatura=0.0,
                         max_tokens=96,
                         cache_prompt=False,
+                        timeout=self._timeout_peticion(),
                     )
                     if isinstance(resp_chat, dict) and isinstance(resp_chat.get("choices"), list) and resp_chat["choices"]:
                         resp = resp_chat
@@ -563,6 +584,7 @@ class BateriaEstresLlama:
                     temperatura=0.0,
                     cache_prompt=False,
                     seed=self.perfil.seed,
+                    timeout=self._timeout_peticion(),
                 )
                 texto = resp.get("content", "").strip()
 
@@ -1537,37 +1559,41 @@ class BateriaEstresLlama:
         """Ejecuta los escenarios parametrizados en el perfil de batería."""
         todas_ejecuciones: list[dict[str, Any]] = []
 
-        if "pp" in self.perfil.escenarios_activos:
+        if "pp" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             for n_tokens in self.perfil.pp_tokens_lista:
+                if self._presupuesto_agotado():
+                    break
                 if n_tokens < ctx_size:
                     todas_ejecuciones.extend(self.ejecutar_escenario_pp(n_tokens))
 
-        if "tg" in self.perfil.escenarios_activos:
+        if "tg" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             for n_pred in self.perfil.tg_predict_lista:
+                if self._presupuesto_agotado():
+                    break
                 todas_ejecuciones.extend(self.ejecutar_escenario_tg(n_pred))
 
-        if "ttft" in self.perfil.escenarios_activos and ctx_size >= 2048:
+        if "ttft" in self.perfil.escenarios_activos and ctx_size >= 2048 and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_ttft(2048))
 
-        if "calidad" in self.perfil.escenarios_activos:
+        if "calidad" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_calidad())
 
-        if "precision_factual" in self.perfil.escenarios_activos:
+        if "precision_factual" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_precision_factual())
 
-        if "edicion_codigo" in self.perfil.escenarios_activos:
+        if "edicion_codigo" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_edicion_codigo())
 
-        if "razonamiento_clinico" in self.perfil.escenarios_activos:
+        if "razonamiento_clinico" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_razonamiento_clinico())
 
-        if "agente_multiturno" in self.perfil.escenarios_activos:
+        if "agente_multiturno" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_multiturno())
 
-        if "embedding" in self.perfil.escenarios_activos:
+        if "embedding" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_embedding())
 
-        if "arbol_nodos" in self.perfil.escenarios_activos:
+        if "arbol_nodos" in self.perfil.escenarios_activos and not self._presupuesto_agotado():
             todas_ejecuciones.extend(self.ejecutar_escenario_arbol_nodos())
 
         return todas_ejecuciones

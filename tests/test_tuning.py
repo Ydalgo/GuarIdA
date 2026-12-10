@@ -927,6 +927,49 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
         self.assertEqual(tipo_rep, "oom")
         self.assertIn("cpu_repack", msg_rep.lower())
 
+    def test_bateria_respeta_timeout_por_peticion_y_deadline(self):
+        import time
+        from unittest.mock import MagicMock
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.perfiles import PerfilBateria
+
+        cli = MagicMock()
+        cli.tokenizar.return_value = [1] * 256
+        cli.detokenizar.return_value = "hola " * 256
+        cli.completar_texto.return_value = {
+            "content": '{"estado": "ok", "operacion": "suma", "resultado": 42}',
+            "timings": {"prompt_n": 256, "predicted_n": 64, "prompt_per_second": 12.0, "predicted_per_second": 4.0},
+        }
+        cli.completar_chat.return_value = {
+            "choices": [{"message": {"content": '{"estado": "ok", "operacion": "suma", "resultado": 42}'}}],
+            "timings": {"prompt_n": 30, "predicted_n": 20, "prompt_per_second": 10.0, "predicted_per_second": 4.0},
+        }
+
+        perfil = PerfilBateria(
+            nombre="rapida_test",
+            descripcion="test",
+            repeticiones_min=1,
+            repeticiones_max=1,
+            calentamientos_descartados=0,
+            enfriamiento_segundos=0.0,
+            timeout_por_peticion_s=45.0,
+            escenarios_activos=["pp", "tg", "calidad", "precision_factual"],
+            pp_tokens_lista=[256],
+            tg_predict_lista=[64],
+        )
+        bat = BateriaEstresLlama(cli, perfil, deadline_ts=time.time() + 120.0)
+        res = bat.ejecutar_bateria_completa(ctx_size=2048)
+        self.assertEqual(len(res), 4)
+        self.assertLessEqual(cli.completar_texto.call_args_list[0].kwargs["timeout"], 45.0)
+        self.assertLessEqual(cli.completar_chat.call_args_list[0].kwargs["timeout"], 45.0)
+
+        # Con deadline ya vencido, la batería se detiene sin ejecutar escenarios adicionales
+        cli_vencido = MagicMock()
+        bat_vencido = BateriaEstresLlama(cli_vencido, perfil, deadline_ts=time.time() - 1.0)
+        res_vencido = bat_vencido.ejecutar_bateria_completa(ctx_size=2048)
+        self.assertEqual(res_vencido, [])
+        cli_vencido.completar_texto.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

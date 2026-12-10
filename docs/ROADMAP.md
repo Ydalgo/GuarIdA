@@ -71,6 +71,17 @@ flowchart LR
 
 ---
 
+### Prioridad 5 — Resiliencia de Descargas, Hardware Modesto y Buscador Multi-Repositorio
+
+| Orden | ID | Bloque | Estado | Objetivo y criterio de cierre | Referencias |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **16** | **P5-1** | **Sincronizacion de SHA-256 y validacion de URLs al abrir el Modo Bunker** | `PENDIENTE` | Al desactivar el Modo Bunker (`modo_bunker=abierto`), verificar en segundo plano URLs activas (`HEAD` / resolucion de espejos) y actualizar en SQLite los hashes SHA-256 oficiales (LFS en Hugging Face y tags en GitHub Releases) de modelos y herramientas para evitar fallos *fail-closed* por rutas o hashes obsoletos. | [`downloader/models.py`](../src/guarida_manager/downloader/models.py) · [`downloader/tools.py`](../src/guarida_manager/downloader/tools.py) · [`server.py`](../src/guarida_manager/web/server.py) |
+| **17** | **P5-2** | **Poda previa por hardware en `llama-bench` y ventanas de contexto** | `PENDIENTE` | Descartar antes de ejecutar `llama-bench` y el barrido por etapas las combinaciones inviables segun RAM, VRAM/GTT y nucleos reales (evitar `ngl=99`, `ctx >= 8192` y `batch` altos en equipos modestos como iGPUs de <=4 GB GTT / <=8 GB RAM). | [`tuning/buscador.py`](../src/guarida_manager/tuning/buscador.py) · [`hardware.py`](../src/guarida_manager/hardware.py) |
+| **18** | **P5-3** | **Ocultado en Descargas de modelos imposibles de abrir en el hardware local** | `PENDIENTE` | Filtrar desde base de datos/catalogo en `listar_catalogo_modelos()` y en la pestana Descargas los modelos cuya carga minima supere la memoria real del equipo, dejando un selector opcional para mostrar incompatibles bajo demanda. | [`server.py`](../src/guarida_manager/web/server.py) · [`hardware.py`](../src/guarida_manager/hardware.py) · [`app.js`](../src/guarida_manager/web/static/app.js) |
+| **19** | **P5-4** | **Buscador en vivo de modelos nuevos con filtros y mas repositorios** | `PENDIENTE` | Incorporar en Descargas (con Modo Bunker abierto) busqueda en vivo de modelos nuevos con filtros (texto, repositorio, cuantizacion, tamano maximo, tarea y compatibilidad hardware) integrando Hugging Face Hub, Ollama Library y ModelScope, con alta y verificacion SHA-256 en SQLite. | [`IDEA-075`](IDEAS/PENDIENTES/IDEA-075-catalogo-modelos-gguf-especializados-por-dominio.md) · [`IDEA-076`](IDEAS/PENDIENTES/IDEA-076-catalogo-dinamico-filtros-ens-y-descatalogacion-modelos.md) |
+
+---
+
 ## 3. Hitos Completados (Resumen de Referencia)
 
 - **Seguridad Base Cerrada (2026-12-08):** `P0-1`, `P0-1b`, `P0-2`, `P0-3`, `P0-3b`, `P0-4`, `P1-2` (RBAC), `P1-3` (TOCTOU/procesos) y `P3-1` (`tests/security/`).
