@@ -518,6 +518,20 @@ class TestChecksumsBinarios(unittest.TestCase):
         from guarida_manager.downloader.binaries import GestorBinariosLlama
 
         self.assertEqual(GestorBinariosLlama.BUILD_PREDETERMINADO, "b13132")
+
+    def test_construir_entorno_binario_llama_linux_y_filtro_n9(self):
+        from guarida_manager.engine.server import construir_entorno_binario_llama
+
+        bin_path = Path("binarios/gpu/llama-server").resolve()
+        with patch("guarida_manager.engine.server.platform.system", return_value="Linux"):
+            env = construir_entorno_binario_llama(
+                bin_path,
+                env_base={"LLAMA_ARG_HOST": "0.0.0.0", "LD_LIBRARY_PATH": "/usr/lib"},
+            )
+        self.assertNotIn("LLAMA_ARG_HOST", env)
+        self.assertIn("LD_LIBRARY_PATH", env)
+        self.assertTrue(env["LD_LIBRARY_PATH"].startswith(str(bin_path.parent)))
+        self.assertIn("/usr/lib", env["LD_LIBRARY_PATH"])
     def test_todos_los_perfiles_tienen_checksum_real(self):
         from guarida_manager.downloader.binaries import GestorBinariosLlama
 

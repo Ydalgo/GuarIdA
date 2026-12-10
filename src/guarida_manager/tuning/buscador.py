@@ -714,6 +714,8 @@ class BuscadorAfinamientoEtapas:
             "json",
             *args_extra,
         ]
+        from guarida_manager.engine.server import construir_entorno_binario_llama
+
         try:
             proc = subprocess.run(
                 cmd,
@@ -721,6 +723,7 @@ class BuscadorAfinamientoEtapas:
                 text=True,
                 timeout=timeout_s,
                 check=False,
+                env=construir_entorno_binario_llama(cmd[0]),
             )
             salida = proc.stdout or ""
             ini = salida.find("[")

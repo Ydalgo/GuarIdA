@@ -202,12 +202,15 @@ class EjecutorIntentoLlama:
 
             cmd = config.construir_comando()
             logger.info(f"Iniciando intento {etapa} ({hash_config[:8]}): {' '.join(cmd)}")
+            from guarida_manager.engine.server import construir_entorno_binario_llama
+
             proceso = subprocess.Popen(
                 cmd,
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 text=True,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+                env=construir_entorno_binario_llama(cmd[0]),
             )
             gestor._proceso = proceso
             gestor._config_activa = config

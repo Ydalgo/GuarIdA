@@ -64,6 +64,32 @@ def es_modelo_razonamiento_hibrido(nombre: str) -> bool:
     return any(tok in low for tok in ("qwen3", "deepseek-r1", "qwq", "r1-distill"))
 
 
+def construir_entorno_binario_llama(
+    ruta_binario: str | Path,
+    env_base: Optional[dict[str, str]] = None,
+) -> dict[str, str]:
+    """Construye el entorno de ejecucion para binarios llama.cpp (LD_LIBRARY_PATH en Linux/macOS y filtro N9)."""
+    base = env_base if env_base is not None else dict(os.environ)
+    env = {k: v for k, v in base.items() if not k.startswith("LLAMA_ARG_")}
+    try:
+        dir_bin = str(Path(ruta_binario).resolve().parent)
+    except Exception:
+        dir_bin = str(Path(ruta_binario).parent)
+    sistema = platform.system()
+    if sistema == "Windows":
+        path_actual = env.get("PATH", "")
+        partes = [p for p in path_actual.split(os.pathsep) if p]
+        if dir_bin not in partes:
+            env["PATH"] = f"{dir_bin}{os.pathsep}{path_actual}" if path_actual else dir_bin
+    else:
+        var_lib = "DYLD_LIBRARY_PATH" if sistema == "Darwin" else "LD_LIBRARY_PATH"
+        lib_actual = env.get(var_lib, "")
+        partes = [p for p in lib_actual.split(os.pathsep) if p]
+        if dir_bin not in partes:
+            env[var_lib] = f"{dir_bin}{os.pathsep}{lib_actual}" if lib_actual else dir_bin
+    return env
+
+
 def obtener_ayuda_binario(binario: Optional[Path]) -> str:
     """Devuelve la salida de `--help` del binario (cacheada por ruta y mtime). Cadena vacía si no es ejecutable."""
     if not binario:
@@ -75,7 +101,12 @@ def obtener_ayuda_binario(binario: Optional[Path]) -> str:
         if clave in _CACHE_AYUDA_BINARIO:
             return _CACHE_AYUDA_BINARIO[clave]
         proc = subprocess.run(
-            [str(binario), "--help"], capture_output=True, text=True, timeout=15, check=False
+            [str(binario), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            env=construir_entorno_binario_llama(binario),
         )
         texto = (proc.stdout or "") + "\n" + (proc.stderr or "")
         _CACHE_AYUDA_BINARIO[clave] = texto
@@ -670,8 +701,8 @@ class GestorLlamaServer:
             stdout_stream = stdout if stdout is not None else subprocess.DEVNULL
             stderr_stream = stderr if stderr is not None else subprocess.DEVNULL
 
-        # Filtrar variables LLAMA_ARG_* previas del entorno para evitar esquivar la lista blanca (N9)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("LLAMA_ARG_")}
+        # Filtrar variables LLAMA_ARG_* previas del entorno (N9) e inyectar rutas de librerias compartidas (.so/.dylib)
+        env = construir_entorno_binario_llama(cmd[0])
         if config.api_key:
             env["LLAMA_ARG_API_KEY"] = config.api_key
             env["LLAMA_API_KEY"] = config.api_key

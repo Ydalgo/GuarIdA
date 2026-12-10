@@ -106,6 +106,8 @@ class DescubridorCapacidades:
 
     @classmethod
     def extraer_version(cls, ruta_binario: Path) -> str:
+        from guarida_manager.engine.server import construir_entorno_binario_llama
+
         try:
             p = subprocess.run(
                 [str(ruta_binario), "--version"],
@@ -113,6 +115,7 @@ class DescubridorCapacidades:
                 text=True,
                 timeout=10,
                 check=False,
+                env=construir_entorno_binario_llama(ruta_binario),
             )
             salida = (p.stdout or "") + (p.stderr or "")
             coincidencia = re.search(r"version:\s*([^\s]+)", salida, re.IGNORECASE)
@@ -179,6 +182,8 @@ class DescubridorCapacidades:
 
     @classmethod
     def descubrir_dispositivos(cls, ruta_binario: Path) -> list[str]:
+        from guarida_manager.engine.server import construir_entorno_binario_llama
+
         dispositivos: list[str] = []
         try:
             p = subprocess.run(
@@ -187,6 +192,7 @@ class DescubridorCapacidades:
                 text=True,
                 timeout=10,
                 check=False,
+                env=construir_entorno_binario_llama(ruta_binario),
             )
             salida = (p.stdout or "") + (p.stderr or "")
             for linea in salida.splitlines():
@@ -218,6 +224,8 @@ class DescubridorCapacidades:
 
         version = cls.extraer_version(ruta_server)
 
+        from guarida_manager.engine.server import construir_entorno_binario_llama
+
         # Extraer ayuda de llama-server
         ayuda_texto = ""
         try:
@@ -227,6 +235,7 @@ class DescubridorCapacidades:
                 text=True,
                 timeout=15,
                 check=False,
+                env=construir_entorno_binario_llama(ruta_server),
             )
             ayuda_texto = (p.stdout or "") + "\n" + (p.stderr or "")
         except Exception:

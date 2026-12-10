@@ -63,6 +63,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 
 ## 8. Integración y pruebas
 
+**Resultado verificado de entorno compartido `LD_LIBRARY_PATH` y motor (`2026-12-10` — Issue #5):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_engine.py" -v` → **`31/31 OK`** (`1.540s`, incluye `test_construir_entorno_binario_llama_linux_y_filtro_n9`) y `test_tuning.py` → **`28/28 OK`** (`6.380s`).
+
 **Resultado verificado de binarios `llama.cpp b13132` (`2026-12-10` — Issue #4):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_engine.py" -v` → **`30/30 OK`** (`1.584s`) y `test_actualizaciones.py` → **`7/7 OK`** (`1.768s`).
