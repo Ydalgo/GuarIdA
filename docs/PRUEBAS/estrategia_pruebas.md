@@ -63,7 +63,18 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 
 ## 8. Integración y pruebas
 
-**Resultado exacto de ejecución completa (`2026-12-10`):**
+**Resultado verificado de actualizador incremental (`2026-12-10`):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_self_updater.py" -v`
+- Resultado: **`5/5 OK`** (`0.443s`, modos `git` y `github_delta`, comparación por blob SHA-1, bloqueo de rutas protegidas/traversal y modo búnker cerrado).
+
+**Resultado exacto de ejecución completa (`2026-12-10` — tras Issue #2 y alta `qwen4-9b-a3b-q4`):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_*.py" -v`
+- Total ejecutado: **`348 tests` en `190.013s`**
+- Resultado global: **`348 OK` (0 fallos, 0 errores)**
+
+**Resultado exacto de ejecución completa (`2026-12-10` — previo):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_*.py" -v`
 - Total ejecutado: **`346 tests` en `178.082s`**

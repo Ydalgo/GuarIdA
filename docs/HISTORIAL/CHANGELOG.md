@@ -7,6 +7,15 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-10
 
 ### Funcionalidades y Correcciones
+- **Actualizador Incremental Multiplataforma de GuarIdA para Windows y Linux ([`self_updater.py`](../../src/guarida_manager/downloader/self_updater.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`app.js`](../../src/guarida_manager/web/static/app.js), [`cli.py`](../../src/guarida_manager/cli.py), [`test_self_updater.py`](../../tests/test_self_updater.py)):**
+  - `GestorActualizacionGuarida`: comprueba y aplica actualizaciones incrementales desde GitHub (`Ydalgo/GuarIdA`) descargando **solo los cambios nuevos**:
+    - En instalaciones con `.git` y `git`: usa `git fetch --no-tags origin <rama>` + `git merge --ff-only` (rechazando si hay cambios locales sin confirmar en archivos rastreados).
+    - En instalaciones portables sin `.git`: usa GitHub Compare API (`/compare/{local}...{remoto}`) o Git Trees API (`/git/trees/{remoto}?recursive=1` con SHA-1 de blob Git) para descargar atómicamente (`os.replace`) únicamente los archivos añadidos o modificados, eliminar los borrados y mantener permisos ejecutables `.sh` en Linux, sin tocar `datos/`, `runtime/`, `binarios/` ni `compilaciones/`.
+  - Integrado en `ControladorWebGuarida.comprobar_actualizaciones_sistema`, `POST /api/updates/guarida`, banner web (`#btn-apply-guarida-update`) y subcomando CLI `guarida update [--check] [--rama] [--json]`.
+- **Catalogo `Qwen4-9B-A3B` y Correccion de Fallback + SHA-256 en Descargas (Issue #2, [`downloader/models.py`](../../src/guarida_manager/downloader/models.py), [`test_downloader.py`](../../tests/test_downloader.py)):**
+  - Anadido el modelo `qwen4-9b-a3b-q4` (`Theunixroot/Qwen4-9B-A3B`, `Qwen4-9B-v3-Q4_K_M.gguf`, 5.23 GiB, Apache-2.0) a `CatalogoModelos.MODELOS`.
+  - Corregido `qwen3.8-27b-q4` para apuntar al repositorio GGUF real `unsloth/Qwen3.8-27B-GGUF` (`Qwen3.8-27B-UD-Q4_K_M.gguf`) en lugar del inexistente `Qwen/Qwen3.8-27B-GGUF` (401).
+  - `DescargadorModelos.descargar_modelo`: cuando `_resolver_sha256_remoto_hf` no obtiene hash para la URL primaria (o en el fallback por 401/404), consulta `_resolver_url_hf_fallback`, extrae `(repo, revision, filename)` mediante `_extraer_hf_desde_url_resolve` y resuelve el SHA-256 LFS del espejo antes de iniciar la descarga *fail-closed*.
 - **Resolucion Automatica de SHA-256 LFS en Hugging Face para Descargas de Modelos (Issue #1, [`downloader/models.py`](../../src/guarida_manager/downloader/models.py), [`test_downloader.py`](../../tests/test_downloader.py)):**
   - `DescargadorModelos._resolver_sha256_remoto_hf`: resuelve el `oid` SHA-256 real desde la API `paths-info` de Hugging Face (con respaldo al puntero Git LFS en `/raw/`) antes de invocar `DescargadorSeguro.descargar_archivo` con `permitir_inseguro=False` tanto en modelos GGUF (generativos y embeddings) como en shards `.safetensors`.
   - Mantiene estrictamente la politica *fail-closed* cuando no se puede resolver un SHA-256 valido.

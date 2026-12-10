@@ -1,0 +1,455 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
+"""Actualizador incremental de GuarIdA para Windows y Linux (solo cambios nuevos desde GitHub)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from guarida_manager import DIRECTORIO_BINARIOS, DIRECTORIO_RAIZ_GUARIDA, _resolver_raiz_proyecto
+
+
+class GestorActualizacionGuarida:
+    """Comprueba y aplica actualizaciones incrementales de GuarIdA desde GitHub."""
+
+    REPO_GITHUB_POR_DEFECTO = "Ydalgo/GuarIdA"
+    RAMA_POR_DEFECTO = "main"
+    ARCHIVO_ESTADO = "guarida_version.json"
+    CARPETAS_PROTEGIDAS = frozenset({
+        ".git",
+        "datos",
+        "runtime",
+        "binarios",
+        "compilaciones",
+        "dist",
+        "build",
+        ".venv",
+        "__pycache__",
+    })
+    HOSTS_PERMITIDOS = frozenset({
+        "api.github.com",
+        "github.com",
+        "raw.githubusercontent.com",
+    })
+
+    @classmethod
+    def ruta_estado_version(cls, dir_datos: Optional[Path] = None) -> Path:
+        base = Path(dir_datos) if dir_datos is not None else DIRECTORIO_RAIZ_GUARIDA
+        return base / cls.ARCHIVO_ESTADO
+
+    @classmethod
+    def _leer_estado_version(cls, dir_datos: Optional[Path] = None) -> dict[str, Any]:
+        ruta = cls.ruta_estado_version(dir_datos)
+        if not ruta.is_file():
+            return {}
+        try:
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+            return datos if isinstance(datos, dict) else {}
+        except Exception:
+            return {}
+
+    @classmethod
+    def _guardar_estado_version(cls, estado: dict[str, Any], dir_datos: Optional[Path] = None) -> None:
+        ruta = cls.ruta_estado_version(dir_datos)
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ruta.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(estado, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, ruta)
+
+    @classmethod
+    def _buscar_git(cls) -> Optional[str]:
+        """Localiza el ejecutable git en binarios portables o PATH (Windows/Linux)."""
+        nombres = ["git.exe", "git"] if os.name == "nt" else ["git"]
+        for carpeta in (DIRECTORIO_BINARIOS / "tools", DIRECTORIO_BINARIOS / "git" / "cmd", DIRECTORIO_BINARIOS / "git" / "bin"):
+            for nombre in nombres:
+                cand = carpeta / nombre
+                if cand.is_file():
+                    return str(cand)
+        return shutil.which("git")
+
+    @classmethod
+    def _ejecutar_git(cls, git_bin: str, args: list[str], cwd: Path, timeout_s: float = 25.0) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [git_bin, *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            shell=False,
+        )
+
+    @classmethod
+    def _extraer_repo_desde_remote(cls, url_remote: str) -> Optional[str]:
+        txt = (url_remote or "").strip()
+        m = re.search(r"github\.com[:/]([a-zA-Z0-9_.\-]+/[a-zA-Z0-9_.\-]+?)(?:\.git)?$", txt)
+        return m.group(1) if m else None
+
+    @classmethod
+    def _validar_ruta_relativa_segura(cls, rel_path: str, raiz: Path) -> Path:
+        """Valida que la ruta relativa sea segura, sin path traversal ni carpetas protegidas."""
+        rel_norm = str(rel_path or "").replace("\\", "/").strip()
+        if not rel_norm or rel_norm.startswith("/") or ".." in rel_norm.split("/"):
+            raise ValueError(f"Ruta de actualizacion invalida o insegura: '{rel_path}'")
+        partes = [p for p in rel_norm.split("/") if p]
+        if not partes or partes[0] in cls.CARPETAS_PROTEGIDAS:
+            raise ValueError(f"Ruta protegida no modificable por el actualizador: '{rel_path}'")
+        destino = (raiz / Path(*partes)).resolve()
+        raiz_res = raiz.resolve()
+        if destino != raiz_res and raiz_res not in destino.parents:
+            raise ValueError(f"Ruta fuera de la raiz del proyecto: '{rel_path}'")
+        return destino
+
+    @staticmethod
+    def _calcular_git_blob_sha1(ruta: Path) -> str:
+        """Calcula el SHA-1 de objeto blob Git compatible con GitHub Trees API."""
+        contenido = ruta.read_bytes()
+        cabecera = f"blob {len(contenido)}\0".encode("utf-8")
+        return hashlib.sha1(cabecera + contenido).hexdigest()
+
+    @classmethod
+    def _validar_url_github(cls, url: str) -> str:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or parsed.netloc.lower() not in cls.HOSTS_PERMITIDOS:
+            raise ValueError(f"URL de actualizacion no permitida: '{url}'")
+        return url
+
+    @classmethod
+    def _leer_json_default(cls, url: str, timeout_s: float) -> dict[str, Any]:
+        cls._validar_url_github(url)
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "GuarIdA-SelfUpdater/1.0",
+                "Accept": "application/vnd.github+json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    @classmethod
+    def _descargar_bytes_default(cls, url: str, timeout_s: float) -> bytes:
+        cls._validar_url_github(url)
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "GuarIdA-SelfUpdater/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return resp.read()
+
+    @classmethod
+    def comprobar_actualizacion(
+        cls,
+        raiz_proyecto: Optional[Path] = None,
+        dir_datos: Optional[Path] = None,
+        repo: Optional[str] = None,
+        rama: Optional[str] = None,
+        timeout_s: float = 8.0,
+        fetch_json: Optional[Callable[[str, float], dict[str, Any]]] = None,
+        git_runner: Optional[Callable[[str, list[str], Path, float], subprocess.CompletedProcess[str]]] = None,
+    ) -> dict[str, Any]:
+        """Comprueba si existen cambios nuevos en GitHub sin descargar archivos completos innecesarios."""
+        raiz = Path(raiz_proyecto) if raiz_proyecto is not None else _resolver_raiz_proyecto()
+        repo_objetivo = str(repo or cls.REPO_GITHUB_POR_DEFECTO).strip()
+        rama_objetivo = str(rama or cls.RAMA_POR_DEFECTO).strip()
+        git_bin = cls._buscar_git() if git_runner is None else "git"
+        ejecutar_git = git_runner or cls._ejecutar_git
+
+        if (raiz / ".git").exists() and git_bin:
+            try:
+                res_rem = ejecutar_git(git_bin, ["remote", "get-url", "origin"], raiz, timeout_s)
+                if res_rem.returncode == 0:
+                    repo_detectado = cls._extraer_repo_desde_remote(res_rem.stdout)
+                    if repo_detectado:
+                        repo_objetivo = repo_detectado
+                if rama is None:
+                    res_br = ejecutar_git(git_bin, ["rev-parse", "--abbrev-ref", "HEAD"], raiz, timeout_s)
+                    br = res_br.stdout.strip()
+                    if res_br.returncode == 0 and br and br != "HEAD":
+                        rama_objetivo = br
+
+                res_head = ejecutar_git(git_bin, ["rev-parse", "HEAD"], raiz, timeout_s)
+                if res_head.returncode != 0:
+                    raise RuntimeError(res_head.stderr.strip() or "No se pudo leer HEAD local")
+                sha_local = res_head.stdout.strip()
+
+                res_fetch = ejecutar_git(git_bin, ["fetch", "--no-tags", "origin", rama_objetivo], raiz, max(timeout_s, 15.0))
+                if res_fetch.returncode != 0:
+                    raise RuntimeError(res_fetch.stderr.strip() or "Error en git fetch origin")
+
+                ref_remota = f"origin/{rama_objetivo}"
+                res_rem_sha = ejecutar_git(git_bin, ["rev-parse", ref_remota], raiz, timeout_s)
+                if res_rem_sha.returncode != 0:
+                    raise RuntimeError(res_rem_sha.stderr.strip() or f"No existe {ref_remota}")
+                sha_remoto = res_rem_sha.stdout.strip()
+
+                res_count = ejecutar_git(git_bin, ["rev-list", "--count", f"HEAD..{ref_remota}"], raiz, timeout_s)
+                commits_nuevos = int(res_count.stdout.strip() or "0") if res_count.returncode == 0 else (1 if sha_local != sha_remoto else 0)
+
+                archivos_cambiados: list[str] = []
+                if commits_nuevos > 0:
+                    res_diff = ejecutar_git(git_bin, ["diff", "--name-only", f"HEAD..{ref_remota}"], raiz, timeout_s)
+                    if res_diff.returncode == 0:
+                        archivos_cambiados = [l.strip() for l in res_diff.stdout.splitlines() if l.strip()]
+
+                return {
+                    "componente": "guarida",
+                    "comprobado": True,
+                    "modo": "git",
+                    "repo": repo_objetivo,
+                    "rama": rama_objetivo,
+                    "version_actual": sha_local[:7],
+                    "version_remota": sha_remoto[:7],
+                    "sha_local": sha_local,
+                    "sha_remoto": sha_remoto,
+                    "commits_nuevos": commits_nuevos,
+                    "archivos_cambiados": archivos_cambiados,
+                    "hay_actualizacion": commits_nuevos > 0,
+                    "url_release": f"https://github.com/{repo_objetivo}/commits/{rama_objetivo}",
+                }
+            except Exception as exc:
+                return {
+                    "componente": "guarida",
+                    "comprobado": False,
+                    "modo": "git",
+                    "repo": repo_objetivo,
+                    "rama": rama_objetivo,
+                    "hay_actualizacion": False,
+                    "error": str(exc),
+                }
+
+        # Modo incremental sin .git (instalación portable en Windows o Linux)
+        lector = fetch_json or cls._leer_json_default
+        estado = cls._leer_estado_version(dir_datos)
+        sha_local = str(estado.get("commit_sha") or "").strip()
+        try:
+            commit_info = lector(
+                f"https://api.github.com/repos/{repo_objetivo}/commits/{rama_objetivo}",
+                timeout_s,
+            )
+            sha_remoto = str(commit_info.get("sha") or "").strip()
+            if not sha_remoto:
+                raise RuntimeError("GitHub no devolvio el SHA del ultimo commit")
+
+            archivos_cambiados = []
+            commits_nuevos = 0
+            if sha_local and sha_local != sha_remoto:
+                comp = lector(
+                    f"https://api.github.com/repos/{repo_objetivo}/compare/{sha_local}...{sha_remoto}",
+                    timeout_s,
+                )
+                commits_nuevos = int(comp.get("ahead_by") or len(comp.get("commits") or []) or 1)
+                for f in comp.get("files") or []:
+                    fname = str(f.get("filename") or "").strip()
+                    if fname and not any(fname.startswith(f"{p}/") or fname == p for p in cls.CARPETAS_PROTEGIDAS):
+                        archivos_cambiados.append(fname)
+            elif not sha_local:
+                arbol = lector(
+                    f"https://api.github.com/repos/{repo_objetivo}/git/trees/{sha_remoto}?recursive=1",
+                    timeout_s,
+                )
+                for nodo in arbol.get("tree") or []:
+                    if nodo.get("type") != "blob":
+                        continue
+                    fname = str(nodo.get("path") or "").strip()
+                    sha_blob_remoto = str(nodo.get("sha") or "").strip()
+                    if not fname or any(fname.startswith(f"{p}/") or fname == p for p in cls.CARPETAS_PROTEGIDAS):
+                        continue
+                    try:
+                        dest = cls._validar_ruta_relativa_segura(fname, raiz)
+                    except ValueError:
+                        continue
+                    if not dest.is_file() or cls._calcular_git_blob_sha1(dest) != sha_blob_remoto:
+                        archivos_cambiados.append(fname)
+                commits_nuevos = 1 if archivos_cambiados else 0
+
+            hay_act = bool((sha_local and sha_local != sha_remoto) or (not sha_local and archivos_cambiados))
+            return {
+                "componente": "guarida",
+                "comprobado": True,
+                "modo": "github_delta",
+                "repo": repo_objetivo,
+                "rama": rama_objetivo,
+                "version_actual": sha_local[:7] if sha_local else "portable",
+                "version_remota": sha_remoto[:7],
+                "sha_local": sha_local,
+                "sha_remoto": sha_remoto,
+                "commits_nuevos": commits_nuevos,
+                "archivos_cambiados": archivos_cambiados,
+                "hay_actualizacion": hay_act,
+                "url_release": f"https://github.com/{repo_objetivo}/commits/{rama_objetivo}",
+            }
+        except Exception as exc:
+            return {
+                "componente": "guarida",
+                "comprobado": False,
+                "modo": "github_delta",
+                "repo": repo_objetivo,
+                "rama": rama_objetivo,
+                "hay_actualizacion": False,
+                "error": str(exc),
+            }
+
+    @classmethod
+    def aplicar_actualizacion(
+        cls,
+        raiz_proyecto: Optional[Path] = None,
+        dir_datos: Optional[Path] = None,
+        repo: Optional[str] = None,
+        rama: Optional[str] = None,
+        timeout_s: float = 20.0,
+        fetch_json: Optional[Callable[[str, float], dict[str, Any]]] = None,
+        fetch_bytes: Optional[Callable[[str, float], bytes]] = None,
+        git_runner: Optional[Callable[[str, list[str], Path, float], subprocess.CompletedProcess[str]]] = None,
+    ) -> dict[str, Any]:
+        """Aplica la actualizacion incremental de GuarIdA descargando solo lo nuevo."""
+        raiz = Path(raiz_proyecto) if raiz_proyecto is not None else _resolver_raiz_proyecto()
+        comp = cls.comprobar_actualizacion(
+            raiz_proyecto=raiz,
+            dir_datos=dir_datos,
+            repo=repo,
+            rama=rama,
+            timeout_s=timeout_s,
+            fetch_json=fetch_json,
+            git_runner=git_runner,
+        )
+        if not comp.get("comprobado"):
+            raise RuntimeError(f"No se pudo comprobar actualizaciones de GuarIdA: {comp.get('error') or 'error de red'}")
+
+        if not comp.get("hay_actualizacion"):
+            if comp.get("modo") == "github_delta" and comp.get("sha_remoto") and not comp.get("sha_local"):
+                cls._guardar_estado_version(
+                    {
+                        "commit_sha": comp["sha_remoto"],
+                        "rama": comp["rama"],
+                        "repo": comp["repo"],
+                        "actualizado_en": datetime.now(timezone.utc).isoformat(),
+                    },
+                    dir_datos=dir_datos,
+                )
+            return {
+                "actualizado": False,
+                "modo": comp.get("modo"),
+                "version_anterior": comp.get("version_actual"),
+                "version_nueva": comp.get("version_remota"),
+                "archivos_actualizados": [],
+                "archivos_eliminados": [],
+                "requiere_reinicio": False,
+                "mensaje": "GuarIdA ya esta en la ultima version de GitHub.",
+            }
+
+        if comp.get("modo") == "git":
+            git_bin = cls._buscar_git() if git_runner is None else "git"
+            if not git_bin:
+                raise RuntimeError("No se encontro el ejecutable git para aplicar la actualizacion.")
+            ejecutar_git = git_runner or cls._ejecutar_git
+            res_dirty = ejecutar_git(git_bin, ["status", "--porcelain", "--untracked-files=no"], raiz, timeout_s)
+            if res_dirty.returncode == 0 and res_dirty.stdout.strip():
+                raise RuntimeError(
+                    "Hay cambios locales sin confirmar en archivos rastreados. "
+                    "Guarda o descarta esos cambios antes de actualizar GuarIdA automaticamente."
+                )
+            rama_obj = str(comp.get("rama") or cls.RAMA_POR_DEFECTO)
+            res_merge = ejecutar_git(git_bin, ["merge", "--ff-only", f"origin/{rama_obj}"], raiz, max(timeout_s, 30.0))
+            if res_merge.returncode != 0:
+                raise RuntimeError(res_merge.stderr.strip() or "No se pudo aplicar git merge --ff-only")
+            return {
+                "actualizado": True,
+                "modo": "git",
+                "version_anterior": comp.get("version_actual"),
+                "version_nueva": comp.get("version_remota"),
+                "archivos_actualizados": comp.get("archivos_cambiados") or [],
+                "archivos_eliminados": [],
+                "requiere_reinicio": True,
+                "mensaje": f"GuarIdA actualizado a {comp.get('version_remota')} ({len(comp.get('archivos_cambiados') or [])} archivo(s) nuevos/modificados).",
+            }
+
+        # Modo github_delta: descarga atómica únicamente de los archivos modificados/añadidos
+        lector_json = fetch_json or cls._leer_json_default
+        lector_bytes = fetch_bytes or cls._descargar_bytes_default
+        repo_obj = str(comp["repo"])
+        sha_remoto = str(comp["sha_remoto"])
+        sha_local = str(comp.get("sha_local") or "")
+
+        a_descargar: list[str] = []
+        a_eliminar: list[str] = []
+
+        if sha_local:
+            datos_comp = lector_json(
+                f"https://api.github.com/repos/{repo_obj}/compare/{sha_local}...{sha_remoto}",
+                timeout_s,
+            )
+            for f in datos_comp.get("files") or []:
+                estado_f = str(f.get("status") or "").lower()
+                fname = str(f.get("filename") or "").strip()
+                prev_name = str(f.get("previous_filename") or "").strip()
+                if not fname or any(fname.startswith(f"{p}/") or fname == p for p in cls.CARPETAS_PROTEGIDAS):
+                    continue
+                if estado_f == "removed":
+                    a_eliminar.append(fname)
+                else:
+                    if estado_f == "renamed" and prev_name:
+                        a_eliminar.append(prev_name)
+                    a_descargar.append(fname)
+        else:
+            a_descargar = list(comp.get("archivos_cambiados") or [])
+
+        actualizados: list[str] = []
+        eliminados: list[str] = []
+
+        for rel in a_descargar:
+            dest = cls._validar_ruta_relativa_segura(rel, raiz)
+            url_raw = f"https://raw.githubusercontent.com/{repo_obj}/{sha_remoto}/{urllib.parse.quote(rel, safe='/')}"
+            contenido = lector_bytes(url_raw, timeout_s)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f".{dest.name}.guarida.tmp")
+            tmp.write_bytes(contenido)
+            os.replace(tmp, dest)
+            if os.name != "nt" and dest.suffix in {".sh", ".py"}:
+                try:
+                    os.chmod(dest, 0o755 if dest.suffix == ".sh" else 0o644)
+                except OSError:
+                    pass
+            actualizados.append(rel)
+
+        for rel in a_eliminar:
+            try:
+                dest_del = cls._validar_ruta_relativa_segura(rel, raiz)
+                if dest_del.is_file():
+                    dest_del.unlink()
+                    eliminados.append(rel)
+            except ValueError:
+                continue
+
+        cls._guardar_estado_version(
+            {
+                "commit_sha": sha_remoto,
+                "rama": comp.get("rama"),
+                "repo": repo_obj,
+                "actualizado_en": datetime.now(timezone.utc).isoformat(),
+            },
+            dir_datos=dir_datos,
+        )
+
+        return {
+            "actualizado": True,
+            "modo": "github_delta",
+            "version_anterior": comp.get("version_actual"),
+            "version_nueva": comp.get("version_remota"),
+            "archivos_actualizados": actualizados,
+            "archivos_eliminados": eliminados,
+            "requiere_reinicio": True,
+            "mensaje": f"GuarIdA actualizado a {comp.get('version_remota')} ({len(actualizados)} archivo(s) descargados, {len(eliminados)} eliminado(s)).",
+        }

@@ -130,6 +130,33 @@ def _cmd_chat(_args: argparse.Namespace, cache: GestorCache) -> int:
     return 0
 
 
+def _cmd_update(args: argparse.Namespace, _cache: GestorCache) -> int:
+    from guarida_manager.downloader.self_updater import GestorActualizacionGuarida
+
+    try:
+        if args.check:
+            res = GestorActualizacionGuarida.comprobar_actualizacion(rama=args.rama)
+        else:
+            res = GestorActualizacionGuarida.aplicar_actualizacion(rama=args.rama)
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        if args.check:
+            if res.get("hay_actualizacion"):
+                n = len(res.get("archivos_cambiados") or [])
+                print(
+                    f"[ACTUALIZACION] GuarIdA {res.get('version_actual')} -> {res.get('version_remota')} "
+                    f"({res.get('modo')}, {n} archivo(s) nuevos/modificados)"
+                )
+            else:
+                print(f"[OK] GuarIdA al dia ({res.get('version_actual') or 'sin cambios'}).")
+        else:
+            print(f"[OK] {res.get('mensaje')}")
+        return 0
+    except Exception as exc:
+        return _imprimir_error_humano(exc, contexto="Actualizacion de GuarIdA")
+
+
 def _cmd_web(args: argparse.Namespace, _cache: GestorCache) -> int:
     from guarida_manager.web.__main__ import main as iniciar_web_cli
 
@@ -183,6 +210,11 @@ def construir_parser() -> argparse.ArgumentParser:
     p_web.add_argument("--lan", action="store_true")
     p_web.add_argument("--tunel", action="store_true")
 
+    p_upd = sub.add_parser("update", help="Comprueba o aplica actualizaciones incrementales de GuarIdA desde GitHub.")
+    p_upd.add_argument("--check", action="store_true", help="Solo comprueba si hay cambios nuevos sin aplicarlos.")
+    p_upd.add_argument("--rama", type=str, default=None, help="Rama de GitHub a consultar (por defecto la actual o main).")
+    p_upd.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
     sub.add_parser("tui", help="Abre el menu interactivo simplificado.")
     return parser
 
@@ -210,6 +242,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "projects": _cmd_projects,
         "setup": _cmd_setup,
         "chat": _cmd_chat,
+        "update": _cmd_update,
         "web": _cmd_web,
     }
     return despacho[args.subcomando](args, cache)

@@ -366,14 +366,31 @@ class CatalogoModelos:
             es_sin_censura=False,
             descripcion="MoE 35B (~3B activos) con visión y contexto hasta 1M. Excelente para razonamiento, programación y agentes.",
         ),
+        "qwen4-9b-a3b-q4": DefinicionModeloCatalogo(
+            id="qwen4-9b-a3b-q4",
+            nombre_legible="Qwen4-9B-A3B MoE (Q4_K_M - 3B Activos, Compacto)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="código, razonamiento, en, es",
+            repo_hf="Theunixroot/Qwen4-9B-A3B",
+            filename="Qwen4-9B-v3-Q4_K_M.gguf",
+            tamano_gb=5.23,
+            ram_minima_gb=8.0,
+            ram_recomendada_gb=12.0,
+            licencia="apache-2.0",
+            training_summary_url="https://huggingface.co/Theunixroot/Qwen4-9B-A3B",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="MoE compacto de 9B (~3B activos, 48 expertos/capa) podado y recuperado desde Qwen4-35B-A3B. Requiere llama.cpp con arquitectura qwen4exp.",
+        ),
         "qwen3.8-27b-q4": DefinicionModeloCatalogo(
             id="qwen3.8-27b-q4",
             nombre_legible="Qwen3.8-27B Denso (Q4_K_M - Equilibrio General)",
             categoria="coder",
             cuantizacion="Q4_K_M",
             idiomas_destacados="código, razonamiento, es, en",
-            repo_hf="Qwen/Qwen3.8-27B-GGUF",
-            filename="Qwen3.8-27B-Q4_K_M.gguf",
+            repo_hf="unsloth/Qwen3.8-27B-GGUF",
+            filename="Qwen3.8-27B-UD-Q4_K_M.gguf",
             tamano_gb=16.50,
             ram_minima_gb=20.0,
             ram_recomendada_gb=28.0,
@@ -1567,6 +1584,7 @@ class DescargadorModelos:
                 self._registrar_en_cache(modelo, str(ruta_archivo_final))
                 return ruta_archivo_final
 
+        url_hf = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{modelo.filename}"
         sha_esperado = modelo.sha256_esperado
         if not sha_esperado and not permitir_inseguro:
             log(f"Consultando hash SHA-256 LFS en Hugging Face para {modelo.filename}...", 1.0)
@@ -1575,8 +1593,17 @@ class DescargadorModelos:
                 modelo.filename,
                 modelo.revision,
             )
-
-        url_hf = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{modelo.filename}"
+            if not sha_esperado and not es_pesos_nativos:
+                url_alt = self._resolver_url_hf_fallback(modelo)
+                if url_alt:
+                    partes_alt = self._extraer_hf_desde_url_resolve(url_alt)
+                    if partes_alt is not None:
+                        repo_alt, rev_alt, file_alt = partes_alt
+                        sha_alt = self._resolver_sha256_remoto_hf(repo_alt, file_alt, rev_alt)
+                        if sha_alt:
+                            log(f"Resolviendo espejo/nombre exacto en Hugging Face: {file_alt}...", 2.0)
+                            url_hf = url_alt
+                            sha_esperado = sha_alt
 
         try:
             try:
@@ -1610,17 +1637,23 @@ class DescargadorModelos:
                 if es_not_found_o_unauth:
                     url_alt = self._resolver_url_hf_fallback(modelo)
                     if url_alt and url_alt != url_hf:
+                        sha_alt = modelo.sha256_esperado
+                        if not sha_alt and not permitir_inseguro:
+                            partes_alt = self._extraer_hf_desde_url_resolve(url_alt)
+                            if partes_alt is not None:
+                                sha_alt = self._resolver_sha256_remoto_hf(*partes_alt)
                         log(f"Resolviendo espejo/nombre exacto en Hugging Face: {url_alt.split('/')[-1]}...", 5.0)
                         DescargadorSeguro.descargar_archivo(
                             url=url_alt,
                             ruta_destino=ruta_archivo_final,
-                            sha256_esperado=modelo.sha256_esperado,
+                            sha256_esperado=sha_alt,
                             permitir_reanudacion=True,
                             permitir_inseguro=permitir_inseguro,
                             callback_progreso=callback_progreso,
                             user_agent="GuarIdA-Bunker-Downloader/1.0",
                             debe_cancelar=debe_cancelar,
                         )
+                        sha_esperado = sha_alt
                     else:
                         raise err_primario
                 else:
@@ -1734,6 +1767,17 @@ class DescargadorModelos:
         return None
 
     @staticmethod
+    def _extraer_hf_desde_url_resolve(url: str) -> Optional[tuple[str, str, str]]:
+        """Extrae (repo_hf, revision, filename) desde una URL /resolve/ de Hugging Face."""
+        m = re.match(
+            r"^https://huggingface\.co/([^/]+/[^/]+)/resolve/([^/]+)/(.+)$",
+            url.strip(),
+        )
+        if not m:
+            return None
+        return m.group(1), m.group(2), m.group(3)
+
+    @staticmethod
     def _resolver_url_hf_fallback(modelo: DefinicionModeloCatalogo) -> Optional[str]:
         """Consulta la API de Hugging Face o espejos alternativos si el nombre exacto del .gguf varía."""
         import json
@@ -1746,6 +1790,9 @@ class DescargadorModelos:
                 "ggml-org/Qwen4-35B-A3B-GGUF",
                 "lmstudio-community/Qwen3.5-35B-A3B-GGUF",
                 "ggml-org/Qwen3.5-35B-A3B-GGUF",
+            ],
+            "qwen3.8-27b-q4": [
+                "unsloth/Qwen3.8-27B-GGUF",
             ],
             "gemma-4-26b-a4b-q4": [
                 "unsloth/gemma-4-26B-A4B-it-GGUF",

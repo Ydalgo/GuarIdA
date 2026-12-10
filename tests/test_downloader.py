@@ -410,6 +410,7 @@ class TestDownloader(unittest.TestCase):
 
         esperados = [
             "qwen4-35b-a3b-q4",
+            "qwen4-9b-a3b-q4",
             "qwen3.8-27b-q4",
             "glm-4.7-flash-q4",
             "gemma-4-26b-a4b-q4",
@@ -519,6 +520,58 @@ class TestDownloader(unittest.TestCase):
             with patch.object(DescargadorModelos, "_resolver_sha256_remoto_hf", return_value=None):
                 with self.assertRaises(ValueError):
                     dm.descargar_modelo("nomic-embed-text-v1.5", permitir_inseguro=False)
+
+    def test_fallback_hf_resuelve_sha256_antes_de_descargar(self) -> None:
+        from unittest.mock import patch
+        from guarida_manager.downloader.core import DescargadorSeguro
+
+        sha_fallback = "c3" * 32
+        url_fallback = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-Q4_K_M.gguf"
+
+        mod_qwen38 = CatalogoModelos.obtener_modelo("qwen3.8-27b-q4")
+        self.assertIsNotNone(mod_qwen38)
+        self.assertEqual(mod_qwen38.repo_hf, "unsloth/Qwen3.8-27B-GGUF")
+        self.assertEqual(mod_qwen38.filename, "Qwen3.8-27B-UD-Q4_K_M.gguf")
+
+        mod_qwen4_9b = CatalogoModelos.obtener_modelo("qwen4-9b-a3b-q4")
+        self.assertIsNotNone(mod_qwen4_9b)
+        self.assertEqual(mod_qwen4_9b.repo_hf, "Theunixroot/Qwen4-9B-A3B")
+        self.assertEqual(mod_qwen4_9b.filename, "Qwen4-9B-v3-Q4_K_M.gguf")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            cache = GestorCache(tmp_path / "hf_fb.db")
+            dm = DescargadorModelos(directorio_modelos=tmp_path, gestor_cache=cache)
+            llamadas: list[dict] = []
+
+            def _fake_sha(repo: str, filename: str, revision: str = "main", **_kw):
+                if repo == "unsloth/Qwen3.8-27B-GGUF" and filename == "Qwen3.8-27B-UD-Q4_K_M.gguf":
+                    return sha_fallback
+                return None
+
+            def _fake_dl(**kwargs):
+                llamadas.append(kwargs)
+                ruta = kwargs["ruta_destino"]
+                ruta.parent.mkdir(parents=True, exist_ok=True)
+                ruta.write_bytes(b"GGUF" + b"\x00" * 64)
+                return ruta
+
+            # Simula un modelo cuyo repo primario no resuelve SHA-256, pero el espejo sí
+            modelo_roto = CatalogoModelos.obtener_modelo("qwen3.8-27b-q4")
+            from dataclasses import replace
+            modelo_primario_roto = replace(modelo_roto, repo_hf="Qwen/Inexistente-GGUF", filename="inexistente.gguf")
+
+            with patch.object(DescargadorModelos, "_resolver_sha256_remoto_hf", side_effect=_fake_sha), \
+                 patch.object(DescargadorModelos, "_resolver_url_hf_fallback", return_value=url_fallback), \
+                 patch.object(DescargadorSeguro, "descargar_archivo", side_effect=_fake_dl), \
+                 patch("guarida_manager.downloader.models.validar_archivo_gguf", return_value=(True, "ok")):
+                ruta_ok = dm.descargar_modelo(modelo_primario_roto, permitir_inseguro=False)
+
+            self.assertTrue(ruta_ok.exists())
+            self.assertEqual(len(llamadas), 1)
+            self.assertEqual(llamadas[0]["url"], url_fallback)
+            self.assertEqual(llamadas[0]["sha256_esperado"], sha_fallback)
+            self.assertFalse(llamadas[0]["permitir_inseguro"])
 
 
 if __name__ == "__main__":

@@ -147,6 +147,10 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
+    if ruta == "/api/updates/guarida":
+        res = ctrl.actualizar_guarida()
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
     if ruta == "/api/community/share":
         res = ctrl.enviar_contribucion_comunitaria(
             consentimiento=bool(body.get("consentimiento", False)),

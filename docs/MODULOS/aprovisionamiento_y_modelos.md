@@ -61,6 +61,8 @@ Cubierto por `tests/test_downloader.py` (9/9 OK en `1.202 s`) y `tests/test_web.
 | 1.2 | 2026-11-28 | Binario predeterminado `b12823` | ADR-014 | +51% a +95% rendimiento |
 | 1.3 | 2026-12-02 | `Content-Length` guard + GGUF estricto + limpieza arranque | ADR-018 | Cero GGUF truncados |
 | 1.4 | 2026-12-10 | Resolución automática SHA-256 LFS desde Hugging Face (`_resolver_sha256_remoto_hf`) | Issue #1 | Descargas *fail-closed* operativas sin hashes estáticos en catálogo |
+| 1.5 | 2026-12-10 | Alta de `qwen4-9b-a3b-q4` (`Theunixroot/Qwen4-9B-A3B`), corrección de `qwen3.8-27b-q4` (`unsloth/Qwen3.8-27B-GGUF`) y resolución SHA-256 sobre espejos fallback | Issue #2 | Evita rechazos *fail-closed* cuando el repo primario no existe y amplía catálogo Qwen4 compacto |
+| 1.6 | 2026-12-10 | Actualizador incremental multiplataforma de GuarIdA (`downloader/self_updater.py`, `GestorActualizacionGuarida`) para Windows y Linux | Solicitud de usuario | Descarga solo archivos nuevos/modificados desde GitHub (`git` o `github_delta`), preservando `datos/`, `runtime/`, `binarios/` y `compilaciones/` |
 
 ## 10. Referencias y trazabilidad
 

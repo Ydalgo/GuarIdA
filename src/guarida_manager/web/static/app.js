@@ -1081,17 +1081,23 @@
       return;
     }
     const lista = (actualizaciones?.herramientas || []).filter((h) => h.hay_actualizacion);
+    const guaridaUpd = actualizaciones?.guarida?.hay_actualizacion ? actualizaciones.guarida : null;
     const radar = actualizaciones?.novedades_tecnologicas || [];
-    if (!lista.length && !radar.length) {
+    if (!lista.length && !guaridaUpd && !radar.length) {
       banner.classList.add("hidden");
       syncRightActivityState();
       return;
     }
     const llamaUpd = lista.find((h) => h.herramienta === "llama-server");
     const otrasUpd = lista.filter((h) => h.herramienta !== "llama-server");
-    const resumen = lista
-      .map((h) => `${h.herramienta} (${h.version_actual || "?"} → ${h.version_remota || "nueva"})`)
-      .join(" · ");
+    const partesResumen = [];
+    if (guaridaUpd) {
+      partesResumen.push(`GuarIdA (${guaridaUpd.version_actual || "?"} → ${guaridaUpd.version_remota || "nueva"})`);
+    }
+    for (const h of lista) {
+      partesResumen.push(`${h.herramienta} (${h.version_actual || "?"} → ${h.version_remota || "nueva"})`);
+    }
+    const resumen = partesResumen.join(" · ");
     const radarHtml = radar.length
       ? `<div class="muted-text" style="font-size:11.5px;margin-top:4px;">Radar de estrategias activas: ${radar.map((n) => `<a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.nombre)}</a>`).join(" · ")}</div>`
       : "";
@@ -1099,10 +1105,11 @@
     banner.innerHTML = `
       <div class="row-between" style="gap:10px;flex-wrap:wrap;">
         <div>
-          <span>&#9889; <strong>${lista.length ? "Actualizaciones detectadas:" : "Radar tecnológico online:"}</strong> ${esc(resumen || "Herramientas al día")}</span>
+          <span>&#9889; <strong>${partesResumen.length ? "Actualizaciones detectadas:" : "Radar tecnológico online:"}</strong> ${esc(resumen || "Herramientas al día")}</span>
           ${radarHtml}
         </div>
         <div class="row-actions">
+          ${guaridaUpd ? `<button id="btn-apply-guarida-update" class="btn btn-primary btn-xs" type="button">Actualizar GuarIdA (${esc(guaridaUpd.version_remota || "solo nuevo")})</button>` : ""}
           ${llamaUpd ? `<button id="btn-apply-llama-update" class="btn btn-primary btn-xs" type="button">Actualizar llama-server (${esc(llamaUpd.version_remota || "")})</button>` : ""}
           ${otrasUpd.length ? `<button id="btn-apply-other-tools-update" class="btn btn-outline btn-xs" type="button">Actualizar herramientas (${otrasUpd.length})</button>` : ""}
           <button id="btn-dismiss-updates-banner" class="btn btn-ghost btn-xs" type="button">Ocultar</button>
@@ -1115,6 +1122,23 @@
       syncRightActivityState();
     });
     syncRightActivityState();
+    $("btn-apply-guarida-update")?.addEventListener("click", async () => {
+      const btn = $("btn-apply-guarida-update");
+      if (btn) btn.disabled = true;
+      showToast("Actualizando GuarIdA desde GitHub (solo cambios nuevos)...", "info");
+      try {
+        const res = await api("/api/updates/guarida", { method: "POST", body: JSON.stringify({}) });
+        if (res.actualizado) {
+          showToast(res.mensaje || "GuarIdA actualizado. Reinicia para aplicar cambios.", "ok");
+        } else {
+          showToast(res.mensaje || "GuarIdA ya está al día.", "info");
+        }
+        await refreshStatus();
+      } catch (err) {
+        showToast(err.message || "Error al actualizar GuarIdA", "err");
+        if (btn) btn.disabled = false;
+      }
+    });
     $("btn-apply-other-tools-update")?.addEventListener("click", async () => {
       const btn = $("btn-apply-other-tools-update");
       if (btn) btn.disabled = true;

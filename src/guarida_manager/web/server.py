@@ -102,6 +102,7 @@ from guarida_manager.downloader.compliance import (
 )
 from guarida_manager.downloader.binaries import GestorBinariosLlama
 from guarida_manager.downloader.core import DescargaCanceladaError
+from guarida_manager.downloader.self_updater import GestorActualizacionGuarida
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, LlamaServerConfig
 from guarida_manager.engine.server import asegurar_puerto_disponible, puerto_esta_disponible
@@ -979,6 +980,19 @@ class ControladorWebGuarida:
             timeout_s=4.0,
             fetch_json=fetch_json,
         )
+        res_guarida = GestorActualizacionGuarida.comprobar_actualizacion(
+            timeout_s=4.0,
+            fetch_json=fetch_json,
+        )
+        res["guarida"] = res_guarida
+        if res_guarida.get("hay_actualizacion"):
+            res["hay_actualizacion"] = True
+            self._consola(
+                f"Actualizacion disponible para GuarIdA: "
+                f"{res_guarida.get('version_actual')} -> {res_guarida.get('version_remota')} "
+                f"({len(res_guarida.get('archivos_cambiados') or [])} archivo(s) nuevos/modificados)",
+                "SISTEMA",
+            )
         self._ultimas_actualizaciones = res
         for h in res.get("herramientas") or []:
             if h.get("hay_actualizacion"):
@@ -1005,6 +1019,25 @@ class ControladorWebGuarida:
             daemon=True,
             name="guarida-update-check",
         ).start()
+
+    def actualizar_guarida(self) -> dict[str, Any]:
+        """Aplica una actualizacion incremental de GuarIdA desde GitHub (solo archivos nuevos/modificados)."""
+        if self.modo_bunker_cerrado:
+            raise ValueError(
+                "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente desde la barra superior o Fase 7 para actualizar GuarIdA."
+            )
+        res = GestorActualizacionGuarida.aplicar_actualizacion()
+        if res.get("actualizado"):
+            self._consola(
+                f"GuarIdA actualizado a '{res.get('version_nueva')}' "
+                f"({len(res.get('archivos_actualizados') or [])} archivo(s) nuevos/modificados). "
+                "Reinicia GuarIdA para cargar la nueva version.",
+                "SISTEMA",
+            )
+        else:
+            self._consola(res.get("mensaje") or "GuarIdA ya esta actualizado.", "SISTEMA")
+        self._ultimas_actualizaciones = self.comprobar_actualizaciones_sistema()
+        return res
 
     def actualizar_llama_server(
         self,

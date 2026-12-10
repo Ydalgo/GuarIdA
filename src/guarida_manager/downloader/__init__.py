@@ -19,6 +19,7 @@ from guarida_manager.downloader.models import (
     validar_revision_hf,
 )
 from guarida_manager.downloader.provisioning import OrquestadorAprovisionamiento
+from guarida_manager.downloader.self_updater import GestorActualizacionGuarida
 from guarida_manager.downloader.tools import (
     DefinicionHerramienta,
     EstadoHerramienta,
@@ -39,6 +40,7 @@ __all__ = [
     "validar_filename_hf",
     "validar_revision_hf",
     "OrquestadorAprovisionamiento",
+    "GestorActualizacionGuarida",
     "GestorHerramientasBunker",
     "DefinicionHerramienta",
     "EstadoHerramienta",
