@@ -38,3 +38,12 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = "Respectivos titulares de texto de licencia"
 SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = [
+  "recursos/licencias/eupl.png",
+  "recursos/licencias/agplv3.png"
+]
+precedence = "override"
+SPDX-FileCopyrightText = "European Union (eupl.eu) / Free Software Foundation (gnu.org)"
+SPDX-License-Identifier = "CC0-1.0"

@@ -7,6 +7,8 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-10
 
 ### Funcionalidades y Correcciones
+- **Logotipos Oficiales de Licencias (`EUPL-1.2` y `GNU AGPLv3`) ([`recursos/licencias/`](../../recursos/licencias/), [`README.md`](../../README.md), [`LICENSING.md`](../../LICENSING.md), [`REUSE.toml`](../../REUSE.toml)):**
+  - Incorporados en `recursos/licencias/` los logotipos oficiales `eupl.png` (desde `https://eupl.eu/eu.png`) y `agplv3.png` (desde `https://www.gnu.org/graphics/agplv3-with-text-162x68.png`), enlazados en `README.md` y `LICENSING.md` y declarados en `REUSE.toml`.
 - **Cabeceras SPDX Duales y Oferta de Codigo Fuente en Interfaz Web (`EUPL-1.2 OR AGPL-3.0-only`) ([`index.html`](../../src/guarida_manager/web/static/index.html), [`styles.css`](../../src/guarida_manager/web/static/styles.css), `src/`, `tests/`):**
   - Anadidas las cabeceras `SPDX-FileCopyrightText: GuarIdA Contributors` y `SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only` en los 171 archivos fuente y de pruebas bajo `src/` y `tests/`.
   - Anadido el enlace visible al codigo fuente y doble licencia (`Codigo fuente · Licencia: EUPL-1.2 OR AGPL-3.0-only`) en `#composer-disclaimer` de la interfaz web para cumplir con el aviso en red de `AGPL-3.0-only` y `EUPL-1.2`.

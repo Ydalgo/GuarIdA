@@ -1,5 +1,7 @@
 # Licenciamiento Dual de GuarIdA (`EUPL-1.2 OR AGPL-3.0-only`)
 
+[![EUPL v. 1.2](recursos/licencias/eupl.png)](https://eupl.eu/) [![GNU AGPLv3](recursos/licencias/agplv3.png)](https://www.gnu.org/licenses/agpl-3.0.html)
+
 **GuarIdA** se distribuye bajo un modelo de **doble licencia libre disyuntiva** sobre una **unica base de codigo y una unica comunidad**:
 
 ```text

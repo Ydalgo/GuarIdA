@@ -306,6 +306,8 @@ Todo cambio en GuarIdA se rige de forma obligatoria por [`AGENTS.md`](AGENTS.md)
 
 ## Licencia
 
+[![EUPL v. 1.2](recursos/licencias/eupl.png)](https://eupl.eu/) [![GNU AGPLv3](recursos/licencias/agplv3.png)](https://www.gnu.org/licenses/agpl-3.0.html)
+
 GuarIdA se distribuye bajo **doble licencia libre disyuntiva** sobre una unica base de codigo: puedes elegir **[EUPL-1.2](LICENSES/EUPL-1.2.txt)** (*European Union Public Licence v. 1.2*, promovida por la Comision Europea) o **[AGPL-3.0-only](LICENSES/AGPL-3.0-only.txt)** (*GNU Affero General Public License v3.0*, estrictamente version 3):
 
 ```text
