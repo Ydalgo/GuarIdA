@@ -341,7 +341,7 @@ Consulta [LICENSING.md](LICENSING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICE
 - **ripgrep, ast-grep y cloudflared:** Búsqueda ultrarrápida de texto, análisis estructural AST y túnel HTTPS remoto opcional.
 
 ### Lenguajes y Stack Tecnológico
-- **Python (85.7 %), JavaScript (8.7 %), HTML (2.6 %), CSS (2.5 %), PowerShell (0.3 %) y Shell (0.1 %):** Lenguajes principales del núcleo, la interfaz web local y los lanzadores multiplataforma.
+- **Python, JavaScript, HTML, CSS, PowerShell y Shell:** Lenguajes principales del núcleo, la interfaz web local y los lanzadores multiplataforma.
 - **SQLite, `unittest`, `cryptography` y `psutil`:** Persistencia local segregada, suite de pruebas automatizadas, cifrado y telemetría de hardware.
 
 ### Modelos de IA Colaboradores (*Vibecoding*)
