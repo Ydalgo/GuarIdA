@@ -327,22 +327,27 @@ Consulta [LICENSING.md](LICENSING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [LICE
 
 ## Créditos y Agradecimientos
 
-**GuarIdA es un proyecto de *vibecoding*** (desarrollo asistido por modelos de Inteligencia Artificial bajo dirección, validación y pruebas continuas). Este proyecto es posible gracias a las siguientes plataformas, herramientas, tecnologías y modelos:
+**GuarIdA es un proyecto de *vibecoding***: nace y evoluciona mediante desarrollo asistido por Inteligencia Artificial, guiado por diseño humano, pruebas automatizadas y auditorías de seguridad continuas.
 
-### Plataforma, Control de Versiones y Ecosistema
-- **GitHub:** Por ofrecer la plataforma de alojamiento del código fuente, gestión de *Issues*, lanzamientos (*Releases*) y colaboración abierta.
-- **Git / MinGit:** Por el control de versiones distribuido y el soporte de *worktrees* aislados para la ejecución segura de agentes.
-- **Docker:** Por el soporte de contenerización (`Dockerfile` y `docker-compose.yml`).
+Nada de esto existiría sin el trabajo abierto de comunidades, mantenedores y proyectos que permiten ejecutar IA en local con privacidad real:
 
-### Motores de Inferencia y Herramientas del Búnker
-- **llama.cpp (`llama-server` y `llama-bench`):** Motor principal de inferencia local y benchmarking para modelos en formato **GGUF**.
-- **OpenVINO (`optimum-intel`) y PyTorch:** Soporte de aceleración local para modelos en formato Safetensors.
-- **OpenCode:** Integración automatizada de asistente de código conectado al servidor local de GuarIdA.
-- **ripgrep, ast-grep y cloudflared:** Búsqueda ultrarrápida de texto, análisis estructural AST y túnel HTTPS remoto opcional.
+### Plataforma, Control de Versiones y Empaquetado
+- **GitHub:** Por ofrecer de forma gratuita el hogar del repositorio, la gestión de *Issues*, las *Releases* y el espacio de colaboración abierta.
+- **Git y MinGit:** Por el control de versiones distribuido y los *worktrees* aislados que permiten a los agentes trabajar sin poner en riesgo la rama principal.
+- **Docker:** Por facilitar entornos reproducibles y aislados mediante `Dockerfile` y `docker-compose.yml`.
+- **Empaquetado y lanzadores:** **Python embebido**, **`setuptools`**, **WiX Toolset** (instalador MSI offline), **Batch (`.bat`)**, **PowerShell** y **Shell** por hacer posible que GuarIdA arranque en Windows y Linux sin configuraciones previas complejas.
 
-### Lenguajes y Stack Tecnológico
-- **Python, JavaScript, HTML, CSS, PowerShell y Shell:** Lenguajes principales del núcleo, la interfaz web local y los lanzadores multiplataforma.
-- **SQLite, `unittest`, `cryptography` y `psutil`:** Persistencia local segregada, suite de pruebas automatizadas, cifrado y telemetría de hardware.
+### Motores de Inferencia, Modelos y Herramientas del Búnker
+- **llama.cpp (`llama-server` y `llama-bench`) y el formato GGUF:** Por democratizar la inferencia local en CPU y GPU domésticas.
+- **OpenVINO (`optimum-intel`) y PyTorch:** Por la aceleración local de modelos en formato Safetensors.
+- **OpenCode:** Por la integración fluida de asistencia de programación conectada al servidor local de GuarIdA.
+- **ripgrep, ast-grep (Tree-sitter), cloudflared y GitHub Token Manager:** Por aportar búsqueda ultrarrápida, análisis estructural del código, túnel HTTPS opcional y autenticación segura sin exponer credenciales.
+
+### Lenguajes, Estándares y Stack de Software
+- **Python, JavaScript, HTML y CSS:** La base del núcleo, el arnés de seguridad, los endpoints locales (incluyendo **SSE** y **MCP**) y la interfaz web de 10 fases.
+- **SQLite, `unittest`, `cryptography` y `psutil`:** Por la persistencia local segregada, las pruebas deterministas sin conexión, el cifrado y la telemetría de hardware.
+- **Ecosistema opcional y calidad (`pyproject.toml`):** **Ruff**, **Mypy**, **pytest**, **pip-audit**, **FastAPI**, **Uvicorn**, **ReportLab** y **PyQt6**.
+- **Estándares abiertos y documentación:** **SPDX**, **REUSE**, **DCO 1.1**, **EUPL-1.2**, **GNU AGPL-3.0**, **Markdown / Mermaid** y **shields.io**.
 
 ### Modelos de IA Colaboradores (*Vibecoding*)
 - **DeepSeek:** Por su valiosa colaboración en los inicios del proyecto, ayudando a plantear los primeros experimentos y la conceptualización de la inferencia local offline.
