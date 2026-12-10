@@ -102,6 +102,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_tuning.py` (`2026-12-09`): **`28/28 OK`** (`4.994s`, incluye `test_pre_filtro_llama_bench_fast_path` y `test_clasificar_fallo_pretokenizer_no_soportado`)
   - `test_cam.py` (`2026-12-09`): **`5/5 OK`** (`9.213s`, escala CAM `0.1..1.0`, perfiles por categoria, chat hibrido, ETA Fase 4, `tiempos_calibracion` e `hitos_ia` secuenciales ES/EN)
   - `test_cache.py` (`2026-12-09`): **`13/13 OK`** (`3.366s`)
+  - `test_downloader.py` (`2026-12-10`): **`12/12 OK`** (`2.349s`, incluye `test_resolver_sha256_remoto_hf_y_descarga_fail_closed` para resolucion SHA-256 LFS desde Hugging Face `paths-info` / `/raw/` y politica *fail-closed*)
+  - `test_services_and_cli.py` (`2026-12-10`): **`4/4 OK`** (`3.352s`)
+  - `test_security_critical.py` (`2026-12-10`): **`17/17 OK`** (`7.836s`)
+  - `tests/security/` (`2026-12-10`): **`16/16 OK`** (`4.629s`, incluyendo `test_descarga_modelo_fail_closed_sin_sha256`)
   - `test_services_and_cli.py` (`2026-12-09`): **`4/4 OK`** (`5.754s`).
   - `test_web.py -k test_estaticos` (`2026-12-09`): **`1/1 OK`** (`1.404s`, valida `btn-toggle-assistant`, `#phase-copilot-box.hidden`, `is-chat-view` y `body:not(.is-chat-view)`).
   - `test_web.py` (`2026-12-09`): **`30/30 OK`** (`69.810s`, incluye `test_cierre_inactividad_opcional_endpoint`)

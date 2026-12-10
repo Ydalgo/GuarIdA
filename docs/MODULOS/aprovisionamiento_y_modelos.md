@@ -33,7 +33,7 @@ Garantizar descargas íntegras, verificadas criptográfica y estructuralmente, y
 **Flujo de descarga y mantenimiento:**
 
 1. Al arrancar GuarIdA (`web/server.py` o `menu.py`), `limpiar_archivos_modelos_danados()` escanea `datos/modelos/`, borra `.part` huérfanos y todo `.gguf` que falle `validar_integridad_gguf_estricta()`, limpiando registros inconsistentes en `config.db`.
-2. Durante descargas (`DescargadorModelos`), consulta `Content-Length`, descarga a `.part` verificando bytes recibidos frente a tamaño esperado, valida SHA-256 si aplica y comprueba la cabecera/tensores GGUF antes de promover el archivo final.
+2. Durante descargas (`DescargadorModelos`), resuelve automáticamente el hash SHA-256 LFS desde Hugging Face (`_resolver_sha256_remoto_hf` vía `/api/models/{repo}/paths-info/{rev}` y respaldo `/raw/{rev}/{archivo}`), consulta `Content-Length`, descarga a `.part` verificando bytes recibidos frente a tamaño esperado, valida SHA-256 (*fail-closed* si falta) y comprueba la cabecera/tensores GGUF antes de promover el archivo final.
 
 ## 5. Algoritmos y lógica de decisión
 
@@ -60,6 +60,7 @@ Cubierto por `tests/test_downloader.py` (9/9 OK en `1.202 s`) y `tests/test_web.
 | 1.1 | 2026-11-08 | Cierre N1 y robustez HTTP | ADR-008 | Sin hashes flotantes |
 | 1.2 | 2026-11-28 | Binario predeterminado `b12823` | ADR-014 | +51% a +95% rendimiento |
 | 1.3 | 2026-12-02 | `Content-Length` guard + GGUF estricto + limpieza arranque | ADR-018 | Cero GGUF truncados |
+| 1.4 | 2026-12-10 | Resolución automática SHA-256 LFS desde Hugging Face (`_resolver_sha256_remoto_hf`) | Issue #1 | Descargas *fail-closed* operativas sin hashes estáticos en catálogo |
 
 ## 10. Referencias y trazabilidad
 

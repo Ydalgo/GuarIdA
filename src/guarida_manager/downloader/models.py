@@ -1567,6 +1567,15 @@ class DescargadorModelos:
                 self._registrar_en_cache(modelo, str(ruta_archivo_final))
                 return ruta_archivo_final
 
+        sha_esperado = modelo.sha256_esperado
+        if not sha_esperado and not permitir_inseguro:
+            log(f"Consultando hash SHA-256 LFS en Hugging Face para {modelo.filename}...", 1.0)
+            sha_esperado = self._resolver_sha256_remoto_hf(
+                modelo.repo_hf,
+                modelo.filename,
+                modelo.revision,
+            )
+
         url_hf = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{modelo.filename}"
 
         try:
@@ -1574,7 +1583,7 @@ class DescargadorModelos:
                 DescargadorSeguro.descargar_archivo(
                     url=url_hf,
                     ruta_destino=ruta_archivo_final,
-                    sha256_esperado=modelo.sha256_esperado,
+                    sha256_esperado=sha_esperado,
                     permitir_reanudacion=True,
                     permitir_inseguro=permitir_inseguro,
                     callback_progreso=callback_progreso,
@@ -1648,7 +1657,7 @@ class DescargadorModelos:
                                 except OSError:
                                     pass
 
-            if modelo.sha256_esperado:
+            if sha_esperado:
                 log(f"Modelo {modelo.filename} verificado criptográficamente con SHA-256 e integrado.", 100.0)
             else:
                 log(f"Modelo {modelo.filename} integrado (aviso: descargado sin hash SHA-256 verificado).", 100.0)
@@ -1657,6 +1666,72 @@ class DescargadorModelos:
         except Exception as e:
             log(f"Interrupción en la descarga de {modelo.filename}: {e}", 0.0)
             raise
+
+    @staticmethod
+    def _resolver_sha256_remoto_hf(
+        repo_hf: str,
+        filename: str,
+        revision: str = "main",
+        fetch_fn: Optional[Callable[[str, Optional[bytes], int], bytes]] = None,
+    ) -> Optional[str]:
+        """Resuelve el hash SHA-256 LFS de un archivo en Hugging Face Hub antes de descargarlo."""
+        import json
+        import urllib.parse
+        import urllib.request
+
+        if not repo_hf or not filename or not revision:
+            return None
+        if ".." in filename or filename.startswith("/") or ".." in revision or revision.startswith("/"):
+            return None
+        try:
+            repo_limpio = validar_repo_hf(repo_hf)
+        except ValueError:
+            return None
+
+        def _fetch_default(url: str, data: Optional[bytes], timeout: int) -> bytes:
+            headers = {"User-Agent": "GuarIdA-Bunker-Downloader/1.0"}
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(url, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read(1024 * 64)
+
+        lector = fetch_fn or _fetch_default
+        rev_enc = urllib.parse.quote(revision, safe="")
+        file_enc = "/".join(urllib.parse.quote(part, safe="") for part in filename.split("/"))
+
+        # 1. API paths-info de Hugging Face (devuelve lfs.oid con el SHA-256 real del binario)
+        try:
+            api_url = f"https://huggingface.co/api/models/{repo_limpio}/paths-info/{rev_enc}"
+            payload = json.dumps({"paths": [filename]}).encode("utf-8")
+            raw_json = lector(api_url, payload, 10)
+            items = json.loads(raw_json.decode("utf-8"))
+            if isinstance(items, list):
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("path") == filename or len(items) == 1:
+                        lfs = item.get("lfs")
+                        if isinstance(lfs, dict):
+                            oid = str(lfs.get("oid") or "").strip().lower()
+                            if re.fullmatch(r"[0-9a-f]{64}", oid):
+                                return oid
+        except Exception:
+            pass
+
+        # 2. Respaldo: puntero Git LFS en /raw/{revision}/{filename}
+        try:
+            raw_url = f"https://huggingface.co/{repo_limpio}/raw/{rev_enc}/{file_enc}"
+            raw_ptr = lector(raw_url, None, 10)
+            texto_ptr = raw_ptr[:1024].decode("utf-8", errors="ignore")
+            if "https://git-lfs.github.com/spec/v1" in texto_ptr:
+                m_oid = re.search(r"(?m)^oid\s+sha256:([0-9a-fA-F]{64})\s*$", texto_ptr)
+                if m_oid:
+                    return m_oid.group(1).lower()
+        except Exception:
+            pass
+
+        return None
 
     @staticmethod
     def _resolver_url_hf_fallback(modelo: DefinicionModeloCatalogo) -> Optional[str]:
@@ -1802,10 +1877,17 @@ class DescargadorModelos:
         for idx, nombre in enumerate(shards + extras):
             dest = dir_destino / nombre
             url = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{nombre}"
+            sha_shard = None
+            if nombre.endswith(".safetensors") and not permitir_inseguro:
+                sha_shard = DescargadorModelos._resolver_sha256_remoto_hf(
+                    modelo.repo_hf,
+                    nombre,
+                    modelo.revision,
+                )
             DescargadorSeguro.descargar_archivo(
                 url=url,
                 ruta_destino=dest,
-                sha256_esperado=None,
+                sha256_esperado=sha_shard,
                 permitir_reanudacion=nombre.endswith(".safetensors"),
                 permitir_inseguro=permitir_inseguro,
                 callback_progreso=callback_progreso if idx < len(shards) else None,

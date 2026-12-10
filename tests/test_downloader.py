@@ -441,6 +441,85 @@ class TestDownloader(unittest.TestCase):
             ok_bad, _ = validar_archivo_safetensors(ruta_html)
             self.assertFalse(ok_bad)
 
+    def test_resolver_sha256_remoto_hf_y_descarga_fail_closed(self) -> None:
+        import json
+        from unittest.mock import patch
+        from guarida_manager.downloader.core import DescargadorSeguro
+
+        sha_api = "a1" * 32
+        sha_lfs = "b2" * 32
+
+        # 1. Resolución vía API paths-info
+        def _fetch_api(url: str, data, _timeout: int) -> bytes:
+            self.assertIn("/paths-info/", url)
+            self.assertIsNotNone(data)
+            return json.dumps([
+                {
+                    "type": "file",
+                    "path": "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+                    "lfs": {"oid": sha_api, "size": 4680000000},
+                }
+            ]).encode("utf-8")
+
+        res_api = DescargadorModelos._resolver_sha256_remoto_hf(
+            "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
+            "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+            fetch_fn=_fetch_api,
+        )
+        self.assertEqual(res_api, sha_api)
+
+        # 2. Respaldo vía puntero Git LFS en /raw/
+        def _fetch_raw(url: str, data, _timeout: int) -> bytes:
+            if "/paths-info/" in url:
+                raise RuntimeError("API temporalmente no disponible")
+            self.assertIn("/raw/", url)
+            return (
+                "version https://git-lfs.github.com/spec/v1\n"
+                f"oid sha256:{sha_lfs.upper()}\n"
+                "size 150000000\n"
+            ).encode("utf-8")
+
+        res_raw = DescargadorModelos._resolver_sha256_remoto_hf(
+            "nomic-ai/nomic-embed-text-v1.5-GGUF",
+            "nomic-embed-text-v1.5.Q4_K_M.gguf",
+            fetch_fn=_fetch_raw,
+        )
+        self.assertEqual(res_raw, sha_lfs)
+
+        # 3. Rechazo de rutas inválidas
+        self.assertIsNone(
+            DescargadorModelos._resolver_sha256_remoto_hf("Qwen/Repo", "../secreto.gguf", fetch_fn=_fetch_api)
+        )
+
+        # 4. Flujo descargar_modelo con permitir_inseguro=False usa SHA-256 resuelto de HF
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            cache = GestorCache(tmp_path / "hf_sha.db")
+            dm = DescargadorModelos(directorio_modelos=tmp_path, gestor_cache=cache)
+            llamadas: list[dict] = []
+
+            def _fake_dl(**kwargs):
+                llamadas.append(kwargs)
+                ruta = kwargs["ruta_destino"]
+                ruta.parent.mkdir(parents=True, exist_ok=True)
+                ruta.write_bytes(b"GGUF" + b"\x00" * 64)
+                return ruta
+
+            with patch.object(DescargadorModelos, "_resolver_sha256_remoto_hf", return_value=sha_api), \
+                 patch.object(DescargadorSeguro, "descargar_archivo", side_effect=_fake_dl), \
+                 patch("guarida_manager.downloader.models.validar_archivo_gguf", return_value=(True, "ok")):
+                ruta_ok = dm.descargar_modelo("qwen2.5-coder-7b-q4", permitir_inseguro=False)
+
+            self.assertTrue(ruta_ok.exists())
+            self.assertEqual(len(llamadas), 1)
+            self.assertEqual(llamadas[0]["sha256_esperado"], sha_api)
+            self.assertFalse(llamadas[0]["permitir_inseguro"])
+
+            # 5. Si HF tampoco devuelve hash, mantiene fail-closed
+            with patch.object(DescargadorModelos, "_resolver_sha256_remoto_hf", return_value=None):
+                with self.assertRaises(ValueError):
+                    dm.descargar_modelo("nomic-embed-text-v1.5", permitir_inseguro=False)
+
 
 if __name__ == "__main__":
     unittest.main()
