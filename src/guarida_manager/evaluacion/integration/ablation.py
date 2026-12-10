@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Pruebas de ablacion para medir el aporte real de cada componente del pipeline RAG (ADR-031)."""
 
 from __future__ import annotations

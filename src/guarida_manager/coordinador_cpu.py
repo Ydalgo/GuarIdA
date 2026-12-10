@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Coordinador ultraligero residente en CPU + enrutamiento hacia especialistas GPU (ADR-017 / IDEA-001)."""
 
 from __future__ import annotations

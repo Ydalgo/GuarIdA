@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Demostración interactiva y visual del flujo RAG y Árbol de Nodos AST en GuarIdA.
 
 Muestra paso a paso:

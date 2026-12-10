@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Service Integration Layer (SIL) con conectores sandbox, colas persistentes e idempotencia (ADR-032)."""
 
 from __future__ import annotations

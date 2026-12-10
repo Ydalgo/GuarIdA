@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Subsistema de Evaluacion Integral de GuarIdA (ADR-031 / IDEA-092)."""
 
 from guarida_manager.evaluacion.benchmarks.coding.project_runner import (

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Evaluacion comparativa de tecnicas de inferencia y razonamiento (CAM Fase 2)."""
 
 import json

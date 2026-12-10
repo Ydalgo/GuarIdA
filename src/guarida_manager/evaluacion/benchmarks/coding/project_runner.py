@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Runner funcional de proyectos completos multiarchivo y categorias NORMA (B4, ADR-031)."""
 
 from __future__ import annotations

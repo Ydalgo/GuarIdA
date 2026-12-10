@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Pruebas de seguridad contra RCE y bypass de lista blanca en el rol Tester (AUD-01)."""
 
 import sys

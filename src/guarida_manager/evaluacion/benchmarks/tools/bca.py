@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Benchmark de Capacidades Agenticas (BCA-01 a BCA-10) y adaptacion a herramientas nuevas (ADR-031)."""
 
 from __future__ import annotations

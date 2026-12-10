@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Servidor MCP (Model Context Protocol) local sobre stdio para exponer memoria, grafo AST y privacidad."""
 
 import json

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo de sanitización de privacidad (<private>) y anonimización RGPD con auditoría HMAC."""
 
 import hashlib

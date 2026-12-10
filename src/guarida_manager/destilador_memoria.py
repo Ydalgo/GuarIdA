@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo M2 de ADR 0015: Async Memory Distillation (ficha_l1 + historial_fichas)."""
 
 import hashlib

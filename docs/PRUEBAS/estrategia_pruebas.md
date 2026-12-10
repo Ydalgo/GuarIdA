@@ -63,6 +63,12 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 
 ## 8. Integración y pruebas
 
+**Resultado exacto de ejecución completa (`2026-12-10`):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_*.py" -v`
+- Total ejecutado: **`346 tests` en `178.082s`**
+- Resultado global: **`346 OK` (0 fallos, 0 errores)**
+
 **Resultado exacto de ejecución completa (`2026-12-09`):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_*.py" -v`

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo de Gestión de Proyectos, Indexación de Repositorio y Sesiones de Chat (NotebookLM Local).
 
 Permite crear proyectos locales, adjuntar documentos o escanear repositorios enteros,

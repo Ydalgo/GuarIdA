@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Integracion automatica de GitHub Token Manager (Ydalgo/GitHub-Token-Manager) en GuarIdA."""
 
 from __future__ import annotations

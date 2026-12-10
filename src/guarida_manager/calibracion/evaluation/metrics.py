@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Metricas objetivas de precision, creatividad util, coherencia y deteccion de limites CAM."""
 
 import re

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Rutas HTTP de analitica, metricas globales, informes y reportes de usuario."""
 
 from http import HTTPStatus

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Pruebas de seguridad de dominio: SANDBOX, PROCESS y PATH/TOCTOU."""
 
 import os

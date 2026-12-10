@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Registro extensible de escenarios de benchmark para GuarIdA (IDEA-090 Oleada 3)."""
 
 from typing import Any, Callable, Optional

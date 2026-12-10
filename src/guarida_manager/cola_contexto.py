@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo M3 de ADR 0015: Just-in-Time Retrieval, Prefetch pasivo y cola de prioridades P0–P4."""
 
 import itertools

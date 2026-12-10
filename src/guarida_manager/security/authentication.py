@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Gestion de tokens con rol, cookies HMAC y limitacion de intentos por IP para la web de GuarIdA."""
 
 import hashlib

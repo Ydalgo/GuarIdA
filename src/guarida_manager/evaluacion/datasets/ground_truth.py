@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Banco de problemas de referencia (Ground Truth) versionado con D1-D5 y TRAIN/VALIDATION/TEST."""
 
 from __future__ import annotations

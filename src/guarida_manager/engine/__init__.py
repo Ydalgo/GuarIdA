@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Motor de inferencia local y control de procesos para GuarIdA."""
 
 from guarida_manager.engine.base import AdaptadorLlamaServer, MotorInferencia, TimingsNormalizados

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Optimizador inteligente por descartes progresivos (Successive Halving) para CAM."""
 
 from typing import Any, Callable, Optional, TypeVar

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Vigilante de archivos en segundo plano con debounce para indexacion delta en GuarIdA."""
 
 import threading

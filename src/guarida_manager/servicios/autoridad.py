@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Gestor Centralizado de Autoridad, Permisos, Aprobacion, Auditoria e Idempotencia (ADR-032)."""
 
 from __future__ import annotations

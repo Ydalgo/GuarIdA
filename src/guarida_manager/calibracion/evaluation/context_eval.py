@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Evaluacion de contexto, resistencia al ruido y fenomeno Lost in the Middle (CAM Fase 2)."""
 
 from typing import Any, Callable

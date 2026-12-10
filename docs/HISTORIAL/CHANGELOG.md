@@ -4,6 +4,14 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-10
+
+### Funcionalidades y Correcciones
+- **Cabeceras SPDX Duales y Oferta de Codigo Fuente en Interfaz Web (`EUPL-1.2 OR AGPL-3.0-only`) ([`index.html`](../../src/guarida_manager/web/static/index.html), [`styles.css`](../../src/guarida_manager/web/static/styles.css), `src/`, `tests/`):**
+  - Anadidas las cabeceras `SPDX-FileCopyrightText: GuarIdA Contributors` y `SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only` en los 171 archivos fuente y de pruebas bajo `src/` y `tests/`.
+  - Anadido el enlace visible al codigo fuente y doble licencia (`Codigo fuente · Licencia: EUPL-1.2 OR AGPL-3.0-only`) en `#composer-disclaimer` de la interfaz web para cumplir con el aviso en red de `AGPL-3.0-only` y `EUPL-1.2`.
+  - Verificado con la suite completa (`346/346 OK`, `178.082s`).
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-09
 
 ### Funcionalidades y Correcciones

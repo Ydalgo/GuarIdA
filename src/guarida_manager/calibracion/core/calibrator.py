@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Calibrador Adaptativo de Modelos (CAM) en 7 fases con validacion hold-out (ADR-030)."""
 
 import json

@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: GuarIdA Contributors */
+/* SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only */
+
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -3297,6 +3300,16 @@ body:not(.is-chat-view) .brand-name-sub {
   text-align: center;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.composer-disclaimer a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.composer-disclaimer a:hover {
+  color: var(--text-primary);
 }
 
 /* Ajustes de legibilidad para Modo Blanco en tarjetas y etiquetas heredadas */

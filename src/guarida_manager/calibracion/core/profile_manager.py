@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Gestor de perfiles CAM, clasificacion de tareas e invalidacion por hardware/backend."""
 
 from __future__ import annotations

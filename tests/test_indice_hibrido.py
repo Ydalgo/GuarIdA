@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Tests unitarios para el motor de búsqueda híbrida HNSW/Matricial + BM25 con RRF y extractores ofimáticos/comprimidos."""
 
 import math

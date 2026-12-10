@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Manifiesto versionado e inmutable de herramientas externas del bunker (REM-P3-1 / AUD-09)."""
 
 from __future__ import annotations

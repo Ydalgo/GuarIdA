@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Arnes programatico para potenciar modelos locales en GuarIdA.
 
 Proporciona herramientas deterministicas antes, durante y despues de la inferencia:

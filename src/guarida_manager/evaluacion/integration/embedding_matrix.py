@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Matriz de combinaciones Embedding x Generativo (Bateria B2, ADR-031)."""
 
 from __future__ import annotations

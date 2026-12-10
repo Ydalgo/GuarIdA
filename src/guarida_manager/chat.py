@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo de chat interactivo por terminal con medición de métricas en tiempo real.
 
 Permite probar modelos manualmente tras seleccionar entre parejas recomendadas según el hardware

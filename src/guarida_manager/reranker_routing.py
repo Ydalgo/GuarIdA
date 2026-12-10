@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo M4 de ADR 0015: Reranking determinista ligero y routing por recursos.
 
 Proporciona reordenación determinista de candidatos AST/documentales sin llamadas

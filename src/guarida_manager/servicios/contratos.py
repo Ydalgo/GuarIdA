@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Contratos normalizados de capacidades, operaciones y conectores de servicios (SIL, ADR-032)."""
 
 from __future__ import annotations

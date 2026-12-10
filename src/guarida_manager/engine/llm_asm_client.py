@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Adaptador opcional para `llm.asm` en Linux x86-64 AVX2/FMA con fallback transparente a llama-server (ADR-017)."""
 
 from __future__ import annotations

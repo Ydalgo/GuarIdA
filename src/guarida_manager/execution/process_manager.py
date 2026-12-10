@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Gestion segura de arboles de procesos y limites de recursos (Windows Job / POSIX rlimit)."""
 
 from __future__ import annotations

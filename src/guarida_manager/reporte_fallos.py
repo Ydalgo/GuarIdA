@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Gestion local de reportes de fallos y sugerencias con adjuntos de capturas de pantalla."""
 
 from __future__ import annotations

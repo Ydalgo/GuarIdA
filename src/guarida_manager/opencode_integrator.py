@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Integración automatizada de OpenCode con el servidor local de GuarIdA (ADR-020)."""
 
 from __future__ import annotations

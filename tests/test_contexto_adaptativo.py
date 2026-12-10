@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Tests unitarios para ADR 0015 · Módulo M1 (Adaptive Context Budget y Context Cache Awareness)."""
 
 import tempfile

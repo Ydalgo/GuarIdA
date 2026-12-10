@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Modulo de ejecucion aislada y gestion de procesos para codigo no confiable."""
 
 from guarida_manager.execution.process_manager import (

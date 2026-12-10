@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional

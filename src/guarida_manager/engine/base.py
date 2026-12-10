@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Interfaz mínima desacoplada para motores de inferencia y telemetría normalizada (T16)."""
 
 from dataclasses import dataclass

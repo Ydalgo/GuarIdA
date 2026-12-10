@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Orquestador Multi-Agente (Coder / Tester / Reviewer) sobre git worktree aislado (ADR-021 / IDEA-005)."""
 
 from __future__ import annotations

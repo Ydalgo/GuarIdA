@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Subsistema de Calibracion Adaptativa de Modelos (CAM) — ADR-030."""
 
 from guarida_manager.calibracion.core.calibrator import CalibradorAdaptativoCAM

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Politica determinista de autorizacion por roles y scopes lectura/escritura (deny-by-default)."""
 
 from __future__ import annotations

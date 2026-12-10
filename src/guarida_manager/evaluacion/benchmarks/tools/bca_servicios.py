@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Benchmark de Gestion de Servicios BCA-S (BCA-S01 a BCA-S10, ADR-032)."""
 
 from __future__ import annotations

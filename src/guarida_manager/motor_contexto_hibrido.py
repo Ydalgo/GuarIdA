@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Motor hibrido integral de sintetizacion, indexacion, recuperacion y envio de contexto (IDEA-078).
 
 Adapta automaticamente la estrategia de contexto al perfil de hardware del equipo

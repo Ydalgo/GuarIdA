@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Pruebas unitarias para la capa comun de servicios (P1-C), CLI (P2-5) y UX/Doctor (P2-4)."""
 
 import io

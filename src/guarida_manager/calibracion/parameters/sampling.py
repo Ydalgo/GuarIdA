@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Definicion de perfiles de comportamiento, rangos de temperatura y filtrado por capacidades de backend."""
 
 from dataclasses import asdict, dataclass

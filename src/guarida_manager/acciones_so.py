@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Interaccion controlada con el Sistema Operativo bajo lista blanca y permiso previo.
 
 Reglas de seguridad (fuera del modelo):

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Submenú de Proyectos y Documentos: crear, indexar, listar, chatear y reanudar sesiones sobre un repositorio local."""
 
 from pathlib import Path

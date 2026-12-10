@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """CLI automatizable de GuarIdA: setup, chat, models, doctor, projects y web (P2-5)."""
 
 from __future__ import annotations

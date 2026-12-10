@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 from typing import Any, Optional
 
 from guarida_manager.tuning.bateria import calcular_estadisticas_serie

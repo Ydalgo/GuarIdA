@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Formateo estructurado de mensajes de error humanos (Que paso / Por que / Que hacer / Detalles)."""
 
 from __future__ import annotations

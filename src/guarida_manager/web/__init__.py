@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Interfaz web autoalojada de GuarIdA con estética inspirada en Antigravity IDE."""
 
 from guarida_manager.web.server import (

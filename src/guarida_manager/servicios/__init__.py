@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Capa de Integracion de Servicios (SIL), Gestor de Autoridad y Flujos Persistentes (ADR-032)."""
 
 from guarida_manager.servicios.autoridad import (

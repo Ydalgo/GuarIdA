@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Capa comun de servicios compartida entre la interfaz Web, TUI y CLI (P1-C)."""
 
 from guarida_manager.services.diagnostic_service import DiagnosticService

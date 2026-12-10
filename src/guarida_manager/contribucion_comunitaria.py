@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Modulo opt-in de contribucion comunitaria anonima (metricas de hardware, modelos y tuning).
 
 Principios de diseno:

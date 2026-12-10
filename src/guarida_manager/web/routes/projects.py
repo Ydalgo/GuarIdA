@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Rutas HTTP de proyectos, archivos AST, RAG guardado y especialidades."""
 
 from http import HTTPStatus

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Servidor HTTP local autoalojado para GuarIdA (100% offline, sin dependencias externas)."""
 
 import hashlib

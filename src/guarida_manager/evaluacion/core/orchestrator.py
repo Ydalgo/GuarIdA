@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Orquestador de las baterias de evaluacion integral de GuarIdA (ADR-031 / IDEA-092)."""
 
 from __future__ import annotations

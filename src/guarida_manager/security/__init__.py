@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Nucleo de seguridad desacoplado de GuarIdA (privacidad, origen, CSRF, auth y autorizacion)."""
 
 from guarida_manager.security.authentication import GestorAutenticacionWeb

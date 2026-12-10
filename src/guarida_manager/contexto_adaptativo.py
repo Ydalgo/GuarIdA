@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
 """Módulo M1 de ADR 0015: Adaptive Context Budget y Context Cache Awareness.
 
 Implementa con librería estándar:
