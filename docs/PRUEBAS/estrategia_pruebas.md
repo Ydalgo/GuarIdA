@@ -63,6 +63,11 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 
 ## 8. Integración y pruebas
 
+**Resultado verificado de protección `ENOSPC` y descargador (`2026-12-10` — Issue #3):**
+
+- Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_downloader.py" -v`
+- Resultado: **`14/14 OK`** (`2.386s`, incluye `test_proteccion_espacio_disco_y_limpieza_enospc`) y `test_cache.py`: **`13/13 OK`** (`3.304s`).
+
 **Resultado verificado de actualizador incremental (`2026-12-10`):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_self_updater.py" -v`

@@ -63,6 +63,7 @@ Cubierto por `tests/test_downloader.py` (9/9 OK en `1.202 s`) y `tests/test_web.
 | 1.4 | 2026-12-10 | Resolución automática SHA-256 LFS desde Hugging Face (`_resolver_sha256_remoto_hf`) | Issue #1 | Descargas *fail-closed* operativas sin hashes estáticos en catálogo |
 | 1.5 | 2026-12-10 | Alta de `qwen4-9b-a3b-q4` (`Theunixroot/Qwen4-9B-A3B`), corrección de `qwen3.8-27b-q4` (`unsloth/Qwen3.8-27B-GGUF`) y resolución SHA-256 sobre espejos fallback | Issue #2 | Evita rechazos *fail-closed* cuando el repo primario no existe y amplía catálogo Qwen4 compacto |
 | 1.6 | 2026-12-10 | Actualizador incremental multiplataforma de GuarIdA (`downloader/self_updater.py`, `GestorActualizacionGuarida`) para Windows y Linux | Solicitud de usuario | Descarga solo archivos nuevos/modificados desde GitHub (`git` o `github_delta`), preservando `datos/`, `runtime/`, `binarios/` y `compilaciones/` |
+| 1.7 | 2026-12-10 | Verificación previa de espacio en disco, limpieza inmediata `.part` ante `ENOSPC` y tolerancia `OperationalError` en SQLite WAL | Issue #3 | Evita llenar el disco al 100 % y protege `/api/status`, `/api/phases` y `/api/models` frente a `disk I/O error` |
 
 ## 10. Referencias y trazabilidad
 

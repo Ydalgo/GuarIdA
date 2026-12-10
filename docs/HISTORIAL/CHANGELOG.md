@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-10
 
 ### Funcionalidades y Correcciones
+- **Proteccion Pre-vuelo de Espacio en Disco, Limpieza `ENOSPC` y Resiliencia SQLite WAL (Issue #3, [`downloader/core.py`](../../src/guarida_manager/downloader/core.py), [`downloader/models.py`](../../src/guarida_manager/downloader/models.py), [`cache.py`](../../src/guarida_manager/cache.py), [`test_downloader.py`](../../tests/test_downloader.py)):**
+  - `DescargadorModelos.descargar_modelo` y `DescargadorSeguro.descargar_archivo`: verifican el espacio libre en disco (`shutil.disk_usage`) con margen de seguridad antes de iniciar la descarga o tras leer `Content-Length`.
+  - Ante `ENOSPC` (`[Errno 28] No space left on device`) durante la descarga, se elimina inmediatamente el archivo temporal `.part` (incluso con reanudación habilitada) y se aborta sin reintentos para no agotar la partición.
+  - `GestorCache._abrir_sesion_sqlite`: captura `sqlite3.OperationalError` al configurar `PRAGMA journal_mode = WAL;` para evitar bloqueos masivos de lectura en la interfaz web si el almacenamiento queda temporalmente sin espacio o en solo lectura.
 - **Actualizador Incremental Multiplataforma de GuarIdA para Windows y Linux ([`self_updater.py`](../../src/guarida_manager/downloader/self_updater.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`app.js`](../../src/guarida_manager/web/static/app.js), [`cli.py`](../../src/guarida_manager/cli.py), [`test_self_updater.py`](../../tests/test_self_updater.py)):**
   - `GestorActualizacionGuarida`: comprueba y aplica actualizaciones incrementales desde GitHub (`Ydalgo/GuarIdA`) descargando **solo los cambios nuevos**:
     - En instalaciones con `.git` y `git`: usa `git fetch --no-tags origin <rama>` + `git merge --ff-only` (rechazando si hay cambios locales sin confirmar en archivos rastreados).

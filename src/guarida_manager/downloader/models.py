@@ -1584,6 +1584,23 @@ class DescargadorModelos:
                 self._registrar_en_cache(modelo, str(ruta_archivo_final))
                 return ruta_archivo_final
 
+        ruta_archivo_final.parent.mkdir(parents=True, exist_ok=True)
+        if modelo.tamano_gb > 0 and not ruta_archivo_final.exists():
+            ruta_parcial_est = ruta_archivo_final.with_suffix(ruta_archivo_final.suffix + ".part")
+            bytes_ya = ruta_parcial_est.stat().st_size if ruta_parcial_est.exists() else 0
+            bytes_req = max(0, int(modelo.tamano_gb * (1024 ** 3)) - bytes_ya)
+            margen_seg = 256 * 1024 * 1024
+            try:
+                libre = shutil.disk_usage(ruta_archivo_final.parent).free
+            except OSError:
+                libre = None
+            if libre is not None and bytes_req > 0 and libre < (bytes_req + margen_seg):
+                raise ValueError(
+                    f"Espacio insuficiente en disco para descargar '{modelo.filename}': "
+                    f"disponibles {libre / (1024**3):.2f} GB, necesarios "
+                    f"{(bytes_req + margen_seg) / (1024**3):.2f} GB (incluyendo margen de seguridad)."
+                )
+
         url_hf = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{modelo.filename}"
         sha_esperado = modelo.sha256_esperado
         if not sha_esperado and not permitir_inseguro:

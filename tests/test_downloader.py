@@ -573,6 +573,54 @@ class TestDownloader(unittest.TestCase):
             self.assertEqual(llamadas[0]["sha256_esperado"], sha_fallback)
             self.assertFalse(llamadas[0]["permitir_inseguro"])
 
+    def test_proteccion_espacio_disco_y_limpieza_enospc(self) -> None:
+        import errno
+        from collections import namedtuple
+        from unittest.mock import patch
+        from guarida_manager.downloader.core import DescargadorSeguro
+
+        UsoDisco = namedtuple("UsoDisco", ["total", "used", "free"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            cache = GestorCache(tmp_path / "disk.db")
+            dm = DescargadorModelos(directorio_modelos=tmp_path, gestor_cache=cache)
+
+            # 1. Pre-flight en DescargadorModelos rechaza si no hay espacio suficiente
+            with patch("guarida_manager.downloader.models.shutil.disk_usage", return_value=UsoDisco(10**10, 9**10, 500 * 1024 * 1024)):
+                with self.assertRaises(ValueError) as ctx:
+                    dm.descargar_modelo("qwen4-9b-a3b-q4", permitir_inseguro=True)
+                self.assertIn("Espacio insuficiente en disco", str(ctx.exception))
+
+            # 2. ENOSPC durante descarga elimina el archivo .part y aborta sin reintentos
+            ruta_dest = tmp_path / "modelo_enospc.gguf"
+            ruta_part = ruta_dest.with_suffix(".gguf.part")
+
+            class _RespEnospc:
+                status = 200
+                headers = {"Content-Length": "1024"}
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_a):
+                    return False
+
+                def read(self, _n: int) -> bytes:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+
+            with patch("guarida_manager.downloader.core.urllib.request.urlopen", return_value=_RespEnospc()):
+                with self.assertRaises(RuntimeError) as ctx2:
+                    DescargadorSeguro.descargar_archivo(
+                        url="https://huggingface.co/test/modelo_enospc.gguf",
+                        ruta_destino=ruta_dest,
+                        permitir_reanudacion=True,
+                        permitir_inseguro=True,
+                        max_reintentos=3,
+                    )
+                self.assertIn("Espacio en disco agotado", str(ctx2.exception))
+                self.assertFalse(ruta_part.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

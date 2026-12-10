@@ -208,7 +208,11 @@ class GestorCache:
         conexion = sqlite3.connect(str(ruta_archivo), timeout=30.0)
         conexion.row_factory = sqlite3.Row
         conexion.execute("PRAGMA foreign_keys = ON;")
-        conexion.execute("PRAGMA journal_mode = WAL;")
+        try:
+            conexion.execute("PRAGMA journal_mode = WAL;")
+        except sqlite3.OperationalError:
+            # Si el disco esta lleno o en solo lectura, evitar abortar lecturas por WAL
+            pass
         try:
             yield conexion
             conexion.commit()

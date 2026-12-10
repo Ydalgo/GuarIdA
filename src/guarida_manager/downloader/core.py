@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import errno
 import hashlib
 import hmac
 import os
+import shutil
 import tarfile
 import tempfile
 import time
@@ -115,6 +117,19 @@ class DescargadorSeguro:
 
                     longitud_encabezado = respuesta.headers.get("Content-Length")
                     tamano_total = (int(longitud_encabezado) + bytes_existentes) if longitud_encabezado else None
+                    if tamano_total and tamano_total > bytes_existentes:
+                        bytes_restantes = tamano_total - bytes_existentes
+                        margen_bytes = min(512 * 1024 * 1024, max(64 * 1024 * 1024, tamano_total // 20))
+                        try:
+                            libre = shutil.disk_usage(ruta_destino.parent).free
+                        except OSError:
+                            libre = None
+                        if libre is not None and libre < (bytes_restantes + margen_bytes):
+                            raise ValueError(
+                                f"Espacio insuficiente en disco para '{ruta_destino.name}': "
+                                f"disponibles {libre / (1024**3):.2f} GB, necesarios "
+                                f"{(bytes_restantes + margen_bytes) / (1024**3):.2f} GB (con margen de seguridad)."
+                            )
 
                     descargado = bytes_existentes
                     ultimo_tiempo_log = time.time()
@@ -210,6 +225,28 @@ class DescargadorSeguro:
             except ValueError:
                 # No reintentar fallos de hash o errores de validación
                 raise
+            except OSError as e:
+                if e.errno == errno.ENOSPC:
+                    if ruta_parcial.exists():
+                        try:
+                            ruta_parcial.unlink()
+                        except OSError:
+                            pass
+                    raise RuntimeError(
+                        f"Espacio en disco agotado durante la descarga de '{ruta_destino.name}' "
+                        f"([Errno {errno.ENOSPC}]). Se ha eliminado el archivo temporal .part para proteger el sistema."
+                    ) from e
+                es_ultimo_intento = (intento == max_reintentos - 1)
+                if es_ultimo_intento:
+                    if not permitir_reanudacion and ruta_parcial.exists():
+                        try:
+                            ruta_parcial.unlink()
+                        except OSError:
+                            pass
+                    raise
+                espera = reintento_backoff * (2 ** intento)
+                log(f"Interrupción transitoria en descarga ({e}). Reintentando en {espera:.1f}s (intento {intento + 1}/{max_reintentos})...", 0.0)
+                time.sleep(espera)
             except Exception as e:
                 es_ultimo_intento = (intento == max_reintentos - 1)
                 if es_ultimo_intento:
