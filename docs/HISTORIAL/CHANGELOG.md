@@ -7,6 +7,7 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-12
 
 ### Funcionalidades y Correcciones
+- **Depuracion de [`ROADMAP.md`](../ROADMAP.md):** retirados del roadmap vivo los bloques ya completados (Prioridades 1–3, `REM-P3`, `P2-3` y Prioridad 5), dejando unicamente las tareas `EN_PROGRESO`, `PENDIENTE` y `PLANIFICADO` con referencia directa a este `CHANGELOG.md`.
 - **Diseno `ADR-033` — Modo Servidor de Inferencia Dedicado (`guarida serve`), 3 Perfiles y Gates (`P6-1..P6-4`, [`ADR-033`](../DECISIONES/ADR-033-modo-servidor-inferencia-y-perfiles.md), [`DECISIONES/README.md`](../DECISIONES/README.md), [`ROADMAP.md`](../ROADMAP.md)):**
   - Documentado el diseno definitivo para usar la Web UI como configurador oficial de `perfil_servidor` en `config.db` y arrancar un servidor ligero (`guarida serve`, sin SPA ni embeddings sin RAG, con `cierre_inactividad=False`).
   - Definidos los 3 modos (`guarida-rapido`, `guarida-chat`, `guarida-potente`), el modo hibrido A+B en `guarida-rapido` sin reescritura de la salida del potente, la regla universal de RAM (`Pesos + KV(ctx) + Margen SO`) en todos los modos, los gates de puntuacion minima y la sincronizacion multi-alias en `opencode_integrator.py`.
