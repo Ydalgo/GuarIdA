@@ -1,0 +1,356 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
+"""Buscador en vivo multi-repositorio de modelos GGUF/IA con filtros por hardware (P5-4)."""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.parse
+import urllib.request
+from typing import Any, Callable, Optional
+
+from guarida_manager.cache import GestorCache
+from guarida_manager.comparator import ComparadorModelosHardware
+from guarida_manager.downloader.models import CatalogoModelos, DefinicionModeloCatalogo
+from guarida_manager.hardware import InformacionHardware, obtener_informacion_hardware
+
+_CUANT_PATRON = re.compile(
+    r"(IQ[1-4]_[A-Z0-9]+|Q[2-8]_[A-Z0-9_]+|Q[2-8]_0|F16|BF16)",
+    re.IGNORECASE,
+)
+_PARAMS_PATRON = re.compile(r"(\d+(?:\.\d+)?)\s*[bB]\b")
+
+
+def _inferir_cuantizacion(texto: str) -> str:
+    m = _CUANT_PATRON.search(texto or "")
+    return m.group(1).upper() if m else "Q4_K_M"
+
+
+def _estimar_tamano_gb_por_nombre(texto: str, cuant: str = "Q4_K_M") -> float:
+    m = _PARAMS_PATRON.search(texto or "")
+    if not m:
+        return 2.5
+    params_b = float(m.group(1))
+    q_up = (cuant or "Q4_K_M").upper()
+    if "Q8" in q_up:
+        factor = 1.08
+    elif "Q6" in q_up:
+        factor = 0.85
+    elif "Q5" in q_up:
+        factor = 0.72
+    elif "F16" in q_up or "BF16" in q_up:
+        factor = 2.05
+    else:
+        factor = 0.62
+    return round(max(0.25, params_b * factor), 2)
+
+
+def _inferir_categoria(texto: str, tags: Optional[list[str]] = None) -> str:
+    todo = f"{texto} {' '.join(tags or [])}".lower()
+    if any(k in todo for k in ("embed", "bge", "minilm", "nomic-embed", "jina-embed", "snowflake-arctic-embed")):
+        return "embedding"
+    if any(k in todo for k in ("coder", "code", "codellama", "starcoder", "devstral", "deepseek-coder")):
+        return "coder"
+    if any(k in todo for k in ("vision", "vl", "ocr", "llava", "pixtral", "moondream")):
+        return "vision"
+    if any(k in todo for k in ("r1", "reason", "qwq", "think")):
+        return "reasoning"
+    return "chat"
+
+
+def _slug_id(repositorio: str, repo_id: str, cuant: str) -> str:
+    base = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"{repositorio}-{repo_id}-{cuant}".lower()).strip("-")
+    return base[:80]
+
+
+class BuscadorModelosRemotos:
+    """Consulta Hugging Face Hub, Ollama Library y ModelScope con filtros y compatibilidad hardware."""
+
+    REPOSITORIOS_SOPORTADOS = ("huggingface", "ollama", "modelscope")
+
+    @classmethod
+    def _http_get_json(cls, url: str, timeout_s: float = 8.0) -> Any:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "GuarIdA-Model-Search/1.0",
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    @classmethod
+    def _http_get_text(cls, url: str, timeout_s: float = 8.0) -> str:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "GuarIdA-Model-Search/1.0",
+                "Accept": "text/html,application/xhtml+xml,application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+
+    @classmethod
+    def buscar_huggingface(
+        cls,
+        query: str,
+        limit: int = 15,
+        timeout_s: float = 8.0,
+        fetch_json: Optional[Callable[[str, float], Any]] = None,
+    ) -> list[dict[str, Any]]:
+        fn_json = fetch_json or cls._http_get_json
+        q_enc = urllib.parse.quote((query or "gguf").strip())
+        url = (
+            f"https://huggingface.co/api/models?search={q_enc}"
+            f"&filter=gguf&sort=downloads&direction=-1&limit={int(max(1, min(30, limit)))}"
+        )
+        datos = fn_json(url, timeout_s)
+        if not isinstance(datos, list):
+            return []
+
+        resultados: list[dict[str, Any]] = []
+        for item in datos:
+            if not isinstance(item, dict):
+                continue
+            repo_id = str(item.get("id") or item.get("modelId") or "").strip()
+            if not repo_id or "/" not in repo_id:
+                continue
+            tags = [str(t) for t in (item.get("tags") or []) if t]
+            cuant = _inferir_cuantizacion(repo_id)
+            siblings = item.get("siblings") or []
+            gguf_file = ""
+            tamano_gb = 0.0
+            for sib in siblings:
+                if not isinstance(sib, dict):
+                    continue
+                rf = str(sib.get("rfilename") or "")
+                if rf.lower().endswith(".gguf"):
+                    gguf_file = rf
+                    cuant = _inferir_cuantizacion(rf)
+                    sz = sib.get("size")
+                    if isinstance(sz, (int, float)) and sz > 0:
+                        tamano_gb = round(float(sz) / (1024**3), 2)
+                    if "q4_k_m" in rf.lower():
+                        break
+            if tamano_gb <= 0:
+                tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
+            resultados.append({
+                "id": _slug_id("hf", repo_id, cuant),
+                "nombre_legible": repo_id.split("/")[-1],
+                "repositorio": "huggingface",
+                "repo_origen": repo_id,
+                "filename": gguf_file or f"{repo_id.split('/')[-1]}.{cuant}.gguf",
+                "cuantizacion": cuant,
+                "tamano_gb": tamano_gb,
+                "categoria": _inferir_categoria(repo_id, tags),
+                "descargas": int(item.get("downloads") or 0),
+                "likes": int(item.get("likes") or 0),
+                "url_web": f"https://huggingface.co/{repo_id}",
+                "url_descarga": (
+                    f"https://huggingface.co/{repo_id}/resolve/main/{gguf_file}"
+                    if gguf_file
+                    else ""
+                ),
+                "formato": "gguf",
+            })
+        return resultados
+
+    @classmethod
+    def buscar_ollama(
+        cls,
+        query: str,
+        limit: int = 12,
+        timeout_s: float = 8.0,
+        fetch_text: Optional[Callable[[str, float], str]] = None,
+    ) -> list[dict[str, Any]]:
+        fn_text = fetch_text or cls._http_get_text
+        q_enc = urllib.parse.quote((query or "").strip())
+        url = f"https://ollama.com/search?q={q_enc}"
+        html = fn_text(url, timeout_s)
+        slugs = re.findall(r'href="/library/([a-zA-Z0-9._-]+)"', html or "")
+        vistos: set[str] = set()
+        resultados: list[dict[str, Any]] = []
+        for slug in slugs:
+            if slug in vistos:
+                continue
+            vistos.add(slug)
+            tamano_gb = _estimar_tamano_gb_por_nombre(slug, "Q4_K_M")
+            resultados.append({
+                "id": _slug_id("ollama", slug, "Q4_K_M"),
+                "nombre_legible": f"Ollama · {slug}",
+                "repositorio": "ollama",
+                "repo_origen": f"library/{slug}",
+                "filename": f"{slug}-Q4_K_M.gguf",
+                "cuantizacion": "Q4_K_M",
+                "tamano_gb": tamano_gb,
+                "categoria": _inferir_categoria(slug),
+                "descargas": 0,
+                "likes": 0,
+                "url_web": f"https://ollama.com/library/{slug}",
+                "url_descarga": "",
+                "formato": "gguf",
+            })
+            if len(resultados) >= limit:
+                break
+        return resultados
+
+    @classmethod
+    def buscar_modelscope(
+        cls,
+        query: str,
+        limit: int = 12,
+        timeout_s: float = 8.0,
+        fetch_json: Optional[Callable[[str, float], Any]] = None,
+    ) -> list[dict[str, Any]]:
+        fn_json = fetch_json or cls._http_get_json
+        q_enc = urllib.parse.quote(f"{(query or '').strip()} GGUF".strip())
+        url = f"https://modelscope.cn/api/v1/models?Name={q_enc}&PageSize={int(max(1, min(20, limit)))}&PageNumber=1"
+        datos = fn_json(url, timeout_s)
+        modelos_raw = (
+            ((datos.get("Data") or {}).get("Models"))
+            if isinstance(datos, dict)
+            else []
+        ) or []
+        resultados: list[dict[str, Any]] = []
+        for item in modelos_raw:
+            if not isinstance(item, dict):
+                continue
+            path_ms = str(item.get("Path") or "").strip()
+            name_ms = str(item.get("Name") or "").strip()
+            repo_id = f"{path_ms}/{name_ms}".strip("/") if path_ms else name_ms
+            if not repo_id:
+                continue
+            cuant = _inferir_cuantizacion(repo_id)
+            tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
+            resultados.append({
+                "id": _slug_id("ms", repo_id, cuant),
+                "nombre_legible": name_ms or repo_id,
+                "repositorio": "modelscope",
+                "repo_origen": repo_id,
+                "filename": f"{(name_ms or repo_id).replace('/', '-')}.{cuant}.gguf",
+                "cuantizacion": cuant,
+                "tamano_gb": tamano_gb,
+                "categoria": _inferir_categoria(repo_id),
+                "descargas": int(item.get("Downloads") or 0),
+                "likes": int(item.get("Stars") or 0),
+                "url_web": f"https://modelscope.cn/models/{repo_id}",
+                "url_descarga": "",
+                "formato": "gguf",
+            })
+        return resultados
+
+    @classmethod
+    def buscar_modelos(
+        cls,
+        query: str = "",
+        repositorio: str = "todos",
+        cuantizacion: str = "",
+        tamano_max_gb: Optional[float] = None,
+        tarea: str = "todos",
+        solo_compatibles: bool = True,
+        hardware: Optional[InformacionHardware] = None,
+        limit_por_repo: int = 12,
+        fetch_json: Optional[Callable[[str, float], Any]] = None,
+        fetch_text: Optional[Callable[[str, float], str]] = None,
+    ) -> dict[str, Any]:
+        """Busca modelos nuevos en Hugging Face, Ollama y ModelScope aplicando filtros y viabilidad hardware."""
+        hw = hardware or obtener_informacion_hardware()
+        repo_norm = (repositorio or "todos").strip().lower()
+        cuant_norm = (cuantizacion or "").strip().upper()
+        tarea_norm = (tarea or "todos").strip().lower()
+        q_clean = (query or "").strip()
+
+        repos_objetivo = (
+            list(cls.REPOSITORIOS_SOPORTADOS)
+            if repo_norm in ("", "todos", "all")
+            else [repo_norm]
+        )
+
+        brutos: list[dict[str, Any]] = []
+        errores_repo: dict[str, str] = {}
+        for rep in repos_objetivo:
+            try:
+                if rep == "huggingface":
+                    brutos.extend(cls.buscar_huggingface(q_clean, limit=limit_por_repo, fetch_json=fetch_json))
+                elif rep == "ollama":
+                    brutos.extend(cls.buscar_ollama(q_clean, limit=limit_por_repo, fetch_text=fetch_text))
+                elif rep == "modelscope":
+                    brutos.extend(cls.buscar_modelscope(q_clean, limit=limit_por_repo, fetch_json=fetch_json))
+            except Exception as exc:
+                errores_repo[rep] = str(exc)
+
+        filtrados: list[dict[str, Any]] = []
+        ocultados_hardware = 0
+        for item in brutos:
+            if cuant_norm and cuant_norm not in str(item.get("cuantizacion") or "").upper():
+                continue
+            tam_gb = float(item.get("tamano_gb") or 0.0)
+            if tamano_max_gb is not None and tamano_max_gb > 0 and tam_gb > float(tamano_max_gb):
+                continue
+            if tarea_norm not in ("", "todos", "all") and str(item.get("categoria") or "").lower() != tarea_norm:
+                continue
+
+            viable_hw, motivo_inv = ComparadorModelosHardware.evaluar_viabilidad_hardware(tam_gb, hw)
+            item["viable_hardware"] = bool(viable_hw)
+            item["motivo_inviable"] = motivo_inv
+            if solo_compatibles and not viable_hw:
+                ocultados_hardware += 1
+                continue
+            filtrados.append(item)
+
+        filtrados.sort(key=lambda x: (0 if x.get("viable_hardware") else 1, -int(x.get("descargas") or 0)))
+        return {
+            "resultados": filtrados,
+            "total": len(filtrados),
+            "ocultados_hardware": ocultados_hardware,
+            "repositorios_consultados": repos_objetivo,
+            "errores_repo": errores_repo,
+        }
+
+    @classmethod
+    def registrar_modelo_en_catalogo(
+        cls,
+        item: dict[str, Any],
+        gestor_cache: Optional[GestorCache] = None,
+    ) -> DefinicionModeloCatalogo:
+        """Registra un modelo encontrado en el catalogo activo y SQLite para descargarlo con verificacion."""
+        mod_id = str(item.get("id") or "").strip()
+        repo_origen = str(item.get("repo_origen") or "").strip()
+        filename = str(item.get("filename") or "").strip()
+        if not mod_id or not repo_origen or not filename:
+            raise ValueError("Datos incompletos para registrar el modelo en el catalogo.")
+
+        tam_gb = float(item.get("tamano_gb") or 2.5)
+        nuevo = DefinicionModeloCatalogo(
+            id=mod_id,
+            nombre_legible=str(item.get("nombre_legible") or mod_id),
+            categoria=str(item.get("categoria") or "chat"),
+            cuantizacion=str(item.get("cuantizacion") or "Q4_K_M"),
+            idiomas_destacados="multilingüe",
+            repo_hf=repo_origen,
+            filename=filename,
+            tamano_gb=tam_gb,
+            ram_minima_gb=round(tam_gb + 1.5, 2),
+            ram_recomendada_gb=round(tam_gb + 3.0, 2),
+            licencia=str(item.get("licencia") or "Desconocida"),
+            training_summary_url=str(item.get("url_web") or "") or None,
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion=f"Importado desde {item.get('repositorio', 'remoto')} ({repo_origen}).",
+            formato=str(item.get("formato") or "gguf"),
+        )
+        CatalogoModelos.MODELOS[mod_id] = nuevo
+        cache = gestor_cache or GestorCache()
+        with cache.sesion() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado)
+                VALUES (?, ?, ?, '', 'pendiente');
+                """,
+                (mod_id, repo_origen, filename),
+            )
+        return nuevo

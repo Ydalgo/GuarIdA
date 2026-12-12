@@ -11,6 +11,7 @@ from guarida_manager.web.routes import (
     memory,
     models,
     projects,
+    worker,
 )
 
 __all__ = [
@@ -21,4 +22,5 @@ __all__ = [
     "memory",
     "models",
     "projects",
+    "worker",
 ]

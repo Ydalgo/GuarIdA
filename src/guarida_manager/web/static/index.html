@@ -265,7 +265,60 @@
                 </div>
               </div>
               <div id="phase3-hw-rec-banner" class="mini-card" style="margin-bottom:10px;"></div>
+              <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                  <input type="checkbox" id="chk-show-incompatible-models" />
+                  <span id="lbl-show-incompatible-models">Mostrar también modelos incompatibles con este hardware</span>
+                </label>
+              </div>
               <div id="phase3-models-grid" class="phase3-cards-grid"></div>
+            </div>
+
+            <div class="downloads-section card">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                <div>
+                  <h3>4. Buscador de Modelos Nuevos (Multi-Repositorio)</h3>
+                  <p class="muted-text">Busca modelos nuevos en Hugging Face, Ollama y ModelScope aplicando filtros de cuantización, tamaño, tarea y compatibilidad con tu hardware (requiere Modo Búnker abierto).</p>
+                </div>
+              </div>
+              <div class="row-actions" style="flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+                <input id="remote-search-q" type="text" placeholder="Buscar modelo (ej. qwen3, llama3, coder, embedding...)" style="flex:1;min-width:210px;padding:6px 10px;" />
+                <select id="remote-search-repo" style="padding:6px 8px;">
+                  <option value="todos">Todos (HF + Ollama + ModelScope)</option>
+                  <option value="huggingface">Hugging Face Hub</option>
+                  <option value="ollama">Ollama Library</option>
+                  <option value="modelscope">ModelScope</option>
+                </select>
+                <select id="remote-search-quant" style="padding:6px 8px;">
+                  <option value="">Cuantización: Todas</option>
+                  <option value="Q4_K_M">Q4_K_M</option>
+                  <option value="Q5_K_M">Q5_K_M</option>
+                  <option value="Q8_0">Q8_0</option>
+                  <option value="Q4_0">Q4_0</option>
+                </select>
+                <select id="remote-search-max-gb" style="padding:6px 8px;">
+                  <option value="">Tamaño máx: Sin límite</option>
+                  <option value="2">Hasta 2 GB</option>
+                  <option value="4">Hasta 4 GB</option>
+                  <option value="8">Hasta 8 GB</option>
+                  <option value="16">Hasta 16 GB</option>
+                </select>
+                <select id="remote-search-task" style="padding:6px 8px;">
+                  <option value="todos">Tarea: Todas</option>
+                  <option value="chat">Chat</option>
+                  <option value="coder">Código</option>
+                  <option value="embedding">Embeddings</option>
+                  <option value="reasoning">Razonamiento</option>
+                  <option value="vision">Visión</option>
+                </select>
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer;">
+                  <input type="checkbox" id="remote-search-compatible" checked />
+                  <span>Solo compatibles</span>
+                </label>
+                <button id="btn-remote-search" class="btn btn-primary btn-sm" type="button">Buscar modelos</button>
+              </div>
+              <div id="remote-search-status" class="muted-text" style="margin-bottom:8px;"></div>
+              <div id="remote-search-results" class="phase3-cards-grid"></div>
             </div>
           </div>
           <div class="phase-footer">
@@ -810,6 +863,7 @@
               </div>
 
               <div class="composer-dock">
+                <div id="os-permissions-bar" class="os-permissions-bar hidden" aria-live="polite"></div>
                 <div id="chat-queue-bar" class="chat-queue-bar hidden" aria-live="polite"></div>
                 <div id="composer-tools-drawer" class="composer-tools-drawer hidden">
                   <div class="composer-tools-row">

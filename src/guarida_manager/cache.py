@@ -466,6 +466,21 @@ class GestorCache:
                     );
                     """
                 )
+                conexion.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS catalogo_verificado (
+                        tipo TEXT NOT NULL,
+                        id TEXT NOT NULL,
+                        url_verificada TEXT NOT NULL,
+                        sha256_verificado TEXT,
+                        repo_origen TEXT,
+                        filename TEXT,
+                        estado_http INTEGER,
+                        actualizado_en TEXT NOT NULL,
+                        PRIMARY KEY (tipo, id)
+                    );
+                    """
+                )
 
                 cols_bc = [row[1] for row in conexion.execute("PRAGMA table_info(bench_configs);").fetchall()]
                 if "precision_pct" not in cols_bc:
@@ -1986,6 +2001,81 @@ class GestorCache:
                 """,
                 (str(clave), val_str, ahora),
             )
+
+    def guardar_verificacion_catalogo(
+        self,
+        tipo: str,
+        item_id: str,
+        url_verificada: str,
+        sha256_verificado: Optional[str] = None,
+        repo_origen: Optional[str] = None,
+        filename: Optional[str] = None,
+        estado_http: int = 200,
+    ) -> None:
+        """Persiste en SQLite la URL verificada y el SHA-256 actualizado de un modelo o herramienta."""
+        ahora = datetime.now(timezone.utc).isoformat()
+        with self.sesion() as conexion:
+            conexion.execute(
+                """
+                INSERT INTO catalogo_verificado (
+                    tipo, id, url_verificada, sha256_verificado,
+                    repo_origen, filename, estado_http, actualizado_en
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tipo, id) DO UPDATE SET
+                    url_verificada = excluded.url_verificada,
+                    sha256_verificado = COALESCE(excluded.sha256_verificado, catalogo_verificado.sha256_verificado),
+                    repo_origen = COALESCE(excluded.repo_origen, catalogo_verificado.repo_origen),
+                    filename = COALESCE(excluded.filename, catalogo_verificado.filename),
+                    estado_http = excluded.estado_http,
+                    actualizado_en = excluded.actualizado_en;
+                """,
+                (
+                    str(tipo).strip(),
+                    str(item_id).strip(),
+                    str(url_verificada).strip(),
+                    str(sha256_verificado).strip() if sha256_verificado else None,
+                    str(repo_origen).strip() if repo_origen else None,
+                    str(filename).strip() if filename else None,
+                    int(estado_http),
+                    ahora,
+                ),
+            )
+
+    def obtener_verificacion_catalogo(self, tipo: str, item_id: str) -> Optional[dict[str, Any]]:
+        """Recupera la verificacion de URL y SHA-256 almacenada para un modelo o herramienta."""
+        with self.sesion() as conexion:
+            fila = conexion.execute(
+                """
+                SELECT tipo, id, url_verificada, sha256_verificado, repo_origen, filename, estado_http, actualizado_en
+                FROM catalogo_verificado
+                WHERE tipo = ? AND id = ?;
+                """,
+                (str(tipo).strip(), str(item_id).strip()),
+            ).fetchone()
+            return dict(fila) if fila else None
+
+    def listar_verificaciones_catalogo(self, tipo: Optional[str] = None) -> list[dict[str, Any]]:
+        """Lista todas las entradas verificadas en catalogo_verificado."""
+        with self.sesion() as conexion:
+            if tipo:
+                filas = conexion.execute(
+                    """
+                    SELECT tipo, id, url_verificada, sha256_verificado, repo_origen, filename, estado_http, actualizado_en
+                    FROM catalogo_verificado
+                    WHERE tipo = ?
+                    ORDER BY id ASC;
+                    """,
+                    (str(tipo).strip(),),
+                ).fetchall()
+            else:
+                filas = conexion.execute(
+                    """
+                    SELECT tipo, id, url_verificada, sha256_verificado, repo_origen, filename, estado_http, actualizado_en
+                    FROM catalogo_verificado
+                    ORDER BY tipo ASC, id ASC;
+                    """
+                ).fetchall()
+            return [dict(f) for f in filas]
 
     def guardar_metrica_global_modelo(
         self,

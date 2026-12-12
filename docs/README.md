@@ -36,4 +36,5 @@
 | **Benchmarks Publicos** | Metricas reales por hardware, SO, barrido `llama.cpp`, precision y CAM | [`BENCHMARKS/README.md`](BENCHMARKS/README.md) |
 | **Ideas y Roadmap** | Registro de ideas (`PENDIENTES`, `PLANIFICADAS`, `EN_DESARROLLO`, `IMPLEMENTADAS`, `DESCARTADAS`) | [`IDEAS/README.md`](IDEAS/README.md) |
 | **Vision Futura** | Aprendizaje adaptativo local y red de agentes multimodales (rama `vision` integrada) | [`VISION_FUTURA/README.md`](VISION_FUTURA/README.md) |
+| **Local Worker** | Diseno contrastado del subsistema Local Worker (arquitectura, componentes, seguridad y roadmap) | [`LOCAL_WORKER/README.md`](LOCAL_WORKER/README.md) |
 | **Estudio de Inferencia** | Analisis empirico de rendimiento `N0/N1` y benchmarks base | [`estudio_inferencia/README.md`](estudio_inferencia/README.md) |

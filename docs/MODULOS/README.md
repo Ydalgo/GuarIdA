@@ -18,5 +18,6 @@
 | **Apoyo Clinico Offline** | Analisis psicolinguistico, seguimiento longitudinal, diferencial y plan conductual | `apoyo_clinico.py`, `mcp/server.py`, `web/server.py` | [`apoyo_clinico.md`](apoyo_clinico.md) |
 | **RAG Curados por Especialidad** | Packs RAG con curacion cientifica/vigencia y control de usuario | `rag_especialidades.py`, `mcp/server.py`, `web/server.py` | [`rag_especialidades.md`](rag_especialidades.md) |
 | **Arnes de Modelos y JSON Estandar** | Reparacion JSON v2, `ast-grep` externo, poda por frases, calculadora y verificador | `arnes_modelo.py`, `json_estandar.py`, `downloader/tools.py` | [`arnes_modelo_y_json_estandar.md`](arnes_modelo_y_json_estandar.md) |
+| **GuarIdA Local Worker (Etapa 1)** | Cola persistente SQLite, selector selectivo de pruebas, ejecutor determinista y adaptadores Web/MCP/CLI | `worker/*.py`, `web/routes/worker.py`, `mcp/server.py`, `cli.py` | [`local_worker.md`](local_worker.md) |
 
 [Volver al indice principal de documentacion](../README.md)

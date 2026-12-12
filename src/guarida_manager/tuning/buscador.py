@@ -147,6 +147,62 @@ class BuscadorAfinamientoEtapas:
             args.extend(["-dev", "none"])
         return args
 
+    def podar_espacio_por_hardware(self, hw: Any, tamano_gb: float) -> dict[str, Any]:
+        """Poda de antemano ngl, contextos y batches inviables segun RAM, GTT y nucleos (P5-2)."""
+        ram_gb = float(getattr(hw, "ram_total_gb", 0.0) or 0.0)
+        gtt_gb = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
+        nucleos = int(getattr(hw, "nucleos_fisicos", 0) or 0)
+        tiene_gpu = bool(getattr(hw, "tiene_aceleracion_gpu", False))
+
+        # 1. Capas GPU viables
+        gtt_segura_gb = min(gtt_gb * 0.65, max(0.0, gtt_gb - 1.5)) if gtt_gb > 0 else 0.0
+        if not tiene_gpu:
+            ngl_lista = [0]
+        elif tamano_gb > 0 and gtt_gb > 0 and tamano_gb >= gtt_segura_gb:
+            if gtt_gb <= 2.5 and tamano_gb > gtt_gb:
+                ngl_lista = [0]
+            else:
+                max_ngl = max(4, int(18 * (gtt_gb * 0.55 / tamano_gb)))
+                ngl_lista = sorted({0, max(4, max_ngl // 2), max_ngl})
+        else:
+            ngl_lista = [0, 22, 99]
+
+        # 2. Ventanas de contexto viables segun RAM/GTT
+        ctx_orig = list(getattr(self.perfil_barrido, "ctx_escalones", None) or [2048, 4096])
+        if (ram_gb > 0 and ram_gb <= 6.5) or (tamano_gb > 0 and ram_gb > 0 and tamano_gb >= ram_gb * 0.55):
+            ctx_max = 2048
+        elif (ram_gb > 0 and ram_gb <= 9.0) or (tiene_gpu and gtt_gb > 0 and gtt_gb <= 4.5):
+            ctx_max = 4096
+        elif ram_gb > 0 and ram_gb <= 17.0:
+            ctx_max = 8192
+        else:
+            ctx_max = max(ctx_orig) if ctx_orig else 16384
+        ctx_podados = [c for c in ctx_orig if int(c) <= ctx_max]
+        if not ctx_podados:
+            ctx_podados = [min(ctx_orig) if ctx_orig else 2048]
+
+        # 3. Batches viables en hardware modesto
+        batch_orig = list(getattr(self.perfil_barrido, "batch_sizes", None) or [512])
+        ubatch_orig = list(getattr(self.perfil_barrido, "ubatch_sizes", None) or [512])
+        equipo_modesto = (ram_gb > 0 and ram_gb <= 8.5) or (nucleos > 0 and nucleos <= 4)
+        if equipo_modesto:
+            batch_podados = [b for b in batch_orig if int(b) <= 1024] or [min(batch_orig)]
+            ubatch_podados = [ub for ub in ubatch_orig if int(ub) <= 512] or [min(ubatch_orig)]
+            batches_bench = "512"
+        else:
+            batch_podados = batch_orig
+            ubatch_podados = ubatch_orig
+            batches_bench = "512,1024"
+
+        return {
+            "ngl_lista": ngl_lista,
+            "ctx_escalones": ctx_podados,
+            "batch_sizes": batch_podados,
+            "ubatch_sizes": ubatch_podados,
+            "batches_bench": batches_bench,
+            "equipo_modesto": equipo_modesto,
+        }
+
     def evaluar_estrategia_fa_kv(
         self,
         hw: Any,
@@ -812,13 +868,8 @@ class BuscadorAfinamientoEtapas:
         except OSError:
             pass
 
-        gtt_gb = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
-        gtt_segura_gb = min(gtt_gb * 0.70, max(0.0, gtt_gb - 1.2)) if gtt_gb > 0 else 0.0
-        if tamano_gb > 0 and gtt_gb > 0 and tamano_gb >= gtt_segura_gb:
-            max_ngl = max(4, int(18 * (gtt_gb * 0.55 / tamano_gb)))
-            ngl_lista = sorted({0, max(4, max_ngl // 2), max_ngl})
-        else:
-            ngl_lista = [0, 22, 99] if hw.tiene_aceleracion_gpu else [0]
+        poda = self.podar_espacio_por_hardware(hw, tamano_gb)
+        ngl_lista = list(poda["ngl_lista"])
 
         self._notificar(f"Pre-filtro nativo llama-bench: evaluando capas GPU {ngl_lista}...", 0.14)
         filas_ngl = self._ejecutar_llama_bench_json(
@@ -879,7 +930,7 @@ class BuscadorAfinamientoEtapas:
                 "-t",
                 ",".join(str(x) for x in hilos_cand),
                 "-b",
-                "512,1024",
+                str(poda["batches_bench"]),
                 "-ctk",
                 ",".join(kv_cand),
             ],
@@ -940,7 +991,24 @@ class BuscadorAfinamientoEtapas:
         GestorLlamaServer.terminar_procesos_huerfanos("llama-server")
         self._notificar("Iniciando afinamiento por etapas...", 0.05)
 
-        # ETAPA 0: Pre-filtro rapido con llama-bench (si disponible) o Baseline CPU
+        # ETAPA 0: Poda previa por hardware (P5-2) + Pre-filtro rapido con llama-bench
+        tamano_inicio_gb = 0.0
+        try:
+            if self.modelo_path.exists():
+                tamano_inicio_gb = self.modelo_path.stat().st_size / (1024**3)
+        except OSError:
+            tamano_inicio_gb = 0.0
+        poda_hw = self.podar_espacio_por_hardware(hw, tamano_inicio_gb)
+        self.perfil_barrido.ctx_escalones = list(poda_hw["ctx_escalones"])
+        self.perfil_barrido.batch_sizes = list(poda_hw["batch_sizes"])
+        self.perfil_barrido.ubatch_sizes = list(poda_hw["ubatch_sizes"])
+        if poda_hw["equipo_modesto"]:
+            self._notificar(
+                f"Poda por hardware modesto: ctx={self.perfil_barrido.ctx_escalones}, "
+                f"batch={self.perfil_barrido.batch_sizes}, ngl={poda_hw['ngl_lista']}",
+                0.07,
+            )
+
         hilos_def = hw.nucleos_fisicos if hw.nucleos_fisicos > 0 else 4
         if self.es_modelo_embedding:
             self._notificar(
@@ -1173,7 +1241,7 @@ class BuscadorAfinamientoEtapas:
             except OSError:
                 tamano_gb = 0.0
             gtt_disp = float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0)
-            gtt_segura = min(gtt_disp * 0.70, max(0.0, gtt_disp - 1.2)) if gtt_disp > 0 else 0.0
+            gtt_segura = min(gtt_disp * 0.65, max(0.0, gtt_disp - 1.5)) if gtt_disp > 0 else 0.0
             if tamano_gb > 0 and gtt_disp > 0 and tamano_gb >= gtt_segura:
                 # Si el modelo se acerca o supera la apertura GTT segura, limitar capas GPU para no agotar RAM/GTT
                 limite_capas_max = max(4, int(18 * (gtt_disp * 0.55 / tamano_gb)))

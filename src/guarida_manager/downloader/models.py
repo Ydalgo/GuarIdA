@@ -1603,6 +1603,14 @@ class DescargadorModelos:
 
         url_hf = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{modelo.filename}"
         sha_esperado = modelo.sha256_esperado
+        if not sha_esperado and not es_pesos_nativos and self.cache is not None:
+            try:
+                verif_bd = self.cache.obtener_verificacion_catalogo("modelo", modelo.id)
+                if verif_bd and verif_bd.get("url_verificada") and verif_bd.get("sha256_verificado"):
+                    url_hf = str(verif_bd["url_verificada"])
+                    sha_esperado = str(verif_bd["sha256_verificado"])
+            except Exception:
+                pass
         if not sha_esperado and not permitir_inseguro:
             log(f"Consultando hash SHA-256 LFS en Hugging Face para {modelo.filename}...", 1.0)
             sha_esperado = self._resolver_sha256_remoto_hf(
@@ -1872,6 +1880,119 @@ class DescargadorModelos:
             except Exception:
                 continue
         return None
+
+    @classmethod
+    def sincronizar_catalogo_online(
+        cls,
+        gestor_cache: Optional[GestorCache] = None,
+        timeout_s: float = 5.0,
+        callback_progreso: Optional[Callable[[str, float], None]] = None,
+        resolver_sha_hf: Optional[Callable[[str, str, str], Optional[str]]] = None,
+        resolver_fallback_hf: Optional[Callable[[DefinicionModeloCatalogo], Optional[str]]] = None,
+        resolver_sha_tool: Optional[Callable[[str, str, Optional[str]], Optional[str]]] = None,
+    ) -> dict[str, int]:
+        """Verifica URLs y refresca hashes SHA-256 en SQLite al abrir el Modo Bunker."""
+        import platform
+        from guarida_manager.downloader.tools import GestorHerramientasBunker
+
+        cache = gestor_cache or GestorCache()
+        fn_sha_hf = resolver_sha_hf or (
+            lambda r, f, rev: cls._resolver_sha256_remoto_hf(r, f, rev, timeout_s=timeout_s)
+        )
+        fn_fb_hf = resolver_fallback_hf or (lambda m: cls._resolver_url_hf_fallback(m))
+        fn_sha_tool = resolver_sha_tool or (
+            lambda hid, fname, url_d: GestorHerramientasBunker._resolver_sha256_remoto_github(
+                hid, fname, timeout_s=timeout_s, url_descarga=url_d
+            )
+        )
+
+        modelos_gguf = [
+            m for m in CatalogoModelos.MODELOS.values()
+            if getattr(m, "formato", "gguf") == "gguf" and "/" in (m.repo_hf or "")
+        ]
+        sistema = platform.system()
+        herrs = [
+            h for h in GestorHerramientasBunker.HERRAMIENTAS.values()
+            if (h.url_win_x64 if sistema == "Windows" else h.url_linux_x64)
+        ]
+        total = max(1, len(modelos_gguf) + len(herrs))
+        verif_mod = 0
+        corr_mod = 0
+        verif_herr = 0
+        errores = 0
+
+        for idx, mod in enumerate(modelos_gguf, 1):
+            url_prim = f"https://huggingface.co/{mod.repo_hf}/resolve/{mod.revision}/{mod.filename}"
+            try:
+                sha = mod.sha256_esperado or fn_sha_hf(mod.repo_hf, mod.filename, mod.revision)
+                url_ok = url_prim
+                repo_ok = mod.repo_hf
+                file_ok = mod.filename
+                if not sha:
+                    url_alt = fn_fb_hf(mod)
+                    if url_alt:
+                        partes = cls._extraer_hf_desde_url_resolve(url_alt)
+                        if partes is not None:
+                            repo_alt, rev_alt, file_alt = partes
+                            sha_alt = fn_sha_hf(repo_alt, file_alt, rev_alt)
+                            if sha_alt:
+                                sha = sha_alt
+                                url_ok = url_alt
+                                repo_ok = repo_alt
+                                file_ok = file_alt
+                                corr_mod += 1
+                if sha:
+                    cache.guardar_verificacion_catalogo(
+                        tipo="modelo",
+                        item_id=mod.id,
+                        url_verificada=url_ok,
+                        sha256_verificado=sha,
+                        repo_origen=repo_ok,
+                        filename=file_ok,
+                        estado_http=200,
+                    )
+                    verif_mod += 1
+                else:
+                    errores += 1
+            except Exception:
+                errores += 1
+            if callback_progreso:
+                callback_progreso(f"Verificando catalogo ({idx}/{total}): {mod.id}", (idx / total) * 100.0)
+
+        base_idx = len(modelos_gguf)
+        for j, h in enumerate(herrs, 1):
+            url_h = h.url_win_x64 if sistema == "Windows" else h.url_linux_x64
+            sha_h = h.sha256_win_x64 if sistema == "Windows" else h.sha256_linux_x64
+            if not url_h:
+                continue
+            try:
+                if not sha_h and "/releases/" in url_h:
+                    sha_h = fn_sha_tool(h.id, Path(url_h).name or f"{h.id}.zip", url_h)
+                if sha_h:
+                    cache.guardar_verificacion_catalogo(
+                        tipo="herramienta",
+                        item_id=h.id,
+                        url_verificada=url_h,
+                        sha256_verificado=sha_h,
+                        repo_origen=GestorHerramientasBunker.REPOS_GITHUB_HERRAMIENTAS.get(h.id),
+                        filename=Path(url_h).name,
+                        estado_http=200,
+                    )
+                    verif_herr += 1
+                else:
+                    errores += 1
+            except Exception:
+                errores += 1
+            if callback_progreso:
+                idx_g = base_idx + j
+                callback_progreso(f"Verificando herramienta ({idx_g}/{total}): {h.id}", (idx_g / total) * 100.0)
+
+        return {
+            "modelos_verificados": verif_mod,
+            "modelos_corregidos": corr_mod,
+            "herramientas_verificadas": verif_herr,
+            "errores": errores,
+        }
 
     def descargar_cesta(
         self,

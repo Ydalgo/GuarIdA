@@ -66,6 +66,29 @@ class ComparadorModelosHardware:
             return 0.85
 
     @classmethod
+    def evaluar_viabilidad_hardware(
+        cls,
+        tamano_gb: float,
+        hardware: Optional[InformacionHardware] = None,
+    ) -> tuple[bool, str]:
+        """Determina si un modelo puede abrirse en el hardware local con contexto minimo (P5-3)."""
+        hw = hardware or obtener_informacion_hardware()
+        ram_gb = float(getattr(hw, "ram_total_gb", 0.0) or 0.0)
+        forzable_gb = float(getattr(hw, "memoria_extrema_forzable_gb", 0.0) or 0.0)
+        memoria_usable_gb = max(forzable_gb, max(0.0, ram_gb - 1.5)) if ram_gb > 0 else forzable_gb
+        if memoria_usable_gb <= 0:
+            return True, ""
+
+        factor_kv_1k = cls.estimar_consumo_kv_por_1k(tamano_gb)
+        min_mem_gb = round(float(tamano_gb) + (2.0 * factor_kv_1k * 0.5) + 0.4, 2)
+        if min_mem_gb > memoria_usable_gb:
+            return (
+                False,
+                f"Requiere ~{min_mem_gb:.1f} GB libres para abrir (disponibles ~{memoria_usable_gb:.1f} GB)",
+            )
+        return True, ""
+
+    @classmethod
     def evaluar_modelo_completo(
         cls,
         modelo_id: str,

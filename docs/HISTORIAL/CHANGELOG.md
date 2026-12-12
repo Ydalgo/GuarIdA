@@ -4,9 +4,33 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-12
+
+### Funcionalidades y Correcciones
+- **Diseno `ADR-033` — Modo Servidor de Inferencia Dedicado (`guarida serve`), 3 Perfiles y Gates (`P6-1..P6-4`, [`ADR-033`](../DECISIONES/ADR-033-modo-servidor-inferencia-y-perfiles.md), [`DECISIONES/README.md`](../DECISIONES/README.md), [`ROADMAP.md`](../ROADMAP.md)):**
+  - Documentado el diseno definitivo para usar la Web UI como configurador oficial de `perfil_servidor` en `config.db` y arrancar un servidor ligero (`guarida serve`, sin SPA ni embeddings sin RAG, con `cierre_inactividad=False`).
+  - Definidos los 3 modos (`guarida-rapido`, `guarida-chat`, `guarida-potente`), el modo hibrido A+B en `guarida-rapido` sin reescritura de la salida del potente, la regla universal de RAM (`Pesos + KV(ctx) + Margen SO`) en todos los modos, los gates de puntuacion minima y la sincronizacion multi-alias en `opencode_integrator.py`.
+- **Ejecucion de Comandos del SO por el Modelo con Permiso Previo del Usuario y Autorizacion Nativa del SO para Privilegios Elevados ([`acciones_so.py`](../../src/guarida_manager/acciones_so.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`mcp/server.py`](../../src/guarida_manager/mcp/server.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`styles.css`](../../src/guarida_manager/web/static/styles.css), [`test_acciones_so.py`](../../tests/test_acciones_so.py)):**
+  - `acciones_so.py`: anadida la accion `ejecutar_comando` en `ACCIONES_SO_PERMITIDAS`, parser seguro `parsear_y_validar_comando_so` (sin `shell=True` y bloqueando `&&`, `||`, `;`, `|`, `>`, `<`, `$(`, `` ` ``) y deteccion `es_comando_elevado`.
+  - Doble puerta para privilegios elevados (`elevado=True` o comandos `sudo`, `pkexec`, `runas`, `sc`, `net`, `reg`, `systemctl`, etc.): exige primero aprobacion explicita del usuario (`ROL_ADMIN` en `POST /api/os/permissions/approve`) y despues solicita autorizacion al Sistema Operativo (`ShellExecuteExW` `runas` / UAC en Windows, `pkexec`/`sudo` en Linux, `osascript` en macOS). Si el SO deniega/cancela, queda en `estado="denegada"` y `autorizacion_so="denegada_por_so"`.
+  - Integrado en el bucle de herramientas de chat (`_despachar_herramienta_chat`), herramientas MCP (`guarida_ejecutar_comando_so`, `guarida_listar_permisos_so`) y barra interactiva `#os-permissions-bar` en la interfaz web.
+  - Verificado con `test_acciones_so.py` (`6/6 OK`, `1.040s`) y `test_web.py -k test_estaticos` (`1/1 OK`, `0.998s`).
+- **Etapa 1 de `GuarIdA Local Worker` — Nucleo Operativo Determinista ([`worker/`](../../src/guarida_manager/worker/service.py), [`web/routes/worker.py`](../../src/guarida_manager/web/routes/worker.py), [`authorization.py`](../../src/guarida_manager/security/authorization.py), [`mcp/server.py`](../../src/guarida_manager/mcp/server.py), [`cli.py`](../../src/guarida_manager/cli.py), [`local_worker.md`](../MODULOS/local_worker.md), [`test_worker_etapa1.py`](../../tests/test_worker_etapa1.py)):**
+  - `worker/queue_store.py`: esquema SQLite en `datos/worker.db` (`worker_tasks`, `worker_capabilities`, `worker_execution_cache`, `worker_events`) con idempotencia por `idempotency_key`, prioridad `reactive` > `proactive`, cancelacion y recuperacion de tareas `running` tras reinicio.
+  - `worker/capabilities/selector_pruebas.py` y `worker/orchestrator.py`: mapeo determinista de cambios a categorias/suites `unittest` (`SelectorPruebas`) y ejecucion sin LLM (`validate_documentation`, `check_git_changes`, `select_tests`, `run_selective_tests` via `SandboxEjecucion` sin red, `project_context`), con escalado limpio para tareas no deterministas y trazas en `TRAZADOR_AGENTES`.
+  - `web/routes/worker.py` + `security/authorization.py` + `mcp/server.py` + `cli.py`: expuestos `/api/worker/*` con RBAC (`ROL_OPERADOR` para `POST /api/worker/tasks` y `/cancel`, `ROL_ADMIN` por defecto para mutaciones de capacidades), 7 herramientas MCP `guarida_worker_*` y subcomandos CLI `guarida worker start|status|submit|capabilities|metrics`.
+  - Verificado con `test_worker_etapa1.py` (`6/6 OK`, `1.424s`), `test_services_and_cli.py` (`4/4 OK`, `2.539s`) y `test_security_critical.py` (`17/17 OK`, `6.169s`).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-10
 
 ### Funcionalidades y Correcciones
+- **Implementacion completa de Prioridad 5 (`P5-1..P5-4`, [`cache.py`](../../src/guarida_manager/cache.py), [`comparator.py`](../../src/guarida_manager/comparator.py), [`downloader/models.py`](../../src/guarida_manager/downloader/models.py), [`downloader/search.py`](../../src/guarida_manager/downloader/search.py), [`tuning/buscador.py`](../../src/guarida_manager/tuning/buscador.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`web/routes/models.py`](../../src/guarida_manager/web/routes/models.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`test_prioridad5.py`](../../tests/test_prioridad5.py)):**
+  - `P5-1`: Tabla `catalogo_verificado` en SQLite y `DescargadorModelos.sincronizar_catalogo_online()` disparada automaticamente al abrir el Modo Bunker para validar rutas/espejos y refrescar hashes SHA-256 de modelos y herramientas.
+  - `P5-2`: `BuscadorAfinamientoEtapas.podar_espacio_por_hardware()` poda de antemano `ngl`, `ctx_escalones` y `batch_sizes` en equipos modestos antes de lanzar `llama-bench` y el barrido por etapas.
+  - `P5-3`: `ComparadorModelosHardware.evaluar_viabilidad_hardware()` marca modelos inviables y la pestana Descargas oculta por defecto los modelos imposibles de abrir (`#chk-show-incompatible-models` opcional).
+  - `P5-4`: Buscador en vivo multi-repositorio (`BuscadorModelosRemotos`) sobre Hugging Face Hub, Ollama Library y ModelScope con filtros por texto, repositorio, cuantizacion, tamano maximo, tarea y compatibilidad hardware, mas alta directa en catalogo y SQLite.
 - **Planificacion en Roadmap (`P5-1..P5-4`) e idea `IDEA-095` ([`ROADMAP.md`](../ROADMAP.md), [`IDEA-095`](../IDEAS/PENDIENTES/IDEA-095-buzon-anonimo-reportes-sin-login.md), [`IDEAS/README.md`](../IDEAS/README.md)):**
   - Registrada `IDEA-095` en `docs/IDEAS/PENDIENTES/` para el futuro buzon anonimo de reportes sin login obligatorio en GitHub.
   - Anadida la Prioridad 5 en `docs/ROADMAP.md` con la sincronizacion de SHA-256 y URLs al abrir Modo Bunker (`P5-1`), poda previa por hardware en `llama-bench` y ventanas de contexto (`P5-2`), ocultado por defecto de modelos inviables en Descargas (`P5-3`) y buscador en vivo multi-repositorio con filtros (`P5-4`).

@@ -20,6 +20,7 @@ from guarida_manager.json_estandar import exportar_json_estandar, importar_json_
 from guarida_manager.proyectos import GestorProyectos
 from guarida_manager.rag_especialidades import GestorRagsEspecialidad
 from guarida_manager.security import SanitizadorPrivacidad
+from guarida_manager.worker.service import WorkerService
 
 
 class ServidorMCPGuarida:
@@ -48,6 +49,7 @@ class ServidorMCPGuarida:
         self.acciones_so = gestor_acciones_so or GestorAccionesSO(
             resolvedor_proyecto=self.proyectos.obtener_proyecto
         )
+        self.worker = WorkerService(db_path=self.cache.ruta_db_config.parent / "worker.db")
 
     @staticmethod
     def _respuesta_ok(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -234,17 +236,45 @@ class ServidorMCPGuarida:
             },
             {
                 "name": "guarida_solicitar_accion_so",
-                "description": "Solicita permiso al usuario para abrir un fichero del proyecto en VS Code/editor, abrir una carpeta o abrir una URL. Nunca ejecuta nada sin aprobacion humana previa.",
+                "description": "Solicita permiso al usuario para abrir un fichero del proyecto en VS Code/editor, abrir una carpeta, abrir una URL o ejecutar un comando en el ordenador. Nunca ejecuta nada sin aprobacion humana previa (y autorizacion del SO si requiere privilegios elevados).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "accion": {"type": "string", "enum": ["abrir_en_editor", "abrir_carpeta", "abrir_url"]},
+                        "accion": {
+                            "type": "string",
+                            "enum": ["abrir_en_editor", "abrir_carpeta", "abrir_url", "ejecutar_comando"],
+                        },
                         "objetivo": {"type": "string"},
                         "proyecto_id": {"type": "string"},
                         "editor": {"type": "string", "enum": ["vscode", "notepad"], "default": "vscode"},
                         "motivo": {"type": "string"},
+                        "elevado": {"type": "boolean", "default": False},
                     },
                     "required": ["accion", "objetivo"],
+                },
+            },
+            {
+                "name": "guarida_ejecutar_comando_so",
+                "description": "Solicita permiso al usuario (y al sistema operativo si requiere privilegios elevados) para ejecutar un comando en el ordenador donde sirve GuarIdA.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "comando": {"type": "string"},
+                        "motivo": {"type": "string"},
+                        "elevado": {"type": "boolean", "default": False},
+                        "proyecto_id": {"type": "string"},
+                    },
+                    "required": ["comando"],
+                },
+            },
+            {
+                "name": "guarida_listar_permisos_so",
+                "description": "Lista las solicitudes de acciones o comandos de SO (pendientes, ejecutadas o denegadas).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "solo_pendientes": {"type": "boolean", "default": False},
+                    },
                 },
             },
             {
@@ -330,6 +360,68 @@ class ServidorMCPGuarida:
                     },
                     "required": ["respuesta_modelo", "contexto_fuentes"],
                 },
+            },
+            {
+                "name": "guarida_worker_submit_task",
+                "description": "Encola o ejecuta una tarea en GuarIdA Local Worker con soporte de idempotencia.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "task_type": {"type": "string"},
+                        "payload": {"type": "object"},
+                        "queue_type": {"type": "string", "enum": ["reactive", "proactive"], "default": "reactive"},
+                        "priority": {"type": "integer", "default": 50},
+                        "requester_agent": {"type": "string", "default": "mcp"},
+                        "project_id": {"type": "string"},
+                        "idempotency_key": {"type": "string"},
+                        "execute_now": {"type": "boolean", "default": False},
+                    },
+                    "required": ["task_type"],
+                },
+            },
+            {
+                "name": "guarida_worker_get_task_status",
+                "description": "Consulta el estado actual de una tarea del Local Worker por task_id.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"task_id": {"type": "string"}},
+                    "required": ["task_id"],
+                },
+            },
+            {
+                "name": "guarida_worker_get_task_result",
+                "description": "Obtiene el resultado normalizado y evidencias de una tarea del Local Worker.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"task_id": {"type": "string"}},
+                    "required": ["task_id"],
+                },
+            },
+            {
+                "name": "guarida_worker_list_capabilities",
+                "description": "Lista las capacidades registradas en GuarIdA Local Worker con estado y metricas.",
+                "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+            },
+            {
+                "name": "guarida_worker_get_project_context",
+                "description": "Obtiene el paquete contextual incremental del proyecto activo para el agente.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"project_id": {"type": "string"}},
+                },
+            },
+            {
+                "name": "guarida_worker_get_project_changes",
+                "description": "Inspecciona cambios Git y detecta artefactos prohibidos o secretos sin invocar LLM.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"project_id": {"type": "string"}},
+                },
+            },
+            {
+                "name": "guarida_worker_get_diagnostics",
+                "description": "Devuelve diagnostico de salud, sandbox, hardware y metricas del Local Worker.",
+                "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             },
         ]
 
@@ -502,7 +594,24 @@ class ServidorMCPGuarida:
                 motivo=str(args.get("motivo") or ""),
                 proyecto_id=args.get("proyecto_id"),
                 editor=str(args.get("editor") or "vscode"),
+                elevado=bool(args.get("elevado", False)),
             )
+
+        if nombre == "guarida_ejecutar_comando_so":
+            return self.acciones_so.solicitar_accion(
+                accion="ejecutar_comando",
+                objetivo=str(args["comando"]),
+                motivo=str(args.get("motivo") or ""),
+                proyecto_id=args.get("proyecto_id"),
+                elevado=bool(args.get("elevado", False)),
+            )
+
+        if nombre == "guarida_listar_permisos_so":
+            return {
+                "solicitudes": self.acciones_so.listar_solicitudes(
+                    solo_pendientes=bool(args.get("solo_pendientes", False))
+                )
+            }
 
         if nombre == "guarida_explorar":
             proyecto_id = str(args["proyecto_id"])
@@ -624,6 +733,42 @@ class ServidorMCPGuarida:
                 contexto_fuentes=str(args["contexto_fuentes"]),
                 archivos_validos=args.get("archivos_validos"),
             )
+
+        if nombre == "guarida_worker_submit_task":
+            return self.worker.submit_task(
+                task_type=str(args["task_type"]),
+                payload=args.get("payload") if isinstance(args.get("payload"), dict) else {},
+                queue_type=str(args.get("queue_type") or "reactive"),
+                priority=int(args.get("priority") or 50),
+                requester_agent=str(args.get("requester_agent") or "mcp"),
+                project_id=args.get("project_id"),
+                idempotency_key=args.get("idempotency_key"),
+                execute_now=bool(args.get("execute_now", False)),
+            )
+
+        if nombre == "guarida_worker_get_task_status":
+            res = self.worker.get_task_status(str(args["task_id"]))
+            if res is None:
+                raise ValueError(f"Tarea no encontrada: {args['task_id']}")
+            return res
+
+        if nombre == "guarida_worker_get_task_result":
+            res = self.worker.get_task_result(str(args["task_id"]))
+            if res is None:
+                raise ValueError(f"Tarea no encontrada: {args['task_id']}")
+            return res
+
+        if nombre == "guarida_worker_list_capabilities":
+            return {"capabilities": self.worker.list_capabilities()}
+
+        if nombre == "guarida_worker_get_project_context":
+            return self.worker.get_project_context(project_id=args.get("project_id"))
+
+        if nombre == "guarida_worker_get_project_changes":
+            return self.worker.get_project_changes(project_id=args.get("project_id"))
+
+        if nombre == "guarida_worker_get_diagnostics":
+            return self.worker.get_diagnostics()
 
         raise KeyError(f"Herramienta MCP desconocida: '{nombre}'")
 

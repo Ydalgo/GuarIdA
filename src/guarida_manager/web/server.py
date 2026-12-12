@@ -72,6 +72,7 @@ from guarida_manager.web.routes import integrations as routes_integrations
 from guarida_manager.web.routes import memory as routes_memory
 from guarida_manager.web.routes import models as routes_models
 from guarida_manager.web.routes import projects as routes_projects
+from guarida_manager.web.routes import worker as routes_worker
 
 _ROUTERS_HTTP = (
     routes_auth,
@@ -81,6 +82,7 @@ _ROUTERS_HTTP = (
     routes_projects,
     routes_memory,
     routes_integrations,
+    routes_worker,
 )
 _ROUTERS_DELETE = (routes_projects, routes_memory)
 from guarida_manager.coordinador_cpu import CoordinadorCPU
@@ -310,6 +312,11 @@ class ControladorWebGuarida:
         self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
         self.coordinador_cpu = CoordinadorCPU()
         self.orquestador_agentes = OrquestadorMultiAgente(coordinador=self.coordinador_cpu)
+        from guarida_manager.worker.service import WorkerService
+
+        self.worker_service = WorkerService(
+            db_path=self.cache.ruta_db_config.parent / "worker.db"
+        )
         self.apoyo_clinico = gestor_clinico or GestorApoyoClinico()
         self.modo_clinico_activo: bool = False
         self.rag_especialidades = gestor_rag_especialidades or GestorRagsEspecialidad(
@@ -432,7 +439,73 @@ class ControladorWebGuarida:
                 "SISTEMA",
             )
             self.iniciar_comprobacion_actualizaciones_asincrona()
+            self.iniciar_sincronizacion_catalogo_asincrona()
         return self.obtener_estado_bunker()
+
+    def iniciar_sincronizacion_catalogo_asincrona(self) -> bool:
+        """Lanza en segundo plano la verificacion de URLs y hashes SHA-256 del catalogo."""
+        if self.modo_bunker_cerrado:
+            return False
+        if getattr(self, "_sync_catalogo_en_curso", False):
+            return False
+        self._sync_catalogo_en_curso = True
+
+        def _worker() -> None:
+            try:
+                self._consola(
+                    "Sincronizando URLs y hashes SHA-256 del catálogo en SQLite...",
+                    "DESCARGA",
+                )
+                res = DescargadorModelos.sincronizar_catalogo_online(gestor_cache=self.cache)
+                self._invalidar_caches_modelos()
+                self._consola(
+                    f"Catálogo verificado: {res['modelos_verificados']} modelo(s) "
+                    f"({res['modelos_corregidos']} ruta(s) corregida(s)), "
+                    f"{res['herramientas_verificadas']} herramienta(s).",
+                    "DESCARGA",
+                )
+            except Exception as exc:
+                self._consola(f"Error al sincronizar catálogo online: {exc}", "ERROR")
+            finally:
+                self._sync_catalogo_en_curso = False
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return True
+
+    def buscar_modelos_remotos(
+        self,
+        query: str = "",
+        repositorio: str = "todos",
+        cuantizacion: str = "",
+        tamano_max_gb: Optional[float] = None,
+        tarea: str = "todos",
+        solo_compatibles: bool = True,
+    ) -> dict[str, Any]:
+        """Busca modelos nuevos en Hugging Face, Ollama y ModelScope (requiere Modo Bunker abierto)."""
+        if self.modo_bunker_cerrado:
+            raise ValueError(
+                "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente para buscar modelos nuevos en repositorios externos."
+            )
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        return BuscadorModelosRemotos.buscar_modelos(
+            query=query,
+            repositorio=repositorio,
+            cuantizacion=cuantizacion,
+            tamano_max_gb=tamano_max_gb,
+            tarea=tarea,
+            solo_compatibles=solo_compatibles,
+            hardware=self._obtener_hw(),
+        )
+
+    def registrar_modelo_remoto(self, item: dict[str, Any]) -> dict[str, Any]:
+        """Registra en el catalogo local y SQLite un modelo descubierto en el buscador remoto."""
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        nuevo = BuscadorModelosRemotos.registrar_modelo_en_catalogo(item, gestor_cache=self.cache)
+        self._invalidar_caches_modelos()
+        self._consola(f"Modelo '{nuevo.id}' ({nuevo.repo_hf}) añadido al catálogo local.", "DESCARGA")
+        return {"id": nuevo.id, "nombre_legible": nuevo.nombre_legible, "repo_hf": nuevo.repo_hf}
 
     def estado_tunel_remoto(self) -> dict[str, Any]:
         return self.gestor_tunel.estado()
@@ -1099,6 +1172,9 @@ class ControladorWebGuarida:
             ev = ComparadorModelosHardware.evaluar_modelo_completo(
                 mod.id, mod.tamano_gb, hw, self.cache
             )
+            viable_hw, motivo_inviable = ComparadorModelosHardware.evaluar_viabilidad_hardware(
+                mod.tamano_gb, hw
+            )
             opt = self.cache.obtener_configuracion_optima(mod.id, hw.hash_hardware)
             loc = locales.get(mod.id)
             reg_m = estados_reg.get(mod.id) or {}
@@ -1148,6 +1224,8 @@ class ControladorWebGuarida:
                     "clasificacion_coding": ev.clasificacion_coding,
                     "estrategia_vram": ev.estrategia_vram,
                     "vram_requerida_4k_gb": ev.vram_requerida_4k_gb,
+                    "viable_hardware": bool(viable_hw),
+                    "motivo_inviable": motivo_inviable,
                     "perfil_capacidades": perfil_cap,
                     "cam_ficha": self.cache.obtener_preferencia(
                         f"cam_ficha_{mod.id}_{hw.hash_hardware}", None
@@ -4799,6 +4877,7 @@ class ControladorWebGuarida:
         motivo: str = "",
         proyecto_id: Optional[str] = None,
         editor: str = "vscode",
+        elevado: bool = False,
     ) -> dict[str, Any]:
         sol = self.acciones_so.solicitar_accion(
             accion=accion,
@@ -4806,12 +4885,46 @@ class ControladorWebGuarida:
             motivo=motivo,
             proyecto_id=proyecto_id,
             editor=editor,
+            elevado=elevado,
         )
+        etiqueta_elev = " [ELEVADO: requiere autorizacion SO]" if sol.get("elevado") else ""
         self._consola(
-            f"Permiso SO solicitado [{sol['solicitud_id']}]: {sol['accion']} -> {sol['objetivo']} (pendiente)",
+            f"Permiso SO solicitado [{sol['solicitud_id']}]: {sol['accion']} -> {sol['objetivo']}{etiqueta_elev} (pendiente)",
             "SEGURIDAD",
         )
         return sol
+
+    def _despachar_herramienta_chat(
+        self,
+        nombre_tool: str,
+        args_tool: Optional[dict[str, Any]],
+        ruta_proyecto_activa: Optional[Path] = None,
+        proyecto_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Despacha herramientas del Arnes o solicitudes de permiso SO emitidas por el modelo en chat."""
+        args = dict(args_tool or {})
+        if nombre_tool in ("guarida_ejecutar_comando_so", "ejecutar_comando_so"):
+            return self.solicitar_accion_so(
+                accion="ejecutar_comando",
+                objetivo=str(args.get("comando") or args.get("objetivo") or ""),
+                motivo=str(args.get("motivo") or "Solicitado por el modelo desde el chat."),
+                proyecto_id=args.get("proyecto_id") or proyecto_id,
+                elevado=bool(args.get("elevado", False)),
+            )
+        if nombre_tool == "guarida_solicitar_accion_so":
+            return self.solicitar_accion_so(
+                accion=str(args.get("accion") or ""),
+                objetivo=str(args.get("objetivo") or ""),
+                motivo=str(args.get("motivo") or "Solicitado por el modelo desde el chat."),
+                proyecto_id=args.get("proyecto_id") or proyecto_id,
+                editor=str(args.get("editor") or "vscode"),
+                elevado=bool(args.get("elevado", False)),
+            )
+        return ejecutar_herramienta_arnes(
+            nombre_tool,
+            args,
+            raiz_proyecto=ruta_proyecto_activa,
+        )
 
     def listar_solicitudes_so(self, solo_pendientes: bool = False) -> list[dict[str, Any]]:
         return self.acciones_so.listar_solicitudes(solo_pendientes=solo_pendientes)
@@ -5605,6 +5718,7 @@ class ControladorWebGuarida:
             "redacciones_privacidad": prep["redacciones_privacidad"],
             "verificacion_arnes": verificacion_arnes,
             "cam_perfil": prep.get("cam_perfil"),
+            "solicitudes_so_pendientes": self.listar_solicitudes_so(solo_pendientes=True),
             "comando": False,
         }
 
@@ -5787,10 +5901,11 @@ class ControladorWebGuarida:
                 resultados_ronda: list[dict[str, Any]] = []
                 for ll in llamadas[:3]:
                     try:
-                        res_ll = ejecutar_herramienta_arnes(
+                        res_ll = self._despachar_herramienta_chat(
                             ll["name"],
                             ll.get("arguments"),
-                            raiz_proyecto=prep["ruta_proyecto_activa"],
+                            ruta_proyecto_activa=prep["ruta_proyecto_activa"],
+                            proyecto_id=prep.get("proyecto_id"),
                         )
                         resultados_ronda.append({"tool": ll["name"], "ok": True, "data": res_ll})
                     except Exception as exc_ll:
@@ -5911,10 +6026,11 @@ class ControladorWebGuarida:
                 resultados_ronda: list[dict[str, Any]] = []
                 for ll in llamadas[:3]:
                     try:
-                        res_ll = ejecutar_herramienta_arnes(
+                        res_ll = self._despachar_herramienta_chat(
                             ll["name"],
                             ll.get("arguments"),
-                            raiz_proyecto=prep["ruta_proyecto_activa"],
+                            ruta_proyecto_activa=prep["ruta_proyecto_activa"],
+                            proyecto_id=prep.get("proyecto_id"),
                         )
                         resultados_ronda.append({"tool": ll["name"], "ok": True, "data": res_ll})
                     except Exception as exc_ll:

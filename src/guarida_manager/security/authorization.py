@@ -62,6 +62,7 @@ RUTAS_OPERADOR_POST = frozenset({
     "/api/os/permissions/request",
     "/api/analytics/demo-ast",
     "/api/analytics/export-github-metrics",
+    "/api/worker/tasks",
 })
 
 
@@ -71,6 +72,13 @@ def rol_requerido_para_ruta(metodo: str, ruta: str) -> str:
     if m in ("GET", "HEAD", "OPTIONS"):
         return ROL_LECTURA
     if m == "POST" and ruta in RUTAS_OPERADOR_POST:
+        return ROL_OPERADOR
+    if (
+        m == "POST"
+        and ruta.startswith("/api/worker/tasks/")
+        and ruta.endswith("/cancel")
+        and len(ruta.split("/")) == 6
+    ):
         return ROL_OPERADOR
     return ROL_ADMIN
 

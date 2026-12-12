@@ -1501,8 +1501,19 @@
     const grid = $("phase3-models-grid");
     if (!grid) return;
     const f = state.downloadsModelFilter;
+    const mostrarIncompatibles = Boolean($("chk-show-incompatible-models")?.checked);
+    const ocultadosHw = state.models.filter(
+      (m) => m.categoria !== "embedding" && m.viable_hardware === false && !m.en_disco
+    ).length;
+    const lblIncomp = $("lbl-show-incompatible-models");
+    if (lblIncomp) {
+      lblIncomp.textContent = ocultadosHw > 0
+        ? `Mostrar también modelos incompatibles con este hardware (${ocultadosHw} oculto(s))`
+        : "Mostrar también modelos incompatibles con este hardware";
+    }
     const filtrados = state.models.filter((m) => {
       if (m.categoria === "embedding") return false;
+      if (!mostrarIncompatibles && m.viable_hardware === false && !m.en_disco) return false;
       if (f === "all") return true;
       if (f === "recommended") {
         const r = getRecommendationInfo(m.id);
@@ -3464,6 +3475,11 @@
       }
 
       const cardMsg = appendChatMessage("assistant", res.respuesta || "", res.fuentes || [], res.metricas || null);
+      if (Array.isArray(res.solicitudes_so_pendientes) && res.solicitudes_so_pendientes.length) {
+        renderOsPermissionsBar(res.solicitudes_so_pendientes);
+      } else {
+        refreshOsPermissions();
+      }
       if (res.requiere_confirmacion_web_insegura && cardMsg) {
         const actionsBox = document.createElement("div");
         actionsBox.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;";
@@ -3916,6 +3932,94 @@
         showToast(`Normativa actualizada: ${cfg.region_normativa}`, "ok");
       } catch (err) {
         showToast(err.message, "err");
+      }
+    });
+
+    $("chk-show-incompatible-models")?.addEventListener("change", () => {
+      renderPhase3Models();
+    });
+
+    async function ejecutarBusquedaRemotaModelos() {
+      const btn = $("btn-remote-search");
+      const statusEl = $("remote-search-status");
+      const resultsEl = $("remote-search-results");
+      if (!resultsEl) return;
+      if (btn) btn.disabled = true;
+      if (statusEl) statusEl.textContent = "Buscando en repositorios externos...";
+      try {
+        const params = new URLSearchParams({
+          q: $("remote-search-q")?.value || "",
+          repo: $("remote-search-repo")?.value || "todos",
+          cuant: $("remote-search-quant")?.value || "",
+          tamano_max: $("remote-search-max-gb")?.value || "",
+          tarea: $("remote-search-task")?.value || "todos",
+          solo_compatibles: $("remote-search-compatible")?.checked ? "1" : "0",
+        });
+        const data = await api(`/api/models/search?${params.toString()}`);
+        const lista = data.resultados || [];
+        const ocultados = Number(data.ocultados_hardware || 0);
+        if (statusEl) {
+          statusEl.textContent = `${lista.length} modelo(s) encontrado(s)` +
+            (ocultados > 0 ? ` · ${ocultados} ocultado(s) por no caber en tu hardware` : "");
+        }
+        resultsEl.innerHTML = lista.length
+          ? lista.map((item, idx) => `
+              <div class="dl-card">
+                <div class="dl-card-head">
+                  <div>
+                    <strong>${esc(item.nombre_legible)}</strong>
+                    <div class="muted-text">${esc(item.repositorio)} · ${esc(item.cuantizacion)} · ${Number(item.tamano_gb || 0).toFixed(2)} GB · ${esc(item.categoria)}</div>
+                  </div>
+                  <span class="badge ${item.viable_hardware ? "badge-emerald" : "badge-amber"}">
+                    ${item.viable_hardware ? "Compatible" : "Exigente"}
+                  </span>
+                </div>
+                <div class="muted-text" style="font-size:11.5px;word-break:break-all;">${esc(item.repo_origen)}</div>
+                <div class="row-actions" style="margin-top:8px;justify-content:flex-end;gap:6px;">
+                  ${item.url_web ? `<a class="btn btn-ghost btn-xs" href="${esc(item.url_web)}" target="_blank" rel="noopener">Ver ficha</a>` : ""}
+                  <button class="btn btn-primary btn-xs btn-add-remote-model" data-idx="${idx}" type="button">Añadir y descargar</button>
+                </div>
+              </div>
+            `).join("")
+          : `<div class="muted-text">No se encontraron modelos con esos filtros.</div>`;
+        resultsEl.querySelectorAll(".btn-add-remote-model").forEach((b) => {
+          b.addEventListener("click", async () => {
+            const item = lista[Number(b.dataset.idx)];
+            if (!item) return;
+            b.disabled = true;
+            try {
+              const addRes = await api("/api/models/catalog/add", {
+                method: "POST",
+                body: JSON.stringify(item),
+              });
+              const modId = addRes?.modelo?.id || item.id;
+              await api("/api/models/download", {
+                method: "POST",
+                body: JSON.stringify({ modelo_id: modId, async: true }),
+              });
+              showToast(`Descarga iniciada para '${modId}'`, "ok");
+              startDownloadPolling();
+              await loadCatalog();
+            } catch (err) {
+              showToast(err.message, "err");
+              b.disabled = false;
+            }
+          });
+        });
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message || "Error al buscar modelos.";
+        resultsEl.innerHTML = "";
+        showToast(err.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    $("btn-remote-search")?.addEventListener("click", ejecutarBusquedaRemotaModelos);
+    $("remote-search-q")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        ejecutarBusquedaRemotaModelos();
       }
     });
 
@@ -4669,6 +4773,110 @@
     }
   }
 
+  function renderOsPermissionsBar(items) {
+    const bar = $("os-permissions-bar");
+    if (!bar) return;
+    const pendientes = (Array.isArray(items) ? items : []).filter((s) => s && s.estado === "pendiente");
+    if (!pendientes.length) {
+      bar.innerHTML = "";
+      bar.classList.add("hidden");
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.innerHTML = "";
+    pendientes.forEach((sol) => {
+      const card = document.createElement("div");
+      card.className = `os-perm-card${sol.elevado ? " is-elevated" : ""}`;
+
+      const hdr = document.createElement("div");
+      hdr.className = "os-perm-header";
+      const title = document.createElement("strong");
+      title.textContent = `Permiso de SO solicitado (${sol.accion})`;
+      hdr.appendChild(title);
+      if (sol.elevado) {
+        const badge = document.createElement("span");
+        badge.className = "os-perm-badge";
+        badge.textContent = "Privilegios elevados · Requiere autorizacion del SO";
+        hdr.appendChild(badge);
+      }
+      card.appendChild(hdr);
+
+      const cmdEl = document.createElement("code");
+      cmdEl.className = "os-perm-cmd";
+      cmdEl.textContent = sol.objetivo || "";
+      card.appendChild(cmdEl);
+
+      if (sol.motivo) {
+        const mot = document.createElement("div");
+        mot.className = "muted";
+        mot.textContent = `Motivo: ${sol.motivo}`;
+        card.appendChild(mot);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "os-perm-actions";
+
+      const btnApprove = document.createElement("button");
+      btnApprove.type = "button";
+      btnApprove.className = "btn btn-primary btn-xs";
+      btnApprove.textContent = sol.elevado ? "Aprobar y solicitar al SO" : "Aprobar y ejecutar";
+      btnApprove.addEventListener("click", async () => {
+        btnApprove.disabled = true;
+        try {
+          const resp = await api("/api/os/permissions/approve", {
+            method: "POST",
+            body: JSON.stringify({ solicitud_id: sol.solicitud_id, aprobado: true }),
+          });
+          const resSol = resp.solicitud || {};
+          if (resSol.estado === "ejecutada") {
+            const outTxt = resSol.stdout ? `\n${resSol.stdout}` : "";
+            showToast(`Accion ejecutada (${resSol.detalle_resultado || "OK"})`, "success");
+            appendChatMessage("assistant", `**Permiso SO aprobado [${sol.solicitud_id}]**: ${resSol.detalle_resultado || "Ejecutado"}${outTxt}`, [], null);
+          } else {
+            showToast(`Solicitud ${resSol.estado}: ${resSol.detalle_resultado || "Denegada"}`, "warning");
+          }
+        } catch (err) {
+          showToast(err.message || "Error al aprobar permiso SO.", "error");
+        } finally {
+          await refreshOsPermissions();
+        }
+      });
+
+      const btnDeny = document.createElement("button");
+      btnDeny.type = "button";
+      btnDeny.className = "btn btn-ghost btn-xs";
+      btnDeny.textContent = "Denegar";
+      btnDeny.addEventListener("click", async () => {
+        btnDeny.disabled = true;
+        try {
+          await api("/api/os/permissions/approve", {
+            method: "POST",
+            body: JSON.stringify({ solicitud_id: sol.solicitud_id, aprobado: false }),
+          });
+          showToast("Solicitud de SO denegada.", "info");
+        } catch (err) {
+          showToast(err.message || "Error al denegar permiso SO.", "error");
+        } finally {
+          await refreshOsPermissions();
+        }
+      });
+
+      actions.appendChild(btnApprove);
+      actions.appendChild(btnDeny);
+      card.appendChild(actions);
+      bar.appendChild(card);
+    });
+  }
+
+  async function refreshOsPermissions() {
+    try {
+      const data = await api("/api/os/permissions?pendientes=1");
+      renderOsPermissionsBar(data.solicitudes || []);
+    } catch {
+      /* ignorar si aun no autenticado */
+    }
+  }
+
   async function init() {
     applyTheme(state.theme);
     wireActions();
@@ -4755,6 +4963,7 @@
 
     await Promise.all([
       refreshStatus(),
+      refreshOsPermissions(),
       loadLocaleConfig(),
       loadFineTuning(),
       loadBook(true),

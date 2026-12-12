@@ -351,6 +351,13 @@ class GestorHerramientasBunker:
                 nombre_archivo_temp,
                 url_descarga=url,
             )
+        if not sha_efectivo and gestor_cache is not None:
+            try:
+                verif_bd = gestor_cache.obtener_verificacion_catalogo("herramienta", herramienta_id)
+                if verif_bd and verif_bd.get("sha256_verificado"):
+                    sha_efectivo = str(verif_bd["sha256_verificado"])
+            except Exception:
+                pass
 
         try:
             DescargadorSeguro.descargar_archivo(

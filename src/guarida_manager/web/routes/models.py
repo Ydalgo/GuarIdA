@@ -26,11 +26,33 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
         tarea = (qs.get("tarea") or ["general"])[0]
         handler._enviar_json(HTTPStatus.OK, ctrl.seleccionar_mejor_modelo_tarea(tarea=tarea))
         return True
+    if ruta == "/api/models/search":
+        q = (qs.get("q") or [""])[0]
+        repo = (qs.get("repo") or ["todos"])[0]
+        cuant = (qs.get("cuant") or [""])[0]
+        tarea = (qs.get("tarea") or ["todos"])[0]
+        tam_raw = (qs.get("tamano_max") or [""])[0]
+        tam_max = float(tam_raw) if tam_raw and float(tam_raw) > 0 else None
+        solo_comp = (qs.get("solo_compatibles") or ["1"])[0] not in ("0", "false", "no")
+        res = ctrl.buscar_modelos_remotos(
+            query=q,
+            repositorio=repo,
+            cuantizacion=cuant,
+            tamano_max_gb=tam_max,
+            tarea=tarea,
+            solo_compatibles=solo_comp,
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
     if ruta == "/api/models":
+        modelos = ctrl.listar_catalogo_modelos()
+        solo_viables = (qs.get("solo_viables") or ["0"])[0] in ("1", "true", "si")
+        if solo_viables:
+            modelos = [m for m in modelos if m.get("viable_hardware", True) or m.get("en_disco")]
         handler._enviar_json(
             HTTPStatus.OK,
             {
-                "modelos": ctrl.listar_catalogo_modelos(),
+                "modelos": modelos,
                 "emb_ganadores": ctrl.obtener_ganadores_embedding(),
             },
         )
@@ -184,5 +206,13 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         return True
     if ruta == "/api/server/stop":
         handler._enviar_json(HTTPStatus.OK, {"servidor": ctrl.detener_motor()})
+        return True
+    if ruta == "/api/catalog/sync":
+        iniciado = ctrl.iniciar_sincronizacion_catalogo_asincrona()
+        handler._enviar_json(HTTPStatus.OK, {"ok": True, "iniciado": iniciado})
+        return True
+    if ruta == "/api/models/catalog/add":
+        mod = ctrl.registrar_modelo_remoto(body)
+        handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": mod})
         return True
     return False

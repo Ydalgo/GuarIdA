@@ -165,6 +165,7 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
             motivo=str(body.get("motivo") or ""),
             proyecto_id=body.get("proyecto_id"),
             editor=str(body.get("editor") or "vscode"),
+            elevado=bool(body.get("elevado", False)),
         )
         handler._enviar_json(HTTPStatus.CREATED, {"solicitud": res})
         return True

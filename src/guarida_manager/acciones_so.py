@@ -4,18 +4,23 @@
 """Interaccion controlada con el Sistema Operativo bajo lista blanca y permiso previo.
 
 Reglas de seguridad (fuera del modelo):
-1. Ninguna accion sobre el SO se ejecuta automaticamente al ser solicitada por el modelo;
+1. Ninguna accion ni comando sobre el SO se ejecuta automaticamente al ser solicitado por el modelo;
    siempre queda en estado 'pendiente' hasta que el usuario la aprueba explicitamente.
-2. Lista blanca cerrada de acciones: 'abrir_en_editor', 'abrir_carpeta', 'abrir_url'.
-   Prohibido ejecutar shells arbitrarios o comandos libres.
+2. Lista blanca cerrada de acciones: 'abrir_en_editor', 'abrir_carpeta', 'abrir_url', 'ejecutar_comando'.
+   Prohibido ejecutar shells arbitrarios con operadores de encadenamiento (&&, ||, ;, |, >, <, $(, `).
 3. Validacion estricta de rutas: solo archivos/carpetas dentro de un proyecto registrado
    (o directorios permitidos explicitos), bloqueando .env, .git, claves y bases de datos.
+4. Doble puerta para privilegios elevados: si un comando requiere privilegios elevados, ademas de
+   la aprobacion explicita del usuario, GuarIdA solicita autorizacion al Sistema Operativo
+   (UAC en Windows via ShellExecuteExW 'runas', Polkit/pkexec o sudo en Linux, osascript en macOS).
 """
 
 from __future__ import annotations
 
+import ctypes
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import uuid
@@ -27,8 +32,51 @@ from typing import Any, Callable, Optional
 
 from guarida_manager.orquestador_agentes import validar_ruta_relativa_segura
 
-ACCIONES_SO_PERMITIDAS = ("abrir_en_editor", "abrir_carpeta", "abrir_url")
+ACCIONES_SO_PERMITIDAS = ("abrir_en_editor", "abrir_carpeta", "abrir_url", "ejecutar_comando")
 EDITORES_PERMITIDOS = ("vscode", "notepad")
+
+_OPERADORES_SHELL_PROHIBIDOS = ("&&", "||", ";", "|", ">", "<", "`", "$(", "\n", "\r", "\0")
+_BINARIOS_ELEVADOS = frozenset({
+    "sudo",
+    "su",
+    "pkexec",
+    "doas",
+    "runas",
+    "net",
+    "net.exe",
+    "sc",
+    "sc.exe",
+    "reg",
+    "reg.exe",
+    "bcdedit",
+    "bcdedit.exe",
+    "diskpart",
+    "diskpart.exe",
+    "icacls",
+    "icacls.exe",
+    "takeown",
+    "takeown.exe",
+    "dism",
+    "dism.exe",
+    "sfc",
+    "sfc.exe",
+    "systemctl",
+    "apt",
+    "apt-get",
+    "dnf",
+    "yum",
+    "pacman",
+    "mount",
+    "umount",
+    "chown",
+    "chmod",
+    "iptables",
+    "ufw",
+    "modprobe",
+    "service",
+    "useradd",
+    "usermod",
+})
 
 
 @dataclass
@@ -41,13 +89,52 @@ class SolicitudAccionSO:
     motivo: str
     proyecto_id: Optional[str] = None
     editor: str = "vscode"
-    estado: str = "pendiente"   # "pendiente" | "ejecutada" | "denegada" | "error"
+    elevado: bool = False
+    autorizacion_so: str = "no_requerida"  # "no_requerida" | "pendiente_so" | "autorizada_por_so" | "denegada_por_so"
+    estado: str = "pendiente"              # "pendiente" | "ejecutada" | "denegada" | "error"
     fecha_solicitud_utc: str = ""
     fecha_resolucion_utc: Optional[str] = None
     detalle_resultado: str = ""
+    codigo_salida: Optional[int] = None
+    stdout: str = ""
+    stderr: str = ""
 
     def a_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def parsear_y_validar_comando_so(comando: str) -> list[str]:
+    """Parsea un comando en argv seguro rechazando operadores de encadenamiento de shell."""
+    raw = str(comando or "").strip()
+    if not raw:
+        raise ValueError("El comando a ejecutar no puede estar vacio.")
+    for op in _OPERADORES_SHELL_PROHIBIDOS:
+        if op in raw:
+            raise ValueError(
+                f"Comando rechazado por seguridad: contiene operador o caracter no permitido ({op!r})."
+            )
+    try:
+        argv = shlex.split(raw, posix=(platform.system() != "Windows"))
+    except ValueError as exc:
+        raise ValueError(f"Sintaxis de comando invalida: {exc}") from exc
+    if not argv:
+        raise ValueError("El comando no contiene ningun ejecutable valido.")
+    return argv
+
+
+def es_comando_elevado(argv: list[str], elevado_solicitado: bool = False) -> bool:
+    """Determina si el comando requiere privilegios elevados explicitos o por heuristica."""
+    if elevado_solicitado:
+        return True
+    if not argv:
+        return False
+    cabecera = Path(argv[0]).name.lower()
+    if cabecera in _BINARIOS_ELEVADOS:
+        return True
+    args_low = " ".join(argv[1:]).lower()
+    if "runas" in args_low and cabecera in ("powershell", "powershell.exe", "pwsh", "pwsh.exe"):
+        return True
+    return False
 
 
 def resolver_ejecutable_editor(editor: str) -> Optional[str]:
@@ -72,6 +159,107 @@ def resolver_ejecutable_editor(editor: str) -> Optional[str]:
     return None
 
 
+def _ejecutar_elevado_windows_uac(argv: list[str], cwd: Optional[str]) -> tuple[bool, int, str, str]:
+    """Solicita elevacion nativa UAC al SO Windows mediante ShellExecuteExW('runas')."""
+    if platform.system() != "Windows":
+        raise RuntimeError("ShellExecuteExW solo esta disponible en Windows.")
+
+    class _SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", ctypes.c_ulong),
+            ("fMask", ctypes.c_ulong),
+            ("hwnd", ctypes.c_void_p),
+            ("lpVerb", ctypes.c_wchar_p),
+            ("lpFile", ctypes.c_wchar_p),
+            ("lpParameters", ctypes.c_wchar_p),
+            ("lpDirectory", ctypes.c_wchar_p),
+            ("nShow", ctypes.c_int),
+            ("hInstApp", ctypes.c_void_p),
+            ("lpIDList", ctypes.c_void_p),
+            ("lpClass", ctypes.c_wchar_p),
+            ("hkeyClass", ctypes.c_void_p),
+            ("dwHotKey", ctypes.c_ulong),
+            ("hIconOrMonitor", ctypes.c_void_p),
+            ("hProcess", ctypes.c_void_p),
+        ]
+
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040
+    SW_SHOWNORMAL = 1
+    ERROR_CANCELLED = 1223
+    INFINITE = 0xFFFFFFFF
+
+    ejecutable = argv[0]
+    parametros = subprocess.list2cmdline(argv[1:]) if len(argv) > 1 else ""
+    sei = _SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(_SHELLEXECUTEINFOW)
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS
+    sei.hwnd = None
+    sei.lpVerb = "runas"
+    sei.lpFile = ejecutable
+    sei.lpParameters = parametros or None
+    sei.lpDirectory = cwd or None
+    sei.nShow = SW_SHOWNORMAL
+
+    shell32 = ctypes.windll.shell32
+    kernel32 = ctypes.windll.kernel32
+    ok = shell32.ShellExecuteExW(ctypes.byref(sei))
+    if not ok:
+        err = ctypes.GetLastError()
+        if err == ERROR_CANCELLED:
+            return False, err, "", "Autorizacion UAC cancelada o denegada por el sistema operativo."
+        return False, err, "", f"Fallo al solicitar elevacion UAC al SO (codigo {err})."
+
+    exit_code = 0
+    if sei.hProcess:
+        try:
+            kernel32.WaitForSingleObject(sei.hProcess, INFINITE)
+            code_buf = ctypes.c_ulong(0)
+            if kernel32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code_buf)):
+                exit_code = int(code_buf.value)
+        finally:
+            kernel32.CloseHandle(sei.hProcess)
+    return True, exit_code, "Ejecutado con autorizacion UAC del sistema operativo.", ""
+
+
+def _autorizar_y_ejecutar_elevado_so(argv: list[str], cwd: Optional[str]) -> tuple[bool, int, str, str]:
+    """Solicita autorizacion al Sistema Operativo segun plataforma y ejecuta el comando elevado."""
+    sistema = platform.system()
+    if sistema == "Windows":
+        return _ejecutar_elevado_windows_uac(argv, cwd)
+
+    if sistema == "Darwin":
+        cmd_str = " ".join(shlex.quote(a) for a in argv)
+        script = f'do shell script "{cmd_str.replace(chr(34), chr(92) + chr(34))}" with administrator privileges'
+        proc = subprocess.run(
+            ["osascript", "-e", script],
+            shell=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=cwd,
+        )
+        if proc.returncode != 0 and "User canceled" in (proc.stderr or ""):
+            return False, proc.returncode, proc.stdout or "", "Autorizacion de administrador cancelada en macOS."
+        return True, proc.returncode, proc.stdout or "", proc.stderr or ""
+
+    # Linux / POSIX: priorizar Polkit (pkexec) o sudo
+    elev_bin = shutil.which("pkexec") or shutil.which("sudo")
+    if not elev_bin:
+        return False, 127, "", "No se encontro 'pkexec' ni 'sudo' para solicitar autorizacion elevada al SO."
+    cmd_elev = argv if Path(argv[0]).name in ("pkexec", "sudo", "doas") else [elev_bin, *argv]
+    proc = subprocess.run(
+        cmd_elev,
+        shell=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=cwd,
+    )
+    if proc.returncode in (126, 127) and "dismissed" in (proc.stderr or "").lower():
+        return False, proc.returncode, proc.stdout or "", "Autorizacion Polkit/sudo denegada por el SO."
+    return True, proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
 class GestorAccionesSO:
     """Cola de solicitudes con permiso previo obligatorio para interactuar con el SO."""
 
@@ -80,11 +268,36 @@ class GestorAccionesSO:
         resolvedor_proyecto: Optional[Callable[[str], Optional[dict[str, Any]]]] = None,
         ejecutor_proceso: Optional[Callable[[list[str]], Any]] = None,
         abridor_url: Optional[Callable[[str], Any]] = None,
+        ejecutor_comando: Optional[Callable[[list[str], Optional[str]], tuple[int, str, str]]] = None,
+        autorizador_so: Optional[Callable[[list[str], Optional[str]], tuple[bool, int, str, str]]] = None,
     ) -> None:
         self._resolvedor_proyecto = resolvedor_proyecto
         self._ejecutor_proceso = ejecutor_proceso or (lambda cmd: subprocess.Popen(cmd, shell=False))
         self._abridor_url = abridor_url or webbrowser.open
+        self._ejecutor_comando = ejecutor_comando or self._ejecutar_comando_subproceso
+        self._autorizador_so = autorizador_so or _autorizar_y_ejecutar_elevado_so
         self._solicitudes: dict[str, SolicitudAccionSO] = {}
+
+    @staticmethod
+    def _ejecutar_comando_subproceso(argv: list[str], cwd: Optional[str]) -> tuple[int, str, str]:
+        proc = subprocess.run(
+            argv,
+            shell=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=cwd,
+        )
+        return int(proc.returncode), (proc.stdout or "")[-4000:], (proc.stderr or "")[-4000:]
+
+    def _resolver_cwd_proyecto(self, proyecto_id: Optional[str]) -> Optional[str]:
+        if not proyecto_id or self._resolvedor_proyecto is None:
+            return None
+        proy = self._resolvedor_proyecto(proyecto_id)
+        if not proy:
+            return None
+        ruta = Path(proy["ruta_directorio"] if isinstance(proy, dict) else proy.ruta_directorio).resolve()
+        return str(ruta) if ruta.is_dir() else None
 
     def _validar_objetivo(
         self,
@@ -102,6 +315,10 @@ class GestorAccionesSO:
         if not obj:
             raise ValueError("Se requiere 'objetivo' para la accion de SO.")
 
+        if acc == "ejecutar_comando":
+            parsear_y_validar_comando_so(obj)
+            return obj
+
         if acc == "abrir_url":
             low = obj.lower()
             if not (low.startswith("http://127.0.0.1") or low.startswith("http://localhost") or low.startswith("https://")):
@@ -109,7 +326,7 @@ class GestorAccionesSO:
             return obj
 
         if acc == "abrir_en_editor":
-            resolver_ejecutable_editor(editor)  # valida editor en lista blanca
+            resolver_ejecutable_editor(editor)
 
         if not proyecto_id:
             raise ValueError("Las acciones sobre archivos o carpetas requieren 'proyecto_id' registrado.")
@@ -135,6 +352,7 @@ class GestorAccionesSO:
         motivo: str = "",
         proyecto_id: Optional[str] = None,
         editor: str = "vscode",
+        elevado: bool = False,
     ) -> dict[str, Any]:
         """Valida seguridad y registra una solicitud pendiente de aprobacion humana (no ejecuta)."""
         objetivo_seguro = self._validar_objetivo(
@@ -143,14 +361,22 @@ class GestorAccionesSO:
             proyecto_id=proyecto_id,
             editor=editor,
         )
+        acc = accion.strip().lower()
+        requiere_elevacion = False
+        if acc == "ejecutar_comando":
+            argv = parsear_y_validar_comando_so(objetivo_seguro)
+            requiere_elevacion = es_comando_elevado(argv, elevado_solicitado=bool(elevado))
+
         sid = f"so_{uuid.uuid4().hex[:10]}"
         sol = SolicitudAccionSO(
             solicitud_id=sid,
-            accion=accion.strip().lower(),
+            accion=acc,
             objetivo=objetivo_seguro,
             motivo=str(motivo or "Solicitado por el modelo para verificacion del usuario.").strip(),
             proyecto_id=proyecto_id,
             editor=(editor or "vscode").strip().lower(),
+            elevado=requiere_elevacion,
+            autorizacion_so="pendiente_so" if requiere_elevacion else "no_requerida",
             estado="pendiente",
             fecha_solicitud_utc=datetime.now(timezone.utc).isoformat(),
         )
@@ -164,7 +390,7 @@ class GestorAccionesSO:
         return [s.a_dict() for s in reversed(items)]
 
     def resolver_solicitud(self, solicitud_id: str, aprobado: bool) -> dict[str, Any]:
-        """Aprueba y ejecuta la accion validada, o la deniega dejando trazabilidad."""
+        """Aprueba y ejecuta la accion validada (con autorizacion SO si es elevada), o la deniega."""
         sol = self._solicitudes.get(solicitud_id)
         if not sol:
             raise FileNotFoundError(f"Solicitud de SO no encontrada: '{solicitud_id}'")
@@ -199,6 +425,28 @@ class GestorAccionesSO:
                     )
                 self._ejecutor_proceso([bin_ed, sol.objetivo])
                 sol.detalle_resultado = f"Abierto en {sol.editor}: {sol.objetivo}"
+            elif sol.accion == "ejecutar_comando":
+                argv = parsear_y_validar_comando_so(sol.objetivo)
+                cwd = self._resolver_cwd_proyecto(sol.proyecto_id)
+                if sol.elevado:
+                    autorizado_so, rc, out, err = self._autorizador_so(argv, cwd)
+                    sol.codigo_salida = rc
+                    sol.stdout = out[-4000:]
+                    sol.stderr = err[-4000:]
+                    if not autorizado_so:
+                        sol.autorizacion_so = "denegada_por_so"
+                        sol.estado = "denegada"
+                        sol.fecha_resolucion_utc = ahora
+                        sol.detalle_resultado = err or "El sistema operativo no autorizo la elevacion."
+                        return sol.a_dict()
+                    sol.autorizacion_so = "autorizada_por_so"
+                    sol.detalle_resultado = f"Comando elevado autorizado por usuario y SO (exit={rc})."
+                else:
+                    rc, out, err = self._ejecutor_comando(argv, cwd)
+                    sol.codigo_salida = rc
+                    sol.stdout = out[-4000:]
+                    sol.stderr = err[-4000:]
+                    sol.detalle_resultado = f"Comando ejecutado (exit={rc})."
 
             sol.estado = "ejecutada"
             sol.fecha_resolucion_utc = ahora

@@ -175,6 +175,73 @@ def _cmd_web(args: argparse.Namespace, _cache: GestorCache) -> int:
     return 0
 
 
+def _cmd_worker(args: argparse.Namespace, cache: GestorCache) -> int:
+    from guarida_manager.worker.service import WorkerService
+
+    svc = WorkerService(db_path=cache.ruta_db_config.parent / "worker.db")
+    accion = getattr(args, "worker_cmd", None) or "status"
+
+    if accion == "start":
+        if getattr(args, "daemon", False):
+            procesadas = svc.start_loop(poll_interval_s=0.5)
+        else:
+            procesadas = len(svc.run_until_idle())
+        res = {"ok": True, "processed_tasks": procesadas, "health": svc.get_health()}
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(f"[OK] Worker proceso {procesadas} tarea(s).")
+        return 0
+
+    if accion == "submit":
+        if not args.type:
+            raise ValueError("El parametro --type es obligatorio para 'guarida worker submit'.")
+        payload = json.loads(args.input) if args.input else {}
+        if not isinstance(payload, dict):
+            raise ValueError("El parametro --input debe ser un objeto JSON.")
+        tarea = svc.submit_task(
+            task_type=args.type,
+            payload=payload,
+            project_id=args.project,
+            requester_agent="cli",
+            idempotency_key=args.idempotency_key,
+            execute_now=bool(args.wait),
+        )
+        if args.json:
+            print(json.dumps(tarea, ensure_ascii=False, indent=2))
+        else:
+            print(f"[OK] Tarea {tarea['task_id']} ({tarea['task_type']}): {tarea['status']}")
+        return 0
+
+    if accion == "capabilities":
+        caps = svc.list_capabilities()
+        if args.json:
+            print(json.dumps({"capabilities": caps}, ensure_ascii=False, indent=2))
+        else:
+            print(f"\nCapacidades del Local Worker ({len(caps)}):")
+            for c in caps:
+                print(f"  * {c['capability_id']:<26} v{c['version']} [{c['state']}] Dom-{c['risk_domain']}")
+        return 0
+
+    if accion == "metrics":
+        met = svc.get_metrics()
+        if args.json:
+            print(json.dumps(met, ensure_ascii=False, indent=2))
+        else:
+            print(f"\nMetricas Local Worker: total={met['total_tasks']} ahorro_llm={met['deterministic_or_cached_pct']}%")
+        return 0
+
+    health = svc.get_health()
+    if args.json:
+        print(json.dumps(health, ensure_ascii=False, indent=2))
+    else:
+        print(
+            f"\nLocal Worker: {health['status']} | en_cola={health['queued_tasks']} "
+            f"| activas={health['active_capabilities']}"
+        )
+    return 0
+
+
 def construir_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="guarida",
@@ -215,6 +282,29 @@ def construir_parser() -> argparse.ArgumentParser:
     p_upd.add_argument("--rama", type=str, default=None, help="Rama de GitHub a consultar (por defecto la actual o main).")
     p_upd.add_argument("--json", action="store_true", help="Salida en formato JSON.")
 
+    p_worker = sub.add_parser("worker", help="Gestiona el subsistema GuarIdA Local Worker.")
+    w_sub = p_worker.add_subparsers(dest="worker_cmd")
+    w_start = w_sub.add_parser("start", help="Procesa la cola del Local Worker.")
+    w_start.add_argument("--daemon", action="store_true", help="Mantiene el bucle continuo.")
+    w_start.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    w_status = w_sub.add_parser("status", help="Estado de colas y salud del Local Worker.")
+    w_status.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    w_submit = w_sub.add_parser("submit", help="Encola o ejecuta una tarea en el Local Worker.")
+    w_submit.add_argument("--type", required=True, type=str, help="Tipo de tarea determinista.")
+    w_submit.add_argument("--project", type=str, default=None, help="ID de proyecto.")
+    w_submit.add_argument("--input", type=str, default=None, help="Payload JSON.")
+    w_submit.add_argument("--idempotency-key", type=str, default=None, help="Clave de idempotencia.")
+    w_submit.add_argument("--wait", action="store_true", help="Ejecuta inmediatamente y espera resultado.")
+    w_submit.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    w_caps = w_sub.add_parser("capabilities", help="Lista capacidades registradas del Local Worker.")
+    w_caps.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
+    w_met = w_sub.add_parser("metrics", help="Muestra metricas de economia de inteligencia.")
+    w_met.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
     sub.add_parser("tui", help="Abre el menu interactivo simplificado.")
     return parser
 
@@ -244,6 +334,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "chat": _cmd_chat,
         "update": _cmd_update,
         "web": _cmd_web,
+        "worker": _cmd_worker,
     }
     return despacho[args.subcomando](args, cache)
 

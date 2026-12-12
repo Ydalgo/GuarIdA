@@ -36,5 +36,6 @@
 | **ADR-030** | Arquitectura del Subsistema de Calibracion Adaptativa de Modelos (CAM) | Implementado (Fases 1, 2 y 3) | [`ADR-030`](ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
 | **ADR-031** | Arquitectura de Evaluacion Integral, Matriz de Combinaciones, Ground-Truth y BCA | Implementado y Verificado | [`ADR-031`](ADR-031-evaluacion-integral-combinaciones-y-bca.md) |
 | **ADR-032** | Service Integration Layer (SIL), Gestor de Autoridad y Benchmark `BCA-S` | Implementada Fase 1 | [`ADR-032`](ADR-032-service-integration-layer-autoridad-y-bca-s.md) |
+| **ADR-033** | Modo Servidor de Inferencia Dedicado, Perfiles de Servicio y Modo Hibrido con Gates | Propuesto / Listo para implementar | [`ADR-033`](ADR-033-modo-servidor-inferencia-y-perfiles.md) |
 
 [Volver al indice principal de documentacion](../README.md)

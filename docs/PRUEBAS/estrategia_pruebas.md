@@ -132,6 +132,12 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `tests/security/` (`2026-12-10`): **`16/16 OK`** (`4.629s`, incluyendo `test_descarga_modelo_fail_closed_sin_sha256`)
   - `test_services_and_cli.py` (`2026-12-09`): **`4/4 OK`** (`5.754s`).
   - `test_web.py -k test_estaticos` (`2026-12-09`): **`1/1 OK`** (`1.404s`, valida `btn-toggle-assistant`, `#phase-copilot-box.hidden`, `is-chat-view` y `body:not(.is-chat-view)`).
+  - `test_prioridad5.py` (`2026-12-12`): **`4/4 OK`** (`0.489s`, cubre `P5-1` sincronizacion SQLite `catalogo_verificado`, `P5-2` poda por hardware en `BuscadorAfinamientoEtapas`, `P5-3` viabilidad hardware y `P5-4` buscador multi-repositorio)
+  - `test_worker_etapa1.py` (`2026-12-12`): **`6/6 OK`** (`1.424s`, Etapa 1 de GuarIdA Local Worker: cola SQLite persistente con idempotencia, prioridad reactiva/proactiva, cancelacion y reanudacion tras reinicio, `SelectorPruebas`, ejecucion determinista en `SandboxEjecucion` sin red, escalado sin LLM, rutas HTTP/RBAC `/api/worker/*`, herramientas MCP `guarida_worker_*` y CLI `guarida worker`)
+  - `test_acciones_so.py` (`2026-12-12`): **`6/6 OK`** (`1.040s`, ejecucion de comandos SO `ejecutar_comando` con permiso previo obligatorio, bloqueo de encadenamiento shell, doble puerta usuario + autorizacion nativa del SO para privilegios elevados UAC/Polkit/sudo/osascript, despacho en chat `<tool_call>`, herramientas MCP `guarida_ejecutar_comando_so`/`guarida_listar_permisos_so` y RBAC `ROL_ADMIN` en `/api/os/permissions/approve`)
+  - `test_downloader.py` (`2026-12-12`): **`14/14 OK`** (`2.943s`)
+  - `test_tuning.py` (`2026-12-12`): **`29/29 OK`** (`8.017s`)
+  - `test_web.py` (`2026-12-12`): **`30/30 OK`** (`72.405s`)
   - `test_tuning.py` (`2026-12-10`): **`29/29 OK`** (`5.212s`, incluye `test_bateria_respeta_timeout_por_peticion_y_deadline`)
   - `test_security_critical.py` (`2026-12-10`): **`17/17 OK`** (`8.475s`, incluye resolucion SHA-256 por tag en `_resolver_sha256_remoto_github` para `ast-grep` `0.38.1`)
   - `test_web.py` (`2026-12-10`): **`30/30 OK`** (`82.247s`)
