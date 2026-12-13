@@ -64,4 +64,4 @@ Adicionalmente:
   2. Añadir las nuevas categorías en `downloader/models.py`, `roles.py` y los filtros de Fase 2 en `web/static/index.html` + `app.js`, cubiertos por `tests/test_downloader.py`.
 - **Referencias vinculadas:**
   - Módulos relacionados: `src/guarida_manager/downloader/models.py`, `src/guarida_manager/downloader/compliance.py`, `src/guarida_manager/roles.py`.
-  - Ideas relacionadas: [`IDEA-018`](IDEA-018-habilidades-ciencias-salud-derecho-arquitectura-videojuegos-literatura.md), [`IDEA-045`](IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md), [`IDEA-063`](IDEA-063-model-security-e-integridad-ia.md), [`IDEA-074`](IDEA-074-herramientas-apoyo-clinico-medico-psicologo-psiquiatra.md).
+  - Ideas relacionadas: [`IDEA-018`](IDEA-018-habilidades-ciencias-salud-derecho-arquitectura-videojuegos-literatura.md), [`IDEA-045`](..\IMPLEMENTADAS\IDEA-045-seleccion-dinamica-modelos-dificultad-y-coste.md), [`IDEA-063`](IDEA-063-model-security-e-integridad-ia.md), [`IDEA-074`](IDEA-074-herramientas-apoyo-clinico-medico-psicologo-psiquiatra.md).

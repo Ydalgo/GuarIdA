@@ -71,6 +71,7 @@ from guarida_manager.web.routes import auth as routes_auth
 from guarida_manager.web.routes import integrations as routes_integrations
 from guarida_manager.web.routes import memory as routes_memory
 from guarida_manager.web.routes import models as routes_models
+from guarida_manager.web.routes import msda as routes_msda
 from guarida_manager.web.routes import projects as routes_projects
 from guarida_manager.web.routes import worker as routes_worker
 
@@ -83,6 +84,7 @@ _ROUTERS_HTTP = (
     routes_memory,
     routes_integrations,
     routes_worker,
+    routes_msda,
 )
 _ROUTERS_DELETE = (routes_projects, routes_memory)
 from guarida_manager.coordinador_cpu import CoordinadorCPU
@@ -316,6 +318,16 @@ class ControladorWebGuarida:
 
         self.worker_service = WorkerService(
             db_path=self.cache.ruta_db_config.parent / "worker.db"
+        )
+        from guarida_manager.msda import MotorMSDA, PuenteIntegracionMSDA
+
+        self.motor_msda = MotorMSDA(
+            ruta_db=self.cache.ruta_db_config.parent / "msda.db",
+            queue_store=self.worker_service.store,
+        )
+        self.motor_msda.inicializar(aplicar_seeds=True)
+        self.puente_msda = PuenteIntegracionMSDA(
+            self.motor_msda, queue_store=self.worker_service.store
         )
         self.apoyo_clinico = gestor_clinico or GestorApoyoClinico()
         self.modo_clinico_activo: bool = False

@@ -15,7 +15,9 @@ from guarida_manager.execution.sandbox import PoliticaSandbox, SandboxEjecucion
 from guarida_manager.orquestador_agentes import OrquestadorMultiAgente, resolver_git_ejecutable
 from guarida_manager.telemetry import TRAZADOR_AGENTES
 from guarida_manager.worker.capabilities.selector_pruebas import SelectorPruebas
+from guarida_manager.worker.execution_cache import ExecutionCache, calcular_hashes_archivos
 from guarida_manager.worker.queue_store import WorkerQueueStore
+from guarida_manager.worker.slm_profiles import GestorSLMWorker, MAPA_TAREA_A_PERFIL_SLM
 
 _RE_LINK_MD = re.compile(r"\[[^\]]+\]\(([^)#\s]+)(?:#[^)\s]*)?\)")
 _RE_SECRETOS_DIFF = re.compile(
@@ -66,15 +68,47 @@ class OrquestadorWorker:
             "risk_domain": "A",
             "entrypoint": "guarida_manager.worker.orchestrator:project_context",
         },
+        {
+            "capability_id": "slm_clasificar",
+            "version": "1.0.0",
+            "state": "ACTIVE",
+            "risk_domain": "A",
+            "entrypoint": "guarida_manager.worker.slm_profiles:clasificador",
+        },
+        {
+            "capability_id": "slm_extraer",
+            "version": "1.0.0",
+            "state": "ACTIVE",
+            "risk_domain": "A",
+            "entrypoint": "guarida_manager.worker.slm_profiles:extractor",
+        },
+        {
+            "capability_id": "slm_resumir",
+            "version": "1.0.0",
+            "state": "ACTIVE",
+            "risk_domain": "A",
+            "entrypoint": "guarida_manager.worker.slm_profiles:resumidor",
+        },
+        {
+            "capability_id": "slm_tool_call",
+            "version": "1.0.0",
+            "state": "ACTIVE",
+            "risk_domain": "A",
+            "entrypoint": "guarida_manager.worker.slm_profiles:tool_caller",
+        },
     )
 
     def __init__(
         self,
         store: WorkerQueueStore,
         repo_root: Optional[Path] = None,
+        gestor_slm: Optional[GestorSLMWorker] = None,
+        execution_cache: Optional[ExecutionCache] = None,
     ) -> None:
         self.store = store
         self.repo_root = Path(repo_root).resolve() if repo_root else Path(__file__).resolve().parents[3]
+        self.gestor_slm = gestor_slm or GestorSLMWorker()
+        self.execution_cache = execution_cache or ExecutionCache(store)
         self._registrar_capacidades_base()
 
     def _registrar_capacidades_base(self) -> None:
@@ -232,6 +266,35 @@ class OrquestadorWorker:
 
         try:
             raiz = self._resolver_raiz_proyecto(payload)
+            cache_key: Optional[str] = None
+            usar_cache = bool(payload.get("use_cache", task_type in ("validate_documentation", "select_tests")))
+            if usar_cache and task_type in ("validate_documentation", "select_tests"):
+                file_hashes = (
+                    calcular_hashes_archivos(raiz)
+                    if task_type == "validate_documentation"
+                    else {}
+                )
+                cache_key = ExecutionCache.calcular_clave(
+                    task_type,
+                    payload,
+                    configuracion={"repo": str(raiz)},
+                    file_hashes=file_hashes,
+                )
+                hit = self.execution_cache.consultar(cache_key)
+                if hit is not None:
+                    res_hit = {**hit["result"], "cache_hit": True, "duration_ms": round((time.perf_counter() - inicio) * 1000.0, 2)}
+                    TRAZADOR_AGENTES.registrar_span(
+                        trace_id, agente="local_worker", accion=task_type, estado="cached", duracion_ms=res_hit["duration_ms"]
+                    )
+                    TRAZADOR_AGENTES.cerrar_traza(trace_id, estado="completada")
+                    return self.store.completar_tarea(
+                        task_id,
+                        status="completed",
+                        execution_mode="cached",
+                        capability_id=task_type,
+                        result=res_hit,
+                    ) or {}
+
             if task_type == "validate_documentation":
                 salida = self._validar_documentacion(raiz)
                 cap_id = "validate_documentation"
@@ -257,6 +320,51 @@ class OrquestadorWorker:
                     "recommended_patterns": plan.patrones_unittest,
                 }
                 cap_id = "project_context"
+            elif task_type in MAPA_TAREA_A_PERFIL_SLM:
+                perfil_slm = MAPA_TAREA_A_PERFIL_SLM[task_type]
+                entrada_txt = str(payload.get("text") or payload.get("texto") or payload.get("input") or "")
+                res_slm = self.gestor_slm.ejecutar_perfil(
+                    perfil_slm,
+                    entrada_txt,
+                    contexto=payload,
+                    ram_disponible_gb=payload.get("ram_disponible_gb"),
+                )
+                dur_ms = (time.perf_counter() - inicio) * 1000.0
+                res_slm["duration_ms"] = round(dur_ms, 2)
+                if res_slm.get("escalated"):
+                    self.store.actualizar_metrica_capacidad(task_type, exito=False, duracion_ms=dur_ms)
+                    TRAZADOR_AGENTES.registrar_span(
+                        trace_id,
+                        agente="local_worker_slm",
+                        accion=task_type,
+                        estado="escalated",
+                        duracion_ms=dur_ms,
+                        detalle={"reason": res_slm.get("reason")},
+                    )
+                    TRAZADOR_AGENTES.cerrar_traza(trace_id, estado="escalated", resumen=str(res_slm.get("reason")))
+                    return self.store.completar_tarea(
+                        task_id,
+                        status="escalated",
+                        execution_mode="escalated",
+                        capability_id=task_type,
+                        result=res_slm,
+                    ) or {}
+                self.store.actualizar_metrica_capacidad(task_type, exito=True, duracion_ms=dur_ms)
+                TRAZADOR_AGENTES.registrar_span(
+                    trace_id,
+                    agente="local_worker_slm",
+                    accion=task_type,
+                    estado="ok",
+                    duracion_ms=dur_ms,
+                )
+                TRAZADOR_AGENTES.cerrar_traza(trace_id, estado="completada")
+                return self.store.completar_tarea(
+                    task_id,
+                    status="completed",
+                    execution_mode="slm",
+                    capability_id=task_type,
+                    result=res_slm,
+                ) or {}
             else:
                 dur_ms = (time.perf_counter() - inicio) * 1000.0
                 res_esc = {
@@ -284,6 +392,8 @@ class OrquestadorWorker:
             dur_ms = (time.perf_counter() - inicio) * 1000.0
             salida["duration_ms"] = round(dur_ms, 2)
             exito = bool(salida.get("ok", False))
+            if cache_key and exito:
+                self.execution_cache.guardar(cache_key, cap_id, salida)
             self.store.actualizar_metrica_capacidad(cap_id, exito=exito, duracion_ms=dur_ms)
             TRAZADOR_AGENTES.registrar_span(
                 trace_id,

@@ -167,6 +167,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_rag_especialidades.py` (`2026-12-07`): **`4/4 OK`** (`8.734s`, curacion cientifica/vigencia/pais, auto-aprovisionamiento al seleccionar modelo clinico, conservar/desestimar/borrar/incorporar documentos propios, MCP y controlador web).
   - `test_actualizaciones.py` (`2026-12-06`): **`5/5 OK`** (`5.404s`, deteccion de actualizaciones online de `llama.cpp` con `digest` SHA-256, respeto de `GUARIDA_MODO_OFFLINE=1`, promocion con flags nuevos, rollback automatico ante regresion/fallo y exposicion en `/api/status`).
   - `test_orquestador_agentes.py`: **`3/3 OK`** (`1.786s`)
+  - `test_msda.py`: **`10/10 OK`** (`3.449s`, `MSDA-1..MSDA-4` completos: plantillas anti-SSTI, seed idempotente bloques 1–8, integridad SHA-256, DAG, puente `Local Worker` + `OpenCode` y rutas `/api/msda/*`)
+  - `test_inference_server.py`: **`4/4 OK`** (`1.232s`, `ADR-033` `P6-1..P6-4`: gates de calidad, presupuesto RAM simple/dual, ranking `#1`, router hibrido A+B sin reescritura, `guarida serve`, multi-alias `opencode.json` y endpoints `/api/inference-server/profile`)
+  - `test_worker_etapa1.py`..`test_worker_etapa5.py`: **`17/17 OK`** (`3.694s`, Etapas 1–5 completas: cola determinista, perfiles SLM en CPU, sandbox de capacidades, autoridad delegada, `ExecutionCache`, cola proactiva, aislamiento multi-agente, puente SIL y `BCA-Worker`)
+  - `test_web.py`: **`30/30 OK`** (`93.529s`, integracion de `motor_msda` y `routes_msda` en `web/server.py`)
 
 **Pendiente de verificar:**
 
@@ -181,6 +185,13 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.2 | 2026-12-03 | Saneamiento de 3 tests heredados y suite 221/221 OK | Resolver deuda en `test_engine` e `indice_hibrido` | Suite unitaria 100 % en verde |
 | 1.3 | 2026-12-03 | Auditoria completa y suite global `240/240 OK` | Incorporar cobertura `ADR-020`..`024` e `IDEA-003` | Verificacion integral sin fallos |
 | 1.4 | 2026-12-08 | Aislamiento por hardware, catalogo Qwen 4 + Safetensors | Correccion multi-equipo y soporte de pesos | `cache`, `downloader`, `web`, `tuning`, `hardware` en verde |
+| 1.5 | 2026-12-13 | Suites `test_msda.py` (`10/10 OK`, `3.449s`) y `test_web.py` (`30/30 OK`, `93.529s`) | Cierre completo del Bloque D (`MSDA-1..MSDA-4`) | Capa dinamica y rutas HTTP verificadas |
+| 1.6 | 2026-12-13 | Suite `test_inference_server.py` (`4/4 OK`, `1.232s`) | Cierre de Prioridad 6 (`ADR-033`, `P6-1..P6-4`) | Gates, RAM, router hibrido A+B y OpenCode multi-alias verificados |
+| 1.7 | 2026-12-13 | Suites `test_worker_etapa1.py` + `test_worker_etapa2.py` (`9/9 OK`, `2.519s`) | Cierre de Etapa 2 de `Local Worker` | Perfiles SLM, TTL RAM y escalado estructurado verificados |
+| 1.8 | 2026-12-13 | Suites `test_worker_etapa1..3.py` (`12/12 OK`, `9.558s`) | Cierre de Etapa 3 de `Local Worker` | Sandbox de capacidades, AST, anti-auto-aprobacion y rollback verificados |
+| 1.9 | 2026-12-13 | Suites `test_worker_etapa1..4.py` (`14/14 OK`, `3.098s`) | Cierre de Etapa 4 de `Local Worker` | `ExecutionCache`, eventos proactivos y prioridad reactiva verificados |
+| 1.10 | 2026-12-13 | Suites `test_worker_etapa1..5.py` (`17/17 OK`, `3.694s`) | Cierre completo de `Local Worker` (Etapa 5) | Aislamiento multi-agente, SIL bajo aprobacion y `BCA-Worker` verificados |
+| 1.11 | 2026-12-13 | Suite global completa (`394/394 OK`, `254.562s`) | Validacion integral tras Bloque D, Prioridad 6, Bloque C y `ADR-035..069` | Repositorio 100 % en verde |
 
 ## 10. Referencias y trazabilidad
 

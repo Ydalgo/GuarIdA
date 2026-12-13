@@ -242,6 +242,32 @@ def _cmd_worker(args: argparse.Namespace, cache: GestorCache) -> int:
     return 0
 
 
+def _cmd_serve(args: argparse.Namespace, cache: GestorCache) -> int:
+    from guarida_manager.inference_server import obtener_perfil_servidor
+
+    perfil = obtener_perfil_servidor(cache)
+    resumen = {
+        "modo": "serve",
+        "host": args.host,
+        "port": int(args.port),
+        "cierre_inactividad": False,
+        "sin_spa": True,
+        "cargar_embeddings": bool(args.with_rag),
+        "with_mcp": bool(args.with_mcp),
+        "solo_modo": args.solo_modo,
+        "modos_configurados": sorted(list((perfil.get("modos") or {}).keys())),
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(resumen, indent=2, ensure_ascii=False))
+    else:
+        print(
+            f"[GuarIdA Serve] http://{resumen['host']}:{resumen['port']}/v1 | "
+            f"cierre_inactividad=False | sin_spa=True | embeddings={resumen['cargar_embeddings']} | "
+            f"modos={resumen['modos_configurados'] or ['por-defecto']}"
+        )
+    return 0
+
+
 def construir_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="guarida",
@@ -305,6 +331,14 @@ def construir_parser() -> argparse.ArgumentParser:
     w_met = w_sub.add_parser("metrics", help="Muestra metricas de economia de inteligencia.")
     w_met.add_argument("--json", action="store_true", help="Salida en formato JSON.")
 
+    p_serve = sub.add_parser("serve", help="Arranca el modo servidor de inferencia ligero (ADR-033).")
+    p_serve.add_argument("--host", type=str, default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8083)
+    p_serve.add_argument("--solo-modo", type=str, default=None, help="Limita a un unico modo (guarida-rapido|guarida-chat|guarida-potente).")
+    p_serve.add_argument("--with-mcp", action="store_true", help="Habilita servidor MCP stdio.")
+    p_serve.add_argument("--with-rag", action="store_true", help="Carga embeddings para RAG externo.")
+    p_serve.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+
     sub.add_parser("tui", help="Abre el menu interactivo simplificado.")
     return parser
 
@@ -335,6 +369,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "update": _cmd_update,
         "web": _cmd_web,
         "worker": _cmd_worker,
+        "serve": _cmd_serve,
     }
     return despacho[args.subcomando](args, cache)
 

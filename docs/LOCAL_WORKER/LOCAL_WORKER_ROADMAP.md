@@ -27,36 +27,34 @@ flowchart LR
   - `worker/service.py` + `web/routes/worker.py` + herramientas basicas en `mcp/server.py` + `guarida worker` en `cli.py`.
 - **Criterio de salida:** un agente externo o CLI puede enviar una tarea determinista (p. ej. validar docs o correr tests selectivos), recuperarla tras reiniciar el servicio y obtener evidencias sin invocar ningun modelo.
 
-### Etapa 2 — Inteligencia Local (Economia de Inteligencia)
+### Etapa 2 — Inteligencia Local (Economia de Inteligencia) — `COMPLETADA (2026-12-13)`
 - **Objetivo:** anadir clasificacion, extraccion y resumen ligero cuando el flujo determinista no baste.
-- **Entregables:**
-  - `worker/slm_profiles.py`: perfiles `clasificador`, `extractor`, `resumidor`, `tool_caller` sobre `MotorInferencia` (`CoordinadorCPU` + `GestorPerfilesCAM` + `arnes_modelo.py`).
-  - Politica de carga bajo demanda en CPU (`Q4/Q5`), consulta previa a `MonitorTelemetriaHardware` y descarga por inactividad.
-  - Escalado estructurado al agente principal con paquete contextual incremental cuando la confianza sea insuficiente.
-- **Criterio de salida:** el SLM clasifica solicitudes ambiguas con JSON valido y escala correctamente las no resolubles, manteniendo el consumo de RAM dentro de limites.
+- **Entregables implementados:**
+  - `worker/slm_profiles.py`: perfiles `clasificador`, `extractor`, `resumidor`, `tool_caller` con reparacion JSON via `importar_json_tolerante` (`json_estandar.py`), pre-chequeo de RAM disponible, descarga por inactividad (`ttl_inactividad_s`) y paquete de escalado estructurado (`paquete_contexto`).
+  - Integracion en `worker/orchestrator.py` (`slm_clasificar`, `slm_extraer`, `slm_resumir`, `slm_tool_call`) con `execution_mode="slm"` o `execution_mode="escalated"`.
+- **Verificacion:** `test_worker_etapa1.py` + `test_worker_etapa2.py` (**`9/9 OK`**, `2.519s`).
 
-### Etapa 3 — Capacidades Autonomas y Autoridad Delegada
+### Etapa 3 — Capacidades Autonomas y Autoridad Delegada — `COMPLETADA (2026-12-13)`
 - **Objetivo:** permitir que el Worker proponga, construya y valide nuevas capacidades en aislamiento sin auto-concederse permisos.
-- **Entregables:**
-  - `worker/capabilities/registry.py` y `builder.py`: catalogo versionado con `sha256` y maquina de estados (`DISCOVERED`..`REVOKED`).
-  - `worker/capabilities/evaluator.py`: verificador determinista separado (`ast.parse`, analisis estatico, tests en `SandboxEjecucion`, entradas invalidas, regresion).
-  - Extension de `servicios/autoridad.py` (`GestorCentralizadoAutoridad`) para politicas de delegacion del Worker y bloqueo de auto-escalado.
-- **Criterio de salida:** una capacidad generada se prueba en sandbox sin afectar al repo, falla cerrado si intenta acceder a rutas prohibidas o auto-aprobarse, y puede deshabilitarse/revertirse.
+- **Entregables implementados:**
+  - `worker/capabilities/registry.py` y `builder.py`: catalogo versionado (`RegistroCapacidades`) con `sha256`, maquina de estados (`DISCOVERED`..`REVOKED`), construccion aislada en sandbox (`ConstructorCapacidades`) y rollback (`deshabilitar_y_revertir`).
+  - `worker/capabilities/evaluator.py`: verificador determinista separado (`EvaluadorCapacidades`: `ast.parse`, bloqueo de imports/llamadas/rutas peligrosas y ejecucion de `test_capability.py` en `SandboxEjecucion` sin red).
+  - Extension de `servicios/autoridad.py` (`GestorCentralizadoAutoridad`): `evaluar_promocion_capacidad_worker` y `verificar_modificacion_politica_worker` bloquean y auditan todo intento de auto-escalado por `worker`/`slm`/`llm`.
+- **Verificacion:** `test_worker_etapa1.py` + `test_worker_etapa2.py` + `test_worker_etapa3.py` (**`12/12 OK`**, `9.558s`) y `test_servicios_bca_s.py` (`2/2 OK`, `3.471s`).
 
-### Etapa 4 — Memoria Operativa, Cache y Proactividad
+### Etapa 4 — Memoria Operativa, Cache y Proactividad — `COMPLETADA (2026-12-13)`
 - **Objetivo:** evitar trabajo repetido y aprovechar tiempos inactivos (`AGENT_IDLE`).
-- **Entregables:**
-  - `worker/execution_cache.py`: cache `K = H(entradas + configuracion + version_validador)` en `worker.db`.
-  - `worker/events.py`: conexion con `VigilanteArchivosProyecto` (`FILE_CREATED`, `FILE_MODIFIED`), eventos Git (`GIT_COMMIT`) y `TEST_FAILED`.
-  - Activacion de la cola proactiva (baja prioridad, cedente inmediata ante tareas reactivas) y deteccion de tareas repetitivas para proponer automatizaciones.
-- **Criterio de salida:** una segunda validacion sobre archivos sin cambios devuelve cache hit verificado; las tareas reactivas interrumpen o adelantan siempre a las proactivas.
+- **Entregables implementados:**
+  - `worker/execution_cache.py`: `ExecutionCache` (`K = H(entradas + configuracion + version_validador + file_hashes)`) en `worker_execution_cache` con TTL e invalidacion por hash de archivos, integrado en `OrquestadorWorker` (`execution_mode="cached"`).
+  - `worker/events.py`: `GestorEventosProactivos` (`FILE_CREATED`, `FILE_MODIFIED`, `GIT_COMMIT`, `TEST_FAILED`, `AGENT_IDLE`), callback compatible con `VigilanteArchivosProyecto`, cola proactiva cedente ante `reactive` y deteccion de automatizaciones repetitivas.
+- **Verificacion:** `test_worker_etapa1..4.py` (**`14/14 OK`**, `3.098s`).
 
-### Etapa 5 — Ecosistema de Agentes y Evaluacion Comparativa
+### Etapa 5 — Ecosistema de Agentes y Evaluacion Comparativa — `COMPLETADA (2026-12-13)`
 - **Objetivo:** consolidar interoperabilidad multi-agente y medir ahorro real.
-- **Entregables:**
-  - Adaptadores y aislamiento estricto de contexto por `(requester_agent, project_id)` para `Antigravity`, `Codex`, `OpenCode`, `Claude Code` y `DeepSeek Harness`.
-  - Integracion con `servicios/sandbox.py` (`SIL`) para flujos no-codigo (agenda, correo, tareas) bajo aprobacion humana.
-  - Extension de `evaluacion/` (`BCA-Worker`) para medir ahorro de tokens/tiempo y fiabilidad historica de capacidades.
+- **Entregables implementados:**
+  - `worker/adapters.py`: `GestorContextoMultiAgente` con aislamiento estricto `(requester_agent, project_id)` para `antigravity`, `codex`, `opencode`, `claude_code` y `deepseek_harness`, mas `DespachadorSILWorker` conectado a `ServiceIntegrationLayer` bajo aprobacion humana.
+  - `evaluacion/benchmarks/tools/bca_worker.py`: `evaluar_bca_worker` para medir ahorro de tokens/tiempo, tasa de ahorro LLM y fiabilidad historica por capacidad.
+- **Verificacion:** `test_worker_etapa1..5.py` (**`17/17 OK`**, `3.694s`).
 
 ---
 

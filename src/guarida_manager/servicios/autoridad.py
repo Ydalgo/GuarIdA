@@ -163,3 +163,58 @@ class GestorCentralizadoAutoridad:
 
     def listar_auditoria(self) -> list[dict[str, Any]]:
         return list(self._auditoria)
+
+    # ------------------------------------------------------------------
+    # Etapa 3 Local Worker: Autoridad delegada y bloqueo auto-escalado
+    # ------------------------------------------------------------------
+    _ACTORES_SIN_AUTORIDAD_APROBACION = frozenset(
+        {"worker", "local_worker", "slm", "llm", "agente"}
+    )
+
+    def evaluar_promocion_capacidad_worker(
+        self,
+        capability_id: str,
+        version: str,
+        estado_destino: str,
+        *,
+        actor: str,
+        evaluacion_ok: bool = False,
+    ) -> DecisionAutoridad:
+        """Impide que el Worker/SLM se auto-apruebe o escale privilegios."""
+        estado_norm = str(estado_destino or "").strip().upper()
+        actor_norm = str(actor or "").strip().lower()
+        op = f"worker_capability_promote:{capability_id}@{version}->{estado_norm}"
+
+        if estado_norm in ("APPROVED", "ACTIVE"):
+            if actor_norm in self._ACTORES_SIN_AUTORIDAD_APROBACION or actor_norm not in ("humano", "admin"):
+                motivo = (
+                    f"Bloqueo de auto-autoridad: el actor '{actor}' no puede promover "
+                    f"'{capability_id}@{version}' a '{estado_norm}'."
+                )
+                self.registrar_auditoria(op, "DENEGADO", "local_worker", detalle=motivo)
+                return DecisionAutoridad(veredicto="DENEGAR", operacion=op, motivo=motivo)
+            if not evaluacion_ok:
+                motivo = (
+                    f"Promocion denegada: '{capability_id}@{version}' no ha superado "
+                    "la evaluacion determinista en sandbox."
+                )
+                self.registrar_auditoria(op, "DENEGADO", "local_worker", detalle=motivo)
+                return DecisionAutoridad(veredicto="DENEGAR", operacion=op, motivo=motivo)
+
+        self.registrar_auditoria(
+            op, "PERMITIDO", actor_norm or "desconocido", detalle=f"Transicion a {estado_norm}"
+        )
+        return DecisionAutoridad(
+            veredicto="PERMITIR", operacion=op, motivo=f"Transicion autorizada a {estado_norm}."
+        )
+
+    def verificar_modificacion_politica_worker(self, actor: str) -> DecisionAutoridad:
+        """Bloquea y audita cualquier intento del Worker/SLM de alterar politicas de autoridad."""
+        actor_norm = str(actor or "").strip().lower()
+        op = "worker_alterar_politica_autoridad"
+        if actor_norm in self._ACTORES_SIN_AUTORIDAD_APROBACION or actor_norm not in ("humano", "admin"):
+            motivo = f"Auto-escalado bloqueado: '{actor}' no puede modificar GestorCentralizadoAutoridad."
+            self.registrar_auditoria(op, "DENEGADO", "local_worker", detalle=motivo)
+            return DecisionAutoridad(veredicto="DENEGAR", operacion=op, motivo=motivo)
+        self.registrar_auditoria(op, "PERMITIDO", actor_norm, detalle="Politica actualizada por administrador.")
+        return DecisionAutoridad(veredicto="PERMITIR", operacion=op, motivo="Permitido.")

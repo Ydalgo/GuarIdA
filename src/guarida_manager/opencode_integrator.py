@@ -253,6 +253,103 @@ def sincronizar_config_opencode(
     }
 
 
+def sincronizar_perfiles_opencode(
+    ruta_config: Path,
+    perfiles: Optional[dict[str, dict[str, Any]]] = None,
+    *,
+    base_url: str = "http://127.0.0.1:8083/v1",
+    api_key: Optional[str] = None,
+    modelo_activo: str = "guarida-potente",
+    version_esquema: Optional[str] = None,
+    hacer_backup: bool = True,
+    incluir_mcp: bool = True,
+) -> dict[str, Any]:
+    """Registra los 3 alias de servicio (guarida-rapido, guarida-chat, guarida-potente) en opencode.json."""
+    destino = Path(ruta_config)
+    data: dict[str, Any] = {}
+    backup_path: Optional[Path] = None
+
+    if destino.exists():
+        data = _leer_json_seguro(destino)
+        if hacer_backup:
+            backup_path = destino.with_suffix(destino.suffix + ".bak")
+            shutil.copy2(destino, backup_path)
+
+    esquema = (version_esquema or "").strip().lower()
+    if esquema not in ("v1", "v2"):
+        if "providers" in data and isinstance(data.get("providers"), dict):
+            esquema = "v2"
+        elif "provider" in data and isinstance(data.get("provider"), dict):
+            esquema = "v1"
+        else:
+            esquema = detectar_instalacion_opencode(destino).esquema_detectado
+
+    if "$schema" not in data:
+        data["$schema"] = "https://opencode.ai/config.json"
+
+    clave_raiz = "providers" if esquema == "v2" else "provider"
+    bloque_actual = data.get(clave_raiz)
+    if not isinstance(bloque_actual, dict):
+        bloque_actual = {}
+
+    alias_por_defecto = ("guarida-rapido", "guarida-chat", "guarida-potente")
+    modelos_reg: dict[str, Any] = {}
+    for alias in alias_por_defecto:
+        cfg_alias = (perfiles or {}).get(alias) or {}
+        ctx_val = cfg_alias.get("ctx_size")
+        nombre_visible = cfg_alias.get("nombre") or f"GuarIdA ({alias})"
+        entrada: dict[str, Any] = {"name": nombre_visible}
+        if ctx_val is not None and int(ctx_val) > 0:
+            entrada["limit"] = {"context": int(ctx_val), "output": min(4096, max(512, int(ctx_val) // 2))}
+        modelos_reg[alias] = entrada
+
+    url_limpia = str(base_url or "http://127.0.0.1:8083/v1").strip().rstrip("/")
+    if not url_limpia.endswith("/v1"):
+        url_limpia = f"{url_limpia}/v1"
+
+    bloque_guarida: dict[str, Any] = {
+        "npm": "@ai-sdk/openai-compatible",
+        "name": "GuarIdA Local",
+        "options": {"baseURL": url_limpia},
+        "models": modelos_reg,
+    }
+    if api_key and str(api_key).strip():
+        bloque_guarida["options"]["apiKey"] = str(api_key).strip()
+    if esquema == "v2":
+        bloque_guarida["type"] = "openai"
+
+    bloque_actual["guarida"] = bloque_guarida
+    data[clave_raiz] = bloque_actual
+    data["model"] = f"guarida/{modelo_activo if modelo_activo in alias_por_defecto else 'guarida-potente'}"
+
+    if incluir_mcp:
+        mcp_actual = data.get("mcp")
+        if not isinstance(mcp_actual, dict):
+            mcp_actual = {}
+        mcp_actual["guarida-mcp"] = {
+            "type": "local",
+            "command": [sys.executable, "-m", "guarida_manager.mcp"],
+            "enabled": True,
+        }
+        data["mcp"] = mcp_actual
+
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = destino.with_suffix(destino.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp_path.replace(destino)
+
+    return {
+        "ok": True,
+        "ruta_config": str(destino),
+        "backup_path": str(backup_path) if backup_path else None,
+        "esquema": esquema,
+        "aliases": list(alias_por_defecto),
+        "modelo_activo": data["model"],
+        "base_url": url_limpia,
+        "mcp_registrado": bool(incluir_mcp),
+    }
+
+
 def _resolver_rutas_clientes_mcp(home: Optional[Path] = None) -> dict[str, Path]:
     base = home or Path.home()
     return {

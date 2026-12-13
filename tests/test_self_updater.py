@@ -184,7 +184,9 @@ class TestSelfUpdater(unittest.TestCase):
             self.assertIn("/src/cambio.py", descargas[0])
 
     def test_seguridad_rutas_y_bunker_cerrado(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
+        import os
+
+        with patch.dict(os.environ, {}, clear=False), tempfile.TemporaryDirectory() as tmpdir:
             raiz = Path(tmpdir)
             for malo in ("../fuera.py", "/etc/passwd", "datos/config.db", "runtime/python/python.exe"):
                 with self.assertRaises(ValueError):
@@ -196,7 +198,8 @@ class TestSelfUpdater(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ctrl.actualizar_guarida()
 
-            ctrl.configurar_modo_bunker(cerrado=False)
+            with patch.object(ctrl, "iniciar_sincronizacion_catalogo_asincrona", return_value=False):
+                ctrl.configurar_modo_bunker(cerrado=False)
             with patch.object(
                 GestorActualizacionGuarida,
                 "aplicar_actualizacion",

@@ -5,50 +5,37 @@
 
 ---
 
-## 1. Foto Rapida: Donde Estamos Hoy (2026-12-12)
+## 1. Foto Rapida: Donde Estamos Hoy (2026-12-13)
 
 - **Rama activa:** `main` (`e2ea8fe`), con CI en `ubuntu-latest` y `windows-latest` ([`ci.yml`](../.github/workflows/ci.yml)).
 - **Bloques ya completados (ver [`CHANGELOG.md`](HISTORIAL/CHANGELOG.md)):**
-  - Prioridades 1–3 (auditoria P0/P1/P2, UX Simple/Avanzado, capa de servicios y CLI/TUI), `REM-P3`, `P2-1` (benchmarks `Auto 3-en-1` sobre `smollm2-360m`, `qwen2.5-0.5b` y `qwen2.5-3b`), `P2-3` (DAG + trazas), Prioridad 5 (`P5-1..P5-4`), `Local Worker Etapa 1` y ejecucion controlada de comandos SO con doble puerta (usuario + SO).
+  - Prioridades 1–3 (auditoria P0/P1/P2, UX Simple/Avanzado, capa de servicios y CLI/TUI), `REM-P3`, `P2-1` (benchmarks `Auto 3-en-1` sobre `smollm2-360m`, `qwen2.5-0.5b` y `qwen2.5-3b`), `P2-3` (DAG + trazas), Prioridad 5 (`P5-1..P5-4`), **Bloque C completo (`Local Worker Etapas 1–5`)**, ejecucion controlada de comandos SO con doble puerta (usuario + SO), **Bloque D (`MSDA-1..MSDA-4`, `ADR-034`)** y **Bloque B / Prioridad 6 (`P6-1..P6-4`, `ADR-033`)**.
 
 ```mermaid
 flowchart LR
-    B1["COMPLETADO\nSeguridad P0-P3 · UX Simple/CLI\nP2-1 Benchmarks · Prioridad 5\nWorker Etapa 1 · Comandos SO"] --> B2["PENDIENTE\nP3-3 GPU Dedicada + v0.2.0"]
-    B2 --> B3["SIGUIENTE (PLANIFICADO)\nPrioridad 6 (ADR-033):\nServidor Inferencia + 3 Perfiles\n+ guarida serve + OpenCode"]
-    B3 --> B4["EVOLUCION WORKER\nLocal Worker Etapas 2-5\n(SLM, Capacidades, Cache)"]
+    B1["COMPLETADO\nSeguridad P0-P3 · UX Simple/CLI\nP2-1 · Prioridad 5 · Comandos SO\nBloque D (ADR-034) · Prioridad 6 (ADR-033)\nLocal Worker Etapas 1-5"] --> B2["NO PRIORITARIO (FINAL)\nP3-3 GPU Dedicada + v0.2.0"]
 ```
 
 ---
 
 ## 2. Trabajo Activo y Planificado
 
-### Bloque A — Release Oficial
+### Bloque A — Release Oficial (No prioritario / Final)
 
 | ID | Bloque | Estado | Objetivo y criterio de cierre | Referencias |
 | :--- | :--- | :---: | :--- | :--- |
-| **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial `v0.2.0`** | `PENDIENTE` | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release oficial. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) · [`release.yml`](../.github/workflows/release.yml) |
+| **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial `v0.2.0`** | `NO PRIORITARIO` | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release oficial al cierre de los bloques prioritarios. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) · [`release.yml`](../.github/workflows/release.yml) |
 
 ---
 
-### Bloque B — Modo Servidor de Inferencia Dedicado y Perfiles (`ADR-033`)
+### Cartera de Futuras Extensiones Planificadas (`ADR-035..ADR-069`)
 
-| ID | Bloque | Estado | Objetivo y criterio de cierre | Referencias |
+| Linea | ADRs incluidos | Estado | Objetivo principal | Referencia |
 | :--- | :--- | :---: | :--- | :--- |
-| **P6-1** | **Presupuesto RAM universal (`Pesos + KV + Margen SO`) y Gates de admision por modo** | `PLANIFICADO` | Prohibir en `config.db`/Web UI la asignacion de modelos o `ctx_size` que superen la RAM fisica real o no alcancen la puntuacion minima exigida por modo (`guarida-potente`, `guarida-chat`, `guarida-rapido` puro e hibrido dual). | [`ADR-033`](DECISIONES/ADR-033-modo-servidor-inferencia-y-perfiles.md) |
-| **P6-2** | **Seleccion automatica por ranking y configurador final "Servidor de Inferencia" en Web UI** | `PLANIFICADO` | Ultimo paso en la Web que selecciona por defecto el `#1` del ranking valido por modo, permite ajustar temperatura/prompt madre/contexto y guarda `perfil_servidor` en `config.db`. | [`ADR-033`](DECISIONES/ADR-033-modo-servidor-inferencia-y-perfiles.md) |
-| **P6-3** | **Subcomando `guarida serve`, router hibrido A+B (`guarida-rapido`) y `cierre_inactividad=False`** | `PLANIFICADO` | Arranque ligero sin SPA ni embeddings (salvo RAG activo), sin cierre por inactividad, con enrutado hibrido A+B sin reescritura de salida del potente cuando pase los gates duales. | [`ADR-033`](DECISIONES/ADR-033-modo-servidor-inferencia-y-perfiles.md) |
-| **P6-4** | **Sincronizacion multi-alias en OpenCode (`guarida-rapido`, `guarida-chat`, `guarida-potente`)** | `PLANIFICADO` | Exponer los 3 perfiles directamente en `opencode.json` desde `opencode_integrator.py` con cero recargas dentro de un mismo turno. | [`ADR-033`](DECISIONES/ADR-033-modo-servidor-inferencia-y-perfiles.md) · [`opencode_integrator.py`](../src/guarida_manager/opencode_integrator.py) |
-
----
-
-### Bloque C — Evolucion `GuarIdA Local Worker` (Etapas 2–5)
-
-| Etapa | Bloque | Estado | Referencia |
-| :--- | :--- | :---: | :--- |
-| **Etapa 2** | Inteligencia Local (`worker/slm_profiles.py` sobre `CoordinadorCPU` + escalado) | `PENDIENTE` | [`LOCAL_WORKER_ROADMAP.md`](LOCAL_WORKER/LOCAL_WORKER_ROADMAP.md) |
-| **Etapa 3** | Capacidades Autonomas y Autoridad Delegada (`registry`, `builder`, `evaluator`) | `PENDIENTE` | [`LOCAL_WORKER_ROADMAP.md`](LOCAL_WORKER/LOCAL_WORKER_ROADMAP.md) |
-| **Etapa 4** | Memoria Operativa, `ExecutionCache` y Proactividad (`VigilanteArchivosProyecto`) | `PENDIENTE` | [`LOCAL_WORKER_ROADMAP.md`](LOCAL_WORKER/LOCAL_WORKER_ROADMAP.md) |
-| **Etapa 5** | Ecosistema Multi-Agente, `SIL` y `BCA-Worker` | `PENDIENTE` | [`LOCAL_WORKER_ROADMAP.md`](LOCAL_WORKER/LOCAL_WORKER_ROADMAP.md) |
+| **Catalogo, RAG y Modelos** | `ADR-035`, `036`, `039`, `040`, `044`, `045`, `058`, `060` | `PLANIFICADO` | Catalogo multidominio + BYOT, auditoria ENS/AI Act, `Bonsai`/`abliterated`, `Qwen3-Reranker`, ingesta web/intranet BFS, OCR/diff documental e investigacion multi-fuente. | [`DECISIONES/README.md`](DECISIONES/README.md) |
+| **Seguridad Avanzada** | `ADR-047`..`055` | `PLANIFICADO` | Security Core + Zero Trust, integridad continua memoria/RAG, defensa MCP multi-agente, SBOM/`pip-audit`, DLP + *egress allowlist*, snapshots cifrados, agilidad PQC NIST, Red Team y *kill-switch*. | [`DECISIONES/README.md`](DECISIONES/README.md) |
+| **Agentes y Capability Factory** | `ADR-037`, `041`, `042`, `043`, `056`, `057`, `059`, `061`..`063` | `PLANIFICADO` | Drivers A/B, wrappers `CLI-Anything`, ontologia semantica, `Open Code Review`, `BrowserGuard`/Playwright, memoria multicapa, autoevaluacion A/B, instalador SHA-256, federacion A2A y widgets MSDA. | [`DECISIONES/README.md`](DECISIONES/README.md) |
+| **Extensiones y UX Opt-In** | `ADR-038`, `046`, `064`..`069` | `PLANIFICADO` | Interoperabilidad medica `SIL` (`FHIR`/`RxNorm`), buzon anonimo, Hub MCP, conectores Datos/DevOps/SysAdmin, packs sectoriales MSDA, accesibilidad WCAG y vision determinista opcional. | [`DECISIONES/README.md`](DECISIONES/README.md) |
 
 ---
 

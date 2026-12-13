@@ -36,6 +36,42 @@
 | **ADR-030** | Arquitectura del Subsistema de Calibracion Adaptativa de Modelos (CAM) | Implementado (Fases 1, 2 y 3) | [`ADR-030`](ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
 | **ADR-031** | Arquitectura de Evaluacion Integral, Matriz de Combinaciones, Ground-Truth y BCA | Implementado y Verificado | [`ADR-031`](ADR-031-evaluacion-integral-combinaciones-y-bca.md) |
 | **ADR-032** | Service Integration Layer (SIL), Gestor de Autoridad y Benchmark `BCA-S` | Implementada Fase 1 | [`ADR-032`](ADR-032-service-integration-layer-autoridad-y-bca-s.md) |
-| **ADR-033** | Modo Servidor de Inferencia Dedicado, Perfiles de Servicio y Modo Hibrido con Gates | Propuesto / Listo para implementar | [`ADR-033`](ADR-033-modo-servidor-inferencia-y-perfiles.md) |
+| **ADR-033** | Modo Servidor de Inferencia Dedicado, Perfiles de Servicio y Modo Hibrido con Gates | Implementado y Verificado | [`ADR-033`](ADR-033-modo-servidor-inferencia-y-perfiles.md) |
+| **ADR-034** | Motor MSDA (Sincronizacion, Dependencias y Automatizacion) y Dinamizacion BD + Plantillas | Implementado y Verificado | [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md) |
+| **ADR-035** | Expansion de Catalogo Dinamico por Dominio y Flujo BYOT (`IDEA-075`) | Propuesto (sobre MSDA) | [`ADR-035`](ADR-035-catalogo-modelos-multidominio-y-byot.md) |
+| **ADR-036** | Filtrado Programatico, Auditoria ENS/AI Act y Ciclo de Vida de Catalogo (`IDEA-076`) | Propuesto (sobre MSDA) | [`ADR-036`](ADR-036-filtrado-ens-capacidades-y-descatalogacion-catalogo.md) |
+| **ADR-037** | Vigilancia y Validacion A/B de Drivers GPU y Backends de Inferencia (`IDEA-073`) | Propuesto | [`ADR-037`](ADR-037-vigilancia-y-validacion-ab-drivers-gpu-backends.md) |
+| **ADR-038** | Extension Medica e Interoperabilidad Clinica sobre SIL (`IDEA-074`) | Propuesto (extiende ADR-025/032) | [`ADR-038`](ADR-038-extension-medica-interoperabilidad-clinica-sil.md) |
+| **ADR-039** | Validacion Empirica e Integracion de Modelos Ternarios Bonsai (`IDEA-080`) | Propuesto | [`ADR-039`](ADR-039-validacion-modelos-ternarios-bonsai.md) |
+| **ADR-040** | Modelos Abliterated Auditados en MSDA y Exclusion de Heretic del Nucleo (`IDEA-081`) | Aprobado (enfoque acotado) | [`ADR-040`](ADR-040-modelos-abliterated-auditados-y-exclusion-heretic.md) |
+| **ADR-041** | Adaptacion de Software Local a Wrappers CLI/MCP Auditados (`IDEA-082`) | Propuesto (sobre Worker Etapa 3) | [`ADR-041`](ADR-041-wrappers-cli-mcp-auditados-sobre-worker.md) |
+| **ADR-042** | Capa Semantica de Ontologia y Certificacion de Capacidades (`IDEA-083`) | Propuesto (sobre MSDA/Registry) | [`ADR-042`](ADR-042-capa-semantica-ontologia-y-certificacion.md) |
+| **ADR-043** | Revision Autonoma de Codigo con Bajo Consumo de Tokens (`IDEA-084`) | Propuesto (sobre Reviewer/AST) | [`ADR-043`](ADR-043-revision-autonoma-codigo-bajo-consumo.md) |
+| **ADR-044** | Reranker Local, Benchmark A/B de Embeddings y Segregacion de Indices (`IDEA-089`) | Propuesto | [`ADR-044`](ADR-044-reranker-local-y-segregacion-indices-vectoriales.md) |
+| **ADR-045** | Ingesta de Enlaces Web/Intranet Recursiva en RAG y Grafo AST (`IDEA-094`) | Propuesto | [`ADR-045`](ADR-045-ingesta-enlaces-web-intranet-rag.md) |
+| **ADR-046** | Buzon Anonimo de Reportes de Fallos sin Login en GitHub (`IDEA-095`) | Propuesto (requiere relay externo) | [`ADR-046`](ADR-046-buzon-anonimo-reportes-sin-login.md) |
+| **ADR-047** | Unificacion de Security Core, Zero Trust y Boveda de Secretos (`IDEA-061`, `070`, `029`) | Propuesto | [`ADR-047`](ADR-047-security-core-zero-trust-y-boveda.md) |
+| **ADR-048** | Integridad Continua de Modelos GGUF, Memoria e Indices RAG (`IDEA-063`) | Propuesto | [`ADR-048`](ADR-048-integridad-continua-modelos-memoria-rag.md) |
+| **ADR-049** | Defensa frente a Amenazas Multi-Agente y Encadenamiento MCP (`IDEA-065`) | Propuesto | [`ADR-049`](ADR-049-defensa-amenazas-multiagente-y-mcp.md) |
+| **ADR-050** | Supply Chain Security, SBOM y Auditoria `pip-audit` en CI (`IDEA-069`) | Propuesto | [`ADR-050`](ADR-050-supply-chain-security-sbom-y-ci.md) |
+| **ADR-051** | Data Loss Prevention (DLP) y Egress Allowlist en Salidas de Red (`IDEA-071`) | Propuesto | [`ADR-051`](ADR-051-data-loss-prevention-y-egress-allowlist.md) |
+| **ADR-052** | Snapshots Cifrados y Recuperacion Segura de Bases SQLite (`IDEA-072`) | Propuesto | [`ADR-052`](ADR-052-snapshots-cifrados-y-recuperacion-segura.md) |
+| **ADR-053** | Agilidad Criptografica y Preparacion Postcuantica NIST (`IDEA-064`) | Propuesto (extiende ADR-003) | [`ADR-053`](ADR-053-agilidad-criptografica-y-postcuantica-nist.md) |
+| **ADR-054** | Bateria Continua de Pruebas Adversariales y AI Red Team (`IDEA-068`) | Propuesto (extiende tests/security) | [`ADR-054`](ADR-054-bateria-adversarial-continua-red-team.md) |
+| **ADR-055** | Kill-Switch Local, Integridad del Nucleo y Contencion de Incidentes (`IDEA-062`, `067`) | Propuesto (acotado portable) | [`ADR-055`](ADR-055-kill-switch-integridad-y-contencion-incidentes.md) |
+| **ADR-056** | Navegacion Web Automatizada con `BrowserGuard` y Playwright MCP (`IDEA-013`) | Propuesto | [`ADR-056`](ADR-056-navegacion-web-browserguard-playwright-mcp.md) |
+| **ADR-057** | Memoria Persistente Multicapa Independiente del Modelo (`IDEA-019`) | Propuesto | [`ADR-057`](ADR-057-memoria-persistente-multicapa-agnostica.md) |
+| **ADR-058** | Gestion Avanzada de Documentos, OCR y Comparacion de Versiones (`IDEA-022`) | Propuesto | [`ADR-058`](ADR-058-gestion-avanzada-documentos-ocr-y-versiones.md) |
+| **ADR-059** | Bucle de Evaluacion Continua, Recuperacion y Sustitucion A/B (`IDEA-033`, `046`, `060`) | Propuesto | [`ADR-059`](ADR-059-evaluacion-continua-recuperacion-y-sustitucion-ab.md) |
+| **ADR-060** | Investigacion Web Autonoma Multi-Fuente y Contraste (`IDEA-034`) | Propuesto | [`ADR-060`](ADR-060-investigacion-web-multifuente-y-contraste.md) |
+| **ADR-061** | Capa Superior de `Capability Factory`: Descubrimiento e Instalacion (`IDEA-041`, `051..054`) | Propuesto | [`ADR-061`](ADR-061-capability-factory-descubrimiento-y-instalacion.md) |
+| **ADR-062** | Cooperacion, Negociacion de Subtareas y Federacion A2A/MCP (`IDEA-042`, `049`) | Propuesto | [`ADR-062`](ADR-062-cooperacion-negociacion-y-federacion-agentes.md) |
+| **ADR-063** | Generacion Dinamica de Widgets y Mini-Interfaces sobre MSDA (`IDEA-047`) | Propuesto | [`ADR-063`](ADR-063-widgets-y-mini-interfaces-dinamicas-msda.md) |
+| **ADR-064** | Hub Modular de Habilidades MCP del Agente (`IDEA-014`) | Propuesto | [`ADR-064`](ADR-064-hub-modular-habilidades-mcp.md) |
+| **ADR-065** | Conectores Opt-In de Datos/SQL, DevOps SAST/DAST y Protocolos (`IDEA-024`, `025`, `026`) | Propuesto | [`ADR-065`](ADR-065-conectores-optin-datos-devops-protocolos.md) |
+| **ADR-066** | Habilidades SysAdmin y Automatizacion de Escritorio bajo Doble Puerta (`IDEA-023`, `027`) | Propuesto (extiende ADR-027) | [`ADR-066`](ADR-066-sysadmin-y-automatizacion-escritorio-doble-puerta.md) |
+| **ADR-067** | Packs Sectoriales Opt-In sobre MSDA y RAG Especialidades (`IDEA-015`, `016`, `018`, `028`, `036`) | Propuesto (extiende ADR-026/034) | [`ADR-067`](ADR-067-packs-sectoriales-optin-sobre-msda.md) |
+| **ADR-068** | Accesibilidad Universal, Lectura Asistida y Traduccion Offline (`IDEA-031`) | Propuesto | [`ADR-068`](ADR-068-accesibilidad-universal-y-lectura-offline.md) |
+| **ADR-069** | Percepcion Visual Determinista Opcional sobre MCP/SIL (`IDEA-038`) | Propuesto | [`ADR-069`](ADR-069-percepcion-visual-determinista-opcional.md) |
 
 [Volver al indice principal de documentacion](../README.md)

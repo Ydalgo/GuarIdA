@@ -98,4 +98,4 @@ Agentes (Objetivos)
 ## 10. Referencias y trazabilidad
 
 - **Idea vinculada:** [`IDEA-093`](../IDEAS/PLANIFICADAS/IDEA-093-service-integration-layer-sil-y-benchmark-bca-s.md)
-- **Base previa:** [`IDEA-014`](../IDEAS/PENDIENTES/IDEA-014-pack-habilidades-agente-mcp-open-source.md), [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md), [`ADR-031`](ADR-031-evaluacion-integral-combinaciones-y-bca.md)
+- **Base previa:** [`IDEA-014`](../IDEAS/PLANIFICADAS/IDEA-014-pack-habilidades-agente-mcp-open-source.md), [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md), [`ADR-031`](ADR-031-evaluacion-integral-combinaciones-y-bca.md)

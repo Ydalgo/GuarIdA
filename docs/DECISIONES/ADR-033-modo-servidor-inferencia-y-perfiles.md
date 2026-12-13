@@ -6,8 +6,8 @@
 - **Identificador:** `ADR-033`
 - **Version:** `1.0.0` (Diseno aprobado pre-implementacion)
 - **Fecha de creacion:** `2026-12-12`
-- **Ultima modificacion:** `2026-12-12`
-- **Estado:** Propuesto / Listo para implementar
+- **Ultima modificacion:** `2026-12-13`
+- **Estado:** Implementado y Verificado (`P6-1..P6-4`)
 - **Ubicacion en el proyecto:** `src/guarida_manager/inference_server/` (nuevo paquete ligero), `src/guarida_manager/cache.py`, `src/guarida_manager/comparator.py`, `src/guarida_manager/opencode_integrator.py`, `src/guarida_manager/cli.py`, `src/guarida_manager/web/server.py`, `src/guarida_manager/web/routes/models.py`, `src/guarida_manager/web/static/`
 - **Responsable:** Equipo GuarIdA
 
@@ -136,10 +136,10 @@ Cuando el usuario deja un modo en `"Automatico (mejor ranking)"`, GuarIdA consul
 
 ---
 
-## 9. Pruebas y verificacion previstas
+## 9. Pruebas y verificacion realizadas
 
-- `.\runtime\python\python.exe -m unittest discover -s tests -p "test_inference_server.py" -v`
-- Regresion de `test_engine.py`, `test_tuning.py`, `test_cam.py`, `test_services_and_cli.py` y `test_web.py`.
+- [`tests/test_inference_server.py`](../../tests/test_inference_server.py): **`4/4 OK`** (`1.232s`) ejecutada con `.\runtime\python\python.exe -m unittest discover -s tests -p test_inference_server.py -v`.
+- Regresion de [`tests/test_opencode.py`](../../tests/test_opencode.py) y [`tests/test_services_and_cli.py`](../../tests/test_services_and_cli.py).
 
 ---
 

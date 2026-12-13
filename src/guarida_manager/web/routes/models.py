@@ -57,6 +57,19 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
             },
         )
         return True
+    if ruta == "/api/inference-server/profile":
+        from guarida_manager.inference_server import (
+            MODOS_SERVIDOR,
+            obtener_perfil_servidor,
+            seleccionar_mejor_por_ranking,
+        )
+
+        perfil = obtener_perfil_servidor(ctrl.cache)
+        sugeridos = {
+            m: seleccionar_mejor_por_ranking(ctrl.cache, m) for m in MODOS_SERVIDOR
+        }
+        handler._enviar_json(HTTPStatus.OK, {"perfil": perfil, "sugeridos_ranking": sugeridos})
+        return True
     return False
 
 
@@ -214,5 +227,66 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
     if ruta == "/api/models/catalog/add":
         mod = ctrl.registrar_modelo_remoto(body)
         handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": mod})
+        return True
+    if ruta == "/api/inference-server/profile":
+        from guarida_manager.inference_server import (
+            MODOS_SERVIDOR,
+            evaluar_admision_modo,
+            guardar_perfil_servidor,
+        )
+        from guarida_manager.opencode_integrator import (
+            resolver_ruta_config_global_opencode,
+            sincronizar_perfiles_opencode,
+        )
+
+        modos_in = body.get("modos") if isinstance(body.get("modos"), dict) else {}
+        ram_total = body.get("ram_total_gb")
+        rechazos: dict[str, list[str]] = {}
+        for modo_nombre, cfg in modos_in.items():
+            if modo_nombre not in MODOS_SERVIDOR or not isinstance(cfg, dict):
+                continue
+            metricas = cfg.get("metricas") if isinstance(cfg.get("metricas"), dict) else {}
+            if metricas or cfg.get("tamano_gb") is not None:
+                clave_gate = (
+                    "guarida-rapido-hibrido"
+                    if modo_nombre == "guarida-rapido" and cfg.get("hibrido_autorizado")
+                    else modo_nombre
+                )
+                ev = evaluar_admision_modo(
+                    {"modelo_id": cfg.get("modelo_id", ""), **metricas},
+                    clave_gate,
+                    ram_total_gb=float(ram_total) if ram_total is not None else None,
+                    tamano_gb=float(cfg["tamano_gb"]) if cfg.get("tamano_gb") is not None else None,
+                    ctx_size=int(cfg.get("ctx_size") or 4096),
+                    kv_cache_type=str(cfg.get("kv_cache_type") or "f16"),
+                )
+                if not ev.admitido:
+                    rechazos[modo_nombre] = ev.motivos_rechazo
+
+        if rechazos:
+            handler._enviar_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "Perfil rechazado por gates de calidad o RAM.", "rechazos": rechazos},
+            )
+            return True
+
+        perfil = {
+            "cierre_inactividad": False,
+            "sin_spa": True,
+            "sin_embeddings_salvo_rag": not bool(body.get("with_rag", False)),
+            "modos": modos_in,
+        }
+        guardar_perfil_servidor(ctrl.cache, perfil)
+        opencode_res = None
+        if bool(body.get("sincronizar_opencode", False)):
+            ruta_oc = (
+                body.get("ruta_opencode") or resolver_ruta_config_global_opencode()
+            )
+            opencode_res = sincronizar_perfiles_opencode(
+                ruta_oc,
+                modos_in,
+                base_url=str(body.get("base_url") or "http://127.0.0.1:8083/v1"),
+            )
+        handler._enviar_json(HTTPStatus.OK, {"ok": True, "perfil": perfil, "opencode": opencode_res})
         return True
     return False
