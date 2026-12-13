@@ -9,11 +9,11 @@
 
 - **Rama activa:** `main` (`e2ea8fe`), con CI en `ubuntu-latest` y `windows-latest` ([`ci.yml`](../.github/workflows/ci.yml)).
 - **Bloques ya completados (ver [`CHANGELOG.md`](HISTORIAL/CHANGELOG.md)):**
-  - Prioridades 1–3 (auditoria P0/P1/P2, UX Simple/Avanzado, capa de servicios y CLI/TUI), `REM-P3`, `P2-3` (DAG + trazas), Prioridad 5 (`P5-1..P5-4`), `Local Worker Etapa 1` y ejecucion controlada de comandos SO con doble puerta (usuario + SO).
+  - Prioridades 1–3 (auditoria P0/P1/P2, UX Simple/Avanzado, capa de servicios y CLI/TUI), `REM-P3`, `P2-1` (benchmarks `Auto 3-en-1` sobre `smollm2-360m`, `qwen2.5-0.5b` y `qwen2.5-3b`), `P2-3` (DAG + trazas), Prioridad 5 (`P5-1..P5-4`), `Local Worker Etapa 1` y ejecucion controlada de comandos SO con doble puerta (usuario + SO).
 
 ```mermaid
 flowchart LR
-    B1["COMPLETADO\nSeguridad P0-P3 · UX Simple/CLI\nPrioridad 5 · Worker Etapa 1\nComandos SO Elevados"] --> B2["EN PROGRESO / PENDIENTE\nP2-1 Benchmarks Auto 3-en-1\nP3-3 GPU Dedicada + v0.2.0"]
+    B1["COMPLETADO\nSeguridad P0-P3 · UX Simple/CLI\nP2-1 Benchmarks · Prioridad 5\nWorker Etapa 1 · Comandos SO"] --> B2["PENDIENTE\nP3-3 GPU Dedicada + v0.2.0"]
     B2 --> B3["SIGUIENTE (PLANIFICADO)\nPrioridad 6 (ADR-033):\nServidor Inferencia + 3 Perfiles\n+ guarida serve + OpenCode"]
     B3 --> B4["EVOLUCION WORKER\nLocal Worker Etapas 2-5\n(SLM, Capacidades, Cache)"]
 ```
@@ -22,11 +22,10 @@ flowchart LR
 
 ## 2. Trabajo Activo y Planificado
 
-### Bloque A — Benchmarks Reales y Release Oficial
+### Bloque A — Release Oficial
 
 | ID | Bloque | Estado | Objetivo y criterio de cierre | Referencias |
 | :--- | :--- | :---: | :--- | :--- |
-| **P2-1** | **Benchmarks Reales `Auto (3 en 1)`** | `EN_PROGRESO` | `smollm2-360m-instruct-q8` completado (22 registros). Siguiente: `qwen2.5-0.5b-chat-q4` y `qwen2.5-3b-chat-q4`. | [`BENCHMARKS/README.md`](BENCHMARKS/README.md) · [`ADR-030`](DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md) |
 | **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial `v0.2.0`** | `PENDIENTE` | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release oficial. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) · [`release.yml`](../.github/workflows/release.yml) |
 
 ---

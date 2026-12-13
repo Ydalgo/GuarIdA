@@ -4,6 +4,16 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-13
+
+### Funcionalidades y Correcciones
+- **Cierre de `P2-1` — Benchmarks Reales `Auto (3 en 1)` (`qwen2.5-0.5b-chat-q4` y `qwen2.5-3b-chat-q4`, [`docs/BENCHMARKS/README.md`](../BENCHMARKS/README.md), [`docs/ROADMAP.md`](../ROADMAP.md)):**
+  - `qwen2.5-0.5b-chat-q4` (`731271e2`): barrido `ngl=0, ctx=4096, KV=f16`, tests `Precision 56.0%, JSON 100.0%, Codigo AST 80.0%, Factual 100.0%, Score 60.0/100, 46.4 tok/s`, CAM `T=0.2 (Conciso), Punto dulce T=1.0, Hold-out 50.0%`.
+  - `qwen2.5-3b-chat-q4` (`731271e2`): barrido `ngl=22, ctx=2048, KV=f16`, tests `Precision 60.0%, JSON 100.0%, Codigo AST 100.0%, Factual 100.0%, Score 53.8/100, 6.3 tok/s`, CAM `T=0.2 (Base), Punto dulce T=0.7, Hold-out 100.0%`.
+  - Exportada la pagina publica [`docs/BENCHMARKS/README.md`](../BENCHMARKS/README.md) con `26` registros verificados y retirado `P2-1` de [`docs/ROADMAP.md`](../ROADMAP.md).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-12
 
 ### Funcionalidades y Correcciones
