@@ -146,15 +146,26 @@ class TestSecuritySandboxAndToctou(unittest.TestCase):
 
     def test_descarga_modelo_fail_closed_sin_sha256(self):
         from dataclasses import replace
+        from unittest.mock import patch
         from guarida_manager.downloader.models import CatalogoModelos, DescargadorModelos
 
         with tempfile.TemporaryDirectory() as tmp:
             dm = DescargadorModelos(directorio_modelos=Path(tmp))
             base = CatalogoModelos.obtener_modelo("qwen2.5-3b-chat-q4")
             self.assertIsNotNone(base)
-            modelo_sin_hash = replace(base, id="dummy-no-sha", filename="dummy.gguf", sha256_esperado=None)
-            with self.assertRaises(ValueError):
-                dm.descargar_modelo(modelo_sin_hash)
+            modelo_sin_hash = replace(
+                base,
+                id="dummy-no-sha",
+                repo_hf="local-test/nonexistent-repo-fail-closed",
+                filename="dummy.gguf",
+                sha256_esperado=None,
+            )
+            with (
+                patch.object(dm, "_resolver_sha256_remoto_hf", return_value=None),
+                patch.object(dm, "_resolver_url_hf_fallback", return_value=None),
+            ):
+                with self.assertRaises(ValueError):
+                    dm.descargar_modelo(modelo_sin_hash)
 
     def test_snapshot_proyecto_sin_pickle_y_rechaza_pkl_manipulado(self):
         from guarida_manager.arbol_nodos import ArbolNodosCodigo, NodoAST, TipoNodoAST

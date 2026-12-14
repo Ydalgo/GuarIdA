@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from guarida_manager.cache import GestorCache
 from guarida_manager.cli import main as cli_main
-from guarida_manager.downloader.models import CatalogoModelos
+from guarida_manager.downloader.models import CatalogoModelos, DescargadorModelos
 from guarida_manager.services import (
     DiagnosticService,
     ModelService,
@@ -41,8 +41,18 @@ class TestServicesAndCli(unittest.TestCase):
 
             base = CatalogoModelos.obtener_modelo("qwen2.5-3b-chat-q4")
             self.assertIsNotNone(base)
-            sin_sha = replace(base, id="svc-no-sha", filename="x.gguf", sha256_esperado=None)
-            with patch.object(CatalogoModelos, "obtener_modelo", return_value=sin_sha):
+            sin_sha = replace(
+                base,
+                id="svc-no-sha",
+                repo_hf="local-test/nonexistent-repo-fail-closed",
+                filename="x.gguf",
+                sha256_esperado=None,
+            )
+            with (
+                patch.object(CatalogoModelos, "obtener_modelo", return_value=sin_sha),
+                patch.object(DescargadorModelos, "_resolver_sha256_remoto_hf", return_value=None),
+                patch.object(DescargadorModelos, "_resolver_url_hf_fallback", return_value=None),
+            ):
                 with self.assertRaises(ValueError):
                     m_svc.descargar_modelo("svc-no-sha")
 
