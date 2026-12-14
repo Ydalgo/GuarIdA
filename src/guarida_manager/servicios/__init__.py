@@ -12,13 +12,27 @@ from guarida_manager.servicios.contratos import (
     CATALOGO_OPERACIONES_SIL,
     DescriptorConectorServicio,
 )
+from guarida_manager.servicios.conectores_reales import (
+    AdaptadorCalDAV,
+    AdaptadorImapSmtp,
+    AdaptadorProveedorREST,
+    AdaptadorTelegramBot,
+    ConfigImapSmtp,
+    DespachadorSILReal,
+)
 from guarida_manager.servicios.sandbox import ServiceIntegrationLayer
 
 __all__ = [
+    "AdaptadorCalDAV",
+    "AdaptadorImapSmtp",
+    "AdaptadorProveedorREST",
+    "AdaptadorTelegramBot",
     "CAPACIDADES_SERVICIOS",
     "CATALOGO_OPERACIONES_SIL",
+    "ConfigImapSmtp",
     "DecisionAutoridad",
     "DescriptorConectorServicio",
+    "DespachadorSILReal",
     "GestorCentralizadoAutoridad",
     "ServiceIntegrationLayer",
 ]

@@ -5,7 +5,7 @@
 - **Título:** Service Integration Layer (SIL), Gestor de Autoridad y Benchmark de Gestión de Servicios (`BCA-S`)
 - **Identificador:** IDEA-093
 - **Fecha de propuesta:** 2026-12-08
-- **Estado:** Planificada
+- **Estado:** Implementada (Fase 1 Sandbox + Fase 2 Conectores Reales IMAP/SMTP, CalDAV, Telegram Bot y REST OAuth)
 - **Prioridad estimada:** Alta
 - **Área del sistema afectada:** Nuevo subsistema `servicios/` (SIL + Autoridad + Colas persistentes), `evaluacion/` (`BCA-S01..S10`), `web/server.py` (Modo Búnker y aprobaciones)
 
