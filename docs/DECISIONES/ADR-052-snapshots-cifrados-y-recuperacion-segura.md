@@ -39,5 +39,5 @@ Python 3.12 (`sqlite3.backup`), `BovedaCriptograficaPostcuantica` (`downloader/c
 | 1.0 | 2026-12-13 | Creacion de `ADR-052` formalizando `IDEA-072` sobre `sqlite3.backup` + `crypto.py` | Resiliencia ante corrupcion o incidentes | Recuperacion atomica verificada |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-072`](../IDEAS/PLANIFICADAS/IDEA-072-secure-recovery-y-copias-protegidas.md)
+- **Ideas:** [`IDEA-072`](../IDEAS/IMPLEMENTADAS/IDEA-072-secure-recovery-y-copias-protegidas.md)
 - **ADRs relacionados:** [`ADR-003`](ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md)

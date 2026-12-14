@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-058`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Extiende `proyectos.py` y `VigilanteArchivosProyecto`)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/proyectos.py`, `src/guarida_manager/indice_hibrido.py`, `src/guarida_manager/worker/events.py`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,5 +37,5 @@ Python 3.12, `proyectos.py`, `indice_hibrido.py` y `VigilanteArchivosProyecto`.
 | 1.0 | 2026-12-13 | Creacion de `ADR-058` formalizando `IDEA-022` sobre `proyectos.py` y `Worker` Etapa 4 | Mejorar ingesta documental compleja | RAG documental preciso |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-022`](../IDEAS/PLANIFICADAS/IDEA-022-gestion-avanzada-documentos-y-conocimiento.md)
+- **Ideas:** [`IDEA-022`](../IDEAS/IMPLEMENTADAS/IDEA-022-gestion-avanzada-documentos-y-conocimiento.md)
 - **ADRs relacionados:** [`ADR-010`](ADR-010-optimizaciones-motor-proyectos-y-rag-repositorio.md), [`ADR-024`](ADR-024-cuantizacion-int8-indice-vectorial.md)

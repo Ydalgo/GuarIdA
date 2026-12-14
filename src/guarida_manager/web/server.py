@@ -108,7 +108,7 @@ from guarida_manager.downloader.binaries import GestorBinariosLlama
 from guarida_manager.downloader.core import DescargaCanceladaError
 from guarida_manager.downloader.self_updater import GestorActualizacionGuarida
 from guarida_manager.downloader.tools import GestorHerramientasBunker
-from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, LlamaServerConfig
+from guarida_manager.engine import ClienteLlamaOffline, GestorLlamaServer, LlamaServerConfig, es_error_vulkan_device_lost
 from guarida_manager.engine.server import asegurar_puerto_disponible, puerto_esta_disponible
 from guarida_manager.acciones_so import GestorAccionesSO
 from guarida_manager.hardware import obtener_informacion_hardware, recomendar_motores_por_hardware
@@ -1573,7 +1573,94 @@ class ControladorWebGuarida:
                 f"Tu versión actual de llama-server no soporta la arquitectura '{arch}'. "
                 "Abre el búnker y actualiza llama-server en Fase 3, o usa pesos Safetensors."
             )
+        if es_error_vulkan_device_lost(raw):
+            return (
+                "Error de controlador Vulkan (ErrorDeviceLost): la GPU perdió el dispositivo durante la inferencia "
+                "(timeout TDR o saturación de memoria). Usa modo seguro CPU (-ngl 0 -dev none) o reduce las capas GPU."
+            )
         return raw.splitlines()[0][:180] if raw else "Error desconocido en calibración."
+
+    def _reiniciar_motor_modo_seguro_cpu(
+        self,
+        modelo_id: str,
+        motivo: str,
+        cfg: Optional[LlamaServerConfig] = None,
+        ruta_log_srv: Optional[Path] = None,
+        intentos_carga: int = 60,
+        persistir_cache: bool = False,
+    ) -> bool:
+        """Reinicia llama-server en modo seguro CPU puro (-ngl 0 -dev none --no-repack -nkvo)."""
+        cfg_obj = cfg or getattr(self.gestor_server, "config_activa", None)
+        if cfg_obj is None:
+            return False
+        if hasattr(cfg_obj, "esta_en_modo_seguro_cpu") and cfg_obj.esta_en_modo_seguro_cpu():
+            return False
+
+        self._consola(
+            f"{motivo}; reintentando en modo seguro CPU puro (-dev none --no-repack)...",
+            "MOTOR",
+        )
+        self.gestor_server.detener_servidor()
+        time.sleep(0.5)
+        host_cfg = cfg_obj.host if isinstance(getattr(cfg_obj, "host", None), str) else "127.0.0.1"
+        port_cfg = (
+            cfg_obj.port
+            if isinstance(getattr(cfg_obj, "port", None), int) and not isinstance(cfg_obj.port, bool)
+            else 8083
+        )
+        port_cfg = asegurar_puerto_disponible(host_cfg, port_cfg)
+        _sincronizar_puerto(cfg_obj, self.cliente, host_cfg, port_cfg)
+        if hasattr(cfg_obj, "aplicar_modo_seguro_cpu"):
+            cfg_obj.aplicar_modo_seguro_cpu()
+        ruta_log = ruta_log_srv or (DIRECTORIO_LOGS / "llama-server.log")
+        self.gestor_server.iniciar_servidor(cfg_obj, ruta_log=ruta_log)
+        arranco_ok = _esperar_servidor_chat(
+            self.gestor_server, self.cliente, intentos=intentos_carga
+        )
+        if arranco_ok and persistir_cache and modelo_id:
+            try:
+                from datetime import datetime, timezone
+                from guarida_manager.cache import ConfiguracionOptimaRegistro
+
+                hw = self._obtener_hw()
+                self.cache.guardar_configuracion_optima(
+                    ConfiguracionOptimaRegistro(
+                        modelo_id=modelo_id,
+                        hash_hardware=hw.hash_hardware,
+                        n_gpu_layers=0,
+                        ctx_size=int(getattr(cfg_obj, "ctx_size", 2048) or 2048),
+                        batch_size=int(getattr(cfg_obj, "batch_size", 256) or 256),
+                        kv_cache_tipo=str(getattr(cfg_obj, "kv_cache_type", "f16") or "f16"),
+                        tok_s_medido=0.0,
+                        gtt_pico_mb=0.0,
+                        fecha_afinamiento=datetime.now(timezone.utc).isoformat(),
+                        motivo_descarte_o_nota="Fallback automatico a modo seguro CPU tras ErrorDeviceLost en Vulkan",
+                        es_recomendada=True,
+                        threads=getattr(cfg_obj, "threads", None),
+                        ubatch_size=getattr(cfg_obj, "ubatch_size", None),
+                        flash_attn=0,
+                        extra_args_json=json.dumps(list(getattr(cfg_obj, "extra_args", []) or [])),
+                    )
+                )
+            except Exception:
+                pass
+        return arranco_ok
+
+    def _completar_chat_con_recuperacion_vulkan(self, **kwargs: Any) -> dict[str, Any]:
+        """Ejecuta completar_chat con recuperación automática a CPU si Vulkan pierde el dispositivo."""
+        try:
+            return self.cliente.completar_chat(**kwargs)
+        except Exception as exc:
+            if (
+                es_error_vulkan_device_lost(exc)
+                and self._reiniciar_motor_modo_seguro_cpu(
+                    self.modelo_activo_id or "",
+                    motivo=f"ErrorDeviceLost en Vulkan para '{self.modelo_activo_id or 'modelo'}' durante chat",
+                    persistir_cache=True,
+                )
+            ):
+                return self.cliente.completar_chat(**kwargs)
+            raise
 
     def _actualizar_progreso_calibracion(
         self,
@@ -2360,42 +2447,73 @@ class ControladorWebGuarida:
                 timeout_por_peticion_s=45.0,
             )
             bateria = BateriaEstresLlama(cliente=self.cliente, perfil=perfil)
-            ejecuciones: list[dict[str, Any]] = []
             modo_norm = str(modo_evaluacion or "auto").strip().lower()
             es_clinico = (modo_norm == "clinico") or (
                 modo_norm == "auto" and mod_def is not None and mod_def.categoria == "clinico"
             )
-            self._actualizar_progreso_calibracion(
-                target_id, nombre_mod, "probando", 2, 4, "Test 1/3: Formato JSON estructurado..."
-            )
-            self._consola(f"[{target_id}] Escenario 1/3: Formato JSON estructurado...", "TESTS")
-            ejecuciones.extend(bateria.ejecutar_escenario_calidad())
-            if es_clinico:
-                self._actualizar_progreso_calibracion(
-                    target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Razonamiento clinico y enfoque conductual..."
-                )
-                self._consola(f"[{target_id}] Escenario 2/3: Razonamiento clinico diferencial...", "TESTS")
-                ejecuciones.extend(bateria.ejecutar_escenario_razonamiento_clinico())
-            else:
-                self._actualizar_progreso_calibracion(
-                    target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Código Python (AST)..."
-                )
-                self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
-                ejecuciones.extend(bateria.ejecutar_escenario_edicion_codigo())
-            self._actualizar_progreso_calibracion(
-                target_id, nombre_mod, "probando", 4, 4, "Test 3/5: Fidelidad factual..."
-            )
-            self._consola(f"[{target_id}] Escenario 3/5: Fidelidad factual...", "TESTS")
-            ejecuciones.extend(bateria.ejecutar_escenario_precision_factual())
 
-            if hasattr(bateria, "ejecutar_escenario_instrucciones_razonamiento"):
-                res_inst = bateria.ejecutar_escenario_instrucciones_razonamiento()
-                if isinstance(res_inst, list):
-                    ejecuciones.extend(res_inst)
-            if hasattr(bateria, "ejecutar_escenario_herramientas"):
-                res_tools = bateria.ejecutar_escenario_herramientas()
-                if isinstance(res_tools, list):
-                    ejecuciones.extend(res_tools)
+            def _ejecutar_bateria_precision() -> list[dict[str, Any]]:
+                res_ejec: list[dict[str, Any]] = []
+                self._actualizar_progreso_calibracion(
+                    target_id, nombre_mod, "probando", 2, 4, "Test 1/3: Formato JSON estructurado..."
+                )
+                self._consola(f"[{target_id}] Escenario 1/3: Formato JSON estructurado...", "TESTS")
+                res_ejec.extend(bateria.ejecutar_escenario_calidad())
+                if es_clinico:
+                    self._actualizar_progreso_calibracion(
+                        target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Razonamiento clinico y enfoque conductual..."
+                    )
+                    self._consola(f"[{target_id}] Escenario 2/3: Razonamiento clinico diferencial...", "TESTS")
+                    res_ejec.extend(bateria.ejecutar_escenario_razonamiento_clinico())
+                else:
+                    self._actualizar_progreso_calibracion(
+                        target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Código Python (AST)..."
+                    )
+                    self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
+                    res_ejec.extend(bateria.ejecutar_escenario_edicion_codigo())
+                self._actualizar_progreso_calibracion(
+                    target_id, nombre_mod, "probando", 4, 4, "Test 3/5: Fidelidad factual..."
+                )
+                self._consola(f"[{target_id}] Escenario 3/5: Fidelidad factual...", "TESTS")
+                res_ejec.extend(bateria.ejecutar_escenario_precision_factual())
+
+                if hasattr(bateria, "ejecutar_escenario_instrucciones_razonamiento"):
+                    res_inst = bateria.ejecutar_escenario_instrucciones_razonamiento()
+                    if isinstance(res_inst, list):
+                        res_ejec.extend(res_inst)
+                if hasattr(bateria, "ejecutar_escenario_herramientas"):
+                    res_tools = bateria.ejecutar_escenario_herramientas()
+                    if isinstance(res_tools, list):
+                        res_ejec.extend(res_tools)
+                return res_ejec
+
+            ejecuciones: list[dict[str, Any]] = []
+            for intento in range(2):
+                try:
+                    ejecuciones = _ejecutar_bateria_precision()
+                except Exception as exc_bat:
+                    if (
+                        intento == 0
+                        and es_error_vulkan_device_lost(exc_bat)
+                        and self._reiniciar_motor_modo_seguro_cpu(
+                            target_id,
+                            motivo=f"ErrorDeviceLost en Vulkan para '{target_id}' durante calibración",
+                            persistir_cache=True,
+                        )
+                    ):
+                        continue
+                    raise
+                if (
+                    intento == 0
+                    and any(es_error_vulkan_device_lost(e.get("error", "")) for e in ejecuciones)
+                    and self._reiniciar_motor_modo_seguro_cpu(
+                        target_id,
+                        motivo=f"ErrorDeviceLost en Vulkan para '{target_id}' durante calibración",
+                        persistir_cache=True,
+                    )
+                ):
+                    continue
+                break
 
             resumen = EvaluadorScoring.extraer_metricas_resumen(ejecuciones)
             precision_pct = round(float(resumen.get("precision_pct", 0.0)), 1)
@@ -4245,37 +4363,17 @@ class ControladorWebGuarida:
                             k in (detalle_intento or "").lower()
                             for k in ("vulkan_host", "cpu_repack", "unable to allocate")
                         )
+                        or es_error_vulkan_device_lost(detalle_intento)
                     )
                 ):
-                    self._consola(
-                        f"Fallo en modo GPU/Vulkan para '{modelo_id}'; reintentando en modo seguro CPU puro (-dev none --no-repack)...",
-                        "MOTOR",
-                    )
-                    self.gestor_server.detener_servidor()
-                    time.sleep(0.5)
-                    port_cfg = asegurar_puerto_disponible(host_cfg, port_cfg)
-                    _sincronizar_puerto(cfg, self.cliente, host_cfg, port_cfg)
-                    cfg.n_gpu_layers = 0
-                    cfg.ctx_size = min(cfg.ctx_size, 2048)
-                    cfg.batch_size = min(int(getattr(cfg, "batch_size", 512) or 512), 256)
-                    cfg.ubatch_size = min(int(getattr(cfg, "ubatch_size", 512) or 512), 128)
-                    cfg.kv_cache_type = "f16"
-                    cfg.flash_attn = False
-                    extra_safe = [
-                        x for idx_x, x in enumerate(cfg.extra_args or [])
-                        if x not in ("-lm", "none", "--no-mmap")
-                    ]
-                    if "-nkvo" not in extra_safe:
-                        extra_safe.append("-nkvo")
-                    if "--no-repack" not in extra_safe and "-nr" not in extra_safe:
-                        extra_safe.append("--no-repack")
-                    if "-dev" not in extra_safe and "--device" not in extra_safe:
-                        extra_safe.extend(["-dev", "none"])
-                    cfg.extra_args = extra_safe
                     offset_log = _tamano_archivo_seguro(ruta_log_srv)
-                    self.gestor_server.iniciar_servidor(cfg, ruta_log=ruta_log_srv)
-                    arranco_ok = _esperar_servidor_chat(
-                        self.gestor_server, self.cliente, intentos=intentos_carga
+                    arranco_ok = self._reiniciar_motor_modo_seguro_cpu(
+                        modelo_id,
+                        motivo=f"Fallo en modo GPU/Vulkan para '{modelo_id}'",
+                        cfg=cfg,
+                        ruta_log_srv=ruta_log_srv,
+                        intentos_carga=intentos_carga,
+                        persistir_cache=False,
                     )
 
                 if not arranco_ok:
@@ -5856,7 +5954,7 @@ class ControladorWebGuarida:
                 f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
                 "CHAT",
             )
-            resp = self.cliente.completar_chat(
+            resp = self._completar_chat_con_recuperacion_vulkan(
                 mensajes=prep["mensajes_envio"],
                 temperatura=temp_turno,
                 max_tokens=prep["max_tokens"],
@@ -6011,7 +6109,7 @@ class ControladorWebGuarida:
                     raise
 
         if not resp and not emitio_delta:
-            resp = self.cliente.completar_chat(
+            resp = self._completar_chat_con_recuperacion_vulkan(
                 mensajes=prep["mensajes_envio"],
                 temperatura=temp_turno,
                 max_tokens=prep["max_tokens"],

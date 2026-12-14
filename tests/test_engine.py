@@ -740,6 +740,41 @@ class TestBaseUniversalYPrecedenciaAfinador(unittest.TestCase):
                 self.assertEqual(cfg_gpu.poll, 0)
                 self.assertFalse(cfg_gpu.mlock)
 
+    def test_deteccion_y_modo_seguro_cpu_vulkan_device_lost(self):
+        from guarida_manager.engine import es_error_vulkan_device_lost
+
+        self.assertTrue(
+            es_error_vulkan_device_lost(
+                'Error HTTP 500 en /v1/chat/completions: {"error":{"code":500,"message":"decode() failed: vk::Queue::submit: ErrorDeviceLost","type":"server_error"}}'
+            )
+        )
+        self.assertTrue(es_error_vulkan_device_lost("vk::Device::getFenceStatus: ErrorDeviceLost"))
+        self.assertTrue(es_error_vulkan_device_lost("ggml_vulkan: device lost on Vulkan0"))
+        self.assertFalse(es_error_vulkan_device_lost("unknown model architecture: minicpm5"))
+
+        cfg = LlamaServerConfig(
+            modelo_path=Path("/tmp/minicpm5.gguf"),
+            n_gpu_layers=33,
+            ctx_size=8192,
+            batch_size=512,
+            ubatch_size=512,
+            flash_attn=True,
+            device="Vulkan0",
+            load_mode="none",
+        )
+        self.assertFalse(cfg.esta_en_modo_seguro_cpu())
+        cfg.aplicar_modo_seguro_cpu()
+        self.assertTrue(cfg.esta_en_modo_seguro_cpu())
+        self.assertEqual(cfg.n_gpu_layers, 0)
+        self.assertIsNone(cfg.device)
+        self.assertIsNone(cfg.load_mode)
+        self.assertFalse(cfg.flash_attn)
+        self.assertEqual(cfg.ctx_size, 2048)
+        self.assertIn("-dev", cfg.extra_args)
+        self.assertIn("none", cfg.extra_args)
+        self.assertIn("--no-repack", cfg.extra_args)
+        self.assertIn("-nkvo", cfg.extra_args)
+
 
 if __name__ == "__main__":
     unittest.main()

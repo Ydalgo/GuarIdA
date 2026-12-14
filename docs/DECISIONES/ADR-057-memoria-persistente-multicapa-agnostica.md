@@ -37,5 +37,5 @@ Sanitizacion RGPD antes de persistir; verificacion SHA-256 al recuperar (`ADR-04
 | 1.0 | 2026-12-13 | Creacion de `ADR-057` formalizando `IDEA-019` sobre `destilador_memoria.py` | Conocimiento persistente agnostico | Cero perdida al cambiar modelo |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-019`](../IDEAS/PLANIFICADAS/IDEA-019-memoria-persistente-y-conocimiento-personal.md)
+- **Ideas:** [`IDEA-019`](../IDEAS/IMPLEMENTADAS/IDEA-019-memoria-persistente-y-conocimiento-personal.md)
 - **ADRs relacionados:** [`ADR-015`](ADR-015-optimizacion-adaptativa-contexto-y-memoria.md), [`ADR-048`](ADR-048-integridad-continua-modelos-memoria-rag.md)

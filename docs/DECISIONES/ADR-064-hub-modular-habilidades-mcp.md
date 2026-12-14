@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-064`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Extiende `mcp/server.py`, `acciones_so.py` y `Local Worker` Etapa 3)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/mcp/`, `src/guarida_manager/orquestador_agentes.py`, `src/guarida_manager/msda/`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,5 +37,5 @@ Evita cargar servidores MCP innecesarios en RAM; politica `fail-closed` ante ser
 | 1.0 | 2026-12-13 | Creacion de `ADR-064` adaptando `IDEA-014` sobre `mcp/`, `ADR-027` y `MSDA` | Ecosistema modular sin inflar nucleo | Hub MCP extensible |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-014`](../IDEAS/PLANIFICADAS/IDEA-014-pack-habilidades-agente-mcp-open-source.md)
+- **Ideas:** [`IDEA-014`](../IDEAS/IMPLEMENTADAS/IDEA-014-pack-habilidades-agente-mcp-open-source.md)
 - **ADRs relacionados:** [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md), [`ADR-047`](ADR-047-security-core-zero-trust-y-boveda.md)

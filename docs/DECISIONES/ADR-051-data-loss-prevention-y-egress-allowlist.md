@@ -37,5 +37,5 @@ Ejecucion en < 1 ms por peticion; en Modo Búnker cerrado el bloqueo de red sigu
 | 1.0 | 2026-12-13 | Creacion de `ADR-051` formalizando `IDEA-071` sobre `sanitizer.py` | Prevenir exfiltracion en modo Búnker abierto | DLP activo en salidas |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-071`](../IDEAS/PLANIFICADAS/IDEA-071-data-loss-prevention-y-control-exfiltracion.md)
+- **Ideas:** [`IDEA-071`](../IDEAS/IMPLEMENTADAS/IDEA-071-data-loss-prevention-y-control-exfiltracion.md)
 - **Modulos:** [`roles_y_seguridad_bunker.md`](../MODULOS/roles_y_seguridad_bunker.md)

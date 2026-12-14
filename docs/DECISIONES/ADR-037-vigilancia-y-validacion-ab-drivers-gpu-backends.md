@@ -39,5 +39,5 @@ Prohibidos espejos no oficiales; en entornos *air-gapped* solo informa version a
 | 1.0 | 2026-12-13 | Creacion de `ADR-037` integrando `IDEA-073` con `ADR-027` (`acciones_so.py`) y `MSDA` | Reutilizar doble puerta SO ya implementada | Actualizaciones seguras con A/B |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-073`](../IDEAS/PLANIFICADAS/IDEA-073-vigilancia-e-integracion-mejoras-drivers-gpu-inferencia.md)
+- **Ideas:** [`IDEA-073`](../IDEAS/IMPLEMENTADAS/IDEA-073-vigilancia-e-integracion-mejoras-drivers-gpu-inferencia.md)
 - **ADRs relacionados:** [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md), [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

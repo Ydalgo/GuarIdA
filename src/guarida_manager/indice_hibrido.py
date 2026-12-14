@@ -499,3 +499,70 @@ def ejecutar_benchmark_indices(
         "aceleracion_factor": round(aceleracion, 1),
         "consultas_por_segundo": round(1000.0 / max(0.001, t_hibrido_ms), 0),
     }
+
+
+class GestorIndicesSegregados:
+    """Segrega indices vectoriales por (proyecto_id, modelo_embedding_id, dimension) (ADR-044)."""
+
+    def __init__(self) -> None:
+        self._indices: dict[tuple[str, str, int], IndiceVectorial] = {}
+
+    def obtener_o_crear(
+        self,
+        proyecto_id: str,
+        modelo_embedding_id: str,
+        dimension: int,
+        *,
+        cuantizacion: str = "auto",
+    ) -> IndiceVectorial:
+        dim = int(dimension)
+        if dim <= 0:
+            raise ValueError(f"Dimension vectorial invalida: {dimension}")
+        clave = (str(proyecto_id), str(modelo_embedding_id), dim)
+        if clave not in self._indices:
+            self._indices[clave] = IndiceVectorial(cuantizacion=cuantizacion)
+        return self._indices[clave]
+
+    def construir_segregado(
+        self,
+        proyecto_id: str,
+        modelo_embedding_id: str,
+        ids: list[str],
+        vectores: list[list[float]],
+        *,
+        dimension_esperada: Optional[int] = None,
+        cuantizacion: str = "auto",
+    ) -> IndiceVectorial:
+        if not vectores:
+            dim = int(dimension_esperada or 1)
+            return self.obtener_o_crear(proyecto_id, modelo_embedding_id, dim, cuantizacion=cuantizacion)
+        dim_real = len(vectores[0])
+        if dimension_esperada is not None and dim_real != int(dimension_esperada):
+            raise ValueError(
+                f"Incompatibilidad dimensional para '{modelo_embedding_id}': "
+                f"esperado {dimension_esperada}, recibido {dim_real}."
+            )
+        for v in vectores:
+            if len(v) != dim_real:
+                raise ValueError(
+                    f"Mezcla de dimensiones detectada en '{modelo_embedding_id}': "
+                    f"esperado {dim_real}, encontrado {len(v)}."
+                )
+        idx = self.obtener_o_crear(proyecto_id, modelo_embedding_id, dim_real, cuantizacion=cuantizacion)
+        idx.construir(ids, vectores)
+        return idx
+
+    def listar_indices(self, proyecto_id: Optional[str] = None) -> list[dict[str, Any]]:
+        salida: list[dict[str, Any]] = []
+        for (pid, mid, dim), idx in self._indices.items():
+            if proyecto_id and pid != proyecto_id:
+                continue
+            salida.append(
+                {
+                    "proyecto_id": pid,
+                    "modelo_embedding_id": mid,
+                    "dimension": dim,
+                    "n_vectores": len(idx._ids),
+                }
+            )
+        return salida

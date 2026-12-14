@@ -60,4 +60,4 @@ Extender el nucleo creado en `arnes_modelo.py` y `json_estandar.py` hasta formar
   3. Mostrar badge de verificacion documental (`verificar_anclas_respuesta`) en la UI de chat.
 - **Referencias vinculadas:**
   - Nucleo implementado: [`ADR-029`](../../DECISIONES/ADR-029-json-estandar-universal-ast-externo-y-arnes-modelo.md) y [`docs/MODULOS/arnes_modelo_y_json_estandar.md`](../../MODULOS/arnes_modelo_y_json_estandar.md).
-  - Ideas relacionadas: [`IDEA-078`](IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md), [`IDEA-012`](../IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md).
+  - Ideas relacionadas: [`IDEA-078`](IDEA-078-hibridacion-avanzada-indexacion-y-compresion-contexto.md), [`IDEA-012`](IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md).

@@ -571,6 +571,88 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertAlmostEqual(res_chat["metricas"]["precision"]["modelo_pct"], 91.7, places=1)
         self.assertEqual(res_chat["metricas"]["precision"]["desglose"]["json_pct"], 100.0)
 
+    def test_calibracion_recupera_automaticamente_de_vulkan_device_lost(self):
+        from unittest.mock import patch
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, ModeloRegistro
+        from guarida_manager.engine import LlamaServerConfig
+
+        self.cache.guardar_modelo(
+            ModeloRegistro(
+                id="minicpm5-15b-a2.5b-q4",
+                repo_hf="openbmb/MiniCPM5-15B-A2.5B-GGUF",
+                filename="MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+                ruta_local="/fake/MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+                estado="descargado",
+            )
+        )
+        hw_hash = self.ctrl._obtener_hw().hash_hardware
+        self.cache.guardar_configuracion_optima(
+            ConfiguracionOptimaRegistro(
+                modelo_id="minicpm5-15b-a2.5b-q4",
+                hash_hardware=hw_hash,
+                n_gpu_layers=33,
+                ctx_size=4096,
+                batch_size=512,
+                kv_cache_tipo="f16",
+                tok_s_medido=12.6,
+                gtt_pico_mb=9500.0,
+                fecha_afinamiento="2026-12-13T00:00:00Z",
+                precision_pct=None,
+            )
+        )
+
+        cfg_gpu = LlamaServerConfig(
+            modelo_path=Path("/fake/MiniCPM5-15B-A2.5B-Q4_K_M.gguf"),
+            n_gpu_layers=33,
+            ctx_size=4096,
+            batch_size=512,
+            ubatch_size=512,
+            kv_cache_type="f16",
+            flash_attn=False,
+        )
+        self.ctrl.modelo_activo_id = "minicpm5-15b-a2.5b-q4"
+        self.ctrl.gestor_server.config_activa = cfg_gpu
+
+        err_vulkan = (
+            'Error HTTP 500 en /v1/chat/completions: {"error":{"code":500,'
+            '"message":"decode() failed: vk::Queue::submit: ErrorDeviceLost","type":"server_error"}}'
+        )
+        traducido = self.ctrl._traducir_error_modelo(RuntimeError(err_vulkan))
+        self.assertIn("ErrorDeviceLost", traducido)
+        self.assertIn("CPU", traducido)
+
+        with (
+            patch("guarida_manager.tuning.bateria.BateriaEstresLlama") as mock_bat_cls,
+            patch.object(self.ctrl.gestor_server, "detener_servidor", return_value=True),
+            patch.object(self.ctrl.gestor_server, "iniciar_servidor") as mock_iniciar,
+            patch("guarida_manager.web.server._esperar_servidor_chat", return_value=True),
+        ):
+            inst = mock_bat_cls.return_value
+            inst.ejecutar_escenario_calidad.side_effect = [
+                [
+                    {"escenario": "calidad_json", "es_calentamiento": 0, "exito": 0, "calidad_pct": 0.0, "error": err_vulkan}
+                ],
+                [
+                    {"escenario": "calidad_json", "es_calentamiento": 0, "exito": 1, "calidad_pct": 100.0, "tg_tok_s": 8.0, "pp_tok_s": 30.0, "ttft_ms": 500.0}
+                ],
+            ]
+            inst.ejecutar_escenario_edicion_codigo.return_value = [
+                {"escenario": "edicion_codigo", "es_calentamiento": 0, "exito": 1, "calidad_pct": 90.0, "tg_tok_s": 8.0, "pp_tok_s": 30.0, "ttft_ms": 500.0}
+            ]
+            inst.ejecutar_escenario_precision_factual.return_value = [
+                {"escenario": "precision_factual", "es_calentamiento": 0, "exito": 1, "calidad_pct": 85.0, "tg_tok_s": 8.0, "pp_tok_s": 30.0, "ttft_ms": 500.0}
+            ]
+
+            res = self.ctrl.calibrar_precision_modelo_activo(modelo_id="minicpm5-15b-a2.5b-q4")
+
+        self.assertTrue(res["ok"])
+        self.assertAlmostEqual(res["precision_pct"], 91.7, places=1)
+        self.assertEqual(mock_iniciar.call_count, 1)
+        self.assertTrue(cfg_gpu.esta_en_modo_seguro_cpu())
+        opt_guardada = self.cache.obtener_configuracion_optima("minicpm5-15b-a2.5b-q4", hw_hash)
+        self.assertIsNotNone(opt_guardada)
+        self.assertEqual(opt_guardada["n_gpu_layers"], 0)
+
     def test_libro_10_fases_bloqueo_secuencial(self):
         import urllib.error
 

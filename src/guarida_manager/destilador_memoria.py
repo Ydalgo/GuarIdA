@@ -194,3 +194,49 @@ class DestiladorMemoriaL1:
         for c in colas:
             if hasattr(c, "drenar"):
                 c.drenar(timeout=timeout)
+
+
+class MemoriaMulticapaAgnostica:
+    """Almacena memoria episodica, semantica y procedimental independiente del modelo (ADR-057)."""
+
+    CAPAS_VALIDAS = ("episodica", "semantica", "procedimental")
+
+    def __init__(self) -> None:
+        self._registros: dict[str, list[dict[str, Any]]] = {c: [] for c in self.CAPAS_VALIDAS}
+
+    def registrar(
+        self,
+        capa: str,
+        clave: str,
+        contenido: dict[str, Any],
+        *,
+        modelo_origen: str = "",
+        confianza: float = 1.0,
+    ) -> dict[str, Any]:
+        from guarida_manager.security.recovery_integrity import VerificadorIntegridadDatos
+
+        if capa not in self.CAPAS_VALIDAS:
+            raise ValueError(f"Capa de memoria invalida '{capa}'. Validas: {self.CAPAS_VALIDAS}")
+        entrada = {
+            "capa": capa,
+            "clave": str(clave),
+            "contenido": dict(contenido),
+            "modelo_origen": str(modelo_origen),
+            "confianza": round(float(confianza), 3),
+        }
+        entrada["sha256"] = VerificadorIntegridadDatos.firmar_registro(entrada)
+        self._registros[capa].append(entrada)
+        return entrada
+
+    def consultar(self, capa: str, *, verificar_integridad: bool = True) -> list[dict[str, Any]]:
+        from guarida_manager.security.recovery_integrity import VerificadorIntegridadDatos
+
+        if capa not in self.CAPAS_VALIDAS:
+            raise ValueError(f"Capa de memoria invalida '{capa}'.")
+        salida: list[dict[str, Any]] = []
+        for item in self._registros[capa]:
+            if verificar_integridad:
+                cuerpo = {k: v for k, v in item.items() if k != "sha256"}
+                VerificadorIntegridadDatos.verificar_registro(cuerpo, item.get("sha256", ""))
+            salida.append(dict(item))
+        return salida

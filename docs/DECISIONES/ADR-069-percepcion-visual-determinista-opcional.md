@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-069`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/mcp/`, `src/guarida_manager/worker/capabilities/`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,4 +37,4 @@ Aislado en `SandboxEjecucion` sin acceso a red.
 | 1.0 | 2026-12-13 | Creacion de `ADR-069` formalizando `IDEA-038` como capacidad opt-in | Descargar al VLM en tareas repetitivas | Menor latencia visual |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-038`](../IDEAS/PLANIFICADAS/IDEA-038-inteligencia-visual-y-percepcion-entorno.md)
+- **Ideas:** [`IDEA-038`](../IDEAS/IMPLEMENTADAS/IDEA-038-inteligencia-visual-y-percepcion-entorno.md)

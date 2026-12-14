@@ -282,14 +282,14 @@ def afinar_modelo_automatico(
         fa = 0
         extra: list[str] = []
     elif excede_vram or (es_igpu and tamano_gb >= 6.0):
-        # En iGPU (Intel Iris Xe / APU), modelos >= 6 GB saturan buffers Vulkan; forzar CPU puro (-ngl 0 -nkvo)
+        # En iGPU (Intel Iris Xe / APU), modelos >= 6 GB saturan buffers Vulkan; forzar CPU puro (-ngl 0 -dev none --no-repack -nkvo)
         ngl = 0
         ctx = 2048
         batch = 256
         ubatch = 128
         kv = "q8_0"
         fa = 0
-        extra = ["-nkvo"]
+        extra = ["-nkvo", "--no-repack", "-dev", "none"]
     elif tamano_gb <= vram_util or tamano_gb <= 1.0:
         ngl = 33
         ctx = 8192 if hw.gtt_disponible_gb >= 12.0 else 4096

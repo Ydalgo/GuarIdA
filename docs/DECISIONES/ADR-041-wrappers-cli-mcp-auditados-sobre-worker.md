@@ -40,5 +40,5 @@ Imposible auto-aprobar wrappers desde el Worker/SLM (`autoridad.py`).
 | 1.0 | 2026-12-13 | Creacion de `ADR-041` adaptando `IDEA-082` a `worker/capabilities/` ya implementado | Evitar duplicar fabrica de capacidades | Wrappers CLI/MCP auditados |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-082`](../IDEAS/PLANIFICADAS/IDEA-082-adaptacion-autonoma-software-cli-auditados-cli-anything.md)
+- **Ideas:** [`IDEA-082`](../IDEAS/IMPLEMENTADAS/IDEA-082-adaptacion-autonoma-software-cli-auditados-cli-anything.md)
 - **Modulos:** [`local_worker.md`](../MODULOS/local_worker.md)

@@ -37,5 +37,5 @@ Tokens efimeros con TTL corto y revocacion inmediata; secretos nunca serializado
 | 1.0 | 2026-12-13 | Creacion de `ADR-047` consolidando `IDEA-061`, `IDEA-070` e `IDEA-029` | Evitar servicios externos pesados en modo portable | Broker Zero Trust unificado |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-061`](../IDEAS/PLANIFICADAS/IDEA-061-guarida-security-core-independiente.md), [`IDEA-070`](../IDEAS/PLANIFICADAS/IDEA-070-zero-trust-architecture-entre-agentes.md), [`IDEA-029`](../IDEAS/PLANIFICADAS/IDEA-029-seguridad-privacidad-e-identidad-digital.md)
+- **Ideas:** [`IDEA-061`](../IDEAS/IMPLEMENTADAS/IDEA-061-guarida-security-core-independiente.md), [`IDEA-070`](../IDEAS/IMPLEMENTADAS/IDEA-070-zero-trust-architecture-entre-agentes.md), [`IDEA-029`](../IDEAS/IMPLEMENTADAS/IDEA-029-seguridad-privacidad-e-identidad-digital.md)
 - **ADRs relacionados:** [`ADR-032`](ADR-032-service-integration-layer-autoridad-y-bca-s.md)

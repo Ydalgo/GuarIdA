@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-046`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Condicionado a despliegue de relay externo)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/reporte_fallos.py`, `src/guarida_manager/web/routes/integrations.py`, `src/guarida_manager/web/static/app.js`
 - **Responsable:** Equipo GuarIdA
 
@@ -39,4 +39,4 @@ Cero tokens en el cliente; rate-limiting y validacion de tamano en el relay exte
 | 1.0 | 2026-12-13 | Creacion de `ADR-046` formalizando `IDEA-095` | Facilitar feedback sin cuenta GitHub | Mayor tasa de reportes |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-095`](../IDEAS/PLANIFICADAS/IDEA-095-buzon-anonimo-reportes-sin-login.md)
+- **Ideas:** [`IDEA-095`](../IDEAS/IMPLEMENTADAS/IDEA-095-buzon-anonimo-reportes-sin-login.md)

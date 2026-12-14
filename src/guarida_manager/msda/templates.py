@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -136,3 +137,50 @@ class MotorPlantillasMSDA:
             return str(datos[clave])
 
         return _RE_BLOQUE_PLACEHOLDER.sub(_reemplazar, contenido)
+
+
+WIDGETS_DECLARATIVOS_PERMITIDOS = (
+    "tabla",
+    "tarjeta_metrica",
+    "formulario_parametros",
+    "timeline",
+)
+
+
+def renderizar_widget_seguro(
+    tipo_widget: str,
+    contenido_plantilla: str,
+    contexto: dict[str, Any],
+) -> str:
+    """Renderiza un widget declarativo escapando HTML para evitar XSS/SSTI (ADR-063)."""
+    if tipo_widget not in WIDGETS_DECLARATIVOS_PERMITIDOS:
+        raise PlantillaError(
+            f"Tipo de widget no permitido '{tipo_widget}'. Permitidos: {WIDGETS_DECLARATIVOS_PERMITIDOS}"
+        )
+    contexto_escapado = {
+        k: html.escape(str(v), quote=True) if isinstance(v, str) else v
+        for k, v in (contexto or {}).items()
+    }
+    return MotorPlantillasMSDA.renderizar(contenido_plantilla, contexto_escapado)
+
+
+def construir_perfil_accesibilidad(
+    tamano_fuente_px: int = 16,
+    alto_contraste: bool = False,
+    lectura_simplificada: bool = False,
+    tts_offline: bool = False,
+) -> dict[str, Any]:
+    """Genera un perfil determinista de accesibilidad WCAG 2.1 AA y voz offline (ADR-068)."""
+    px = max(12, min(int(tamano_fuente_px), 28))
+    return {
+        "tamano_fuente_px": px,
+        "alto_contraste": bool(alto_contraste),
+        "lectura_simplificada": bool(lectura_simplificada),
+        "tts_offline": bool(tts_offline),
+        "atributos_html": {
+            "data-high-contrast": "true" if alto_contraste else "false",
+            "data-simplified-reading": "true" if lectura_simplificada else "false",
+            "style": f"--guarida-font-size: {px}px;",
+        },
+        "offline_100": True,
+    }

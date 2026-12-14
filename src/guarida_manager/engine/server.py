@@ -164,6 +164,18 @@ def asegurar_puerto_disponible(
         return int(s_efimero.getsockname()[1])
 
 
+def es_error_vulkan_device_lost(texto_o_exc: Any) -> bool:
+    """Detecta si un error o log de llama-server corresponde a pérdida de dispositivo Vulkan (TDR/OOM/hang)."""
+    low = str(texto_o_exc or "").lower()
+    if not low:
+        return False
+    if "errordevicelost" in low or "device lost on vulkan" in low or "ggml_vulkan: device lost" in low:
+        return True
+    return any(
+        tok in low for tok in ("vk::queue::submit", "vk::device::getfencestatus", "vk::device::waitforfences")
+    ) and "lost" in low
+
+
 @dataclass
 class LlamaServerConfig:
     modelo_path: Path
@@ -304,6 +316,46 @@ class LlamaServerConfig:
             and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda)
         ):
             self.load_mode = "none"
+        return self
+
+    def esta_en_modo_seguro_cpu(self) -> bool:
+        """Indica si la configuración ya fuerza ejecución CPU pura (-ngl 0 y -dev none)."""
+        extra = [str(x).lower() for x in (self.extra_args or [])]
+        tiene_dev_none = str(self.device or "").strip().lower() == "none"
+        if not tiene_dev_none:
+            for idx, arg in enumerate(extra):
+                if arg in ("-dev", "--device") and idx + 1 < len(extra) and extra[idx + 1] == "none":
+                    tiene_dev_none = True
+                    break
+        return (
+            isinstance(self.n_gpu_layers, int)
+            and not isinstance(self.n_gpu_layers, bool)
+            and self.n_gpu_layers <= 0
+            and tiene_dev_none
+        )
+
+    def aplicar_modo_seguro_cpu(self) -> "LlamaServerConfig":
+        """Reconfigura el servidor en modo seguro CPU puro (-ngl 0 -dev none --no-repack -nkvo)."""
+        self.n_gpu_layers = 0
+        self.device = None
+        self.load_mode = None
+        self.poll = 50
+        self.ctx_size = min(int(self.ctx_size or 2048), 2048)
+        self.batch_size = min(int(self.batch_size or 512), 256)
+        self.ubatch_size = min(int(self.ubatch_size or 512), 128)
+        self.kv_cache_type = "f16"
+        self.flash_attn = False
+        extra_safe = [
+            x for x in (self.extra_args or [])
+            if x not in ("-lm", "none", "--no-mmap")
+        ]
+        if "-nkvo" not in extra_safe:
+            extra_safe.append("-nkvo")
+        if "--no-repack" not in extra_safe and "-nr" not in extra_safe:
+            extra_safe.append("--no-repack")
+        if "-dev" not in extra_safe and "--device" not in extra_safe:
+            extra_safe.extend(["-dev", "none"])
+        self.extra_args = extra_safe
         return self
 
     def construir_comando(self) -> list[str]:
@@ -590,11 +642,11 @@ class LlamaServerConfig:
             ngl_por_defecto = 0
             ctx_def, batch_def, ubatch_def, kv_def = 2048, 256, 256, "q8_0"
         elif debe_forzar_cpu:
-            # Modelo que excede VRAM o grande en iGPU (ej. 14B de 9 GB en Intel Iris Xe):
-            # forzar CPU puro (-ngl 0 -nkvo) para evitar vk::Device::allocateMemory: ErrorOutOfDeviceMemory
+            # Modelo que excede VRAM o grande en iGPU (ej. 14B-15B de 9+ GB en Intel Iris Xe):
+            # forzar CPU puro (-ngl 0 -dev none --no-repack -nkvo) para evitar que Vulkan0 inicialice buffers
             ngl_por_defecto = 0
             ctx_def, batch_def, ubatch_def, kv_def = 2048, 256, 128, "q8_0"
-            extra_fallback = ["-nkvo"]
+            extra_fallback = ["-nkvo", "--no-repack", "-dev", "none"]
         elif tamano_gb > 0 and tamano_gb > vram_util_gb:
             proporcion = max(0.15, min(0.85, vram_util_gb / tamano_gb))
             ngl_por_defecto = max(4, int(32 * proporcion))

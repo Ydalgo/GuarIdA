@@ -117,5 +117,5 @@ calibracion/
 
 ## 10. Referencias y trazabilidad
 
-- **Idea vinculada:** [`IDEA-091`](../IDEAS/PLANIFICADAS/IDEA-091-calibracion-adaptativa-modelos-cam.md)
+- **Idea vinculada:** [`IDEA-091`](../IDEAS/IMPLEMENTADAS/IDEA-091-calibracion-adaptativa-modelos-cam.md)
 - **Base previa:** [`IDEA-090`](../IDEAS/IMPLEMENTADAS/IDEA-090-benchmark-multidimensional-reproducible-adaptativo.md), [`ADR-023`](ADR-023-subetapa-ab-flags-avanzados-tuning.md)

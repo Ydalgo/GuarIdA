@@ -70,5 +70,5 @@ Organizar conectores MCP / librerías Python opcionales en cinco grandes bloques
 
 - **Condiciones para pasar a planificación / implementación:** contar con el Hub/Cliente MCP de `IDEA-014` y habilitar plantillas de perfil por disciplina (p. ej. *Clínico-Bibliográfico*, *Legal-RGPD*, *BIM/CAD*, *GameDev Godot*, *Editorial/Periodismo*).
 - **Referencias vinculadas:**
-  - Ideas relacionadas: [`IDEA-014`](IDEA-014-pack-habilidades-agente-mcp-open-source.md), [`IDEA-016`](IDEA-016-habilidades-iot-finanzas-3d-ciencia-automatizacion-traduccion.md), [`IDEA-017`](..\DESCARTADAS\IDEA-017-habilidades-voz-clonacion-musica-video-imagen-electronica-averias.md).
+  - Ideas relacionadas: [`IDEA-014`](IDEA-014-pack-habilidades-agente-mcp-open-source.md), [`IDEA-016`](IDEA-016-habilidades-iot-finanzas-3d-ciencia-automatizacion-traduccion.md), [`IDEA-017`](../DESCARTADAS/IDEA-017-habilidades-voz-clonacion-musica-video-imagen-electronica-averias.md).
   - Módulos relacionados: `src/guarida_manager/proyectos.py`, `src/guarida_manager/security/sanitizer.py`, `src/guarida_manager/mcp/server.py`.

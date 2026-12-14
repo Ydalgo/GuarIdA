@@ -70,6 +70,22 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
         }
         handler._enviar_json(HTTPStatus.OK, {"perfil": perfil, "sugeridos_ranking": sugeridos})
         return True
+    if ruta == "/api/models/filter":
+        from guarida_manager.msda.catalogos import CatalogoDinamicoMSDA
+
+        cat = CatalogoDinamicoMSDA(ctrl.motor_msda)
+        ram_raw = (qs.get("ram_max_gb") or [None])[0]
+        modelos = cat.filtrar_modelos(
+            dominio=(qs.get("dominio") or [None])[0],
+            ram_max_gb=float(ram_raw) if ram_raw is not None and str(ram_raw).strip() else None,
+            solo_tools=(qs.get("solo_tools") or ["0"])[0] in ("1", "true", "si"),
+            solo_vision=(qs.get("solo_vision") or ["0"])[0] in ("1", "true", "si"),
+            solo_ens=(qs.get("solo_ens") or ["0"])[0] in ("1", "true", "si"),
+            solo_eu_ai_act=(qs.get("solo_eu_ai_act") or ["0"])[0] in ("1", "true", "si"),
+            incluir_descatalogados=(qs.get("incluir_descatalogados") or ["0"])[0] in ("1", "true", "si"),
+        )
+        handler._enviar_json(HTTPStatus.OK, {"modelos": modelos, "total": len(modelos)})
+        return True
     return False
 
 
@@ -288,5 +304,19 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
                 base_url=str(body.get("base_url") or "http://127.0.0.1:8083/v1"),
             )
         handler._enviar_json(HTTPStatus.OK, {"ok": True, "perfil": perfil, "opencode": opencode_res})
+        return True
+    if ruta == "/api/models/deprecate":
+        from guarida_manager.msda.catalogos import CatalogoDinamicoMSDA
+
+        mid = str(body.get("modelo_id") or "").strip()
+        if not mid:
+            handler._enviar_json(HTTPStatus.BAD_REQUEST, {"error": "El campo 'modelo_id' es obligatorio."})
+            return True
+        cat = CatalogoDinamicoMSDA(ctrl.motor_msda)
+        res = cat.descatalogar_modelo(mid, motivo=str(body.get("motivo") or ""))
+        if res is None:
+            handler._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Modelo no encontrado: {mid}"})
+        else:
+            handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": res})
         return True
     return False

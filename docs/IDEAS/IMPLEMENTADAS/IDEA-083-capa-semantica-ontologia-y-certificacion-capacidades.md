@@ -42,4 +42,4 @@ Adoptar únicamente el patrón conceptual y de datos (descartando el despliegue 
 ## 7. Criterio de activación o cierre
 
 - **Condiciones para pasar a planificación / implementación:** Alinear el esquema con `IDEA-048` (ontologías) e `IDEA-058` (registro dinámico de capacidades).
-- **Referencias vinculadas:** [`IDEA-048`](IDEA-048-gestion-conocimiento-compartido-y-ontologias.md), [`IDEA-058`](..\IMPLEMENTADAS\IDEA-058-registro-dinamico-capacidades-compartidas.md), [`IDEA-087`](../DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md).
+- **Referencias vinculadas:** [`IDEA-048`](IDEA-048-gestion-conocimiento-compartido-y-ontologias.md), [`IDEA-058`](IDEA-058-registro-dinamico-capacidades-compartidas.md), [`IDEA-087`](../DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md).

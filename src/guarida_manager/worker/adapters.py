@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Optional
 
+from guarida_manager.security.security_core import ControladorEncadenamientoMCP
 from guarida_manager.servicios.sandbox import ServiceIntegrationLayer
 from guarida_manager.worker.execution_cache import ExecutionCache
 from guarida_manager.worker.queue_store import WorkerQueueStore
@@ -124,3 +126,49 @@ class DespachadorSILWorker:
             "aprobacion_id": res.get("aprobacion_id"),
             "resultado": res,
         }
+
+
+@dataclass(frozen=True)
+class TarjetaAgente:
+    """Agent Card declarativa para negociacion por capacidades y federacion A2A/MCP (ADR-062)."""
+
+    agent_id: str
+    capacidades: tuple[str, ...]
+    scopes: frozenset[str]
+    latencia_media_ms: float = 100.0
+    fiabilidad: float = 1.0
+
+
+def negociar_subtarea(
+    capacidad_requerida: str,
+    tarjetas: list[TarjetaAgente],
+    *,
+    scopes_emisor: set[str] | frozenset[str],
+    permiso_solicitado: str,
+    hop_depth: int = 1,
+    control_mcp: Optional[ControladorEncadenamientoMCP] = None,
+) -> Optional[dict[str, Any]]:
+    """Selecciona el mejor agente par respetando interseccion de permisos y hop_depth (ADR-062)."""
+    ctrl = control_mcp or ControladorEncadenamientoMCP()
+    candidatos: list[TarjetaAgente] = []
+    for t in tarjetas:
+        if capacidad_requerida not in t.capacidades:
+            continue
+        ok, _, _ = ctrl.validar_delegacion(
+            scopes_emisor=scopes_emisor,
+            scopes_receptor=t.scopes,
+            permiso_solicitado=permiso_solicitado,
+            hop_depth=hop_depth,
+        )
+        if ok:
+            candidatos.append(t)
+    if not candidatos:
+        return None
+    candidatos.sort(key=lambda x: (-x.fiabilidad, x.latencia_media_ms))
+    elegido = candidatos[0]
+    return {
+        "agent_id": elegido.agent_id,
+        "capacidad": capacidad_requerida,
+        "fiabilidad": elegido.fiabilidad,
+        "latencia_media_ms": elegido.latencia_media_ms,
+    }

@@ -391,3 +391,52 @@ def buscar_en_internet(
         "dominios_no_verificados": dominios_no_verificados,
         "riesgos": list(RIESGOS_BUSQUEDA_NO_VERIFICADA) if requiere_confirmacion_insegura else [],
     }
+
+
+def investigar_multifuente_con_contraste(
+    consulta: str,
+    fuentes_recuperadas: list[dict[str, Any]],
+    bunker_abierto: bool,
+) -> dict[str, Any]:
+    """Contrasta >= 2 fuentes independientes y genera citas verificables [URL | fecha] (ADR-060)."""
+    if not bunker_abierto:
+        return {
+            "ok": False,
+            "motivo": "Modo Bunker cerrado: investigacion web bloqueada.",
+            "citas": [],
+            "contradicciones": [],
+            "incertidumbre": True,
+        }
+
+    fuentes_validas = [f for f in (fuentes_recuperadas or []) if str(f.get("url") or "").strip()]
+    dominios = {
+        urllib.parse.urlparse(str(f["url"])).netloc.lower()
+        for f in fuentes_validas
+        if urllib.parse.urlparse(str(f["url"])).netloc
+    }
+    posturas: set[str] = set()
+    citas: list[str] = []
+    for f in fuentes_validas:
+        url = str(f["url"]).strip()
+        fecha = str(f.get("fecha") or "sin-fecha").strip()
+        citas.append(f"[{url} | {fecha}]")
+        postura = str(f.get("postura") or "").strip().lower()
+        if postura:
+            posturas.add(postura)
+
+    contradicciones: list[str] = []
+    if len(posturas) > 1:
+        contradicciones.append(f"Discrepancia detectada entre fuentes: {sorted(posturas)}")
+    if len(dominios) < 2:
+        contradicciones.append("Menos de 2 dominios independientes consultados; evidencia parcial.")
+
+    return {
+        "ok": True,
+        "consulta": (consulta or "").strip(),
+        "total_fuentes": len(fuentes_validas),
+        "dominios_independientes": len(dominios),
+        "cumple_minimo_fuentes": len(dominios) >= 2,
+        "incertidumbre": bool(contradicciones),
+        "contradicciones": contradicciones,
+        "citas": citas,
+    }

@@ -26,16 +26,7 @@ flowchart LR
 | :--- | :--- | :---: | :--- | :--- |
 | **P3-3** | **GPU Dedicada (`IDEA-003`) y Release Oficial `v0.2.0`** | `NO PRIORITARIO` | Ejecutar [`bench_perfiles_cd_gpu.py`](../herramientas/bench_perfiles_cd_gpu.py) en GPU dedicada y publicar release oficial al cierre de los bloques prioritarios. | [`IDEA-003`](IDEAS/PLANIFICADAS/IDEA-003-medicion-perfiles-cd-gpu-dedicada.md) · [`release.yml`](../.github/workflows/release.yml) |
 
----
-
-### Cartera de Futuras Extensiones Planificadas (`ADR-035..ADR-069`)
-
-| Linea | ADRs incluidos | Estado | Objetivo principal | Referencia |
-| :--- | :--- | :---: | :--- | :--- |
-| **Catalogo, RAG y Modelos** | `ADR-035`, `036`, `039`, `040`, `044`, `045`, `058`, `060` | `PLANIFICADO` | Catalogo multidominio + BYOT, auditoria ENS/AI Act, `Bonsai`/`abliterated`, `Qwen3-Reranker`, ingesta web/intranet BFS, OCR/diff documental e investigacion multi-fuente. | [`DECISIONES/README.md`](DECISIONES/README.md) |
-| **Seguridad Avanzada** | `ADR-047`..`055` | `PLANIFICADO` | Security Core + Zero Trust, integridad continua memoria/RAG, defensa MCP multi-agente, SBOM/`pip-audit`, DLP + *egress allowlist*, snapshots cifrados, agilidad PQC NIST, Red Team y *kill-switch*. | [`DECISIONES/README.md`](DECISIONES/README.md) |
-| **Agentes y Capability Factory** | `ADR-037`, `041`, `042`, `043`, `056`, `057`, `059`, `061`..`063` | `PLANIFICADO` | Drivers A/B, wrappers `CLI-Anything`, ontologia semantica, `Open Code Review`, `BrowserGuard`/Playwright, memoria multicapa, autoevaluacion A/B, instalador SHA-256, federacion A2A y widgets MSDA. | [`DECISIONES/README.md`](DECISIONES/README.md) |
-| **Extensiones y UX Opt-In** | `ADR-038`, `046`, `064`..`069` | `PLANIFICADO` | Interoperabilidad medica `SIL` (`FHIR`/`RxNorm`), buzon anonimo, Hub MCP, conectores Datos/DevOps/SysAdmin, packs sectoriales MSDA, accesibilidad WCAG y vision determinista opcional. | [`DECISIONES/README.md`](DECISIONES/README.md) |
+> **Nota:** Todas las lineas de extensiones (`ADR-035`..`ADR-069`: Catalogo/RAG/Modelos, Seguridad Avanzada, Agentes/Capability Factory y Extensiones/UX Opt-In) han sido implementadas y verificadas (ver [`CHANGELOG.md`](HISTORIAL/CHANGELOG.md) y [`DECISIONES/README.md`](DECISIONES/README.md)).
 
 ---
 

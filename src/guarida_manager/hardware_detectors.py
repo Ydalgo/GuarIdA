@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from guarida_manager import DIRECTORIO_BINARIOS_CPU, DIRECTORIO_BINARIOS_GPU
 
@@ -457,3 +457,19 @@ def detectar_extensiones_isa_cpu() -> tuple[str, ...]:
         return ()
 
     return tuple(sorted(encontradas))
+
+
+def comparar_benchmark_ab_driver(
+    antes: dict[str, float],
+    despues: dict[str, float],
+) -> dict[str, Any]:
+    """Compara metricas A/B tras actualizar driver GPU o backend y decide rollback (ADR-037)."""
+    tok_a = float(antes.get("tok_s") or 0.0)
+    tok_b = float(despues.get("tok_s") or 0.0)
+    regresion = tok_a > 0 and tok_b < (tok_a * 0.95)
+    return {
+        "regresion": regresion,
+        "recomendar_rollback": regresion,
+        "delta_tok_s": round(tok_b - tok_a, 2),
+        "delta_pct": round(((tok_b - tok_a) / tok_a) * 100.0, 2) if tok_a > 0 else 0.0,
+    }

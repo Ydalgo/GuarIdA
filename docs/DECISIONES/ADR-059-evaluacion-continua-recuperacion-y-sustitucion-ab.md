@@ -37,4 +37,4 @@ Cero auto-promocion sin aprobacion humana (`ADR-032` / `Local Worker` Etapa 3).
 | 1.0 | 2026-12-13 | Creacion de `ADR-059` consolidando `IDEA-033`, `046` y `060` sobre `BCA-Worker` y `MSDA` | Unificar mejora continua sin auto-escalado | Fiabilidad evolutiva |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-033`](../IDEAS/PLANIFICADAS/IDEA-033-aprendizaje-continuo-y-autoevaluacion.md), [`IDEA-046`](../IDEAS/PLANIFICADAS/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md), [`IDEA-060`](../IDEAS/PLANIFICADAS/IDEA-060-optimizacion-y-sustitucion-capacidades.md)
+- **Ideas:** [`IDEA-033`](../IDEAS/IMPLEMENTADAS/IDEA-033-aprendizaje-continuo-y-autoevaluacion.md), [`IDEA-046`](../IDEAS/IMPLEMENTADAS/IDEA-046-gestion-errores-reintentos-y-recuperacion-autonoma.md), [`IDEA-060`](../IDEAS/IMPLEMENTADAS/IDEA-060-optimizacion-y-sustitucion-capacidades.md)

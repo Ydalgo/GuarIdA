@@ -176,4 +176,17 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         )
         handler._enviar_json(HTTPStatus.OK, {"solicitud": res})
         return True
+    if ruta == "/api/feedback/anonymous":
+        from guarida_manager.reporte_fallos import enviar_reporte_anonimo_relay
+
+        estado_bunker = ctrl.obtener_estado_bunker()
+        bunker_abierto = not bool(estado_bunker.get("cerrado", True))
+        registro = body.get("registro") if isinstance(body.get("registro"), dict) else body
+        res = enviar_reporte_anonimo_relay(
+            registro=registro,
+            bunker_abierto=bunker_abierto,
+            url_relay=body.get("url_relay"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
     return False

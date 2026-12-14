@@ -37,4 +37,4 @@ Ejecucion sin privilegios de administrador/root; complementa (sin sustituir) al 
 | 1.0 | 2026-12-13 | Creacion de `ADR-055` consolidando `IDEA-062` e `IDEA-067` sin agentes pesados de SO | Mantener portabilidad sin admin/root | Contencion instantanea |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-062`](../IDEAS/PLANIFICADAS/IDEA-062-host-protection-y-autoproteccion-equipo.md), [`IDEA-067`](../IDEAS/PLANIFICADAS/IDEA-067-autonomous-incident-response-contencion.md), [`IDEA-066`](../IDEAS/DESCARTADAS/IDEA-066-threat-intelligence-y-vigilancia-amenazas.md)
+- **Ideas:** [`IDEA-062`](../IDEAS/IMPLEMENTADAS/IDEA-062-host-protection-y-autoproteccion-equipo.md), [`IDEA-067`](../IDEAS/IMPLEMENTADAS/IDEA-067-autonomous-incident-response-contencion.md), [`IDEA-066`](../IDEAS/DESCARTADAS/IDEA-066-threat-intelligence-y-vigilancia-amenazas.md)

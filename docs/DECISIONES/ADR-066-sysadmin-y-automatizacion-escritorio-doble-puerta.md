@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-066`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Extiende `ADR-027` `acciones_so.py`)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/acciones_so.py`, `src/guarida_manager/mcp/`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,5 +37,5 @@ Protegido por lista blanca de comandos y bloqueo de operadores shell (`&&`, `|`,
 | 1.0 | 2026-12-13 | Creacion de `ADR-066` consolidando `IDEA-023` y `027` sobre `acciones_so.py` | Reutilizar doble puerta `ADR-027` | Automatizacion segura |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-023`](../IDEAS/PLANIFICADAS/IDEA-023-gestion-sistemas-y-administracion-informatica.md), [`IDEA-027`](../IDEAS/PLANIFICADAS/IDEA-027-automatizacion-escritorio-y-productividad.md)
+- **Ideas:** [`IDEA-023`](../IDEAS/IMPLEMENTADAS/IDEA-023-gestion-sistemas-y-administracion-informatica.md), [`IDEA-027`](../IDEAS/IMPLEMENTADAS/IDEA-027-automatizacion-escritorio-y-productividad.md)
 - **ADRs relacionados:** [`ADR-027`](ADR-027-acciones-so-con-permiso-previo.md)

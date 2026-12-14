@@ -244,3 +244,77 @@ class EnrutadorModelosRecursos:
             top_k_sugerido=4,
             razon="Consulta estándar",
         )
+
+
+class RerankerSemanticoLocal:
+    """Reranker semantico opcional (p. ej. Qwen3-Reranker-0.6B) con respaldo determinista (ADR-044)."""
+
+    def __init__(
+        self,
+        *,
+        modelo_id: str = "qwen3-reranker-0.6b",
+        score_fn: Any = None,
+        habilitado: bool = True,
+    ) -> None:
+        self.modelo_id = modelo_id
+        self._score_fn = score_fn
+        self.habilitado = habilitado
+
+    def rerank(
+        self,
+        consulta: str,
+        candidatos: list[dict[str, Any]],
+        *,
+        top_n: int = 5,
+    ) -> list[dict[str, Any]]:
+        if not candidatos:
+            return []
+        if not self.habilitado or self._score_fn is None:
+            det = RerankerDeterminista()
+            tokens = _tokenizar(consulta)
+            res_det: list[tuple[float, dict[str, Any]]] = []
+            for c in candidatos:
+                txt = str(c.get("texto") or c.get("contenido") or "")
+                sc = det.puntuar_candidato(tokens, float(c.get("score") or 0.5), txt)
+                copia = dict(c)
+                copia["score_reranker"] = sc
+                res_det.append((sc, copia))
+            res_det.sort(key=lambda x: x[0], reverse=True)
+            return [item for _, item in res_det[:top_n]]
+
+        puntuados: list[tuple[float, dict[str, Any]]] = []
+        for c in candidatos:
+            texto = str(c.get("texto") or c.get("contenido") or "")
+            sc = float(self._score_fn(consulta, texto))
+            copia = dict(c)
+            copia["score_reranker"] = round(sc, 6)
+            puntuados.append((sc, copia))
+        puntuados.sort(key=lambda x: x[0], reverse=True)
+        return [item for _, item in puntuados[:top_n]]
+
+
+def evaluar_ab_embeddings(
+    resultados_por_modelo: dict[str, list[list[str]]],
+    ground_truth_ids: list[set[str]],
+    *,
+    k: int = 5,
+) -> dict[str, dict[str, float]]:
+    """Calcula Recall@K y MRR para comparar modelos de embeddings en A/B (ADR-044)."""
+    reporte: dict[str, dict[str, float]] = {}
+    n = max(1, len(ground_truth_ids))
+    for modelo_id, listas in resultados_por_modelo.items():
+        hits = 0
+        mrr_sum = 0.0
+        for pred, rel in zip(listas, ground_truth_ids):
+            top = pred[:k]
+            if any(doc_id in rel for doc_id in top):
+                hits += 1
+            for rango, doc_id in enumerate(top, start=1):
+                if doc_id in rel:
+                    mrr_sum += 1.0 / rango
+                    break
+        reporte[modelo_id] = {
+            f"recall_at_{k}": round(hits / n, 4),
+            "mrr": round(mrr_sum / n, 4),
+        }
+    return reporte

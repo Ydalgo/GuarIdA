@@ -85,5 +85,5 @@ Dotar a GuarIdA de un **Hub de Habilidades MCP / Herramientas del Orquestador** 
   2. Priorizar la primera oleada nativa sin nuevas dependencias pesadas: Terminal controlada en 3 niveles + edición por parches `SEARCH/REPLACE` + SQLite solo lectura + Git local.
   3. Añadir perfiles de habilidades (*Solo lectura*, *Desarrollador*, *Investigador Web*) para no saturar la ventana de contexto de modelos locales.
 - **Referencias vinculadas:**
-  - Ideas relacionadas: [`IDEA-012`](../IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md), [`IDEA-013`](IDEA-013-navegacion-web-playwright-mcp.md).
+  - Ideas relacionadas: [`IDEA-012`](IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md), [`IDEA-013`](IDEA-013-navegacion-web-playwright-mcp.md).
   - Módulos relacionados: `src/guarida_manager/orquestador_agentes.py`, `src/guarida_manager/mcp/server.py`, `src/guarida_manager/security/sanitizer.py`.

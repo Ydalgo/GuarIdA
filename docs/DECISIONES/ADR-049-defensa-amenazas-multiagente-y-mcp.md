@@ -37,5 +37,5 @@ Overhead nulo; previene bucles infinitos y escalada horizontal entre servidores 
 | 1.0 | 2026-12-13 | Creacion de `ADR-049` adaptando `IDEA-065` sobre `autoridad.py` y `adapters.py` | Completar defensa inter-agente | Cero escalada lateral |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-065`](../IDEAS/PLANIFICADAS/IDEA-065-agent-threat-defense-contra-agentes-maliciosos.md)
+- **Ideas:** [`IDEA-065`](../IDEAS/IMPLEMENTADAS/IDEA-065-agent-threat-defense-contra-agentes-maliciosos.md)
 - **ADRs relacionados:** [`ADR-032`](ADR-032-service-integration-layer-autoridad-y-bca-s.md)

@@ -39,5 +39,5 @@ Cumplimiento estricto de licencias Apache 2.0 / MIT; reindexacion controlada via
 | 1.0 | 2026-12-13 | Creacion de `ADR-044` formalizando `IDEA-089` | Evitar corrupcion dimensional y elevar precision RAG | RAG multilingue y codigo mas preciso |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-089`](../IDEAS/PLANIFICADAS/IDEA-089-reranker-qwen3-y-benchmark-ab-embeddings.md)
+- **Ideas:** [`IDEA-089`](../IDEAS/IMPLEMENTADAS/IDEA-089-reranker-qwen3-y-benchmark-ab-embeddings.md)
 - **ADRs relacionados:** [`ADR-018`](ADR-018-libro-10-fases-mantenimiento-gguf-y-tests-embeddings.md), [`ADR-024`](ADR-024-cuantizacion-int8-indice-vectorial.md)

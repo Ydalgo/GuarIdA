@@ -2327,3 +2327,43 @@ class GestorProyectos:
                 f"- {h['sujeto']} | {h['predicado']} | {h['objeto']} [id=#{h['id']}, sha={sha_corta}]"
             )
         return "\n".join(lineas)
+
+
+def comparar_versiones_documento(texto_anterior: str, texto_nuevo: str) -> dict[str, Any]:
+    """Calcula hash SHA-256 y diff estructural por secciones Markdown entre versiones (ADR-058)."""
+    def _extraer_secciones(texto: str) -> dict[str, str]:
+        secciones: dict[str, list[str]] = {"_raiz": []}
+        actual = "_raiz"
+        for linea in (texto or "").splitlines():
+            if linea.lstrip().startswith("#"):
+                actual = linea.strip()
+                secciones.setdefault(actual, [])
+            else:
+                secciones[actual].append(linea)
+        return {k: "\n".join(v).strip() for k, v in secciones.items()}
+
+    ant = texto_anterior or ""
+    nue = texto_nuevo or ""
+    hash_ant = hashlib.sha256(ant.encode("utf-8")).hexdigest()
+    hash_nue = hashlib.sha256(nue.encode("utf-8")).hexdigest()
+
+    sec_ant = _extraer_secciones(ant)
+    sec_nue = _extraer_secciones(nue)
+    claves_ant = set(sec_ant.keys())
+    claves_nue = set(sec_nue.keys())
+
+    anadidas = sorted(claves_nue - claves_ant)
+    eliminadas = sorted(claves_ant - claves_nue)
+    modificadas = sorted(
+        k for k in (claves_ant & claves_nue)
+        if sec_ant[k] != sec_nue[k]
+    )
+    return {
+        "cambio_detectado": hash_ant != hash_nue,
+        "hash_anterior": hash_ant,
+        "hash_nuevo": hash_nue,
+        "secciones_anadidas": anadidas,
+        "secciones_eliminadas": eliminadas,
+        "secciones_modificadas": modificadas,
+        "delta_reindexacion": sorted(set(anadidas + modificadas)),
+    }

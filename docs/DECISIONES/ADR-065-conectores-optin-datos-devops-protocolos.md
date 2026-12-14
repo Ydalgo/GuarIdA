@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-065`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Sobre Hub MCP `ADR-064` y `SIL` `ADR-032`)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/mcp/`, `src/guarida_manager/servicios/`, `src/guarida_manager/msda/`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,4 +37,4 @@ Mantiene ligero el instalador base de GuarIdA sin dependencias pesadas obligator
 | 1.0 | 2026-12-13 | Creacion de `ADR-065` consolidando `IDEA-024`, `025` y `026` como conectores opt-in | Preservar ligereza del nucleo portable | Extensibilidad tecnica |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-024`](../IDEAS/PLANIFICADAS/IDEA-024-bases-de-datos-y-tratamiento-informacion.md), [`IDEA-025`](../IDEAS/PLANIFICADAS/IDEA-025-desarrollo-software-y-devops-avanzado.md), [`IDEA-026`](../IDEAS/PLANIFICADAS/IDEA-026-comunicacion-e-interoperabilidad-protocolos.md)
+- **Ideas:** [`IDEA-024`](../IDEAS/IMPLEMENTADAS/IDEA-024-bases-de-datos-y-tratamiento-informacion.md), [`IDEA-025`](../IDEAS/IMPLEMENTADAS/IDEA-025-desarrollo-software-y-devops-avanzado.md), [`IDEA-026`](../IDEAS/IMPLEMENTADAS/IDEA-026-comunicacion-e-interoperabilidad-protocolos.md)

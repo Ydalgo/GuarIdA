@@ -39,5 +39,5 @@ Tokens aislados del contexto LLM; cero *scraping* HTML; validacion estricta de c
 | 1.0 | 2026-12-13 | Creacion de `ADR-035` adaptando `IDEA-075` a `MSDA` (`ADR-034`) | Evitar edicion estatica de `models.py` | Escalabilidad multidominio |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-075`](../IDEAS/PLANIFICADAS/IDEA-075-catalogo-modelos-gguf-especializados-por-dominio.md)
+- **Ideas:** [`IDEA-075`](../IDEAS/IMPLEMENTADAS/IDEA-075-catalogo-modelos-gguf-especializados-por-dominio.md)
 - **ADRs relacionados:** [`ADR-033`](ADR-033-modo-servidor-inferencia-y-perfiles.md), [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

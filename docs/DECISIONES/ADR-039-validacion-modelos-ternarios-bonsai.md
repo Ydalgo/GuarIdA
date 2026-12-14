@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-039`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/msda/`, `src/guarida_manager/tuning/`, `herramientas/`
 - **Responsable:** Equipo GuarIdA
 
@@ -39,5 +39,5 @@ Licencia Apache 2.0 compatible; verificacion SHA-256 obligatoria.
 | 1.0 | 2026-12-13 | Creacion de `ADR-039` adaptando `IDEA-080` a `MSDA` y gates `ADR-033` | Validacion empirica previa a catalogo estable | Soporte potencial 27B en CPU |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-080`](../IDEAS/PLANIFICADAS/IDEA-080-modelos-ternarios-alta-compresion-bonsai.md)
+- **Ideas:** [`IDEA-080`](../IDEAS/IMPLEMENTADAS/IDEA-080-modelos-ternarios-alta-compresion-bonsai.md)
 - **ADRs relacionados:** [`ADR-033`](ADR-033-modo-servidor-inferencia-y-perfiles.md), [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

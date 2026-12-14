@@ -37,4 +37,4 @@ Trazabilidad completa de la cadena de suministro sin anadir peso al runtime port
 | 1.0 | 2026-12-13 | Creacion de `ADR-050` formalizando `IDEA-069` | Trazabilidad SBOM y CVEs en CI | Cadena de suministro verificable |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-069`](../IDEAS/PLANIFICADAS/IDEA-069-supply-chain-security-skills-y-dependencias.md)
+- **Ideas:** [`IDEA-069`](../IDEAS/IMPLEMENTADAS/IDEA-069-supply-chain-security-skills-y-dependencias.md)

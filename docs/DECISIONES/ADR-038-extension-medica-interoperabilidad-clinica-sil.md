@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-038`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Extiende `ADR-025`, `ADR-026` y `ADR-032`)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/apoyo_clinico.py`, `src/guarida_manager/servicios/`, `src/guarida_manager/mcp/server.py`, `src/guarida_manager/msda/`
 - **Responsable:** Equipo GuarIdA
 
@@ -39,5 +39,5 @@ Datos de salud (categoria especial RGPD) aislados de telemetria externa y herram
 | 1.0 | 2026-12-13 | Creacion de `ADR-038` adaptando `IDEA-074` tras `ADR-025`/`ADR-032`/`MSDA-3` | Evitar duplicar psicologia/psiquiatria ya implementada | Extension medica interoperable |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-074`](../IDEAS/PLANIFICADAS/IDEA-074-herramientas-apoyo-clinico-medico-psicologo-psiquiatra.md)
+- **Ideas:** [`IDEA-074`](../IDEAS/IMPLEMENTADAS/IDEA-074-herramientas-apoyo-clinico-medico-psicologo-psiquiatra.md)
 - **ADRs relacionados:** [`ADR-025`](ADR-025-herramientas-apoyo-clinico-psicologia-psiquiatria.md), [`ADR-026`](ADR-026-rag-curados-por-especialidad.md), [`ADR-032`](ADR-032-service-integration-layer-autoridad-y-bca-s.md)

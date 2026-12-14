@@ -39,5 +39,5 @@ Defensa SSRF estricta y separacion entre datos externos no confiables y prompt d
 | 1.0 | 2026-12-13 | Creacion de `ADR-045` formalizando `IDEA-094` | Integrar wikis/docs/intranet en RAG local | Proyectos mixtos codigo + web |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-094`](../IDEAS/PLANIFICADAS/IDEA-094-ingesta-enlaces-web-intranet-recursiva-rag.md)
+- **Ideas:** [`IDEA-094`](../IDEAS/IMPLEMENTADAS/IDEA-094-ingesta-enlaces-web-intranet-recursiva-rag.md)
 - **Modulos:** [`proyectos_rag_y_grafo_ast.md`](../MODULOS/proyectos_rag_y_grafo_ast.md)

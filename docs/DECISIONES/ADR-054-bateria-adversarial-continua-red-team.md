@@ -38,5 +38,5 @@ Python 3.12 (`unittest`), `tests/security/` y `EvaluadorCapacidades`.
 | 1.0 | 2026-12-13 | Creacion de `ADR-054` formalizando `IDEA-068` sobre `tests/security/` y `BANCO_GROUND_TRUTH` | Consolidar pruebas adversariales continuas | Validacion ofensiva reproducible |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-068`](../IDEAS/PLANIFICADAS/IDEA-068-ai-red-team-y-pruebas-adversariales.md)
+- **Ideas:** [`IDEA-068`](../IDEAS/IMPLEMENTADAS/IDEA-068-ai-red-team-y-pruebas-adversariales.md)
 - **ADRs relacionados:** [`ADR-031`](ADR-031-evaluacion-integral-combinaciones-y-bca.md)

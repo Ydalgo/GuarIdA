@@ -39,5 +39,5 @@ Consultas indexadas en SQLite; fallo cerrado si un archivo local no coincide con
 | 1.0 | 2026-12-13 | Creacion de `ADR-036` adaptando `IDEA-076` a `msda_catalogos` (`ADR-034`) | Evitar duplicar tablas tras implementar `MSDA-2` | Filtrado ENS y ciclo de vida |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-076`](../IDEAS/PLANIFICADAS/IDEA-076-catalogo-dinamico-filtros-ens-y-descatalogacion-modelos.md)
+- **Ideas:** [`IDEA-076`](../IDEAS/IMPLEMENTADAS/IDEA-076-catalogo-dinamico-filtros-ens-y-descatalogacion-modelos.md)
 - **ADRs relacionados:** [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

@@ -37,5 +37,5 @@ Coste < 2 ms en lecturas de memoria/indices; protege contra envenenamiento persi
 | 1.0 | 2026-12-13 | Creacion de `ADR-048` adaptando `IDEA-063` sobre `MSDA` y `cache.py` | Extender integridad SHA-256 a memoria e indices | Proteccion anti-envenenamiento |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-063`](../IDEAS/PLANIFICADAS/IDEA-063-model-security-e-integridad-ia.md)
+- **Ideas:** [`IDEA-063`](../IDEAS/IMPLEMENTADAS/IDEA-063-model-security-e-integridad-ia.md)
 - **ADRs relacionados:** [`ADR-008`](ADR-008-adopcion-capacidades-maya-inspeccion-gguf-cache-y-telemetria.md), [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

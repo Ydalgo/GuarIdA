@@ -63,6 +63,12 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 
 ## 8. Integración y pruebas
 
+**Resultado verificado de recuperación automática Vulkan `ErrorDeviceLost` (`2026-12-13`):**
+
+- `.\runtime\python\python.exe -m unittest discover -s tests -p "test_engine.py" -v` → **`32/32 OK`** (`2.718s`, incluye `test_deteccion_y_modo_seguro_cpu_vulkan_device_lost`).
+- `.\runtime\python\python.exe -m unittest discover -s tests -p "test_web.py" -v` → **`31/31 OK`** (`78.085s`, incluye `test_calibracion_recupera_automaticamente_de_vulkan_device_lost`).
+- `.\runtime\python\python.exe -m unittest discover -s tests -p "test_estructura_rutas.py" -v` → **`11/11 OK`** (`4.076s`).
+
 **Resultado verificado de entorno compartido `LD_LIBRARY_PATH` y motor (`2026-12-10` — Issue #5):**
 
 - Comando: `.\runtime\python\python.exe -m unittest discover -s tests -p "test_engine.py" -v` → **`31/31 OK`** (`1.540s`, incluye `test_construir_entorno_binario_llama_linux_y_filtro_n9`) y `test_tuning.py` → **`28/28 OK`** (`6.380s`).
@@ -105,6 +111,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 - Total ejecutado: **`240 tests` en `123.374s`**
 - Resultado global: **`240 OK` (0 fallos, 0 errores)**
 - Suites clave verificadas individualmente al 100 %:
+  - `test_cierre_adrs_restantes.py` (`2026-12-13`): **`3/3 OK`** (`0.536s`, cubre `ADR-039` gate empirico Bonsai, `ADR-040` `abliterated` auditados y exclusion de `Heretic`, `ADR-058` diff estructural de versiones y `ADR-060` investigacion multi-fuente con contraste).
+  - `test_extensiones_ux_optin.py` (`2026-12-13`): **`5/5 OK`** (`0.105s`, cubre `ADR-038` clinica SIL/RxNorm/SOAP, `ADR-046` buzon anonimo offline-first/relay, `ADR-064` Hub MCP, `ADR-065` SQL solo lectura y protocolos opt-in, `ADR-066` SysAdmin/escritorio, `ADR-067` packs sectoriales MSDA, `ADR-068` perfil accesibilidad WCAG y `ADR-069` percepcion visual determinista).
+  - `test_msda.py` (`2026-12-13`): **`10/10 OK`** (`3.579s`).
+  - `test_acciones_so.py` (`2026-12-13`): **`6/6 OK`** (`1.995s`).
   - `test_engine.py`: **`30/30 OK`** (`1.552s`, incluye `test_optimizaciones_cpu_pura_adr017`)
   - `test_indice_hibrido.py`: **`9/9 OK`** (`0.152s`, incluye cuantizacion `int8` y `GIVQ1` `mmap`)
   - `test_downloader.py` (`2026-12-06`): **`10/10 OK`** (`1.940s`, incluye `test_cancelar_descarga_en_curso_y_en_cola`)
@@ -168,7 +178,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_actualizaciones.py` (`2026-12-06`): **`5/5 OK`** (`5.404s`, deteccion de actualizaciones online de `llama.cpp` con `digest` SHA-256, respeto de `GUARIDA_MODO_OFFLINE=1`, promocion con flags nuevos, rollback automatico ante regresion/fallo y exposicion en `/api/status`).
   - `test_orquestador_agentes.py`: **`3/3 OK`** (`1.786s`)
   - `test_msda.py`: **`10/10 OK`** (`3.449s`, `MSDA-1..MSDA-4` completos: plantillas anti-SSTI, seed idempotente bloques 1–8, integridad SHA-256, DAG, puente `Local Worker` + `OpenCode` y rutas `/api/msda/*`)
-  - `test_inference_server.py`: **`4/4 OK`** (`1.232s`, `ADR-033` `P6-1..P6-4`: gates de calidad, presupuesto RAM simple/dual, ranking `#1`, router hibrido A+B sin reescritura, `guarida serve`, multi-alias `opencode.json` y endpoints `/api/inference-server/profile`)
+  - `test_catalogo_rag_ingesta.py`: **`5/5 OK`** (`1.635s`, `ADR-035`, `ADR-036`, `ADR-044` y `ADR-045`: multidominio/BYOT, filtros ENS/AI Act, descatalogacion, segregacion de indices, reranker, benchmark A/B e ingesta web BFS anti-SSRF)
   - `test_worker_etapa1.py`..`test_worker_etapa5.py`: **`17/17 OK`** (`3.694s`, Etapas 1–5 completas: cola determinista, perfiles SLM en CPU, sandbox de capacidades, autoridad delegada, `ExecutionCache`, cola proactiva, aislamiento multi-agente, puente SIL y `BCA-Worker`)
   - `test_web.py`: **`30/30 OK`** (`93.529s`, integracion de `motor_msda` y `routes_msda` en `web/server.py`)
 
@@ -192,6 +202,9 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.9 | 2026-12-13 | Suites `test_worker_etapa1..4.py` (`14/14 OK`, `3.098s`) | Cierre de Etapa 4 de `Local Worker` | `ExecutionCache`, eventos proactivos y prioridad reactiva verificados |
 | 1.10 | 2026-12-13 | Suites `test_worker_etapa1..5.py` (`17/17 OK`, `3.694s`) | Cierre completo de `Local Worker` (Etapa 5) | Aislamiento multi-agente, SIL bajo aprobacion y `BCA-Worker` verificados |
 | 1.11 | 2026-12-13 | Suite global completa (`394/394 OK`, `254.562s`) | Validacion integral tras Bloque D, Prioridad 6, Bloque C y `ADR-035..069` | Repositorio 100 % en verde |
+| 1.12 | 2026-12-13 | Suite `test_catalogo_rag_ingesta.py` (`5/5 OK`, `1.635s`) + `test_indice_hibrido.py` (`9/9 OK`, `0.081s`) | Implementacion de `ADR-035`, `036`, `044` y `045` | Catalogo multidominio, ENS, reranker e ingesta web verificados |
+| 1.13 | 2026-12-13 | Suites `tests/security/` (`19/19 OK`, `9.316s`) + `test_security_critical.py` (`17/17 OK`, `7.354s`) | Implementacion de Seguridad Avanzada (`ADR-047..055`) | Zero Trust, DLP, Kill-Switch, Snapshots PQC y SBOM verificados |
+| 1.14 | 2026-12-13 | Suite `test_agentes_y_factory.py` (`3/3 OK`, `0.304s`) + `test_msda.py` (`10/10 OK`, `3.975s`) | Implementacion de Agentes y Capability Factory (`ADR-037`, `041..043`, `056`, `057`, `059`, `061..063`) | Wrappers CLI, ontologia, widgets anti-XSS, BrowserGuard y negociacion verificados |
 
 ## 10. Referencias y trazabilidad
 

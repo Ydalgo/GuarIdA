@@ -59,5 +59,5 @@ Python 3.12, `sqlite3` (WAL con fallback a journal por defecto si hay restriccio
 ## 10. Referencias y trazabilidad
 
 - **ADR:** [`ADR-034`](../DECISIONES/ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)
-- **Idea:** [`IDEA-096`](..\IDEAS\IMPLEMENTADAS\IDEA-096-dinamizacion-bd-plantillas-y-motor-msda.md)
+- **Idea:** [`IDEA-096`](../IDEAS/IMPLEMENTADAS/IDEA-096-dinamizacion-bd-plantillas-y-motor-msda.md)
 - **Tests:** [`tests/test_msda.py`](../../tests/test_msda.py)

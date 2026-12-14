@@ -37,5 +37,5 @@ Aislamiento estricto `(requester_agent, project_id)` y limite `max_hop_depth` (`
 | 1.0 | 2026-12-13 | Creacion de `ADR-062` consolidando `IDEA-042` y `049` sobre `adapters.py` | Interoperabilidad multi-sistema segura | Cooperacion estructurada |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-042`](../IDEAS/PLANIFICADAS/IDEA-042-negociacion-tareas-y-cooperacion-entre-agentes.md), [`IDEA-049`](../IDEAS/PLANIFICADAS/IDEA-049-comunicacion-entre-agentes-sistemas-diferentes.md)
+- **Ideas:** [`IDEA-042`](../IDEAS/IMPLEMENTADAS/IDEA-042-negociacion-tareas-y-cooperacion-entre-agentes.md), [`IDEA-049`](../IDEAS/IMPLEMENTADAS/IDEA-049-comunicacion-entre-agentes-sistemas-diferentes.md)
 - **ADRs relacionados:** [`ADR-049`](ADR-049-defensa-amenazas-multiagente-y-mcp.md)

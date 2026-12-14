@@ -44,4 +44,4 @@ No incorporar conectores comunitarios sin verificar de forma masiva, sino adopta
 ## 7. Criterio de activación o cierre
 
 - **Condiciones para pasar a planificación / implementación:** Definir contrato JSON estándar de conectores generados y reglas de aislamiento en sandbox.
-- **Referencias vinculadas:** [`IDEA-051`](IDEA-051-fabrica-autonoma-capacidades-self-extending.md), [`IDEA-055`](..\IMPLEMENTADAS\IDEA-055-constructor-skills-y-conectores-reutilizables.md), [`IDEA-056`](..\IMPLEMENTADAS\IDEA-056-validador-capacidades-seguridad-y-rendimiento.md).
+- **Referencias vinculadas:** [`IDEA-051`](IDEA-051-fabrica-autonoma-capacidades-self-extending.md), [`IDEA-055`](IDEA-055-constructor-skills-y-conectores-reutilizables.md), [`IDEA-056`](IDEA-056-validador-capacidades-seguridad-y-rendimiento.md).

@@ -40,4 +40,4 @@ Los modelos locales (4B–35B) en CPU/iGPU tienen ventanas de contexto y velocid
 ## 7. Criterio de activación o cierre
 
 - **Condiciones para pasar a planificación / implementación:** Verificar repositorio oficial de `Open Code Review`, probarlo contra `llama-server` local y medir precisión/tokens en `tests/`.
-- **Referencias vinculadas:** [`src/guarida_manager/orquestador_agentes.py`](../../../src/guarida_manager/orquestador_agentes.py), [`IDEA-005`](../IMPLEMENTADAS/IDEA-005-orquestador-multi-agente-fase9.md), [`IDEA-012`](../IMPLEMENTADAS/IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md).
+- **Referencias vinculadas:** [`src/guarida_manager/orquestador_agentes.py`](../../../src/guarida_manager/orquestador_agentes.py), [`IDEA-005`](IDEA-005-orquestador-multi-agente-fase9.md), [`IDEA-012`](IDEA-012-evolucion-grafo-ast-y-mcp-estilo-codegraph.md).

@@ -9,10 +9,11 @@ import base64
 import json
 import re
 import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from guarida_manager import DIRECTORIO_RAIZ_GUARIDA
 
@@ -213,3 +214,82 @@ def listar_reportes_usuario(directorio_reportes: Optional[Path] = None) -> list[
         except Exception:
             continue
     return salida
+
+
+# ---------------------------------------------------------------------------
+# Canal opcional de envio anonimo via Relay HTTPS externo (ADR-046)
+# ---------------------------------------------------------------------------
+
+_RE_SECRETO_O_RUTA = re.compile(
+    r"(ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9]{10,}|Bearer\s+\S+|[A-Za-z]:\\Users\\[^\\\s]+|/home/[^/\s]+)",
+    re.IGNORECASE,
+)
+
+
+def sanitizar_payload_anonimo(registro: dict[str, Any]) -> dict[str, Any]:
+    """Elimina tokens, rutas personales y adjuntos binarios antes de enviar al relay (ADR-046)."""
+    def _limpiar(texto: Any) -> str:
+        return _RE_SECRETO_O_RUTA.sub("[REDACTADO]", str(texto or "").strip())
+
+    ctx_raw = registro.get("contexto_sistema") or {}
+    ctx_limpio = {
+        str(k): _limpiar(v)
+        for k, v in ctx_raw.items()
+        if str(k).lower() not in {"token", "api_key", "pat", "usuario", "user"}
+    }
+    return {
+        "id": str(registro.get("id") or ""),
+        "tipo": str(registro.get("tipo") or "fallo"),
+        "titulo": _limpiar(registro.get("titulo"))[:200],
+        "descripcion": _limpiar(registro.get("descripcion"))[:4000],
+        "pasos_reproducir": _limpiar(registro.get("pasos_reproducir"))[:2000],
+        "fecha": str(registro.get("fecha") or ""),
+        "contexto_sistema": ctx_limpio,
+        "etiqueta": "anonimo",
+    }
+
+
+def enviar_reporte_anonimo_relay(
+    registro: dict[str, Any],
+    bunker_abierto: bool,
+    url_relay: Optional[str] = None,
+    transport: Optional[Callable[[str, dict[str, Any]], dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Envia reporte sanitizado a un relay HTTPS externo solo si el bunker esta abierto (ADR-046)."""
+    if not bunker_abierto:
+        return {
+            "enviado": False,
+            "modo": "offline_local",
+            "motivo": "Modo Bunker cerrado: envio externo bloqueado.",
+            "ruta_local": str(registro.get("ruta_carpeta") or ""),
+        }
+    relay = (url_relay or "").strip()
+    if not relay:
+        return {
+            "enviado": False,
+            "modo": "offline_local",
+            "motivo": "No hay URL relay configurada.",
+            "ruta_local": str(registro.get("ruta_carpeta") or ""),
+        }
+    if not relay.startswith("https://"):
+        raise ValueError("La URL del relay anonimo debe usar HTTPS.")
+
+    payload = sanitizar_payload_anonimo(registro)
+    if transport is not None:
+        resp = transport(relay, payload)
+        return {"enviado": True, "modo": "relay_externo", "respuesta": resp, "payload": payload}
+
+    req = urllib.request.Request(
+        relay,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "GuarIdA-Feedback/1.0"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        cuerpo = res.read().decode("utf-8", errors="replace")
+        return {
+            "enviado": True,
+            "modo": "relay_externo",
+            "status": getattr(res, "status", 200),
+            "respuesta": json.loads(cuerpo) if cuerpo.strip().startswith("{") else cuerpo,
+        }

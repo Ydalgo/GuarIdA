@@ -1042,3 +1042,117 @@ def extraer_llamada_herramienta_clinica(texto_respuesta: str) -> Optional[tuple[
     if not nombre or not isinstance(args, dict):
         return None
     return nombre, args
+
+
+# ---------------------------------------------------------------------------
+# Interoperabilidad clinica determinista sobre SIL (ADR-038)
+# ---------------------------------------------------------------------------
+
+AVISO_CDS_OBLIGATORIO = (
+    "Apoyo a la decision clinica (CDS) determinista: nunca sustituye el juicio medico "
+    "ni constituye diagnostico o prescripcion autonoma."
+)
+
+_REGLAS_INTERACCION_RXNORM: tuple[tuple[frozenset[str], str, str], ...] = (
+    (
+        frozenset({"warfarina", "ibuprofeno"}),
+        "grave",
+        "Riesgo elevado de hemorragia gastrointestinal y potenciacion anticoagulante.",
+    ),
+    (
+        frozenset({"warfarina", "aas"}),
+        "grave",
+        "Riesgo elevado de hemorragia por sinergia antiagregante/anticoagulante.",
+    ),
+    (
+        frozenset({"sertralina", "tramadol"}),
+        "alta",
+        "Riesgo de sindrome serotoninergico y reduccion del umbral convulsivo.",
+    ),
+    (
+        frozenset({"fluoxetina", "tramadol"}),
+        "alta",
+        "Riesgo de sindrome serotoninergico.",
+    ),
+    (
+        frozenset({"litio", "ibuprofeno"}),
+        "alta",
+        "Los AINE pueden reducir el aclaramiento renal de litio y causar toxicidad.",
+    ),
+    (
+        frozenset({"metformina", "contraste_yodado"}),
+        "alta",
+        "Riesgo de acidosis lactica si existe deterioro renal agudo.",
+    ),
+)
+
+
+def verificar_interacciones_rxnorm(medicamentos: list[str]) -> dict[str, Any]:
+    """Evalua interacciones medicamentosas de forma determinista sin usar el LLM."""
+    normalizados = sorted({str(m or "").strip().lower() for m in medicamentos if str(m or "").strip()})
+    conjunto = set(normalizados)
+    hallazgos: list[dict[str, Any]] = []
+    for par, severidad, detalle in _REGLAS_INTERACCION_RXNORM:
+        if par.issubset(conjunto):
+            hallazgos.append({
+                "farmacos": sorted(par),
+                "severidad": severidad,
+                "detalle": detalle,
+            })
+    return {
+        "medicamentos_evaluados": normalizados,
+        "interacciones": hallazgos,
+        "total_interacciones": len(hallazgos),
+        "aviso_cds": AVISO_CDS_OBLIGATORIO,
+    }
+
+
+def generar_borrador_soap(
+    subjetivo: str,
+    objetivo: str,
+    evaluacion: str,
+    plan: str,
+    codigo_cie11: str = "",
+) -> dict[str, Any]:
+    """Construye un borrador estructurado SOAP con codificacion CIE-11 opcional."""
+    cie = (codigo_cie11 or "").strip().upper()
+    texto_md = "\n".join([
+        "## Borrador Clinico SOAP",
+        f"- **Codigo CIE-11:** `{cie}`" if cie else "- **Codigo CIE-11:** (pendiente de validacion clinica)",
+        f"- **S (Subjetivo):** {(subjetivo or '').strip()}",
+        f"- **O (Objetivo):** {(objetivo or '').strip()}",
+        f"- **A (Evaluacion):** {(evaluacion or '').strip()}",
+        f"- **P (Plan):** {(plan or '').strip()}",
+        f"\n> {AVISO_CDS_OBLIGATORIO}",
+    ])
+    return {
+        "formato": "SOAP",
+        "codigo_cie11": cie,
+        "secciones": {
+            "S": (subjetivo or "").strip(),
+            "O": (objetivo or "").strip(),
+            "A": (evaluacion or "").strip(),
+            "P": (plan or "").strip(),
+        },
+        "markdown": texto_md,
+        "aviso_cds": AVISO_CDS_OBLIGATORIO,
+    }
+
+
+def validar_operacion_fhir_solo_lectura(
+    operacion: str,
+    aprobacion_humana: bool = False,
+) -> dict[str, Any]:
+    """Aplica politica solo lectura por defecto para conectores FHIR-MCP (ADR-038)."""
+    op = (operacion or "").strip().lower()
+    operaciones_lectura = {"fhir.read_patient", "fhir.read_observations", "rxnorm.check_interactions"}
+    if op in operaciones_lectura:
+        return {"permitida": True, "modo": "solo_lectura", "operacion": op}
+    if not aprobacion_humana:
+        return {
+            "permitida": False,
+            "modo": "bloqueada_sin_aprobacion",
+            "operacion": op,
+            "motivo": "Toda escritura clinica FHIR exige aprobacion humana explicita.",
+        }
+    return {"permitida": True, "modo": "escritura_aprobada", "operacion": op}

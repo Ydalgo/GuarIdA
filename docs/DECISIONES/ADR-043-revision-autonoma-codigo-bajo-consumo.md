@@ -39,5 +39,5 @@ Python 3.12, `ast-grep`, `OrquestadorMultiAgente` (`ADR-021`) y `arnes_modelo.py
 | 1.0 | 2026-12-13 | Creacion de `ADR-043` integrando `IDEA-084` en `Reviewer` + AST | Optimizar tokens en modelos locales | Auditoria Git rapida |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-084`](../IDEAS/PLANIFICADAS/IDEA-084-revision-autonoma-codigo-bajo-consumo-open-code-review.md)
+- **Ideas:** [`IDEA-084`](../IDEAS/IMPLEMENTADAS/IDEA-084-revision-autonoma-codigo-bajo-consumo-open-code-review.md)
 - **ADRs relacionados:** [`ADR-021`](ADR-021-orquestador-multi-agente-worktree.md), [`ADR-028`](ADR-028-evolucion-grafo-ast-y-mcp-codegraph.md)

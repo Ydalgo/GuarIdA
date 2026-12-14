@@ -39,4 +39,4 @@ Integrar `Heretics.fun` para modificar modelos en la nube o empaquetar el stack 
 ## 7. Criterio de activación o cierre
 
 - **Motivo de descarte:** Incompatibles con la arquitectura local, ligera, sin dependencias de nube/tokens y con seguridad por defecto de GuarIdA.
-- **Referencias vinculadas:** [`IDEA-081`](..\PLANIFICADAS\IDEA-081-modelos-abliterated-y-herramienta-heretic-local.md), [`IDEA-083`](..\PLANIFICADAS\IDEA-083-capa-semantica-ontologia-y-certificacion-capacidades.md).
+- **Referencias vinculadas:** [`IDEA-081`](../IMPLEMENTADAS/IDEA-081-modelos-abliterated-y-herramienta-heretic-local.md), [`IDEA-083`](../IMPLEMENTADAS/IDEA-083-capa-semantica-ontologia-y-certificacion-capacidades.md).

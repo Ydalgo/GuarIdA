@@ -38,5 +38,5 @@ Cero XSS y cero SSTI al prohibir `eval`, `<script>` dinamico e inyeccion de expr
 | 1.0 | 2026-12-13 | Creacion de `ADR-063` adaptando `IDEA-047` sobre `MotorPlantillasMSDA` (`ADR-034`) | Evitar HTML/JS arbitrario del LLM | UX adaptativa segura |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-047`](../IDEAS/PLANIFICADAS/IDEA-047-generacion-interfaces-graficas-bajo-demanda.md)
+- **Ideas:** [`IDEA-047`](../IDEAS/IMPLEMENTADAS/IDEA-047-generacion-interfaces-graficas-bajo-demanda.md)
 - **ADRs relacionados:** [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

@@ -456,3 +456,45 @@ class GestorAccionesSO:
             sol.detalle_resultado = str(exc)
             raise
         return sol.a_dict()
+
+
+# ---------------------------------------------------------------------------
+# Politica SysAdmin y Automatizacion de Escritorio bajo Doble Puerta (ADR-066)
+# ---------------------------------------------------------------------------
+
+SUBCOMANDOS_SYSADMIN_SOLO_LECTURA: frozenset[str] = frozenset({
+    "systeminfo",
+    "hostname",
+    "uptime",
+    "df",
+    "free",
+    "ipconfig",
+    "ifconfig",
+    "lsblk",
+})
+
+
+def seleccionar_estrategia_automatizacion_escritorio(
+    objetivo: str,
+    soporta_archivo_directo: bool = True,
+    cli_disponible: bool = False,
+) -> dict[str, Any]:
+    """Aplica la jerarquia API/archivo directo > CLI auditada > UI Automation (ADR-066)."""
+    if soporta_archivo_directo:
+        return {
+            "estrategia": "archivo_directo",
+            "requiere_doble_puerta_so": False,
+            "objetivo": (objetivo or "").strip(),
+        }
+    if cli_disponible:
+        return {
+            "estrategia": "cli_auditada",
+            "requiere_doble_puerta_so": True,
+            "objetivo": (objetivo or "").strip(),
+        }
+    return {
+        "estrategia": "ui_automation",
+        "requiere_doble_puerta_so": True,
+        "confirmacion_explicita": True,
+        "objetivo": (objetivo or "").strip(),
+    }

@@ -37,5 +37,5 @@ Solo lectura desde MCP; certificacion progresiva para evitar burocracia en recur
 | 1.0 | 2026-12-13 | Creacion de `ADR-042` adaptando `IDEA-083` a `MSDA` y `RegistroCapacidades` | Reutilizar SQLite MSDA sin stack externo | Consultas semanticas trazables |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-083`](../IDEAS/PLANIFICADAS/IDEA-083-capa-semantica-ontologia-y-certificacion-capacidades.md), [`IDEA-087`](../IDEAS/DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md)
+- **Ideas:** [`IDEA-083`](../IDEAS/IMPLEMENTADAS/IDEA-083-capa-semantica-ontologia-y-certificacion-capacidades.md), [`IDEA-087`](../IDEAS/DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md)
 - **ADRs relacionados:** [`ADR-034`](ADR-034-motor-msda-y-dinamizacion-bd-plantillas.md)

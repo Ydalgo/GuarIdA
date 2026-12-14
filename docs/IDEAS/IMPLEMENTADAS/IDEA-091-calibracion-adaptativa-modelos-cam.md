@@ -53,4 +53,4 @@ Diseñar un subsistema modular de experimentación (`calibracion/`) organizado e
 ## 7. Criterio de activación o cierre
 
 - **Condiciones para pasar a implementación:** Aprobación de `ADR-030` e inicio por Fase 1 (Prioridades 1 y 2: barrido escalonado de temperatura/sampling + variantes de prompt `P0–P4` con validación *hold-out*).
-- **Referencias vinculadas:** [`ADR-030`](../../DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md), [`IDEA-090`](../IMPLEMENTADAS/IDEA-090-benchmark-multidimensional-reproducible-adaptativo.md).
+- **Referencias vinculadas:** [`ADR-030`](../../DECISIONES/ADR-030-arquitectura-calibracion-adaptativa-modelos-cam.md), [`IDEA-090`](IDEA-090-benchmark-multidimensional-reproducible-adaptativo.md).

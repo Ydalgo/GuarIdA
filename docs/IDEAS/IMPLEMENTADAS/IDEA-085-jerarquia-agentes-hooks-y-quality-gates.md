@@ -42,4 +42,4 @@ Extraer e implementar tres patrones arquitectónicos en el orquestador de GuarId
 ## 7. Criterio de activación o cierre
 
 - **Condiciones para pasar a planificación / implementación:** Definir los *Quality Gates* mínimos por rol en `orquestador_agentes.py` y `roles.py`.
-- **Referencias vinculadas:** [`src/guarida_manager/orquestador_agentes.py`](../../../src/guarida_manager/orquestador_agentes.py), [`src/guarida_manager/roles.py`](../../../src/guarida_manager/roles.py), [`IDEA-005`](../IMPLEMENTADAS/IDEA-005-orquestador-multi-agente-fase9.md).
+- **Referencias vinculadas:** [`src/guarida_manager/orquestador_agentes.py`](../../../src/guarida_manager/orquestador_agentes.py), [`src/guarida_manager/roles.py`](../../../src/guarida_manager/roles.py), [`IDEA-005`](IDEA-005-orquestador-multi-agente-fase9.md).

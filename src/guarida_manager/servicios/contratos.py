@@ -32,6 +32,18 @@ CAPACIDADES_SERVICIOS: dict[str, tuple[str, ...]] = {
         "workflows.enqueue",
         "workflows.resume",
     ),
+    "clinica": (
+        "fhir.read_patient",
+        "fhir.read_observations",
+        "fhir.write_note",
+        "rxnorm.check_interactions",
+    ),
+    "datos_devops": (
+        "sql.query_readonly",
+        "sql.execute_write",
+        "protocol.rest_get",
+        "protocol.mqtt_publish",
+    ),
 }
 
 CATALOGO_OPERACIONES_SIL: dict[str, str] = {
@@ -50,6 +62,14 @@ CATALOGO_OPERACIONES_SIL: dict[str, str] = {
     "tasks.list": "lectura",
     "workflows.enqueue": "automatizacion",
     "workflows.resume": "automatizacion",
+    "fhir.read_patient": "lectura",
+    "fhir.read_observations": "lectura",
+    "fhir.write_note": "escritura_sensible",
+    "rxnorm.check_interactions": "lectura",
+    "sql.query_readonly": "lectura",
+    "sql.execute_write": "escritura_sensible",
+    "protocol.rest_get": "lectura",
+    "protocol.mqtt_publish": "comunicacion_externa",
 }
 
 

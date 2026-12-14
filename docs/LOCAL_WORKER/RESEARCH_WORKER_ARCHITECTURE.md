@@ -174,6 +174,6 @@ Metricas adicionales en `GET /api/worker/metrics`: porcentaje de fuentes relevan
 
 ## 6. Relacion con Ideas Existentes (`IDEA-013`, `IDEA-034`, `IDEA-094`)
 
-- **Reutiliza y unifica** la evolucion planteada en [`IDEA-034`](..\IDEAS\PLANIFICADAS\IDEA-034-investigacion-web-inteligencia-y-vigilancia.md) (investigacion multi-fuente y contraste).
-- **Se coordina con [`IDEA-094`](..\IDEAS\PLANIFICADAS\IDEA-094-ingesta-enlaces-web-intranet-recursiva-rag.md):** cuando un usuario o agente quiera persistir fuentes verificadas del expediente en el RAG del proyecto (`proyecto_grafo.db`), puede pasarlas por la tuberia AST/embeddings de `proyectos.py`.
-- **Prepara el gancho con [`IDEA-013`](..\IDEAS\PLANIFICADAS\IDEA-013-navegacion-web-playwright-mcp.md):** si `Integrity Validator` detecta una pagina SPA sin contenido estatico util, marca la fuente `Con incidencias (js_required)` y podra delegarla al conector Playwright cuando este disponible.
+- **Reutiliza y unifica** la evolucion planteada en [`IDEA-034`](../IDEAS/IMPLEMENTADAS/IDEA-034-investigacion-web-inteligencia-y-vigilancia.md) (investigacion multi-fuente y contraste).
+- **Se coordina con [`IDEA-094`](../IDEAS/IMPLEMENTADAS/IDEA-094-ingesta-enlaces-web-intranet-recursiva-rag.md):** cuando un usuario o agente quiera persistir fuentes verificadas del expediente en el RAG del proyecto (`proyecto_grafo.db`), puede pasarlas por la tuberia AST/embeddings de `proyectos.py`.
+- **Prepara el gancho con [`IDEA-013`](../IDEAS/IMPLEMENTADAS/IDEA-013-navegacion-web-playwright-mcp.md):** si `Integrity Validator` detecta una pagina SPA sin contenido estatico util, marca la fuente `Con incidencias (js_required)` y podra delegarla al conector Playwright cuando este disponible.

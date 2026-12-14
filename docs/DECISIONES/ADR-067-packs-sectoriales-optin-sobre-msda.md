@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-067`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Extiende `ADR-026` y `ADR-034`)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/rag_especialidades.py`, `src/guarida_manager/msda/catalogos.py`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,4 +37,4 @@ Cero impacto en RAM/disco si el usuario no activa un pack sectorial.
 | 1.0 | 2026-12-13 | Creacion de `ADR-067` consolidando `IDEA-015`, `016`, `018`, `028`, `036` sobre `MSDA` + `ADR-026` | Modularidad sectorial sin inflar core | Escalabilidad por dominio |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-015`](../IDEAS/PLANIFICADAS/IDEA-015-habilidades-especializadas-ciberseguridad-redes-reversing-flotas.md), [`IDEA-016`](../IDEAS/PLANIFICADAS/IDEA-016-habilidades-iot-finanzas-3d-ciencia-automatizacion-traduccion.md), [`IDEA-018`](../IDEAS/PLANIFICADAS/IDEA-018-habilidades-ciencias-salud-derecho-arquitectura-videojuegos-literatura.md), [`IDEA-028`](../IDEAS/PLANIFICADAS/IDEA-028-investigacion-cientifica-y-analisis-experimental.md), [`IDEA-036`](../IDEAS/PLANIFICADAS/IDEA-036-gestion-juridica-y-administracion-publica.md)
+- **Ideas:** [`IDEA-015`](../IDEAS/IMPLEMENTADAS/IDEA-015-habilidades-especializadas-ciberseguridad-redes-reversing-flotas.md), [`IDEA-016`](../IDEAS/IMPLEMENTADAS/IDEA-016-habilidades-iot-finanzas-3d-ciencia-automatizacion-traduccion.md), [`IDEA-018`](../IDEAS/IMPLEMENTADAS/IDEA-018-habilidades-ciencias-salud-derecho-arquitectura-videojuegos-literatura.md), [`IDEA-028`](../IDEAS/IMPLEMENTADAS/IDEA-028-investigacion-cientifica-y-analisis-experimental.md), [`IDEA-036`](../IDEAS/IMPLEMENTADAS/IDEA-036-gestion-juridica-y-administracion-publica.md)

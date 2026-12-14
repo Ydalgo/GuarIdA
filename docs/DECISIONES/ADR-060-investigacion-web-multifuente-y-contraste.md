@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-060`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto (Extiende `busqueda_web.py`, `ADR-045` y `ADR-051`)
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/busqueda_web.py`, `src/guarida_manager/worker/`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,5 +37,5 @@ Solo activo con Búnker abierto; protegido contra SSRF (`ADR-045`) y DLP (`ADR-0
 | 1.0 | 2026-12-13 | Creacion de `ADR-060` formalizando `IDEA-034` sobre `busqueda_web.py` y `ADR-045` | Investigacion rigurosa con citas | Menor riesgo de alucinacion web |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-034`](../IDEAS/PLANIFICADAS/IDEA-034-investigacion-web-inteligencia-y-vigilancia.md)
+- **Ideas:** [`IDEA-034`](../IDEAS/IMPLEMENTADAS/IDEA-034-investigacion-web-inteligencia-y-vigilancia.md)
 - **ADRs relacionados:** [`ADR-045`](ADR-045-ingesta-enlaces-web-intranet-rag.md), [`ADR-051`](ADR-051-data-loss-prevention-y-egress-allowlist.md)

@@ -66,5 +66,5 @@ Integrar mediante conectores MCP o pipelines Python locales cuatro nuevos bloque
   1. Disponer del Hub/Cliente MCP de `IDEA-014` y de una política de gestión/liberación temporal de VRAM entre `llama-server` y herramientas GPU externas.
   2. Priorizar primero los conectores ligeros en CPU/CLI (`FFmpeg`, `music21`, `KiCad MCP`, `ngspice`) antes que los pipelines pesados de difusión/audio.
 - **Referencias vinculadas:**
-  - Ideas relacionadas: [`IDEA-014`](..\PLANIFICADAS\IDEA-014-pack-habilidades-agente-mcp-open-source.md), [`IDEA-015`](..\PLANIFICADAS\IDEA-015-habilidades-especializadas-ciberseguridad-redes-reversing-flotas.md), [`IDEA-016`](..\PLANIFICADAS\IDEA-016-habilidades-iot-finanzas-3d-ciencia-automatizacion-traduccion.md).
+  - Ideas relacionadas: [`IDEA-014`](../IMPLEMENTADAS/IDEA-014-pack-habilidades-agente-mcp-open-source.md), [`IDEA-015`](../IMPLEMENTADAS/IDEA-015-habilidades-especializadas-ciberseguridad-redes-reversing-flotas.md), [`IDEA-016`](../IMPLEMENTADAS/IDEA-016-habilidades-iot-finanzas-3d-ciencia-automatizacion-traduccion.md).
   - Módulos relacionados: `src/guarida_manager/orquestador_agentes.py`, `src/guarida_manager/proyectos.py` (ingesta VLM `mmproj`), `src/guarida_manager/engine/server.py`.

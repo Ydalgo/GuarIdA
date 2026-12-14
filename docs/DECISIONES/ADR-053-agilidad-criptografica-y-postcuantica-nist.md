@@ -37,5 +37,5 @@ Retrocompatibilidad con sobres v1 mediante campo `version_sobre`.
 | 1.0 | 2026-12-13 | Creacion de `ADR-053` formalizando `IDEA-064` sobre `crypto.py` | Agilidad criptografica NIST PQC | Evolucion segura sin roturas |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-064`](../IDEAS/PLANIFICADAS/IDEA-064-preparacion-criptografica-postcuantica.md)
+- **Ideas:** [`IDEA-064`](../IDEAS/IMPLEMENTADAS/IDEA-064-preparacion-criptografica-postcuantica.md)
 - **ADRs relacionados:** [`ADR-003`](ADR-003-aprovisionamiento-offline-gobernanza-postcuantica.md)

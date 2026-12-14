@@ -687,3 +687,46 @@ class OrquestadorMultiAgente:
                 trace_id=trace_id,
                 plan_dag=plan_dag.to_dict(),
             )
+
+
+def extraer_hunks_diff_compacto(
+    diff_texto: str,
+    *,
+    max_lineas_por_hunk: int = 80,
+) -> list[dict[str, Any]]:
+    """Segmenta un git diff por archivo y hunk acotado para revision con bajo consumo de tokens (ADR-043)."""
+    if not diff_texto or not diff_texto.strip():
+        return []
+
+    hunks: list[dict[str, Any]] = []
+    archivo_actual = ""
+    lineas_actuales: list[str] = []
+
+    def _volcar() -> None:
+        if lineas_actuales:
+            recorte = lineas_actuales[:max_lineas_por_hunk]
+            hunks.append(
+                {
+                    "archivo": archivo_actual or "desconocido",
+                    "lineas": len(recorte),
+                    "truncado": len(lineas_actuales) > max_lineas_por_hunk,
+                    "contenido": "\n".join(recorte),
+                }
+            )
+
+    for linea in diff_texto.splitlines():
+        if linea.startswith("diff --git "):
+            _volcar()
+            lineas_actuales = []
+            partes = linea.split(" b/", 1)
+            archivo_actual = partes[1].strip() if len(partes) == 2 else ""
+        elif linea.startswith("@@ "):
+            _volcar()
+            lineas_actuales = [linea]
+        elif lineas_actuales is not None and (
+            linea.startswith(("+", "-", " ")) or linea.startswith("@@")
+        ):
+            if lineas_actuales or archivo_actual:
+                lineas_actuales.append(linea)
+    _volcar()
+    return hunks

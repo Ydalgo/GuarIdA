@@ -3678,3 +3678,15 @@ body:not(.is-chat-view) .brand-name-sub {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ADR-068: Accesibilidad WCAG 2.1 AA (alto contraste y foco visible) */
+[data-high-contrast="true"] {
+  --bg-primary: #000000;
+  --bg-elevated: #111111;
+  --text-primary: #ffffff;
+  --accent: #ffd400;
+}
+:focus-visible {
+  outline: 3px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}

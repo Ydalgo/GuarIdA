@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-040`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Aprobado (enfoque acotado) / Pendiente de alta de modelos
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/msda/catalogos.py`, `src/guarida_manager/downloader/compliance.py`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,4 +37,4 @@ Evita dependencias pesadas de PyTorch/Safetensors en el runtime portable para *a
 | 1.0 | 2026-12-13 | Creacion de `ADR-040` acotando `IDEA-081` (descartado `Heretic` en nucleo) | Evitar sobrecoste RAM/PyTorch en equipo modesto | Catalogo `uncensored` ligero |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-081`](../IDEAS/PLANIFICADAS/IDEA-081-modelos-abliterated-y-herramienta-heretic-local.md), [`IDEA-087`](../IDEAS/DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md)
+- **Ideas:** [`IDEA-081`](../IDEAS/IMPLEMENTADAS/IDEA-081-modelos-abliterated-y-herramienta-heretic-local.md), [`IDEA-087`](../IDEAS/DESCARTADAS/IDEA-087-servicios-cloud-abliteration-y-stack-completo-auto-ontology.md)

@@ -5,7 +5,7 @@
 - **Identificador:** `ADR-068`
 - **Version:** `1.0`
 - **Fecha de creacion / Ultima modificacion:** `2026-12-13`
-- **Estado:** Propuesto
+- **Estado:** Implementado y Verificado
 - **Ubicacion en el proyecto:** `src/guarida_manager/web/static/`, `src/guarida_manager/msda/`
 - **Responsable:** Equipo GuarIdA
 
@@ -37,4 +37,4 @@ HTML/CSS/JS estandar (WCAG 2.1 AA) + `piper`/`whisper.cpp` opcionales en `binari
 | 1.0 | 2026-12-13 | Creacion de `ADR-068` formalizando `IDEA-031` | Accesibilidad universal offline | UX inclusiva |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-031`](../IDEAS/PLANIFICADAS/IDEA-031-accesibilidad-y-asistencia-universal.md)
+- **Ideas:** [`IDEA-031`](../IDEAS/IMPLEMENTADAS/IDEA-031-accesibilidad-y-asistencia-universal.md)

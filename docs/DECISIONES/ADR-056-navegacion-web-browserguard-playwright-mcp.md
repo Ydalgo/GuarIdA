@@ -39,5 +39,5 @@ Cero acceso a credenciales/perfiles reales del usuario; destruccion del perfil t
 | 1.0 | 2026-12-13 | Creacion de `ADR-056` adaptando `IDEA-013` con `ADR-045` y `ADR-051` | Navegacion segura en SPAs | Navegacion web controlada |
 
 ## 10. Referencias y trazabilidad
-- **Ideas:** [`IDEA-013`](../IDEAS/PLANIFICADAS/IDEA-013-navegacion-web-playwright-mcp.md)
+- **Ideas:** [`IDEA-013`](../IDEAS/IMPLEMENTADAS/IDEA-013-navegacion-web-playwright-mcp.md)
 - **ADRs relacionados:** [`ADR-045`](ADR-045-ingesta-enlaces-web-intranet-rag.md), [`ADR-051`](ADR-051-data-loss-prevention-y-egress-allowlist.md)

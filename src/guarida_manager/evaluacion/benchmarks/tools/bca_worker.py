@@ -59,3 +59,36 @@ def evaluar_bca_worker(
         "ahorro_tiempo_ms": ahorro_tiempo_ms,
         "fiabilidad_capacidades": fiabilidad,
     }
+
+
+def generar_caso_regresion_desde_fallo(tarea_fallida: dict[str, Any]) -> dict[str, Any]:
+    """Convierte una tarea fallida en caso de regresion reproducible para ground_truth (ADR-059)."""
+    return {
+        "id": f"REG-{str(tarea_fallida.get('task_id') or '000')[:12]}",
+        "categoria": "regresion_real",
+        "task_type": tarea_fallida.get("task_type"),
+        "payload": tarea_fallida.get("payload") or {},
+        "error_observado": (tarea_fallida.get("result") or {}).get("error", ""),
+        "criterio_exito": "Ejecucion sin excepcion ni escalado inesperado",
+    }
+
+
+def evaluar_sustitucion_ab(
+    metricas_actual: dict[str, float],
+    metricas_candidata: dict[str, float],
+) -> dict[str, Any]:
+    """Compara A/B dos implementaciones de una capacidad proponiendo sustitucion si mejora (ADR-059)."""
+    fiab_a = float(metricas_actual.get("fiabilidad", 1.0))
+    fiab_b = float(metricas_candidata.get("fiabilidad", 0.0))
+    lat_a = float(metricas_actual.get("latencia_ms", 1.0))
+    lat_b = float(metricas_candidata.get("latencia_ms", lat_a))
+
+    mejora_latencia = lat_a > 0 and ((lat_a - lat_b) / lat_a) >= 0.15
+    degradada_actual = fiab_a < 0.85 and fiab_b >= 0.90
+    proponer = (fiab_b >= fiab_a and mejora_latencia) or degradada_actual
+    return {
+        "proponer_sustitucion": bool(proponer),
+        "requiere_aprobacion_humana": True,
+        "delta_fiabilidad": round(fiab_b - fiab_a, 4),
+        "delta_latencia_ms": round(lat_b - lat_a, 2),
+    }
