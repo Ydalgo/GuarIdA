@@ -103,6 +103,32 @@ class TestLimpiezaTemporalesYUI(unittest.TestCase):
             self.assertEqual(sha, "a" * 64)
             m_url.assert_called_once()
 
+    def test_buscador_ollama_detecta_mlx_y_tamano_real_105gb(self):
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        def _fake_fetch(url: str, _timeout: float) -> str:
+            if "search?q=" in url:
+                return '<a href="/library/qwen3.8-flash-next">qwen3.8-flash-next</a>'
+            return (
+                '<a href="/library/qwen3.8-flash-next:125b-mlx">125b-mlx</a>'
+                '<span>MLX</span><span>105GB</span>'
+            )
+
+        res = BuscadorModelosRemotos.buscar_modelos(
+            "qwen3.8",
+            repositorio="ollama",
+            solo_compatibles=False,
+            hardware={"ram_total_gb": 32.0, "vram_total_gb": 0.12},
+            fetch_text=_fake_fetch,
+        )
+        self.assertEqual(len(res["resultados"]), 1)
+        m = res["resultados"][0]
+        self.assertEqual(m["formato"], "mlx")
+        self.assertEqual(m["cuantizacion"], "MLX")
+        self.assertEqual(m["tamano_gb"], 105.0)
+        self.assertFalse(m["viable_hardware"])
+        self.assertIn("Apple Silicon", m["motivo_inviable"])
+
 
 if __name__ == "__main__":
     unittest.main()

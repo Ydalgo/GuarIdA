@@ -7,6 +7,8 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-13
 
 ### Funcionalidades y Correcciones
+- **Fix en buscador remoto Ollama (`search.py`): deteccion real de tamano y formato MLX ([`search.py`](../../src/guarida_manager/downloader/search.py), [`test_bloque1_ui_y_temporales.py`](../../tests/test_bloque1_ui_y_temporales.py)):**
+  - `BuscadorModelosRemotos.buscar_ollama` ahora inspecciona la ficha real de `ollama.com/library/<slug>` (`_inspeccionar_ficha_ollama`) para extraer el tamano real (ej. `105GB` en `qwen3.8-flash-next:125b-mlx`) y detectar modelos `MLX` (marcados como incompatibles con `llama-server` en Windows/Linux en lugar de asumir `2.50 GB` / `Q4_K_M` / `Compatible`).
 - **Fix en actualizacion real de herramientas y autoscroll de feed de afinamiento ([`tools.py`](../../src/guarida_manager/downloader/tools.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`app.js`](../../src/guarida_manager/web/static/app.js)):**
   - `GestorHerramientasBunker.descargar_y_desplegar(..., forzar=True)` ya no omite herramientas instaladas al actualizar, resuelve la ultima release en GitHub (`_resolver_ultima_url_github`) y `descargar_herramienta_bunker` refresca `_ultimas_actualizaciones`.
   - `app.js` envia `forzar: true`, consulta `/api/updates?comprobar=1` al terminar y mantiene `.cal-live-feed` desplazado al final (`feedEl.scrollTop = feedEl.scrollHeight`).

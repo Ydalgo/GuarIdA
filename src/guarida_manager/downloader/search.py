@@ -160,6 +160,39 @@ class BuscadorModelosRemotos:
         return resultados
 
     @classmethod
+    def _inspeccionar_ficha_ollama(
+        cls,
+        slug: str,
+        timeout_s: float,
+        fn_text: Callable[[str, float], str],
+    ) -> dict[str, Any]:
+        """Lee la ficha real de Ollama Library para extraer tamano real y detectar modelos MLX."""
+        try:
+            ficha_html = fn_text(f"https://ollama.com/library/{slug}", timeout_s) or ""
+        except Exception:
+            return {}
+
+        tags = re.findall(rf"/library/{re.escape(slug)}:([a-zA-Z0-9._-]+)", ficha_html)
+        tag_principal = tags[0] if tags else ""
+        es_mlx = bool(
+            (tag_principal and "mlx" in tag_principal.lower())
+            or (re.search(r"\bMLX\b", ficha_html) and not _CUANT_PATRON.search(ficha_html))
+        )
+        m_size = re.search(r"(\d+(?:\.\d+)?)\s*(GB|MB)\b", ficha_html, re.IGNORECASE)
+        tam_gb: Optional[float] = None
+        if m_size:
+            val = float(m_size.group(1))
+            tam_gb = round(val if m_size.group(2).upper() == "GB" else val / 1024.0, 2)
+
+        cuant = "MLX" if es_mlx else _inferir_cuantizacion(tag_principal or ficha_html)
+        return {
+            "tag_principal": tag_principal,
+            "formato": "mlx" if es_mlx else "gguf",
+            "cuantizacion": cuant,
+            "tamano_gb": tam_gb,
+        }
+
+    @classmethod
     def buscar_ollama(
         cls,
         query: str,
@@ -178,21 +211,29 @@ class BuscadorModelosRemotos:
             if slug in vistos:
                 continue
             vistos.add(slug)
-            tamano_gb = _estimar_tamano_gb_por_nombre(slug, "Q4_K_M")
+            ficha = cls._inspeccionar_ficha_ollama(slug, timeout_s, fn_text)
+            formato = str(ficha.get("formato") or "gguf")
+            cuant = str(ficha.get("cuantizacion") or "Q4_K_M")
+            tamano_gb = (
+                float(ficha["tamano_gb"])
+                if ficha.get("tamano_gb") is not None
+                else _estimar_tamano_gb_por_nombre(ficha.get("tag_principal") or slug, cuant)
+            )
+            tag_suf = ficha.get("tag_principal") or cuant
             resultados.append({
-                "id": _slug_id("ollama", slug, "Q4_K_M"),
-                "nombre_legible": f"Ollama · {slug}",
+                "id": _slug_id("ollama", slug, cuant),
+                "nombre_legible": f"Ollama · {slug}" + (f":{ficha['tag_principal']}" if ficha.get("tag_principal") else ""),
                 "repositorio": "ollama",
                 "repo_origen": f"library/{slug}",
-                "filename": f"{slug}-Q4_K_M.gguf",
-                "cuantizacion": "Q4_K_M",
+                "filename": f"{slug}-{tag_suf}" if formato == "mlx" else f"{slug}-{cuant}.gguf",
+                "cuantizacion": cuant,
                 "tamano_gb": tamano_gb,
                 "categoria": _inferir_categoria(slug),
                 "descargas": 0,
                 "likes": 0,
                 "url_web": f"https://ollama.com/library/{slug}",
                 "url_descarga": "",
-                "formato": "gguf",
+                "formato": formato,
             })
             if len(resultados) >= limit:
                 break
@@ -294,7 +335,11 @@ class BuscadorModelosRemotos:
             if tarea_norm not in ("", "todos", "all") and str(item.get("categoria") or "").lower() != tarea_norm:
                 continue
 
-            viable_hw, motivo_inv = ComparadorModelosHardware.evaluar_viabilidad_hardware(tam_gb, hw)
+            if str(item.get("formato") or "gguf").lower() == "mlx":
+                viable_hw = False
+                motivo_inv = "Formato MLX solo compatible con Apple Silicon (no ejecutable en llama-server)."
+            else:
+                viable_hw, motivo_inv = ComparadorModelosHardware.evaluar_viabilidad_hardware(tam_gb, hw)
             item["viable_hardware"] = bool(viable_hw)
             item["motivo_inviable"] = motivo_inv
             if solo_compatibles and not viable_hw:
