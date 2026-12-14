@@ -66,6 +66,35 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
             escanear_temporales_seguros(datos_dir, edad_minima_horas=edad_h, incluir_logs=incluir_logs),
         )
         return True
+    if ruta == "/api/oauth/status":
+        gestor = getattr(ctrl, "_gestor_oauth_sil", None)
+        if gestor is None:
+            from guarida_manager.servicios.oauth import GestorOAuthSIL
+
+            gestor = GestorOAuthSIL()
+            ctrl._gestor_oauth_sil = gestor
+        handler._enviar_json(HTTPStatus.OK, gestor.obtener_estado())
+        return True
+    if ruta == "/api/oauth/callback":
+        import html as _html
+
+        gestor = getattr(ctrl, "_gestor_oauth_sil", None)
+        if gestor is None:
+            from guarida_manager.servicios.oauth import GestorOAuthSIL
+
+            gestor = GestorOAuthSIL()
+            ctrl._gestor_oauth_sil = gestor
+        state = (qs.get("state") or [""])[0]
+        code = (qs.get("code") or [""])[0]
+        try:
+            res = gestor.completar_callback(state=state, code=code)
+            prov = _html.escape(str(res.get("proveedor") or ""))
+            cuerpo = f"<html><body><h2>Conexion OAuth completada ({prov})</h2><p>Ya puedes cerrar esta pestana y volver a GuarIdA.</p></body></html>"
+            handler._enviar_html(HTTPStatus.OK, cuerpo)
+        except Exception as exc:
+            err_esc = _html.escape(str(exc))
+            handler._enviar_html(HTTPStatus.BAD_REQUEST, f"<html><body><h2>Error OAuth</h2><p>{err_esc}</p></body></html>")
+        return True
     return False
 
 
@@ -97,6 +126,32 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
             incluir_logs=bool(body.get("incluir_logs", False)),
             dry_run=bool(body.get("dry_run", False)),
         )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/oauth/start":
+        gestor = getattr(ctrl, "_gestor_oauth_sil", None)
+        if gestor is None:
+            from guarida_manager.servicios.oauth import GestorOAuthSIL
+
+            gestor = GestorOAuthSIL()
+            ctrl._gestor_oauth_sil = gestor
+        res = gestor.iniciar_flujo(
+            proveedor=str(body.get("proveedor") or ""),
+            client_id=str(body.get("client_id") or ""),
+            redirect_uri=str(body.get("redirect_uri") or "http://127.0.0.1:8080/api/oauth/callback"),
+            scopes=body.get("scopes"),
+            client_secret=body.get("client_secret"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/oauth/refresh":
+        gestor = getattr(ctrl, "_gestor_oauth_sil", None)
+        if gestor is None:
+            from guarida_manager.servicios.oauth import GestorOAuthSIL
+
+            gestor = GestorOAuthSIL()
+            ctrl._gestor_oauth_sil = gestor
+        res = gestor.refrescar_token(str(body.get("proveedor") or ""))
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     if ruta == "/api/paths":

@@ -1096,6 +1096,26 @@
               </div>
               <div id="worker-tasks-list" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
             </div>
+
+            <div class="card analytics-card" id="phase9-oauth-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Cuentas Cloud y OAuth2 (Google Workspace / Microsoft 365)</h3>
+                  <p class="muted-text">Conecta Gmail, Calendar, Drive/Docs, Outlook y OneDrive mediante OAuth2 PKCE con renovación automática de tokens.</p>
+                </div>
+                <span id="oauth-status-badge" class="badge badge-indigo">Comprobando...</span>
+              </div>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="oauth-provider-select" class="input-sm">
+                  <option value="google">Google Workspace</option>
+                  <option value="microsoft">Microsoft 365</option>
+                </select>
+                <input id="oauth-client-id-input" type="text" placeholder="Client ID de tu app OAuth2..." style="flex:1;min-width:220px;" />
+                <button id="btn-oauth-connect" class="btn btn-primary btn-sm" type="button">Conectar OAuth2</button>
+                <button id="btn-oauth-refresh" class="btn btn-secondary btn-sm" type="button">Refrescar token</button>
+              </div>
+              <div id="oauth-status-summary" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="8" type="button">&larr; Volver al Chat</button>

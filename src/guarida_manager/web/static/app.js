@@ -5006,6 +5006,58 @@
     }
   }
 
+  async function cargarEstadoOAuthUI() {
+    const badge = $("oauth-status-badge");
+    const summary = $("oauth-status-summary");
+    if (!badge || !summary) return;
+    try {
+      const res = await api("/api/oauth/status");
+      const provs = res.proveedores || {};
+      const conectados = Object.entries(provs).filter(([, v]) => v.conectado).map(([k]) => k);
+      badge.textContent = conectados.length ? `Conectado (${conectados.join(", ")})` : "Sin cuentas conectadas";
+      badge.className = `badge ${conectados.length ? "badge-emerald" : "badge-indigo"}`;
+      summary.textContent = Object.entries(provs)
+        .map(([k, v]) => `${k}: ${v.conectado ? (v.expirado ? "expirado" : "activo") : "desconectado"}`)
+        .join(" · ");
+    } catch (err) {
+      badge.textContent = "Error OAuth";
+      summary.textContent = err.message;
+    }
+  }
+
+  async function iniciarOAuthUI() {
+    const prov = $("oauth-provider-select")?.value || "google";
+    const clientId = ($("oauth-client-id-input")?.value || "").trim();
+    if (!clientId) {
+      showToast("Introduce el Client ID OAuth2 antes de conectar.", "error");
+      return;
+    }
+    try {
+      const redirectUri = `${window.location.origin}/api/oauth/callback`;
+      const res = await api("/api/oauth/start", {
+        method: "POST",
+        body: JSON.stringify({ proveedor: prov, client_id: clientId, redirect_uri: redirectUri }),
+      });
+      if (res.auth_url) {
+        window.open(res.auth_url, "_blank", "noopener");
+        showToast("Ventana OAuth2 abierta. Completa el inicio de sesión.", "ok");
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  async function refrescarOAuthUI() {
+    const prov = $("oauth-provider-select")?.value || "google";
+    try {
+      await api("/api/oauth/refresh", { method: "POST", body: JSON.stringify({ proveedor: prov }) });
+      showToast(`Token de ${prov} refrescado.`, "ok");
+      await cargarEstadoOAuthUI();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
   async function init() {
     applyTheme(state.theme);
     wireActions();
@@ -5013,7 +5065,10 @@
     $("btn-clean-temporales")?.addEventListener("click", limpiarTemporalesUI);
     $("btn-worker-refresh")?.addEventListener("click", cargarEstadoWorkerUI);
     $("btn-worker-enqueue")?.addEventListener("click", encolarTareaWorkerUI);
+    $("btn-oauth-connect")?.addEventListener("click", iniciarOAuthUI);
+    $("btn-oauth-refresh")?.addEventListener("click", refrescarOAuthUI);
     cargarEstadoWorkerUI();
+    cargarEstadoOAuthUI();
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);

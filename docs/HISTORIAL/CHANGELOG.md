@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-13
 
 ### Funcionalidades y Correcciones
+- **Bloque 2 SIL Nube/Ofimatica, OAuth2 PKCE y Respaldo IMAP (`ADR-032`, [`contratos.py`](../../src/guarida_manager/servicios/contratos.py), [`conectores_reales.py`](../../src/guarida_manager/servicios/conectores_reales.py), [`oauth.py`](../../src/guarida_manager/servicios/oauth.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`test_sil_nube_oauth_y_respaldo.py`](../../tests/test_sil_nube_oauth_y_respaldo.py)):**
+  - Anadidos contratos normalizados `drive.*`, `docs.*`, `onedrive.*`, `mail.trash` y `mail.restore` en `CAPACIDADES_SERVICIOS` / `CATALOGO_OPERACIONES_SIL`.
+  - Implementados `AdaptadorGoogleDriveDocs`, `AdaptadorOneDrive` y respaldo `.eml` + restauracion `IMAP.append` en `AdaptadorImapSmtp` (`mail.trash` / `mail.restore`).
+  - Implementado `GestorOAuthSIL` (PKCE S256 + refresh automatico de `refresh_token`), endpoints `/api/oauth/status`, `/api/oauth/start`, `/api/oauth/callback`, `/api/oauth/refresh` y tarjeta visual en Fase 9 (`#phase9-oauth-card`).
+  - Verificado con `test_sil_nube_oauth_y_respaldo.py` (`4/4 OK`) y `test_sil_conectores_reales.py` (`4/4 OK`).
 - **Bloque 1 UX y Mantenimiento — Filtros de especialidad en Web UI, panel visual del Local Worker y limpieza segura de temporales ([`limpieza_temporales.py`](../../src/guarida_manager/limpieza_temporales.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`test_bloque1_ui_y_temporales.py`](../../tests/test_bloque1_ui_y_temporales.py)):**
   - Conectado el selector de especialidad/dominio (`general`, `codigo`, `medicina`, `derecho`, `finanzas`, `matematicas`, `ciencia`) y los filtros `Tools`, `Vision`, `ENS` y `EU AI Act` de Fase 3 con `GET /api/models/filter`.
   - Anadido panel visual del **Nodo Local Worker** en Fase 9 (`#phase9-worker-card`) con estado en vivo (`/api/worker/health`, `/api/worker/metrics`), cola de tareas recientes y lanzamiento rapido de capacidades.

@@ -14,7 +14,9 @@ from guarida_manager.servicios.contratos import (
 )
 from guarida_manager.servicios.conectores_reales import (
     AdaptadorCalDAV,
+    AdaptadorGoogleDriveDocs,
     AdaptadorImapSmtp,
+    AdaptadorOneDrive,
     AdaptadorProveedorREST,
     AdaptadorTelegramBot,
     AdaptadorTelegramPersonal,
@@ -22,11 +24,14 @@ from guarida_manager.servicios.conectores_reales import (
     ConfigImapSmtp,
     DespachadorSILReal,
 )
+from guarida_manager.servicios.oauth import GestorOAuthSIL
 from guarida_manager.servicios.sandbox import ServiceIntegrationLayer
 
 __all__ = [
     "AdaptadorCalDAV",
+    "AdaptadorGoogleDriveDocs",
     "AdaptadorImapSmtp",
+    "AdaptadorOneDrive",
     "AdaptadorProveedorREST",
     "AdaptadorTelegramBot",
     "AdaptadorTelegramPersonal",
@@ -38,5 +43,6 @@ __all__ = [
     "DescriptorConectorServicio",
     "DespachadorSILReal",
     "GestorCentralizadoAutoridad",
+    "GestorOAuthSIL",
     "ServiceIntegrationLayer",
 ]
