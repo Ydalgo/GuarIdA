@@ -13,6 +13,8 @@ from guarida_manager.servicios import (
     AdaptadorImapSmtp,
     AdaptadorProveedorREST,
     AdaptadorTelegramBot,
+    AdaptadorTelegramPersonal,
+    AdaptadorWhatsAppPersonal,
     ConfigImapSmtp,
     DespachadorSILReal,
 )
@@ -172,6 +174,115 @@ class TestSILConectoresReales(unittest.TestCase):
             )
         self.assertTrue(res_gws["ok"])
         self.assertEqual(res_gws["resultado"]["datos"]["items"][0]["id"], "e1")
+
+    def test_telegram_personal_y_whatsapp_personal(self):
+        desp = DespachadorSILReal()
+
+        class _FakeMsg:
+            def __init__(self, mid: int, text: str, sender_id: int) -> None:
+                self.id = mid
+                self.message = text
+                self.sender_id = sender_id
+
+        class _FakeTelethonClient:
+            def __init__(self, session_str: str, api_id: int, api_hash: str) -> None:
+                self.session_str = session_str
+                self.enviados = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def get_messages(self, destino: str, limit: int = 10):
+                return [_FakeMsg(7, "Hola desde personal", 42)]
+
+            def send_message(self, destino: str, texto: str):
+                self.enviados.append((destino, texto))
+                return _FakeMsg(8, texto, 1)
+
+        tg_pers = AdaptadorTelegramPersonal(
+            "tg_personal",
+            api_id=12345,
+            api_hash="hash_demo",
+            client_factory=lambda s, aid, ahash: _FakeTelethonClient(s, aid, ahash),
+        )
+        desp.registrar_adaptador(tg_pers, secreto="STRING_SESSION_SECRETA")
+        desp.registrar_adaptador(
+            AdaptadorWhatsAppPersonal("wa_personal", bridge_url="http://127.0.0.1:3000", sesion="personal"),
+            secreto="wa-bridge-api-key",
+        )
+
+        # Lectura Telegram personal
+        res_tg_read = desp.ejecutar_operacion(
+            "tg_personal",
+            "messaging.read_messages",
+            {"destino": "@contacto", "limit": 5},
+            bunker_cerrado=False,
+        )
+        self.assertTrue(res_tg_read["ok"])
+        self.assertEqual(res_tg_read["resultado"]["mensajes"][0]["texto"], "Hola desde personal")
+
+        # Envio Telegram personal requiere aprobacion humana
+        res_tg_pend = desp.ejecutar_operacion(
+            "tg_personal",
+            "messaging.send_message",
+            {"destino": "@contacto", "texto": "Confirmado"},
+            bunker_cerrado=False,
+        )
+        self.assertEqual(res_tg_pend["estado"], "pendiente_aprobacion")
+        apr_tg = res_tg_pend["requiere_aprobacion_id"]
+        self.assertTrue(desp.autoridad.resolver_aprobacion(apr_tg, aprobar=True))
+        res_tg_ok = desp.ejecutar_operacion(
+            "tg_personal",
+            "messaging.send_message",
+            {"destino": "@contacto", "texto": "Confirmado"},
+            bunker_cerrado=False,
+            aprobacion_id=apr_tg,
+        )
+        self.assertTrue(res_tg_ok["ok"])
+        self.assertEqual(res_tg_ok["resultado"]["message_id"], 8)
+
+        # Lectura y envio WhatsApp personal via bridge local con aprobacion e idempotencia
+        with patch(
+            "guarida_manager.servicios.conectores_reales.urllib.request.urlopen",
+            return_value=_DummyHTTPResp(200, json.dumps([{"id": "w1", "body": "Buenas"}])),
+        ):
+            res_wa_read = desp.ejecutar_operacion(
+                "wa_personal",
+                "messaging.read_messages",
+                {"chat_id": "34600000000@c.us"},
+                bunker_cerrado=False,
+            )
+        self.assertTrue(res_wa_read["ok"])
+        self.assertEqual(res_wa_read["resultado"]["total"], 1)
+
+        res_wa_pend = desp.ejecutar_operacion(
+            "wa_personal",
+            "messaging.send_message",
+            {"telefono": "34600000000@c.us", "texto": "Nos vemos a las 10"},
+            bunker_cerrado=False,
+            clave_idempotencia="wa_idem_1",
+        )
+        self.assertEqual(res_wa_pend["estado"], "pendiente_aprobacion")
+        apr_wa = res_wa_pend["requiere_aprobacion_id"]
+        self.assertTrue(desp.autoridad.resolver_aprobacion(apr_wa, aprobar=True))
+
+        with patch(
+            "guarida_manager.servicios.conectores_reales.urllib.request.urlopen",
+            return_value=_DummyHTTPResp(201, json.dumps({"id": "w2", "sent": True})),
+        ) as m_open:
+            res_wa_ok = desp.ejecutar_operacion(
+                "wa_personal",
+                "messaging.send_message",
+                {"telefono": "34600000000@c.us", "texto": "Nos vemos a las 10"},
+                bunker_cerrado=False,
+                aprobacion_id=apr_wa,
+                clave_idempotencia="wa_idem_1",
+            )
+            self.assertTrue(res_wa_ok["ok"])
+            self.assertEqual(m_open.call_args[0][0].headers["X-api-key"], "wa-bridge-api-key")
 
 
 if __name__ == "__main__":

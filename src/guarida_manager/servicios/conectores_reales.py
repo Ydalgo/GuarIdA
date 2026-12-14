@@ -274,6 +274,146 @@ class AdaptadorTelegramBot(AdaptadorSILBase):
         raise ValueError(f"Operacion no soportada por Telegram Bot: '{operacion}'.")
 
 
+class AdaptadorTelegramPersonal(AdaptadorSILBase):
+    """Conector Telegram cuenta personal (MTProto via Telethon opcional o bridge local)."""
+
+    def __init__(
+        self,
+        conector_id: str,
+        api_id: int,
+        api_hash: str,
+        client_factory: Optional[Any] = None,
+    ) -> None:
+        self.api_id = int(api_id)
+        self.api_hash = str(api_hash or "").strip()
+        self._client_factory = client_factory
+        self.descriptor = DescriptorConectorServicio(
+            conector_id=conector_id,
+            proveedor="telegram_personal",
+            categoria="messaging",
+            operaciones_soportadas=("messaging.send_message", "messaging.read_messages"),
+            es_sandbox=False,
+            restricciones=("requiere_bunker_abierto", "envio_requiere_aprobacion", "sesion_mtproto_aislada"),
+            conectado=True,
+        )
+
+    def _crear_cliente(self, session_string: str) -> Any:
+        if self._client_factory is not None:
+            return self._client_factory(session_string, self.api_id, self.api_hash)
+        try:
+            from telethon.sessions import StringSession  # type: ignore
+            from telethon.sync import TelegramClient  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError(
+                "Dependencia opcional 'telethon' no instalada para Telegram personal (pip install telethon)."
+            ) from exc
+        return TelegramClient(StringSession(session_string), self.api_id, self.api_hash)
+
+    def ejecutar(self, operacion: str, parametros: dict[str, Any], secreto: Optional[str]) -> dict[str, Any]:
+        if not secreto:
+            raise ValueError("Falta StringSession aislada para Telegram personal.")
+        if not self.api_id or not self.api_hash:
+            raise ValueError("api_id y api_hash son obligatorios para Telegram personal.")
+
+        cliente = self._crear_cliente(secreto)
+        with cliente:
+            if operacion == "messaging.send_message":
+                destino = str(parametros.get("chat_id") or parametros.get("destino") or "").strip()
+                texto = str(parametros.get("texto") or "").strip()
+                if not destino or not texto:
+                    raise ValueError("'chat_id'/'destino' y 'texto' son obligatorios en Telegram personal.")
+                enviado = cliente.send_message(destino, texto)
+                msg_id = getattr(enviado, "id", None)
+                return {"ok": True, "proveedor": "telegram_personal", "destino": destino, "message_id": msg_id}
+
+            if operacion == "messaging.read_messages":
+                destino = str(parametros.get("chat_id") or parametros.get("destino") or "me").strip()
+                limite = max(1, min(int(parametros.get("limit", 10)), 100))
+                mensajes_raw = cliente.get_messages(destino, limit=limite)
+                mensajes = [
+                    {
+                        "id": getattr(m, "id", None),
+                        "texto": str(getattr(m, "message", None) or getattr(m, "text", "") or ""),
+                        "sender_id": getattr(m, "sender_id", None),
+                    }
+                    for m in (mensajes_raw or [])
+                ]
+                return {"ok": True, "proveedor": "telegram_personal", "mensajes": mensajes, "total": len(mensajes)}
+
+        raise ValueError(f"Operacion no soportada por Telegram personal: '{operacion}'.")
+
+
+class AdaptadorWhatsAppPersonal(AdaptadorSILBase):
+    """Conector WhatsApp cuenta personal via bridge local HTTP (WAHA / whatsmeow / whatsapp-web.js)."""
+
+    def __init__(
+        self,
+        conector_id: str,
+        bridge_url: str = "http://127.0.0.1:3000",
+        sesion: str = "default",
+        timeout_s: float = 15.0,
+    ) -> None:
+        self.bridge_url = bridge_url.rstrip("/")
+        self.sesion = str(sesion or "default").strip()
+        self.timeout_s = float(timeout_s)
+        self.descriptor = DescriptorConectorServicio(
+            conector_id=conector_id,
+            proveedor="whatsapp_personal",
+            categoria="messaging",
+            operaciones_soportadas=("messaging.send_message", "messaging.read_messages"),
+            es_sandbox=False,
+            restricciones=(
+                "requiere_bunker_abierto",
+                "envio_requiere_aprobacion",
+                "bridge_local_whatsapp_web",
+            ),
+            conectado=True,
+        )
+
+    def _headers(self, secreto: Optional[str]) -> dict[str, str]:
+        hdrs = {"Content-Type": "application/json", "User-Agent": "GuarIdA-SIL/1.0"}
+        if secreto:
+            hdrs["X-Api-Key"] = secreto
+            hdrs["Authorization"] = f"Bearer {secreto}"
+        return hdrs
+
+    def ejecutar(self, operacion: str, parametros: dict[str, Any], secreto: Optional[str]) -> dict[str, Any]:
+        if not self.bridge_url.startswith(("http://", "https://")):
+            raise ValueError("URL de bridge WhatsApp personal invalida.")
+
+        if operacion == "messaging.send_message":
+            chat_id = str(parametros.get("chat_id") or parametros.get("telefono") or "").strip()
+            texto = str(parametros.get("texto") or "").strip()
+            if not chat_id or not texto:
+                raise ValueError("'chat_id'/'telefono' y 'texto' son obligatorios en WhatsApp personal.")
+            payload = json.dumps({"session": self.sesion, "chatId": chat_id, "text": texto}).encode("utf-8")
+            req = urllib.request.Request(
+                f"{self.bridge_url}/api/sendText",
+                data=payload,
+                headers=self._headers(secreto),
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                data = json.loads(resp.read().decode("utf-8") or "{}")
+            return {"ok": True, "proveedor": "whatsapp_personal", "resultado": data}
+
+        if operacion == "messaging.read_messages":
+            chat_id = str(parametros.get("chat_id") or "").strip()
+            limit = max(1, min(int(parametros.get("limit", 10)), 100))
+            query = urllib.parse.urlencode({"session": self.sesion, "chatId": chat_id, "limit": limit})
+            req = urllib.request.Request(
+                f"{self.bridge_url}/api/messages?{query}",
+                headers=self._headers(secreto),
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                data = json.loads(resp.read().decode("utf-8") or "[]")
+            mensajes = data if isinstance(data, list) else data.get("messages", [])
+            return {"ok": True, "proveedor": "whatsapp_personal", "mensajes": mensajes, "total": len(mensajes)}
+
+        raise ValueError(f"Operacion no soportada por WhatsApp personal: '{operacion}'.")
+
+
 class AdaptadorProveedorREST(AdaptadorSILBase):
     """Conector HTTPS generico con Bearer OAuth para Google Workspace, Microsoft Graph y WhatsApp Business."""
 

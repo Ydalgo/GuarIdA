@@ -17,6 +17,8 @@ from guarida_manager.servicios.conectores_reales import (
     AdaptadorImapSmtp,
     AdaptadorProveedorREST,
     AdaptadorTelegramBot,
+    AdaptadorTelegramPersonal,
+    AdaptadorWhatsAppPersonal,
     ConfigImapSmtp,
     DespachadorSILReal,
 )
@@ -27,6 +29,8 @@ __all__ = [
     "AdaptadorImapSmtp",
     "AdaptadorProveedorREST",
     "AdaptadorTelegramBot",
+    "AdaptadorTelegramPersonal",
+    "AdaptadorWhatsAppPersonal",
     "CAPACIDADES_SERVICIOS",
     "CATALOGO_OPERACIONES_SIL",
     "ConfigImapSmtp",
