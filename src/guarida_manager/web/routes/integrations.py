@@ -95,6 +95,15 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
             err_esc = _html.escape(str(exc))
             handler._enviar_html(HTTPStatus.BAD_REQUEST, f"<html><body><h2>Error OAuth</h2><p>{err_esc}</p></body></html>")
         return True
+    if ruta == "/api/security/red-lines":
+        gestor = getattr(ctrl, "_verificador_lineas_rojas", None)
+        if gestor is None:
+            from guarida_manager.security.lineas_rojas import VerificadorLineasRojas
+
+            gestor = VerificadorLineasRojas(db_path=ctrl.cache.db_path)
+            ctrl._verificador_lineas_rojas = gestor
+        handler._enviar_json(HTTPStatus.OK, gestor.obtener_estado())
+        return True
     return False
 
 
@@ -153,6 +162,23 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
             ctrl._gestor_oauth_sil = gestor
         res = gestor.refrescar_token(str(body.get("proveedor") or ""))
         handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/security/red-lines":
+        gestor = getattr(ctrl, "_verificador_lineas_rojas", None)
+        if gestor is None:
+            from guarida_manager.security.lineas_rojas import VerificadorLineasRojas
+
+            gestor = VerificadorLineasRojas(db_path=ctrl.cache.db_path)
+            ctrl._verificador_lineas_rojas = gestor
+        try:
+            res = gestor.configurar(
+                activas=body.get("activas"),
+                palabras_prohibidas=body.get("palabras_prohibidas"),
+                actor=str(body.get("actor") or "usuario"),
+            )
+            handler._enviar_json(HTTPStatus.OK, res)
+        except PermissionError as exc:
+            handler._enviar_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(exc)})
         return True
     if ruta == "/api/paths":
         res = ctrl.configurar_rutas_sistema(

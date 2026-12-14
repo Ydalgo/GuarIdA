@@ -5058,6 +5058,43 @@
     }
   }
 
+  async function cargarLineasRojasUI() {
+    const listEl = $("phase7-red-lines-list");
+    const kwEl = $("red-lines-keywords-input");
+    if (!listEl) return;
+    try {
+      const res = await api("/api/security/red-lines");
+      const cat = res.catalogo || [];
+      listEl.innerHTML = cat.map((item) => `
+        <label class="mini-card" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;padding:8px;">
+          <input type="checkbox" class="chk-red-line" value="${escapeHtml(item.id)}" ${item.activa ? "checked" : ""} />
+          <div>
+            <strong>${escapeHtml(item.titulo)}</strong>
+            <div class="muted-text" style="font-size:11.5px;">${escapeHtml(item.descripcion)}</div>
+          </div>
+        </label>
+      `).join("");
+      if (kwEl) kwEl.value = (res.palabras_prohibidas || []).join(", ");
+    } catch (_err) {
+      listEl.textContent = "No se pudieron cargar las Líneas Rojas.";
+    }
+  }
+
+  async function guardarLineasRojasUI() {
+    const activas = Array.from(document.querySelectorAll(".chk-red-line:checked")).map((el) => el.value);
+    const kwRaw = $("red-lines-keywords-input")?.value || "";
+    const palabras_prohibidas = kwRaw.split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await api("/api/security/red-lines", {
+        method: "POST",
+        body: JSON.stringify({ activas, palabras_prohibidas, actor: "usuario" }),
+      });
+      showToast("Líneas Rojas guardadas y activas.", "ok");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
   async function init() {
     applyTheme(state.theme);
     wireActions();
@@ -5067,8 +5104,10 @@
     $("btn-worker-enqueue")?.addEventListener("click", encolarTareaWorkerUI);
     $("btn-oauth-connect")?.addEventListener("click", iniciarOAuthUI);
     $("btn-oauth-refresh")?.addEventListener("click", refrescarOAuthUI);
+    $("btn-save-red-lines")?.addEventListener("click", guardarLineasRojasUI);
     cargarEstadoWorkerUI();
     cargarEstadoOAuthUI();
+    cargarLineasRojasUI();
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);

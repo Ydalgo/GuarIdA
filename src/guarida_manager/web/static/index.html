@@ -774,6 +774,19 @@
                   <button id="btn-reset-paths" class="btn btn-ghost btn-sm" type="button">Restaurar predeterminadas</button>
                 </div>
               </div>
+              <div class="card" id="phase7-red-lines-card" style="margin-top:14px;">
+                <div class="card-header row-between">
+                  <div>
+                    <h3>Líneas Rojas del Usuario (Bloqueo Determinista)</h3>
+                    <p class="muted-text">Reglas infranqueables elegidas por ti. Ningún modelo, agente o flujo puede desactivarlas.</p>
+                  </div>
+                  <button id="btn-save-red-lines" class="btn btn-primary btn-sm" type="button">Guardar Líneas Rojas</button>
+                </div>
+                <div id="phase7-red-lines-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:8px;"></div>
+                <div style="margin-top:10px;">
+                  <input id="red-lines-keywords-input" type="text" placeholder="Palabras o dominios prohibidos separados por coma (ej. stripe.com, borrar, factura)..." style="width:100%;" />
+                </div>
+              </div>
             </div>
           </div>
           <div class="phase-footer">

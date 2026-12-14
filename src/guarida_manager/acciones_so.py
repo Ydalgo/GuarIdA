@@ -498,3 +498,71 @@ def seleccionar_estrategia_automatizacion_escritorio(
         "confirmacion_explicita": True,
         "objetivo": (objetivo or "").strip(),
     }
+
+
+class ControladorEscritorioSeguro:
+    """Ejecutor de acciones GUI (foco, teclado, raton) bajo Lineas Rojas y aprobacion humana."""
+
+    def __init__(self, backend: Optional[Any] = None, lineas_rojas: Optional[Any] = None) -> None:
+        self._backend = backend
+        self.lineas_rojas = lineas_rojas
+
+    def _obtener_backend(self) -> Any:
+        if self._backend is not None:
+            return self._backend
+        try:
+            import pyautogui  # type: ignore
+
+            return pyautogui
+        except ImportError as exc:
+            raise RuntimeError(
+                "Automatizacion GUI requiere backend inyectado o 'pyautogui' (pip install pyautogui)."
+            ) from exc
+
+    def ejecutar_accion_gui(
+        self,
+        accion: str,
+        parametros: Optional[dict[str, Any]] = None,
+        aprobacion_humana: bool = False,
+    ) -> dict[str, Any]:
+        op = f"desktop.{str(accion or '').strip().lower()}"
+        params = dict(parametros or {})
+        if self.lineas_rojas is not None:
+            chk = self.lineas_rojas.verificar_accion(
+                operacion=op,
+                parametros=params,
+                aprobacion_humana=aprobacion_humana,
+            )
+            if not chk.get("permitida", True):
+                return {"ok": False, "estado": "bloqueada_linea_roja", "motivo": chk.get("motivo")}
+        if not aprobacion_humana:
+            return {
+                "ok": False,
+                "estado": "pendiente_aprobacion",
+                "motivo": f"La accion GUI '{op}' requiere aprobacion humana explicita.",
+            }
+
+        be = self._obtener_backend()
+        if accion == "type_text":
+            texto = str(params.get("texto") or "")
+            be.write(texto)
+            return {"ok": True, "accion": accion, "longitud": len(texto)}
+        if accion == "press_key":
+            tecla = str(params.get("tecla") or "enter")
+            be.press(tecla)
+            return {"ok": True, "accion": accion, "tecla": tecla}
+        if accion == "click":
+            x = int(params.get("x", 0))
+            y = int(params.get("y", 0))
+            be.click(x, y)
+            return {"ok": True, "accion": accion, "x": x, "y": y}
+        if accion == "focus_window":
+            titulo = str(params.get("titulo") or "")
+            if hasattr(be, "getWindowsWithTitle"):
+                wins = be.getWindowsWithTitle(titulo)
+                if wins:
+                    wins[0].activate()
+                    return {"ok": True, "accion": accion, "titulo": titulo}
+            return {"ok": False, "estado": "ventana_no_encontrada", "titulo": titulo}
+
+        raise ValueError(f"Accion de escritorio no soportada: '{accion}'.")

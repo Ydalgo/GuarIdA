@@ -709,10 +709,15 @@ class AdaptadorProveedorREST(AdaptadorSILBase):
 
 
 class DespachadorSILReal:
-    """Ejecutor SIL de conectores reales bajo GestorCentralizadoAutoridad, Modo Bunker e idempotencia."""
+    """Ejecutor SIL de conectores reales bajo GestorCentralizadoAutoridad, Lineas Rojas, Modo Bunker e idempotencia."""
 
-    def __init__(self, autoridad: Optional[GestorCentralizadoAutoridad] = None) -> None:
+    def __init__(
+        self,
+        autoridad: Optional[GestorCentralizadoAutoridad] = None,
+        lineas_rojas: Optional[Any] = None,
+    ) -> None:
         self.autoridad = autoridad or GestorCentralizadoAutoridad()
+        self.lineas_rojas = lineas_rojas
         self._adaptadores: dict[str, AdaptadorSILBase] = {}
 
     def registrar_adaptador(self, adaptador: AdaptadorSILBase, secreto: Optional[str] = None) -> None:
@@ -743,6 +748,22 @@ class DespachadorSILReal:
                 "estado": "operacion_no_soportada",
                 "motivo": f"'{conector_id}' no soporta '{operacion}'.",
             }
+
+        if self.lineas_rojas is not None:
+            chk_lr = self.lineas_rojas.verificar_accion(
+                operacion=operacion,
+                parametros=params,
+                es_externo=not adaptador.descriptor.es_sandbox,
+                aprobacion_humana=bool(aprobacion_id),
+            )
+            if not chk_lr.get("permitida", True):
+                self.autoridad.registrar_auditoria(operacion, "bloqueada_linea_roja", conector_id, str(chk_lr.get("motivo")), clave_idempotencia)
+                return {
+                    "ok": False,
+                    "estado": "bloqueada_linea_roja",
+                    "linea_roja": chk_lr.get("linea_roja"),
+                    "motivo": chk_lr.get("motivo"),
+                }
 
         decision = self.autoridad.evaluar_operacion(
             operacion=operacion,
