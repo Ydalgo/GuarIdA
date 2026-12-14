@@ -54,6 +54,18 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
 
         handler._enviar_json(HTTPStatus.OK, DiagnosticService(gestor_cache=ctrl.cache).ejecutar_diagnostico())
         return True
+    if ruta == "/api/system/temp-cleanup":
+        from guarida_manager.limpieza_temporales import escanear_temporales_seguros
+
+        rutas = ctrl.obtener_rutas_sistema()
+        datos_dir = rutas.get("datos_dir") or str(ctrl.cache.db_path.parent)
+        edad_h = float((qs.get("edad_horas") or ["24"])[0] or 24)
+        incluir_logs = (qs.get("incluir_logs") or ["0"])[0].lower() in ("1", "true", "si")
+        handler._enviar_json(
+            HTTPStatus.OK,
+            escanear_temporales_seguros(datos_dir, edad_minima_horas=edad_h, incluir_logs=incluir_logs),
+        )
+        return True
     return False
 
 
@@ -72,6 +84,19 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         return True
     if ruta == "/api/system/idle-shutdown":
         res = ctrl.configurar_cierre_inactividad(bool(body.get("activo", True)))
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/system/temp-cleanup":
+        from guarida_manager.limpieza_temporales import limpiar_temporales_seguros
+
+        rutas = ctrl.obtener_rutas_sistema()
+        datos_dir = rutas.get("datos_dir") or str(ctrl.cache.db_path.parent)
+        res = limpiar_temporales_seguros(
+            datos_dir,
+            edad_minima_horas=float(body.get("edad_horas", 24.0)),
+            incluir_logs=bool(body.get("incluir_logs", False)),
+            dry_run=bool(body.get("dry_run", False)),
+        )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     if ruta == "/api/paths":

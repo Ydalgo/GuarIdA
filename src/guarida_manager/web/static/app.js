@@ -1501,6 +1501,11 @@
     const grid = $("phase3-models-grid");
     if (!grid) return;
     const f = state.downloadsModelFilter;
+    const domFiltro = ($("phase3-domain-select")?.value || "").trim().toLowerCase();
+    const soloTools = Boolean($("chk-filter-tools")?.checked);
+    const soloVision = Boolean($("chk-filter-vision")?.checked);
+    const soloEns = Boolean($("chk-filter-ens")?.checked);
+    const soloEuAiAct = Boolean($("chk-filter-eu-ai-act")?.checked);
     const mostrarIncompatibles = Boolean($("chk-show-incompatible-models")?.checked);
     const ocultadosHw = state.models.filter(
       (m) => m.categoria !== "embedding" && m.viable_hardware === false && !m.en_disco
@@ -1514,6 +1519,12 @@
     const filtrados = state.models.filter((m) => {
       if (m.categoria === "embedding") return false;
       if (!mostrarIncompatibles && m.viable_hardware === false && !m.en_disco) return false;
+      if (state.msdaFilteredIds && !state.msdaFilteredIds.has(m.id)) return false;
+      if (domFiltro && String(m.dominio || "general").toLowerCase() !== domFiltro) return false;
+      if (soloTools && !m.soporta_tools) return false;
+      if (soloVision && !m.soporta_vision && m.categoria !== "vision") return false;
+      if (soloEns && !m.apto_ens) return false;
+      if (soloEuAiAct && !m.apto_eu_ai_act) return false;
       if (f === "all") return true;
       if (f === "recommended") {
         const r = getRecommendationInfo(m.id);
@@ -1525,7 +1536,8 @@
         return m.categoria === "microchat" || ((m.categoria === "chat" || m.categoria === "coder") && Number(m.tamano_gb || 0) <= 1.2);
       }
       if (f === "especialistas") {
-        return ["reasoning", "clinico", "especialista"].includes(m.categoria);
+        const dom = String(m.dominio || "").toLowerCase();
+        return ["reasoning", "clinico", "especialista"].includes(m.categoria) || (dom !== "" && dom !== "general");
       }
       if (f === "weights") {
         return Boolean(m.formato && m.formato !== "gguf");
@@ -3935,8 +3947,38 @@
       }
     });
 
+    async function aplicarFiltroEspecialidadMSDA() {
+      const dom = ($("phase3-domain-select")?.value || "").trim();
+      const tools = Boolean($("chk-filter-tools")?.checked);
+      const vision = Boolean($("chk-filter-vision")?.checked);
+      const ens = Boolean($("chk-filter-ens")?.checked);
+      const euAiAct = Boolean($("chk-filter-eu-ai-act")?.checked);
+      if (!dom && !tools && !vision && !ens && !euAiAct) {
+        state.msdaFilteredIds = null;
+        renderPhase3Models();
+        return;
+      }
+      try {
+        const q = new URLSearchParams();
+        if (dom) q.set("dominio", dom);
+        if (tools) q.set("solo_tools", "1");
+        if (vision) q.set("solo_vision", "1");
+        if (ens) q.set("solo_ens", "1");
+        if (euAiAct) q.set("solo_eu_ai_act", "1");
+        const res = await api(`/api/models/filter?${q.toString()}`);
+        state.msdaFilteredIds = new Set((res.modelos || []).map((m) => m.id));
+      } catch (_err) {
+        state.msdaFilteredIds = null;
+      }
+      renderPhase3Models();
+    }
+
     $("chk-show-incompatible-models")?.addEventListener("change", () => {
       renderPhase3Models();
+    });
+    $("phase3-domain-select")?.addEventListener("change", aplicarFiltroEspecialidadMSDA);
+    ["chk-filter-tools", "chk-filter-vision", "chk-filter-ens", "chk-filter-eu-ai-act"].forEach((id) => {
+      $(id)?.addEventListener("change", aplicarFiltroEspecialidadMSDA);
     });
 
     async function ejecutarBusquedaRemotaModelos() {
@@ -4877,9 +4919,101 @@
     }
   }
 
+  async function escanearTemporalesUI() {
+    const el = $("phase6-temp-summary");
+    if (!el) return;
+    const incluirLogs = Boolean($("chk-temp-incluir-logs")?.checked);
+    el.textContent = "Escaneando temporales seguros...";
+    try {
+      const res = await api(`/api/system/temp-cleanup?incluir_logs=${incluirLogs ? "1" : "0"}`);
+      const items = (res.elementos || []).slice(0, 6).map((x) => `${x.relativa} (${x.edad_horas}h)`).join(", ");
+      el.textContent = res.total_archivos > 0
+        ? `Encontrados ${res.total_archivos} archivo(s) recuperables (${res.mb_recuperables} MB): ${items}${res.total_archivos > 6 ? "..." : ""}`
+        : "No hay archivos temporales pendientes de limpieza.";
+    } catch (err) {
+      el.textContent = `Error al escanear temporales: ${err.message}`;
+    }
+  }
+
+  async function limpiarTemporalesUI() {
+    const el = $("phase6-temp-summary");
+    const incluirLogs = Boolean($("chk-temp-incluir-logs")?.checked);
+    try {
+      const res = await api("/api/system/temp-cleanup", {
+        method: "POST",
+        body: JSON.stringify({ incluir_logs: incluirLogs, dry_run: false }),
+      });
+      if (el) {
+        el.textContent = `Limpieza completada: ${res.eliminados} archivo(s) eliminados (${res.mb_liberados} MB liberados).`;
+      }
+      showToast(`Temporales limpiados (${res.mb_liberados} MB liberados).`, "ok");
+    } catch (err) {
+      if (el) el.textContent = `Error en limpieza: ${err.message}`;
+      showToast(err.message, "error");
+    }
+  }
+
+  async function cargarEstadoWorkerUI() {
+    const badge = $("worker-health-badge");
+    const summary = $("worker-status-summary");
+    const listEl = $("worker-tasks-list");
+    if (!badge || !summary) return;
+    try {
+      const [health, metrics, tasks] = await Promise.all([
+        api("/api/worker/health"),
+        api("/api/worker/metrics"),
+        api("/api/worker/tasks?limit=5"),
+      ]);
+      badge.textContent = health.ok ? "Worker Activo" : "Worker Degradado";
+      badge.className = `badge ${health.ok ? "badge-emerald" : "badge-rose"}`;
+      const m = metrics.metricas || metrics;
+      summary.textContent = `Tareas completadas: ${m.completadas ?? 0} · Ahorro estimado: ${m.ahorro_tokens_estimado ?? 0} tok · Caché hits: ${m.cache_hits ?? 0}`;
+      if (listEl) {
+        const items = tasks.tareas || [];
+        listEl.innerHTML = items.length
+          ? items.map((t) => `<div>• <code>${escapeHtml(t.capability || t.tipo || "")}</code> — ${escapeHtml(t.estado || "")}</div>`).join("")
+          : "Sin tareas recientes en la cola del Worker.";
+      }
+    } catch (err) {
+      badge.textContent = "Worker No Disponible";
+      badge.className = "badge badge-rose";
+      summary.textContent = err.message;
+    }
+  }
+
+  async function encolarTareaWorkerUI() {
+    const cap = $("worker-capability-select")?.value || "check_git_changes";
+    const raw = ($("worker-task-input")?.value || "").trim();
+    let payload = {};
+    if (raw.startsWith("{")) {
+      try {
+        payload = JSON.parse(raw);
+      } catch (_e) {
+        payload = { texto: raw };
+      }
+    } else if (raw) {
+      payload = { texto: raw, ruta: raw };
+    }
+    try {
+      const res = await api("/api/worker/tasks", {
+        method: "POST",
+        body: JSON.stringify({ capability: cap, payload, priority: 2 }),
+      });
+      showToast(`Tarea ${res.task_id || cap} encolada en Local Worker.`, "ok");
+      await cargarEstadoWorkerUI();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
   async function init() {
     applyTheme(state.theme);
     wireActions();
+    $("btn-scan-temporales")?.addEventListener("click", escanearTemporalesUI);
+    $("btn-clean-temporales")?.addEventListener("click", limpiarTemporalesUI);
+    $("btn-worker-refresh")?.addEventListener("click", cargarEstadoWorkerUI);
+    $("btn-worker-enqueue")?.addEventListener("click", encolarTareaWorkerUI);
+    cargarEstadoWorkerUI();
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);

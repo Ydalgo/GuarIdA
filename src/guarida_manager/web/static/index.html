@@ -265,7 +265,31 @@
                 </div>
               </div>
               <div id="phase3-hw-rec-banner" class="mini-card" style="margin-bottom:10px;"></div>
-              <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+              <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;align-items:center;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <select id="phase3-domain-select" class="input-sm" title="Filtrar por especialidad o dominio">
+                    <option value="">Todas las especialidades</option>
+                    <option value="general">General</option>
+                    <option value="codigo">Codigo / Dev</option>
+                    <option value="medicina">Medicina / Clinico</option>
+                    <option value="derecho">Derecho / Legal</option>
+                    <option value="finanzas">Finanzas</option>
+                    <option value="matematicas">Matematicas</option>
+                    <option value="ciencia">Ciencia</option>
+                  </select>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="chk-filter-tools" /> Tools/Agentes
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="chk-filter-vision" /> Visión
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="chk-filter-ens" /> ENS
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="chk-filter-eu-ai-act" /> EU AI Act
+                  </label>
+                </div>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
                   <input type="checkbox" id="chk-show-incompatible-models" />
                   <span id="lbl-show-incompatible-models">Mostrar también modelos incompatibles con este hardware</span>
@@ -641,6 +665,22 @@
                   <tbody id="phase6-models-tbody"></tbody>
                 </table>
               </div>
+            </div>
+            <div class="card downloads-section" id="phase6-temp-cleanup-card" style="margin-top:14px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Limpieza Segura de Temporales</h3>
+                  <p class="muted-text">Escanea y elimina únicamente archivos <code>.part</code>/<code>.tmp</code> huérfanos, carpetas temporales y logs antiguos (&gt;7 días) sin tocar bases de datos ni modelos válidos.</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="chk-temp-incluir-logs" /> Incluir logs antiguos
+                  </label>
+                  <button id="btn-scan-temporales" class="btn btn-secondary btn-sm" type="button">Escanear temporales</button>
+                  <button id="btn-clean-temporales" class="btn btn-primary btn-sm" type="button">Limpiar seguros</button>
+                </div>
+              </div>
+              <div id="phase6-temp-summary" class="muted-text" style="font-size:12.5px;">Pulsa «Escanear temporales» para previsualizar el espacio recuperable.</div>
             </div>
           </div>
           <div class="phase-footer">
@@ -1029,6 +1069,32 @@
                 <button id="btn-run-multiagent" class="btn btn-primary btn-sm" type="button">Ejecutar en Worktree Aislado</button>
               </div>
               <div id="agent-orchestrator-result" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
+
+            <div class="card analytics-card" id="phase9-worker-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Nodo Local Worker (SLM, Caché y Tareas Proactivas)</h3>
+                  <p class="muted-text">Supervisa la cola de tareas locales, capacidades deterministas/SLM y ahorro de tokens sin salir de la Web UI.</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <span id="worker-health-badge" class="badge badge-indigo">Comprobando Worker...</span>
+                  <button id="btn-worker-refresh" class="btn btn-secondary btn-sm" type="button">Actualizar</button>
+                </div>
+              </div>
+              <div id="worker-status-summary" class="muted-text" style="font-size:12.5px;margin-bottom:10px;"></div>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="worker-capability-select" class="input-sm" style="min-width:190px;">
+                  <option value="check_git_changes">check_git_changes</option>
+                  <option value="project_context">project_context</option>
+                  <option value="run_selective_tests">run_selective_tests</option>
+                  <option value="slm_clasificar">slm_clasificar</option>
+                  <option value="slm_resumir">slm_resumir</option>
+                </select>
+                <input id="worker-task-input" type="text" placeholder="Parámetros JSON opcionales (ej. {&quot;texto&quot;:&quot;...&quot;}) o ruta..." style="flex:1;min-width:220px;" />
+                <button id="btn-worker-enqueue" class="btn btn-primary btn-sm" type="button">Encolar en Worker</button>
+              </div>
+              <div id="worker-tasks-list" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
             </div>
           </div>
           <div class="phase-footer">
