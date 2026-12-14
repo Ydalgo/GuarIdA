@@ -1148,10 +1148,10 @@
         for (const u of otrasUpd) {
           await api("/api/tools/download", {
             method: "POST",
-            body: JSON.stringify({ herramienta_id: u.herramienta }),
+            body: JSON.stringify({ herramienta_id: u.herramienta, forzar: true }),
           });
         }
-        const updDespues = await api("/api/updates");
+        const updDespues = await api("/api/updates?comprobar=1");
         if (state.status) state.status.actualizaciones = updDespues;
         showToast("Herramientas actualizadas.", "ok");
         await Promise.all([refreshStatus(), loadTools(), loadCatalog()]);
@@ -1814,6 +1814,8 @@
     banners.forEach((b) => {
       b.innerHTML = calHtml;
       b.classList.remove("hidden");
+      const feedEl = b.querySelector(".cal-live-feed");
+      if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
     });
     syncRightActivityState(0, Number(res.pendientes || trabajos.length || 1));
   }
@@ -4521,10 +4523,10 @@
           showToast(`Actualizando '${u.herramienta}'...`, "info");
           await api("/api/tools/download", {
             method: "POST",
-            body: JSON.stringify({ herramienta_id: u.herramienta }),
+            body: JSON.stringify({ herramienta_id: u.herramienta, forzar: true }),
           });
         }
-        const updDespues = await api("/api/updates");
+        const updDespues = await api("/api/updates?comprobar=1");
         if (state.status) state.status.actualizaciones = updDespues;
         await Promise.all([refreshStatus(), loadTools(), loadBook(false)]);
         showToast("Actualización de herramientas completada.", "ok");

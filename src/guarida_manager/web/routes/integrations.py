@@ -225,7 +225,10 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     if ruta == "/api/tools/download":
-        res = ctrl.descargar_herramienta_bunker(str(body.get("herramienta_id") or ""))
+        res = ctrl.descargar_herramienta_bunker(
+            str(body.get("herramienta_id") or ""),
+            forzar=bool(body.get("forzar", False)),
+        )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     if ruta == "/api/gtm/configure":

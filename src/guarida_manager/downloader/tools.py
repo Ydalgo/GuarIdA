@@ -282,6 +282,53 @@ class GestorHerramientasBunker:
         return None
 
     @classmethod
+    def _resolver_ultima_url_github(
+        cls,
+        herramienta_id: str,
+        sistema: str,
+        url_fallback: str,
+        timeout_s: float = 8.0,
+    ) -> tuple[str, Optional[str]]:
+        """Resuelve la URL y SHA-256 (si viene en digest) de la ultima release en GitHub."""
+        repo = cls.REPOS_GITHUB_HERRAMIENTAS.get(herramienta_id)
+        if not repo:
+            return url_fallback, None
+        import json
+        import urllib.request
+
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/releases/latest",
+                headers={"User-Agent": "GuarIdA-Tools-Installer/1.0", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                datos = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return url_fallback, None
+
+        assets = datos.get("assets") or []
+        es_win = sistema == "Windows"
+        patrones = {
+            "git": ("mingit-", "64-bit.zip") if es_win else (),
+            "ripgrep": ("x86_64-pc-windows-msvc.zip",) if es_win else ("x86_64-unknown-linux-musl.tar.gz",),
+            "ast-grep": ("x86_64-pc-windows-msvc.zip",) if es_win else ("x86_64-unknown-linux-gnu.zip",),
+            "cloudflared": ("cloudflared-windows-amd64.exe",) if es_win else ("cloudflared-linux-amd64",),
+            "github-token-manager": (".zip",) if es_win else (".tar.gz",),
+        }.get(herramienta_id, ())
+
+        for asset in assets:
+            nombre = str(asset.get("name") or "").lower()
+            if not nombre or nombre.endswith((".sha256", ".sha256sum", ".sig", ".asc")):
+                continue
+            if patrones and all(p in nombre for p in patrones):
+                dl_url = str(asset.get("browser_download_url") or "")
+                digest = str(asset.get("digest") or "")
+                sha = digest.split("sha256:")[-1].strip().lower() if digest.startswith("sha256:") else None
+                if dl_url:
+                    return dl_url, sha
+        return url_fallback, None
+
+    @classmethod
     def descargar_y_desplegar(
         cls,
         herramienta_id: str,
@@ -289,6 +336,7 @@ class GestorHerramientasBunker:
         gestor_cache: Optional[GestorCache] = None,
         sha256_esperado: Optional[str] = None,
         permitir_inseguro: bool = False,
+        forzar: bool = False,
     ) -> Path:
         """Descarga e integra una herramienta portable en el búnker con inyección de caché."""
         def log(msg: str, pct: float = 0.0) -> None:
@@ -302,7 +350,7 @@ class GestorHerramientasBunker:
             raise ValueError(f"Herramienta desconocida: {herramienta_id}")
 
         ruta_existente = cls.resolver_ruta_ejecutable(herramienta_id)
-        if ruta_existente:
+        if ruta_existente and not forzar:
             log(f"Herramienta {herramienta.nombre} ya disponible en: {ruta_existente}", 100.0)
             return ruta_existente
 
@@ -317,6 +365,9 @@ class GestorHerramientasBunker:
 
         sistema = platform.system()
         url = herramienta.url_win_x64 if sistema == "Windows" else herramienta.url_linux_x64
+        sha_github_digest: Optional[str] = None
+        if forzar and url and herramienta_id in cls.REPOS_GITHUB_HERRAMIENTAS:
+            url, sha_github_digest = cls._resolver_ultima_url_github(herramienta_id, sistema, url)
 
         if not url:
             raise NotImplementedError(
@@ -342,7 +393,7 @@ class GestorHerramientasBunker:
 
         nombre_archivo_temp = Path(url).name or f"{herramienta_id}.zip"
         ruta_temporal = dir_herramienta / nombre_archivo_temp
-        sha_efectivo = sha256_esperado or (
+        sha_efectivo = sha256_esperado or sha_github_digest or (
             herramienta.sha256_win_x64 if sistema == "Windows" else herramienta.sha256_linux_x64
         )
         if not sha_efectivo and "/releases/" in url:
@@ -351,7 +402,7 @@ class GestorHerramientasBunker:
                 nombre_archivo_temp,
                 url_descarga=url,
             )
-        if not sha_efectivo and gestor_cache is not None:
+        if not sha_efectivo and gestor_cache is not None and not forzar:
             try:
                 verif_bd = gestor_cache.obtener_verificacion_catalogo("herramienta", herramienta_id)
                 if verif_bd and verif_bd.get("sha256_verificado"):

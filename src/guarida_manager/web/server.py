@@ -3578,7 +3578,7 @@ class ControladorWebGuarida:
             for e in estados
         ]
 
-    def descargar_herramienta_bunker(self, herramienta_id: str) -> dict[str, Any]:
+    def descargar_herramienta_bunker(self, herramienta_id: str, forzar: bool = False) -> dict[str, Any]:
         """Descarga y despliega una herramienta concreta o todas las faltantes ('all')."""
         hid = str(herramienta_id or "").strip()
         if not hid:
@@ -3684,6 +3684,7 @@ class ControladorWebGuarida:
                 hid,
                 callback_progreso=_make_cb(hid, disp_h),
                 gestor_cache=self.cache,
+                forzar=forzar,
             )
             self._registrar_trabajo_descarga(
                 job_id=hid,
@@ -3694,6 +3695,13 @@ class ControladorWebGuarida:
                 mensaje="Lista en búnker",
             )
             self._consola(f"Herramienta '{hid}' lista en {ruta}", "DESCARGA")
+            if not self.modo_bunker_cerrado:
+                try:
+                    self._ultimas_actualizaciones = self.comprobar_actualizaciones_sistema()
+                except Exception:
+                    self._ultimas_actualizaciones = None
+            else:
+                self._ultimas_actualizaciones = None
             return {
                 "ok": True,
                 "herramienta_id": hid,

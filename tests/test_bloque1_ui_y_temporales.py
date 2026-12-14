@@ -85,6 +85,23 @@ class TestLimpiezaTemporalesYUI(unittest.TestCase):
         self.assertIn("/api/models/filter", js)
         self.assertIn("/api/system/temp-cleanup", js)
         self.assertIn("/api/worker/tasks", js)
+        self.assertIn("forzar: true", js)
+        self.assertIn("/api/updates?comprobar=1", js)
+        self.assertIn("feedEl.scrollTop = feedEl.scrollHeight", js)
+
+    def test_descarga_herramienta_forzada_resuelve_ultima_release_github(self):
+        from unittest.mock import patch
+        from guarida_manager.downloader.tools import GestorHerramientasBunker
+
+        with patch.object(
+            GestorHerramientasBunker,
+            "_resolver_ultima_url_github",
+            return_value=("https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-pc-windows-msvc.zip", "a" * 64),
+        ) as m_url:
+            url, sha = GestorHerramientasBunker._resolver_ultima_url_github("ripgrep", "Windows", "fallback")
+            self.assertIn("16.0.0", url)
+            self.assertEqual(sha, "a" * 64)
+            m_url.assert_called_once()
 
 
 if __name__ == "__main__":
