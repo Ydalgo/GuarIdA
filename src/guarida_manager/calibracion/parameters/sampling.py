@@ -9,6 +9,7 @@ from typing import Any, Optional
 PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     "precision": {
         "nombre": "Precisión máxima",
+        "para_que": "Datos exactos, JSON estricto, extracción de hechos y respuestas deterministas sin inventar.",
         "rango_temp": (0.0, 0.3),
         "temp_defecto": 0.15,
         "top_p": 0.85,
@@ -17,6 +18,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "equilibrado": {
         "nombre": "Equilibrado",
+        "para_que": "Chat diario, asistencia general y consultas mixtas con buen balance entre exactitud y fluidez.",
         "rango_temp": (0.3, 0.6),
         "temp_defecto": 0.45,
         "top_p": 0.90,
@@ -25,6 +27,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "creatividad": {
         "nombre": "Creatividad controlada",
+        "para_que": "Lluvia de ideas útil, propuestas prácticas y variantes manteniendo coherencia técnica.",
         "rango_temp": (0.6, 0.9),
         "temp_defecto": 0.75,
         "top_p": 0.95,
@@ -33,6 +36,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "exploracion": {
         "nombre": "Exploración máxima",
+        "para_que": "Exploración abierta y brainstorming divergente (vigilar coherencia en respuestas largas).",
         "rango_temp": (0.9, 1.2),
         "temp_defecto": 1.00,
         "top_p": 0.98,
@@ -41,6 +45,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "matematicas": {
         "nombre": "Matemáticas y Lógica",
+        "para_que": "Cálculos numéricos, fórmulas, lógica formal y razonamiento paso a paso.",
         "rango_temp": (0.0, 0.3),
         "temp_defecto": 0.10,
         "top_p": 0.80,
@@ -49,6 +54,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "codigo_refactor": {
         "nombre": "Código y Refactorización",
+        "para_que": "Generación de código, depuración, refactorización y validación de sintaxis.",
         "rango_temp": (0.1, 0.4),
         "temp_defecto": 0.20,
         "top_p": 0.85,
@@ -57,6 +63,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "analisis": {
         "nombre": "Análisis y Síntesis",
+        "para_que": "Análisis de documentos (RAG), resúmenes técnicos, comparativas y síntesis.",
         "rango_temp": (0.3, 0.6),
         "temp_defecto": 0.40,
         "top_p": 0.90,
@@ -65,6 +72,7 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
     "redaccion": {
         "nombre": "Redacción y Estilo",
+        "para_que": "Redacción fluida, correos, documentación narrativa y adaptación de tono/estilo.",
         "rango_temp": (0.6, 0.9),
         "temp_defecto": 0.80,
         "top_p": 0.95,

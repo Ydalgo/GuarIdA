@@ -103,7 +103,10 @@ class BuscadorModelosRemotos:
         fetch_json: Optional[Callable[[str, float], Any]] = None,
     ) -> list[dict[str, Any]]:
         fn_json = fetch_json or cls._http_get_json
-        q_enc = urllib.parse.quote((query or "gguf").strip())
+        q_limpia = (query or "").strip()
+        if q_limpia == "*":
+            q_limpia = ""
+        q_enc = urllib.parse.quote(q_limpia or "gguf")
         url = (
             f"https://huggingface.co/api/models?search={q_enc}"
             f"&filter=gguf&sort=downloads&direction=-1&limit={int(max(1, min(30, limit)))}"
@@ -304,6 +307,17 @@ class BuscadorModelosRemotos:
         cuant_norm = (cuantizacion or "").strip().upper()
         tarea_norm = (tarea or "todos").strip().lower()
         q_clean = (query or "").strip()
+        if q_clean == "*":
+            q_clean = ""
+        q_remota = q_clean
+        if not q_remota:
+            mapa_query_tarea = {
+                "embedding": "embed",
+                "coder": "coder",
+                "vision": "vision",
+                "reasoning": "reasoning",
+            }
+            q_remota = mapa_query_tarea.get(tarea_norm, "")
 
         repos_objetivo = (
             list(cls.REPOSITORIOS_SOPORTADOS)
@@ -316,11 +330,11 @@ class BuscadorModelosRemotos:
         for rep in repos_objetivo:
             try:
                 if rep == "huggingface":
-                    brutos.extend(cls.buscar_huggingface(q_clean, limit=limit_por_repo, fetch_json=fetch_json))
+                    brutos.extend(cls.buscar_huggingface(q_remota, limit=limit_por_repo, fetch_json=fetch_json))
                 elif rep == "ollama":
-                    brutos.extend(cls.buscar_ollama(q_clean, limit=limit_por_repo, fetch_text=fetch_text))
+                    brutos.extend(cls.buscar_ollama(q_remota, limit=limit_por_repo, fetch_text=fetch_text))
                 elif rep == "modelscope":
-                    brutos.extend(cls.buscar_modelscope(q_clean, limit=limit_por_repo, fetch_json=fetch_json))
+                    brutos.extend(cls.buscar_modelscope(q_remota, limit=limit_por_repo, fetch_json=fetch_json))
             except Exception as exc:
                 errores_repo[rep] = str(exc)
 

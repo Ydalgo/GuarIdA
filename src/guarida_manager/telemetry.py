@@ -54,6 +54,35 @@ class MetricasTelemetria:
 class MonitorTelemetriaHardware:
     """Monitor en tiempo real de métricas críticas de silicio (RAM, CPU, VRAM/GTT y temperatura)."""
 
+    _lock_pausa_termica = threading.Lock()
+    _pausa_termica_activa: bool = False
+    _pausa_termica_inicio_ts: Optional[float] = None
+    _pausa_termica_acumulada_s: float = 0.0
+    _pausa_termica_temp_c: Optional[float] = None
+
+    @classmethod
+    def obtener_segundos_pausa_termica(cls) -> float:
+        """Devuelve el tiempo acumulado (s) en pausas de enfriamiento térmico."""
+        with cls._lock_pausa_termica:
+            en_curso = 0.0
+            if cls._pausa_termica_activa and cls._pausa_termica_inicio_ts is not None:
+                en_curso = max(0.0, time.monotonic() - cls._pausa_termica_inicio_ts)
+            return cls._pausa_termica_acumulada_s + en_curso
+
+    @classmethod
+    def pausa_termica_en_curso(cls) -> dict[str, Any]:
+        """Devuelve el estado actual de la pausa térmica (activa, segundos en curso y acumulados)."""
+        with cls._lock_pausa_termica:
+            en_curso = 0.0
+            if cls._pausa_termica_activa and cls._pausa_termica_inicio_ts is not None:
+                en_curso = max(0.0, time.monotonic() - cls._pausa_termica_inicio_ts)
+            return {
+                "activa": bool(cls._pausa_termica_activa),
+                "en_curso_s": round(en_curso, 1),
+                "acumulada_s": round(cls._pausa_termica_acumulada_s + en_curso, 1),
+                "temperatura_c": cls._pausa_termica_temp_c,
+            }
+
     @classmethod
     def obtener_temperatura_actual(cls) -> Optional[float]:
         """Intenta leer la temperatura de CPU/GPU a través de psutil, nvidia-smi o WMI en Windows/Linux."""
@@ -176,6 +205,7 @@ class MonitorTelemetriaHardware:
         umbral_critico_c: float = 82.0,
         umbral_recuperacion_c: float = 70.0,
         callback_aviso: Optional[Callable[[str], None]] = None,
+        max_espera_s: int = 120,
     ) -> bool:
         """Si la temperatura excede el umbral crítico, pausa la ejecución hasta enfriarse."""
         temp = cls.obtener_temperatura_actual()
@@ -185,7 +215,7 @@ class MonitorTelemetriaHardware:
         mensaje = (
             f"\n[!] ALERTA DE SEGURIDAD TÉRMICA: Temperatura alcanzada: {temp:.1f}°C "
             f"(Límite crítico: {umbral_critico_c:.0f}°C).\n"
-            f"Pausando inferencia y carga de trabajo para permitir el enfriamiento del silicio..."
+            f"Pausando inferencia y cronómetros para permitir el enfriamiento del silicio..."
         )
         logger.warning(mensaje)
         if callback_aviso:
@@ -193,19 +223,35 @@ class MonitorTelemetriaHardware:
         else:
             print(mensaje)
 
-        segundos_espera = 0
-        while True:
-            time.sleep(3.0)
-            segundos_espera += 3
-            temp_actual = cls.obtener_temperatura_actual()
-            if temp_actual is None or temp_actual <= umbral_recuperacion_c or segundos_espera >= 60:
-                msg_ok = f">> Silicio estabilizado ({temp_actual or 'N/D'}°C). Reanudando ejecución."
-                logger.info(msg_ok)
-                if callback_aviso:
-                    callback_aviso(msg_ok)
-                else:
-                    print(msg_ok)
-                break
+        inicio_pausa = time.monotonic()
+        with cls._lock_pausa_termica:
+            cls._pausa_termica_activa = True
+            cls._pausa_termica_inicio_ts = inicio_pausa
+            cls._pausa_termica_temp_c = float(temp)
+
+        try:
+            segundos_espera = 0
+            while True:
+                time.sleep(3.0)
+                segundos_espera += 3
+                temp_actual = cls.obtener_temperatura_actual()
+                with cls._lock_pausa_termica:
+                    cls._pausa_termica_temp_c = float(temp_actual) if temp_actual is not None else None
+                if temp_actual is None or temp_actual <= umbral_recuperacion_c or segundos_espera >= max_espera_s:
+                    msg_ok = f">> Silicio estabilizado ({temp_actual or 'N/D'}°C). Reanudando ejecución."
+                    logger.info(msg_ok)
+                    if callback_aviso:
+                        callback_aviso(msg_ok)
+                    else:
+                        print(msg_ok)
+                    break
+        finally:
+            dur_pausa = max(0.0, time.monotonic() - inicio_pausa)
+            with cls._lock_pausa_termica:
+                cls._pausa_termica_acumulada_s += dur_pausa
+                cls._pausa_termica_activa = False
+                cls._pausa_termica_inicio_ts = None
+                cls._pausa_termica_temp_c = None
 
         return True
 

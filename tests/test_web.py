@@ -1565,6 +1565,55 @@ class TestServidorWebGuarida(unittest.TestCase):
                 self.assertEqual(code_r, 200)
                 self.assertFalse((datos_custom / "rutas.json").exists())
 
+    def test_iniciar_motor_timeout_modelo_grande_y_codigo_timeout(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from guarida_manager.engine.server import LlamaServerConfig
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ruta_mod = Path(tmp_dir) / "Codestral-22B-v0.1-Q4_K_M.gguf"
+            ruta_mod.write_bytes(b"GGUF" + b"\x00" * 1024)
+            ruta_bin = Path(tmp_dir) / "llama-server.exe"
+            ruta_bin.write_bytes(b"MZ")
+
+            cfg_cpu = LlamaServerConfig(
+                modelo_path=ruta_mod,
+                binario_path=ruta_bin,
+                n_gpu_layers=0,
+                ctx_size=2048,
+                batch_size=256,
+                threads=4,
+            )
+            proc_vivo = SimpleNamespace(poll=lambda: None)
+            stat_13gb = SimpleNamespace(st_size=int(13.3 * (1024**3)), st_mode=0o100644)
+            orig_stat = Path.stat
+
+            def fake_stat(self_path, *args, **kwargs):
+                if self_path == ruta_mod:
+                    return stat_13gb
+                return orig_stat(self_path, *args, **kwargs)
+
+            with (
+                patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "codestral-22b-q4", "ruta_local": str(ruta_mod)}]),
+                patch("guarida_manager.web.server.menu_actions.afinar_modelo_automatico"),
+                patch("guarida_manager.web.server.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value=ruta_bin),
+                patch("guarida_manager.web.server.LlamaServerConfig.desde_afinamiento", return_value=cfg_cpu),
+                patch("guarida_manager.web.server.puerto_esta_disponible", return_value=True),
+                patch.object(Path, "stat", autospec=True, side_effect=fake_stat),
+                patch.object(self.ctrl.gestor_server, "esta_activo", return_value=False),
+                patch.object(self.ctrl.gestor_server, "iniciar_servidor"),
+                patch.object(self.ctrl.gestor_server, "detener_servidor", return_value=True) as mock_detener,
+                patch.object(self.ctrl.gestor_server, "proceso", proc_vivo),
+                patch("guarida_manager.web.server._esperar_servidor_chat", return_value=False) as mock_esperar,
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    self.ctrl.iniciar_motor("codestral-22b-q4")
+
+            self.assertIn("(código Timeout)", str(ctx.exception))
+            self.assertNotIn("(código None)", str(ctx.exception))
+            self.assertGreaterEqual(mock_esperar.call_args.kwargs.get("intentos", 0), 260)
+            mock_detener.assert_called()
+
 
 if __name__ == "__main__":
     unittest.main()

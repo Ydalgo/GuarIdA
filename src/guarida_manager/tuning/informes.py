@@ -777,6 +777,87 @@ class GeneradorInformesTuning:
                         "es_pareto_vel_mem": False,
                     })
 
+        modelos_en_configs = {c["modelo_id"] for c in configs_planas}
+        hash_hw_actual = getattr(hw, "hash_hardware", None) if hw is not None else None
+        for opt in configs_optimas:
+            mid_opt = str(opt.get("modelo_id") or "").strip()
+            if not mid_opt:
+                continue
+            if modelo_id and mid_opt != modelo_id:
+                continue
+            if hash_hw_actual and opt.get("hash_hardware") and opt.get("hash_hardware") != hash_hw_actual:
+                continue
+            if mid_opt in modelos_en_configs:
+                continue
+
+            desg_opt: dict[str, Any] = {}
+            if opt.get("precision_desglose_json"):
+                try:
+                    desg_opt = json.loads(opt["precision_desglose_json"]) or {}
+                except Exception:
+                    desg_opt = {}
+
+            mod_nombre_opt = Path(mid_opt).name if ("\\" in mid_opt or "/" in mid_opt) else mid_opt
+            tok_s_opt = float(opt.get("tok_s_medido") or 0.0)
+            prec_opt = float(opt["precision_pct"]) if opt.get("precision_pct") is not None else 0.0
+            score_opt = float(opt["score_general"]) if opt.get("score_general") is not None else prec_opt
+            mem_pico_opt = round(float(opt.get("gtt_pico_mb") or 0.0), 2)
+            mem_gb_opt = round(mem_pico_opt / 1024.0, 2)
+            ttft_opt = float(desg_opt.get("ttft_p95_ms") or desg_opt.get("ttft_p50_ms") or 0.0)
+            kv_opt = str(opt.get("kv_cache_tipo") or "f16")
+            ctx_opt = int(opt.get("ctx_size") or 4096)
+
+            configs_planas.append({
+                "config_id": f"opt_{mid_opt}_{opt.get('hash_hardware', 'local')}",
+                "sesion_id": f"opt_{mid_opt}",
+                "fecha": opt.get("fecha_afinamiento") or "",
+                "modelo_id": mid_opt,
+                "modelo_nombre": mod_nombre_opt,
+                "objetivo": "optima_calibrada",
+                "etapa": "configuracion_optima",
+                "estado": "ok",
+                "error_resumen": None,
+                "args": {
+                    "n_gpu_layers": int(opt.get("n_gpu_layers") or 0),
+                    "threads": int(opt.get("threads") or 4),
+                    "ctx_size": ctx_opt,
+                    "batch_size": int(opt.get("batch_size") or 512),
+                    "ubatch_size": int(opt.get("ubatch_size") or 512),
+                    "kv_cache_tipo": kv_opt,
+                    "kv_cache_tipo_v": kv_opt,
+                    "kv_etiqueta": kv_opt,
+                    "flash_attn": bool(opt.get("flash_attn", False)),
+                    "spec_type": "none",
+                    "poll": None,
+                    "cache_ram_mib": None,
+                    "reasoning_mode": None,
+                },
+                "tg_mediana": tok_s_opt,
+                "tg_p95": tok_s_opt,
+                "pp_mediana": 0.0,
+                "ttft_ms": ttft_opt,
+                "latencia_total_ms": ttft_opt,
+                "tokens_prompt": 0,
+                "tokens_generados": 0,
+                "tokens_totales": 0,
+                "mem_pico_mb": mem_pico_opt,
+                "mem_gb": mem_gb_opt,
+                "precision_pct": round(prec_opt, 2),
+                "precision_desglose": desg_opt,
+                "exito_ratio": 1.0,
+                "ratio_think_medio": 0.0,
+                "cache_hit_ratio": None,
+                "score": round(score_opt, 2),
+                "desglose_score": {
+                    "calidad_pct": desg_opt.get("calidad_pct", prec_opt),
+                    "rendimiento_pct": desg_opt.get("rendimiento_pct", 0.0),
+                    "eficiencia_pct": desg_opt.get("eficiencia_pct", 0.0),
+                },
+                "es_ganadora_sesion": True,
+                "es_pareto_vel_prec": False,
+                "es_pareto_vel_mem": False,
+            })
+
         pareto_vp = {
             x["config_id"]
             for x in EvaluadorScoring.calcular_frente_pareto_generico(

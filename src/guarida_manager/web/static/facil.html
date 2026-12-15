@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: GuarIdA Contributors -->
+<!-- SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only -->
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GuarIdA Fácil — Configura tu asistente local</title>
+  <link rel="stylesheet" href="/facil.css" />
+</head>
+<body>
+  <main class="easy-wrap">
+    <header class="easy-header">
+      <div class="easy-brand">
+        <div class="easy-logo" aria-hidden="true">G</div>
+        <div>
+          <h1>GuarIdA Fácil</h1>
+          <p>Prepara tu ordenador en 1 clic para usarlo con OpenCode u otro programa</p>
+        </div>
+      </div>
+      <span id="easy-status-badge" class="status-badge status-pending">Comprobando...</span>
+    </header>
+
+    <!-- Tarjeta 1: Tu ordenador -->
+    <section class="easy-card" aria-label="Resumen de tu ordenador">
+      <div class="card-row">
+        <div>
+          <span class="kicker">1. Tu ordenador</span>
+          <h2 id="pc-summary">Analizando tu equipo...</h2>
+        </div>
+        <button id="btn-refresh" class="btn-link" type="button" title="Volver a comprobar">Actualizar</button>
+      </div>
+      <div id="configured-summary" class="configured-box hidden">
+        <div class="summary-item">
+          <span class="summary-label">Asistente elegido</span>
+          <strong id="summary-model">—</strong>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Estado de OpenCode</span>
+          <strong id="summary-opencode">—</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tarjeta 2: Consejos sencillos -->
+    <section class="easy-card" aria-label="Consejos para ti">
+      <span class="kicker">2. Consejos para ti</span>
+      <div id="tips-list" class="tips-list">
+        <p class="muted">Cargando recomendaciones...</p>
+      </div>
+    </section>
+
+    <!-- Tarjeta 3: Acción automática / Progreso / Control del Worker -->
+    <section class="easy-card easy-action-card" aria-label="Configuración automática">
+      <span class="kicker">3. Ponerlo en marcha</span>
+
+      <!-- Estado: Progreso en curso -->
+      <div id="progress-box" class="progress-box hidden">
+        <div class="progress-head">
+          <strong id="progress-title">Preparando tu ordenador...</strong>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-bar" class="progress-bar" style="width: 0%"></div>
+        </div>
+        <p id="progress-tip" class="progress-tip"></p>
+      </div>
+
+      <!-- Mensaje de error amigable -->
+      <div id="error-box" class="error-box hidden">
+        <strong>Vaya, algo no salió bien</strong>
+        <p id="error-text"></p>
+      </div>
+
+      <!-- Botón principal cuando falta configurar -->
+      <div id="setup-controls">
+        <div class="goal-picker" role="group" aria-label="¿Para qué lo vas a usar?">
+          <button type="button" class="goal-btn active" data-goal="codigo">
+            <strong>Programar (OpenCode)</strong>
+            <span>Asistente para código y herramientas</span>
+          </button>
+          <button type="button" class="goal-btn" data-goal="redaccion">
+            <strong>Escribir y libros largos</strong>
+            <span>Redacción natural, resúmenes y sin perder el hilo</span>
+          </button>
+        </div>
+        <label class="simple-check" id="opencode-check-row">
+          <input id="chk-auto-opencode" type="checkbox" checked />
+          <span>Conectar automáticamente con OpenCode al terminar</span>
+        </label>
+        <button id="btn-auto-setup" class="btn-primary-big" type="button">
+          Configurar automáticamente
+        </button>
+        <p id="goal-helper-note" class="helper-note">
+          No tienes que elegir modelos ni ajustar nada: GuarIdA lo descarga, lo prueba y guarda la mejor configuración para tu PC.
+        </p>
+      </div>
+
+      <!-- Controles cuando ya está configurado -->
+      <div id="ready-controls" class="hidden">
+        <div class="worker-actions">
+          <button id="btn-launch-worker" class="btn-primary-big" type="button">
+            Encender servicio de IA
+          </button>
+          <button id="btn-stop-worker" class="btn-danger-big hidden" type="button">
+            Apagar servicio de IA
+          </button>
+        </div>
+
+        <div class="connect-box">
+          <div class="connect-row">
+            <div>
+              <span class="summary-label">Dirección para OpenCode u otro programa</span>
+              <code id="worker-url" class="url-pill">http://127.0.0.1:8083/v1</code>
+            </div>
+            <div class="connect-buttons">
+              <button id="btn-copy-url" class="btn-secondary" type="button">Copiar dirección</button>
+              <button id="btn-connect-opencode" class="btn-secondary" type="button">Conectar OpenCode</button>
+            </div>
+          </div>
+          <p class="helper-note">
+            Si usas otro programa distinto a OpenCode, pega esta dirección en su apartado de conexión local y usa el nombre de modelo <code>guarida-potente</code>.
+          </p>
+        </div>
+
+        <div class="secondary-links">
+          <button id="btn-reconfigure" class="btn-link" type="button">Volver a configurar automáticamente</button>
+          <a class="btn-link" href="/">Ir al modo avanzado</a>
+        </div>
+      </div>
+    </section>
+
+    <footer class="easy-footer">
+      <span>100% privado en tu ordenador · Sin cuotas ni nube externa</span>
+      <a id="footer-adv-link" href="/">Modo avanzado</a>
+    </footer>
+  </main>
+
+  <script src="/facil.js"></script>
+</body>
+</html>

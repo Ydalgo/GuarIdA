@@ -287,6 +287,64 @@ class TestActualizacionesOnline(unittest.TestCase):
         self.assertEqual(por_id["ripgrep"]["version_remota"], "14.2.0")
         self.assertGreaterEqual(len(res["novedades_tecnologicas"]), 1)
 
+    def test_actualizar_llama_server_detiene_servidor_antes_de_sobreescribir_dll(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.downloader.binaries import GestorBinariosLlama
+        from guarida_manager.web.server import ControladorWebGuarida
+
+        orden_llamadas: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "upd.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+            ctrl.modo_bunker_cerrado = False
+            ctrl.modelo_activo_id = "qwen3-4b-q4"
+            ctrl.gestor_server = MagicMock()
+            ctrl.gestor_server.esta_activo.return_value = True
+            ctrl.gestor_server.detener_servidor.side_effect = lambda: orden_llamadas.append("detener")
+
+            def _fake_update(**_kwargs):
+                orden_llamadas.append("actualizar")
+                return {
+                    "promovida": True,
+                    "version_nueva": "b13335",
+                    "flags_nuevos": [],
+                    "requiere_reafinamiento": False,
+                }
+
+            with patch.object(GestorBinariosLlama, "actualizar_con_validacion_y_rollback", side_effect=_fake_update), \
+                 patch.object(ctrl, "iniciar_motor", side_effect=lambda mid: orden_llamadas.append(f"iniciar:{mid}")):
+                res = ctrl.actualizar_llama_server(build_tag="b13335")
+
+        self.assertTrue(res["promovida"])
+        self.assertEqual(orden_llamadas, ["detener", "actualizar", "iniciar:qwen3-4b-q4"])
+
+    def test_persiste_actualizaciones_pendientes_entre_reinicios(self):
+        import tempfile
+        from pathlib import Path
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.web.server import ControladorWebGuarida
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "persist.db"
+            cache1 = GestorCache(db_path)
+            ctrl1 = ControladorWebGuarida(gestor_cache=cache1)
+            ctrl1.modo_bunker_cerrado = False
+
+            def _fake_fetch(url: str, _timeout: float) -> dict:
+                if "llama.cpp" in url:
+                    return {"tag_name": "b13335", "html_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13335", "assets": []}
+                return {"tag_name": "16.0.0", "html_url": "https://github.com/test/repo"}
+
+            ctrl1.comprobar_actualizaciones_sistema(fetch_json=_fake_fetch)
+
+            cache2 = GestorCache(db_path)
+            ctrl2 = ControladorWebGuarida(gestor_cache=cache2)
+            self.assertIsNotNone(ctrl2._ultimas_actualizaciones)
+            self.assertTrue(ctrl2._ultimas_actualizaciones.get("comprobado"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,7 @@ from guarida_manager.msda.templates import PlantillaMSDA
 
 DOMINIOS_MODELO_VALIDOS = (
     "chat",
+    "redaccion",
     "coder",
     "embedding",
     "reasoning",

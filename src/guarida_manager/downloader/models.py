@@ -65,7 +65,7 @@ def validar_revision_hf(revision: Optional[str]) -> str:
 class DefinicionModeloCatalogo:
     id: str
     nombre_legible: str
-    categoria: str                 # "coder", "chat", "uncensored", "embedding", "general"
+    categoria: str                 # "coder", "chat", "redaccion", "uncensored", "embedding", "general"
     cuantizacion: str              # "Q5_K_M", "Q4_K_M", "Q3_K_M", "Q2_K", etc.
     idiomas_destacados: str        # "es, en", "multilingüe", "código"
     repo_hf: str
@@ -82,6 +82,7 @@ class DefinicionModeloCatalogo:
     revision: str = "main"
     formato: str = "gguf"  # "gguf", "safetensors", "pytorch"
     mmproj_filename: Optional[str] = None
+    es_escritor: bool = False
 
 
 class CatalogoModelos:
@@ -467,6 +468,7 @@ class CatalogoModelos:
             copyright_compliant=True,
             es_sin_censura=False,
             descripcion="Modelo compacto de 14B para ejecución local con recursos moderados, asistentes generales y tareas diarias.",
+            es_escritor=True,
         ),
         "minicpm5-15b-a2.5b-q4": DefinicionModeloCatalogo(
             id="minicpm5-15b-a2.5b-q4",
@@ -521,8 +523,8 @@ class CatalogoModelos:
         ),
         "gemma-4-12b-q4": DefinicionModeloCatalogo(
             id="gemma-4-12b-q4",
-            nombre_legible="Gemma 4 12B Denso (Q4_K_M - Asistente Permanente)",
-            categoria="chat",
+            nombre_legible="Gemma 4 12B Denso (Q4_K_M - Redacción y Asistente)",
+            categoria="redaccion",
             cuantizacion="Q4_K_M",
             idiomas_destacados="multilingüe, clasificación, es, en",
             repo_hf="bartowski/gemma-4-12B-it-GGUF",
@@ -534,7 +536,8 @@ class CatalogoModelos:
             training_summary_url="https://huggingface.co/google/gemma-4-12b-it",
             copyright_compliant=True,
             es_sin_censura=False,
-            descripcion="Alternativa densa más ligera que 26B, ideal para asistentes permanentes y tareas de clasificación.",
+            descripcion="Alternativa densa ideal para redacción natural en español, síntesis de textos y asistentes permanentes.",
+            es_escritor=True,
         ),
         "qwen2.5-coder-32b-q8": DefinicionModeloCatalogo(
             id="qwen2.5-coder-32b-q8",
@@ -746,8 +749,8 @@ class CatalogoModelos:
         ),
         "mistral-nemo-12b-instruct-q4": DefinicionModeloCatalogo(
             id="mistral-nemo-12b-instruct-q4",
-            nombre_legible="Mistral Nemo 12B Instruct (Q4_K_M - Contexto 128k Mistral)",
-            categoria="chat",
+            nombre_legible="Mistral Nemo 12B Instruct (Q4_K_M - Redacción y Libros)",
+            categoria="redaccion",
             cuantizacion="Q4_K_M",
             idiomas_destacados="es, en, multilingüe",
             repo_hf="bartowski/Mistral-Nemo-Instruct-2407-GGUF",
@@ -759,7 +762,8 @@ class CatalogoModelos:
             training_summary_url="https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407",
             copyright_compliant=True,
             es_sin_censura=False,
-            descripcion="Modelo conjunto Mistral/NVIDIA de 12B con ventana nativa de 128k tokens y excelente razonamiento multilingüe.",
+            descripcion="Modelo conjunto Mistral/NVIDIA de 12B con prosa natural en español, ventana de 128k tokens y gran coherencia.",
+            es_escritor=True,
         ),
 
         # =========================================================================

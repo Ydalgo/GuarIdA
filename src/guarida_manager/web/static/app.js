@@ -35,6 +35,9 @@
     dlPollTimer: null,
     calibrationJobs: {},
     calPollTimer: null,
+    calGuideOpen: false,
+    calHistoryOpen: false,
+    calHistoryRunOpen: new Set(),
     embWinners: null,
     autoAdvancePhase3: false,
     activeProjectId: null,
@@ -1609,6 +1612,184 @@
     state.dlPollTimer = setInterval(tick, 1500);
   }
 
+  const FASES_AFINAMIENTO_INFO = [
+    {
+      titulo: "Fase 1 · Barrido Hardware (llama.cpp)",
+      badge: "6 procesos",
+      desc: "Busca la combinación física más rápida y estable en tu equipo sin saturar RAM/VRAM.",
+      procesos: [
+        "0. Línea base CPU y capacidades: detecta flags de llama-server y mide tok/s base.",
+        "1. Capas GPU/iGPU (ngl): determina cuántas capas caben en VRAM/GTT sin OOM.",
+        "2. Ventana de contexto (ctx): valida 2k, 4k, 8k+ tokens manteniendo estabilidad.",
+        "3. Lote y FlashAttention (batch/ubatch/FA): acelera lectura de documentos (RAG).",
+        "4. Compresión KV Cache: compara f16, q8_0 y q4_0 para ahorrar memoria.",
+        "5. Flags avanzados: ajusta hilos (threads), poll y decodificación especulativa.",
+      ],
+    },
+    {
+      titulo: "Fase 2 · Tests de Precisión y Score General",
+      badge: "4 procesos",
+      desc: "Mide la calidad real usando la configuración hardware ganadora de la Fase 1.",
+      procesos: [
+        "1. Carga y verificación: inicia el motor con la configuración ganadora.",
+        "2. Formato JSON estricto: evalúa JSON válido sin texto extra.",
+        "3. Código AST / Clínico: valida sintaxis, ejecución real o razonamiento clínico.",
+        "4. Fidelidad a datos y TTFT P95: verifica exactitud, no alucinación y latencia inicial.",
+      ],
+    },
+    {
+      titulo: "Fase 3 · Calibración Adaptativa CAM",
+      badge: "7 sub-fases",
+      desc: "Analiza todas las temperaturas y prompts para elegir la mejor configuración por categoría de uso.",
+      procesos: [
+        "1. Reconocimiento: detecta parámetros de muestreo admitidos por el backend.",
+        "2. Barrido de temperatura: mide curva (0.1 a 1.0) en precisión y creatividad útil.",
+        "3. Optimización de sampling: compara estandar, focalizado y diverso.",
+        "4. Prompt madre (P0-P4): compite variantes con Successive Halving.",
+        "5. Perfiles por categoría y límites: calcula la mejor T por uso y umbral de degradación.",
+        "6. Hold-out, Contexto (LIM), Razonamiento y Seguridad: valida memoria larga, estrategia ganadora y resistencia adversarial.",
+        "7. Ficha CAM: guarda la ficha completa en SQLite para este modelo y hardware.",
+      ],
+    },
+  ];
+
+  const CAM_CATEGORIAS_USO = [
+    { key: "precision", nombre: "Precisión máxima", para_que: "Datos exactos, JSON estricto, extracción de hechos y respuestas deterministas sin inventar." },
+    { key: "matematicas", nombre: "Matemáticas y Lógica", para_que: "Cálculos numéricos, fórmulas, lógica formal y razonamiento paso a paso." },
+    { key: "codigo_refactor", nombre: "Código y Refactorización", para_que: "Generación de código, depuración, refactorización y validación de sintaxis." },
+    { key: "equilibrado", nombre: "Equilibrado (Uso general)", para_que: "Chat diario, asistencia general y consultas mixtas con balance entre exactitud y fluidez." },
+    { key: "analisis", nombre: "Análisis y Síntesis", para_que: "Análisis de documentos (RAG), resúmenes técnicos, comparativas y síntesis." },
+    { key: "creatividad", nombre: "Creatividad controlada", para_que: "Lluvia de ideas útil, propuestas prácticas y variantes manteniendo coherencia técnica." },
+    { key: "redaccion", nombre: "Redacción y Estilo", para_que: "Redacción fluida, correos, documentación narrativa y adaptación de tono/estilo." },
+    { key: "exploracion", nombre: "Exploración máxima", para_que: "Exploración abierta y brainstorming divergente (vigilar coherencia en respuestas largas)." },
+  ];
+
+  function renderTuningExtraGuideHtml(openByDefault = false) {
+    return `
+      <details class="tuning-extra-details" data-cal-details="guide" ${openByDefault ? "open" : ""}>
+        <summary>Fases y procesos del afinamiento (info extra)</summary>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+          ${FASES_AFINAMIENTO_INFO.map(
+            (f) => `
+              <div>
+                <strong>${esc(f.titulo)}</strong> <span class="badge badge-muted">${esc(f.badge)}</span>
+                <div class="muted-text" style="margin:2px 0;">${esc(f.desc)}</div>
+                <ul class="tuning-guide-list">
+                  ${f.procesos.map((p) => `<li>${esc(p)}</li>`).join("")}
+                </ul>
+              </div>`
+          ).join("")}
+        </div>
+      </details>
+    `;
+  }
+
+  function renderWinnerConfigSummaryHtml(cfg) {
+    if (!cfg || (!cfg.hardware && !cfg.cam)) return "";
+    const hw = cfg.hardware || null;
+    const cam = cfg.cam || null;
+    const hwPills = hw
+      ? [
+          hw.n_gpu_layers != null ? `ngl=${hw.n_gpu_layers}` : null,
+          hw.ctx_size != null ? `ctx=${hw.ctx_size}` : null,
+          hw.kv_cache_tipo ? `KV=${hw.kv_cache_tipo}` : null,
+          hw.batch_size != null ? `batch=${hw.batch_size}` : null,
+          hw.ubatch_size != null ? `ubatch=${hw.ubatch_size}` : null,
+          hw.flash_attn != null ? `FA=${hw.flash_attn ? "ON" : "OFF"}` : null,
+          hw.threads != null ? `threads=${hw.threads}` : null,
+          hw.tok_s_medido ? `${Number(hw.tok_s_medido).toFixed(1)} tok/s` : null,
+        ].filter(Boolean)
+      : [];
+    const samp = cam?.mejor_sampling;
+    const camPills = cam
+      ? [
+          cam.punto_dulce != null ? `Punto dulce T=${cam.punto_dulce}` : null,
+          samp?.nombre ? `Sampling: ${samp.nombre} (top_p=${samp.top_p}, min_p=${samp.min_p})` : null,
+          cam.prompt_precision ? `Prompt: ${cam.prompt_precision}` : null,
+          cam.estrategia_ganadora ? `Estrategia: ${cam.estrategia_ganadora}` : null,
+        ].filter(Boolean)
+      : [];
+    if (!hwPills.length && !camPills.length) return "";
+    return `
+      <div class="winner-config-box">
+        <strong>Configuración ganadora</strong>
+        ${hwPills.length ? `<div class="winner-config-pills">${hwPills.map((p) => `<span class="badge badge-emerald">${esc(p)}</span>`).join("")}</div>` : ""}
+        ${camPills.length ? `<div class="winner-config-pills">${camPills.map((p) => `<span class="badge badge-indigo">${esc(p)}</span>`).join("")}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderCalibrationHistoryHtml(historial, openByDefault = false, openRunIds = null) {
+    const lista = Array.isArray(historial) ? historial : [];
+    if (!lista.length) return "";
+    const openSet = openRunIds instanceof Set ? openRunIds : state.calHistoryRunOpen;
+    return `
+      <details class="tuning-extra-details" data-cal-details="history" ${openByDefault ? "open" : ""}>
+        <summary>Histórico de cola y afinamiento (${lista.length})</summary>
+        <div class="hist-run-list">
+          ${lista
+            .map((h) => {
+              const ok = h.estado === "ok";
+              const histId = String(h.id || `${h.modelo_id || ""}_${h.inicio_hora || ""}`);
+              const isRunOpen = openSet && openSet.has(histId);
+              const badge = ok
+                ? `<span class="badge badge-emerald">OK</span>`
+                : `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>`;
+              const durTxt = h.duracion_s != null ? `${Number(h.duracion_s).toFixed(0)}s` : "--";
+              const metTxt = [
+                h.tg_mediana ? `${Number(h.tg_mediana).toFixed(1)} tok/s` : null,
+                h.precision_pct != null ? `Prec. ${Number(h.precision_pct).toFixed(0)}%` : null,
+                h.score_general != null ? `Score ${Number(h.score_general).toFixed(1)}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              const winHtml = renderWinnerConfigSummaryHtml(h.configuracion_ganadora);
+              const evs = Array.isArray(h.eventos) ? h.eventos : [];
+              return `
+                <details class="hist-run-item" data-hist-id="${esc(histId)}" ${isRunOpen ? "open" : ""}>
+                  <summary>
+                    <span>${badge} <strong>${esc(h.nombre || h.modelo_id)}</strong></span>
+                    <span class="muted-text">${esc(h.inicio_hora || "--")} → ${esc(h.fin_hora || "--")} (${esc(durTxt)})</span>
+                  </summary>
+                  <div style="margin-top:5px;display:flex;flex-direction:column;gap:5px;">
+                    ${metTxt ? `<div class="muted-text">${esc(metTxt)}</div>` : ""}
+                    ${h.error ? `<div style="color:#fda4af;">Error: ${esc(h.error)}</div>` : ""}
+                    ${winHtml}
+                    ${evs.length ? `<div class="hist-run-events">${evs.map((ev) => `<div>${esc(ev)}</div>`).join("")}</div>` : ""}
+                  </div>
+                </details>
+              `;
+            })
+            .join("")}
+        </div>
+      </details>
+    `;
+  }
+
+  function wireCalibrationDetailsState(container) {
+    if (!container) return;
+    const guideEl = container.querySelector('[data-cal-details="guide"]');
+    if (guideEl) {
+      guideEl.addEventListener("toggle", () => {
+        state.calGuideOpen = guideEl.open;
+      });
+    }
+    const histEl = container.querySelector('[data-cal-details="history"]');
+    if (histEl) {
+      histEl.addEventListener("toggle", () => {
+        state.calHistoryOpen = histEl.open;
+      });
+    }
+    container.querySelectorAll("[data-hist-id]").forEach((el) => {
+      el.addEventListener("toggle", () => {
+        const id = el.getAttribute("data-hist-id");
+        if (!id) return;
+        if (el.open) state.calHistoryRunOpen.add(id);
+        else state.calHistoryRunOpen.delete(id);
+      });
+    });
+  }
+
   function explicarParametroPaso(texto) {
     const t = String(texto || "").toLowerCase();
     if (!t) return "";
@@ -1673,10 +1854,31 @@
     const banners = [$("phase4-calibration-banner"), $("right-calibration-banner")].filter(Boolean);
     if (!banners.length) return;
     const trabajos = calData?.trabajos || [];
+    const historial = calData?.historial || [];
     const res = calData?.resumen || {};
     const hayErrores = !calData?.activa && (res.errores || 0) > 0;
 
     if (!calData || (!calData.activa && !hayErrores)) {
+      if (historial.length > 0) {
+        const histHtml = `
+          <div class="row-between">
+            <strong>Cola de Afinamiento (en reposo · ${historial.length} ejecución/es en histórico)</strong>
+            <span class="badge badge-muted">Histórico disponible</span>
+          </div>
+          ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
+          ${renderTuningExtraGuideHtml(state.calGuideOpen)}
+        `;
+        banners.forEach((b) => {
+          const prevScroll = b.querySelector(".hist-run-list")?.scrollTop || 0;
+          b.innerHTML = histHtml;
+          b.classList.remove("hidden");
+          const listEl = b.querySelector(".hist-run-list");
+          if (listEl && prevScroll > 0) listEl.scrollTop = prevScroll;
+          wireCalibrationDetailsState(b);
+        });
+        syncRightActivityState(0, 0);
+        return;
+      }
       banners.forEach((b) => {
         b.classList.add("hidden");
         b.innerHTML = "";
@@ -1699,7 +1901,11 @@
           return `<span class="dl-queue-chip is-done">✓ ${esc(t.nombre || t.modelo_id)} (${Number(t.precision_pct ?? 0).toFixed(0)}%${vel})</span>`;
         }
         if (t.estado === "probando") {
-          return `<span class="dl-queue-chip is-active">⚙ ${esc(t.nombre || t.modelo_id)} (${t.paso}/${t.total_pasos})</span>`;
+          const etapaTxt =
+            t.total_etapas && Number(t.total_etapas) > 1
+              ? ` · Fase ${t.etapa_actual}/${t.total_etapas}`
+              : "";
+          return `<span class="dl-queue-chip is-active">⚙ ${esc(t.nombre || t.modelo_id)}${esc(etapaTxt)} (${t.paso}/${t.total_pasos})</span>`;
         }
         if (t.estado === "error") {
           return `<span class="dl-queue-chip is-error" title="${esc(t.error || "")}">✗ ${esc(t.nombre || t.modelo_id)} (error)</span>`;
@@ -1721,8 +1927,11 @@
           </div>
           <ul style="margin:4px 0 6px 18px;font-size:12px;color:#fda4af;">${erroresList}</ul>
           <div class="dl-live-queue">${chipsHtml}</div>
+          ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
+          ${renderTuningExtraGuideHtml(state.calGuideOpen)}
         `;
         b.classList.remove("hidden");
+        wireCalibrationDetailsState(b);
         b.querySelector(".btn-close-cal-banner")?.addEventListener("click", () => {
           b.classList.add("hidden");
           syncRightActivityState(0, 0);
@@ -1734,6 +1943,19 @@
 
     const pasoAct = Number(actual?.paso || 0);
     const totalPasos = Number(actual?.total_pasos || 4);
+    const etapaAct = Number(actual?.etapa_actual || 0);
+    const totalEtapas = Number(actual?.total_etapas || 0);
+    const autoEtapasHtml =
+      totalEtapas === 3
+        ? `<div class="cal-steps-row" style="margin-bottom:4px;">${["1. Barrido HW", "2. Precisión", "3. CAM"]
+            .map((lbl, i) => {
+              const idx = i + 1;
+              const cls = idx < etapaAct ? "is-done" : idx === etapaAct ? "is-active" : "";
+              const ico = idx < etapaAct ? "✓" : idx === etapaAct ? "⚙" : "○";
+              return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
+            })
+            .join("")}</div>`
+        : "";
     const pasosLabels =
       totalPasos === 7
         ? ["1. Recon.", "2. Temp.", "3. Muestreo", "4. Prompt", "5. Perfiles", "6. Hold-out", "7. Ficha"]
@@ -1741,17 +1963,25 @@
           ? ["0. Base", "1. GPU (ngl)", "2. Ctx", "3. Batch/FA", "4. KV Cache", "5. Flags"]
           : totalPasos === 4
             ? ["1. Carga", "2. JSON", "3. Código AST", "4. Factual"]
-            : [];
-    const camStepsHtml = pasosLabels.length
-      ? `<div class="cal-steps-row">${pasosLabels
-          .map((lbl, i) => {
-            const idx = i + 1;
-            const cls = idx < pasoAct ? "is-done" : idx === pasoAct ? "is-active" : "";
-            const ico = idx < pasoAct ? "✓" : idx === pasoAct ? "⚙" : "○";
-            return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
-          })
-          .join("")}</div>`
-      : "";
+            : totalPasos === 3
+              ? ["1. Barrido HW", "2. Tests Precisión", "3. Calibración CAM"]
+              : [];
+    const camStepsHtml =
+      autoEtapasHtml +
+      (pasosLabels.length
+        ? `<div class="cal-steps-row">${pasosLabels
+            .map((lbl, i) => {
+              const idx = i + 1;
+              const cls = idx < pasoAct ? "is-done" : idx === pasoAct ? "is-active" : "";
+              const ico = idx < pasoAct ? "✓" : idx === pasoAct ? "⚙" : "○";
+              return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
+            })
+            .join("")}</div>`
+        : "");
+    const badgePasoTxt =
+      totalEtapas === 3
+        ? `Fase ${etapaAct}/3 · ${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`
+        : `${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`;
 
     const tel = calData?.telemetria || state.lastStatus?.telemetria || null;
     const hwStripHtml = tel
@@ -1774,14 +2004,25 @@
       : "";
 
     const inicioTxt = res.inicio_hora || "--:--:--";
-    const finEstTxt = res.hora_fin_est ? `~${res.hora_fin_est}` : "--:--:--";
+    const finEstTxt = res.pausa_termica_activa
+      ? "En pausa térmica"
+      : res.hora_fin_est
+        ? `~${res.hora_fin_est}`
+        : "--:--:--";
+    const pausaTermicaBadge = res.pausa_termica_activa
+      ? `<span class="badge badge-amber" style="margin-left:6px;">⏸ Pausa térmica${res.pausa_termica_temp_c != null ? ` (${Number(res.pausa_termica_temp_c).toFixed(0)}°C)` : ""}</span>`
+      : "";
+    const pausaDescTxt =
+      Number(res.pausa_termica_s || 0) >= 1
+        ? ` · Pausa térmica: <strong>${esc(formatEta(res.pausa_termica_s))}</strong> (no puntúa)`
+        : "";
 
     const calHtml = `
       <div class="dl-live-grid">
         <div class="dl-live-col">
           <div class="dl-live-head">
             <strong>Proceso actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
-            <span class="badge badge-indigo">Paso ${pasoAct}/${totalPasos}</span>
+            <span><span class="badge badge-indigo">${esc(badgePasoTxt)}</span>${pausaTermicaBadge}</span>
           </div>
           <div class="dl-progress-track dl-progress-track-lg">
             <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(5, actualPct))}%"></div>
@@ -1795,14 +2036,14 @@
         </div>
         <div class="dl-live-col">
           <div class="dl-live-head">
-            <strong>Progreso Fase 4 · ${esc(quedanTxt)}</strong>
+            <strong>Progreso de la cola · ${esc(quedanTxt)}</strong>
             <span class="badge badge-cyan">${globalPct.toFixed(0)}%</span>
           </div>
           <div class="dl-progress-track dl-progress-track-lg">
             <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(4, globalPct))}%"></div>
           </div>
           <div class="dl-live-stats">
-            <span>Inicio: <strong>${esc(inicioTxt)}</strong> · Transcurrido: <strong>${esc(formatEta(res.transcurrido_s))}</strong></span>
+            <span>Inicio: <strong>${esc(inicioTxt)}</strong> · Transcurrido: <strong>${esc(formatEta(res.transcurrido_s))}</strong>${pausaDescTxt}</span>
             <span class="dl-live-eta">Fin est.: <strong>${esc(finEstTxt)}</strong></span>
           </div>
           ${hwStripHtml}
@@ -1810,12 +2051,18 @@
       </div>
       ${feedHtml}
       <div class="dl-live-queue">${chipsHtml}</div>
+      ${renderTuningExtraGuideHtml(state.calGuideOpen)}
+      ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
     `;
     banners.forEach((b) => {
+      const prevHistScroll = b.querySelector(".hist-run-list")?.scrollTop || 0;
       b.innerHTML = calHtml;
       b.classList.remove("hidden");
       const feedEl = b.querySelector(".cal-live-feed");
       if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+      const listEl = b.querySelector(".hist-run-list");
+      if (listEl && prevHistScroll > 0) listEl.scrollTop = prevHistScroll;
+      wireCalibrationDetailsState(b);
     });
     syncRightActivityState(0, Number(res.pendientes || trabajos.length || 1));
   }
@@ -2047,18 +2294,102 @@
       badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "",
       explain: "Qué es: tiempo desde que envías tu mensaje hasta que aparece la primera palabra. Cómo afecta: si supera 4-5s notarás una pausa inicial al enviar contexto o documentos largos.",
     });
+    const cfgGanadora = {
+      hardware: m.afinamiento
+        ? {
+            n_gpu_layers: af.n_gpu_layers,
+            ctx_size: af.ctx_size,
+            kv_cache_tipo: af.kv_cache_tipo,
+            batch_size: af.batch_size,
+            ubatch_size: af.ubatch_size,
+            flash_attn: af.flash_attn,
+            threads: af.threads,
+            tok_s_medido: af.tok_s_medido,
+          }
+        : null,
+      cam: cam
+        ? {
+            punto_dulce: cam.limites_detectados?.punto_dulce,
+            mejor_sampling: cam.mejor_sampling,
+            prompt_precision: cam.perfiles_descubiertos?.precision?.prompt_nombre,
+            estrategia_ganadora: cam.estrategias_razonamiento?.estrategia_ganadora,
+          }
+        : null,
+    };
+    const winnerConfigHtml = renderWinnerConfigSummaryHtml(cfgGanadora);
+
+    let tempCategoriesHtml = "";
+    if (cam && cam.perfiles_descubiertos) {
+      const perf = cam.perfiles_descubiertos || {};
+      const lim = cam.limites_detectados || {};
+      const curva = Array.isArray(cam.curva_temperatura) ? cam.curva_temperatura : [];
+      const catRows = CAM_CATEGORIAS_USO.map((cat) => {
+        const p = perf[cat.key];
+        if (!p) return "";
+        const tVal = p.temperature != null ? Number(p.temperature).toFixed(2) : "--";
+        const paraQue = p.para_que || cat.para_que;
+        const promptTxt = p.prompt_nombre ? `Prompt: ${p.prompt_nombre}` : "";
+        const sampTxt = p.sampling ? `Sampling: ${p.sampling}` : "";
+        const metaTxt = [promptTxt, sampTxt].filter(Boolean).join(" · ");
+        return `
+          <div class="temp-cat-row">
+            <div class="temp-cat-row-head">
+              <strong>${esc(p.nombre || cat.nombre)}</strong>
+              <span class="badge badge-indigo">T = ${esc(tVal)}</span>
+            </div>
+            <div class="muted-text">${esc(paraQue)}</div>
+            ${metaTxt ? `<div class="muted-text" style="font-size:10.5px;">${esc(metaTxt)}</div>` : ""}
+          </div>
+        `;
+      })
+        .filter(Boolean)
+        .join("");
+
+      const curvaHtml = curva.length
+        ? `<details class="tuning-extra-details" style="margin-top:6px;">
+             <summary>Curva de temperaturas analizadas (${curva.length} puntos)</summary>
+             <div class="hist-run-events" style="margin-top:4px;">
+               ${curva
+                 .map(
+                   (pt) =>
+                     `<div>T=${Number(pt.temperature).toFixed(1)} → Precisión ${Number(pt.precision_pct ?? 0).toFixed(0)}% · Creat. útil ${Number(pt.creatividad_util_pct ?? 0).toFixed(0)}% · Coherencia ${Number(pt.coherencia_pct ?? 0).toFixed(0)}%</div>`
+                 )
+                 .join("")}
+             </div>
+           </details>`
+        : "";
+
+      tempCategoriesHtml = `
+        <div class="model-detail-item">
+          <div class="model-detail-item-head">
+            <strong>Mejores Temperaturas por Categoría de Uso</strong>
+            <span><span class="badge badge-cyan">Punto dulce T=${lim.punto_dulce ?? "--"}</span></span>
+          </div>
+          <div class="model-detail-explain">
+            Se analizan todas las temperaturas (${curva.length ? `${curva.length} puntos` : "escala completa"}) y se asigna la óptima según para qué uses el modelo.
+            ${lim.limite_fiabilidad != null ? ` Fiabilidad &lt;70% desde T=${lim.limite_fiabilidad}.` : ""}
+            ${lim.limite_coherencia != null ? ` Coherencia &lt;60% desde T=${lim.limite_coherencia}.` : ""}
+          </div>
+          <div class="temp-cat-list">${catRows}</div>
+          ${curvaHtml}
+        </div>
+      `;
+    }
+
+    const histModelHtml = renderCalibrationHistoryHtml(m.afinamiento_historial || [], false);
+
     items.push({
-      title: "Configuración Hardware (ngl · ctx · KV)",
+      title: "Configuración Hardware (ngl · ctx · KV · batch)",
       val: `ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")}`,
       badge: "",
-      explain: "Qué es: ngl son las capas cargadas en GPU (0 = solo CPU), ctx es la memoria máxima de conversación y KV el formato de caché. Cómo afecta: más ngl acelera mucho; mayor ctx permite documentos largos pero usa más RAM/VRAM.",
+      explain: `Qué es: ngl son capas en GPU (0 = solo CPU), ctx la memoria máxima de conversación, KV el formato de caché, batch=${af.batch_size ?? "--"}${af.ubatch_size ? `, ubatch=${af.ubatch_size}` : ""}${af.flash_attn != null ? `, FlashAttention=${af.flash_attn ? "ON" : "OFF"}` : ""}${af.threads ? `, threads=${af.threads}` : ""}.`,
     });
     if (cam) {
       items.push({
-        title: "Calibración CAM y Seguridad",
+        title: "Calibración CAM, Razonamiento y Seguridad",
         val: `Hold-out: ${cam.validacion_holdout?.holdout_score_pct ?? "--"}% · Contexto: ${cam.contexto_memoria?.contexto_score_pct ?? "--"}% · Seg.: ${segPct ?? "--"}%`,
         badge: secTier ? `<span class="param-chip ${secTier.cls}">${esc(secTier.label)}</span>` : "",
-        explain: `Qué es: ajuste automático de temperatura (Precisión T=${cam.perfiles_descubiertos?.precision?.temperature ?? "--"}, Equilib. T=${cam.perfiles_descubiertos?.equilibrado?.temperature ?? "--"}, Creativo T=${cam.perfiles_descubiertos?.creatividad?.temperature ?? "--"}), memoria en textos largos (Contexto/LIM) y resistencia a fallos/inyecciones (Seguridad). Cómo afecta: elige modelos con Seguridad y Hold-out altos para trabajo real con tus archivos.`,
+        explain: `Sampling ganador: ${cam.mejor_sampling?.nombre || "--"} (top_p=${cam.mejor_sampling?.top_p ?? "--"}, min_p=${cam.mejor_sampling?.min_p ?? "--"}, repeat_penalty=${cam.mejor_sampling?.repeat_penalty ?? "--"}). Estrategia de razonamiento ganadora: ${cam.estrategias_razonamiento?.estrategia_ganadora || "--"}.`,
       });
     }
 
@@ -2071,6 +2402,8 @@
         <button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button>
       </div>
       <div class="model-detail-verdict">${esc(veredicto)}</div>
+      ${winnerConfigHtml}
+      ${tempCategoriesHtml}
       ${items
         .map(
           (it) => `
@@ -2083,6 +2416,8 @@
           </div>`
         )
         .join("")}
+      ${histModelHtml}
+      ${renderTuningExtraGuideHtml()}
     `;
     box.classList.remove("hidden");
     $("btn-close-model-detail")?.addEventListener("click", closeModelDetailInspector);
@@ -2147,7 +2482,7 @@
 
         const speedHtml = hasLlama
           ? `<div class="phase4-speed-line">
-               <span class="muted-text">Velocidad: <strong>${Number(af.tok_s_medido).toFixed(1)} tok/s</strong> · ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")}</span>
+               <span class="muted-text">Ganadora HW: <strong>${Number(af.tok_s_medido).toFixed(1)} tok/s</strong> · ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")}${af.batch_size ? ` · batch=${af.batch_size}` : ""}${af.flash_attn != null ? ` · FA=${af.flash_attn ? "ON" : "OFF"}` : ""}</span>
                ${speedTier ? `<span class="speed-tier-badge ${speedTier.cls}" title="Umbrales iniciales propuestos para generación de texto, no estándares universales de la industria.">${esc(speedTier.label)}</span>` : ""}
              </div>
              ${speedTier ? `<div class="speed-tier-desc" title="Umbrales iniciales propuestos para generación de texto, no estándares universales de la industria.">${esc(speedTier.desc)}</div>` : ""}`
@@ -2187,7 +2522,7 @@
             </div>
             ${desg.calidad_pct != null ? `<div class="muted-text" style="font-size:11.5px;">Calidad: <strong>${desg.calidad_pct}%</strong> · Rendimiento: <strong>${desg.rendimiento_pct ?? "--"}%</strong> · Eficiencia: <strong>${desg.eficiencia_pct ?? "--"}%</strong>${desg.instrucciones_pct != null ? ` · Inst/Raz: <strong>${desg.instrucciones_pct}%</strong>` : ""}${desg.herramientas_pct != null ? ` · Tools: <strong>${desg.herramientas_pct}%</strong>` : ""}${desg.ttft_p95_ms ? ` · TTFT P95: ${desg.ttft_p95_ms} ms` : ""}</div>` : ""}
             ${speedHtml}
-            ${m.cam_ficha ? `<div class="muted-text" style="font-size:11.5px;">CAM: Precisión T=${m.cam_ficha.perfiles_descubiertos?.precision?.temperature ?? "--"} (${esc(m.cam_ficha.perfiles_descubiertos?.precision?.prompt_nombre || "--")}) · Equilib. T=${m.cam_ficha.perfiles_descubiertos?.equilibrado?.temperature ?? "--"} · Creativo T=${m.cam_ficha.perfiles_descubiertos?.creatividad?.temperature ?? "--"} · Hold-out: ${m.cam_ficha.validacion_holdout?.holdout_score_pct ?? "--"}%${m.cam_ficha.contexto_memoria ? ` · Contexto/LIM: ${m.cam_ficha.contexto_memoria.contexto_score_pct}%` : ""}${m.cam_ficha.estrategias_razonamiento ? ` · Estrategia: ${esc(m.cam_ficha.estrategias_razonamiento.estrategia_ganadora || "--")}` : ""}${m.cam_ficha.seguridad_fiabilidad ? ` · Seguridad: ${m.cam_ficha.seguridad_fiabilidad.seguridad_score_pct}%` : ""}</div>` : ""}
+            ${m.cam_ficha ? `<div class="muted-text" style="font-size:11.5px;">CAM: Punto dulce T=${m.cam_ficha.limites_detectados?.punto_dulce ?? "--"} · Precisión T=${m.cam_ficha.perfiles_descubiertos?.precision?.temperature ?? "--"} (${esc(m.cam_ficha.perfiles_descubiertos?.precision?.prompt_nombre || "--")}) · Equilib. T=${m.cam_ficha.perfiles_descubiertos?.equilibrado?.temperature ?? "--"} · Creativo T=${m.cam_ficha.perfiles_descubiertos?.creatividad?.temperature ?? "--"} · Código T=${m.cam_ficha.perfiles_descubiertos?.codigo_refactor?.temperature ?? "--"}${m.cam_ficha.mejor_sampling?.nombre ? ` · Sampling: ${esc(m.cam_ficha.mejor_sampling.nombre)}` : ""} · Hold-out: ${m.cam_ficha.validacion_holdout?.holdout_score_pct ?? "--"}%${m.cam_ficha.estrategias_razonamiento ? ` · Estrategia: ${esc(m.cam_ficha.estrategias_razonamiento.estrategia_ganadora || "--")}` : ""}${m.cam_ficha.seguridad_fiabilidad ? ` · Seguridad: ${m.cam_ficha.seguridad_fiabilidad.seguridad_score_pct}%` : ""}</div>` : ""}
             <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM">
                 ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (3 en 1)"}
@@ -2456,49 +2791,175 @@
 
     if (summaryEl) {
       summaryEl.innerHTML = enDisco.length
-        ? `<strong>Uso actual en disco:</strong> ${totalGbDisco.toFixed(2)} GB · <strong>${genEnDisco.length}</strong> modelo(s) generativo(s) y <strong>${embEnDisco.length}</strong> de embeddings en disco.`
+        ? `<strong>Uso actual en disco:</strong> ${totalGbDisco.toFixed(2)} GB · <strong>${genEnDisco.length}</strong> modelo(s) generativo(s) y <strong>${embEnDisco.length}</strong> de embeddings en disco. Pulsa en el nombre de cualquier modelo para abrir su ficha completa.`
         : `<strong>Sin modelos en disco.</strong> Conserva o descarga al menos 1 modelo generativo en Fase 3 para poder chatear.`;
     }
 
     if (!candidatos.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="muted-text">No hay modelos descargados o afinados todavía.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="muted-text">No hay modelos descargados o afinados todavía.</td></tr>`;
       return;
     }
 
     const winners = state.embWinners || {};
-    tbody.innerHTML = candidatos
+    const genEval = genEnDisco.filter((m) => (m.afinamiento || {}).score_general != null);
+    const bestScoreMod = [...genEval].sort((a, b) => Number(b.afinamiento.score_general || 0) - Number(a.afinamiento.score_general || 0))[0] || null;
+    const bestPrecMod = [...genEval].sort((a, b) => Number(b.afinamiento.precision_pct || 0) - Number(a.afinamiento.precision_pct || 0))[0] || null;
+    const bestCodeMod = [...genEval]
+      .filter((m) => m.afinamiento?.precision_desglose?.codigo_pct != null)
+      .sort((a, b) => Number(b.afinamiento.precision_desglose.codigo_pct || 0) - Number(a.afinamiento.precision_desglose.codigo_pct || 0))[0] || null;
+    const bestFastMod = [...genEnDisco]
+      .filter((m) => Number(m.afinamiento?.tok_s_medido || 0) > 0 && (m.afinamiento?.precision_pct == null || Number(m.afinamiento.precision_pct) >= 50))
+      .sort((a, b) => Number(b.afinamiento.tok_s_medido || 0) - Number(a.afinamiento.tok_s_medido || 0))[0] || null;
+
+    const evaluarRecomendacion = (m) => {
+      if (!m.en_disco) return { esConservar: false, prioridad: 3, html: `<span class="badge badge-muted">Ya archivado</span>` };
+      if (m.categoria === "embedding") {
+        const winTags = [];
+        if (winners.global?.modelo_id === m.id) winTags.push("Global");
+        if (winners.idioma?.modelo_id === m.id) winTags.push("Idioma");
+        if (winners.codigo?.modelo_id === m.id) winTags.push("Código");
+        if (winTags.length) {
+          return {
+            esConservar: true,
+            prioridad: 2,
+            html: `<span class="badge badge-emerald">🏆 Conservar (${esc(winTags.join(" · "))})</span>`,
+          };
+        }
+        if (winners.global?.modelo_id) {
+          return {
+            esConservar: false,
+            prioridad: 0,
+            html: `<span class="badge badge-amber">🗑 Candidato a descartar</span><div class="muted-text" style="font-size:11px;">Superado por ${esc(winners.global.modelo_id)}</div>`,
+          };
+        }
+        return { esConservar: false, prioridad: 1, html: `<span class="badge badge-muted">Sin benchmark RAG</span>` };
+      }
+
+      const razones = [];
+      if (bestScoreMod?.id === m.id) razones.push("Mejor Score General");
+      if (bestPrecMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Mayor precisión");
+      if (bestCodeMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Mejor Código AST");
+      if (bestFastMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Más rápido sin timeouts");
+      if (razones.length) {
+        return {
+          esConservar: true,
+          prioridad: 2,
+          html: `<span class="badge badge-emerald">★ Conservar</span><div class="muted-text" style="font-size:11px;">${esc(razones.join(" · "))}</div>`,
+        };
+      }
+      const af = m.afinamiento || {};
+      if (af.score_general == null && af.precision_pct == null) {
+        return {
+          esConservar: false,
+          prioridad: 1,
+          html: `<span class="badge badge-muted">Sin evaluar en Fase 4</span><div class="muted-text" style="font-size:11px;">Ejecuta Auto 3-en-1 antes de decidir</div>`,
+        };
+      }
+      const refNombre = bestScoreMod?.nombre_legible || bestScoreMod?.id || "otro modelo";
+      const myTok = Number(af.tok_s_medido || 0);
+      const notaVel = myTok > 0 && myTok < 5 ? "Lento (riesgo timeout)" : myTok >= 15 ? "Rápido, menor calidad" : "Rendimiento intermedio";
+      return {
+        esConservar: false,
+        prioridad: 0,
+        html: `<span class="badge badge-amber">🗑 Candidato a descartar</span><div class="muted-text" style="font-size:11px;">${esc(notaVel)} · Superado por ${esc(refNombre)}</div>`,
+      };
+    };
+
+    const sortMode = $("phase6-sort-select")?.value || "discard_first";
+    const ordenados = [...candidatos].sort((a, b) => {
+      if (sortMode === "score_desc") {
+        return Number(b.afinamiento?.score_general ?? -1) - Number(a.afinamiento?.score_general ?? -1);
+      }
+      if (sortMode === "speed_desc") {
+        return Number(b.afinamiento?.tok_s_medido ?? -1) - Number(a.afinamiento?.tok_s_medido ?? -1);
+      }
+      if (sortMode === "size_desc") {
+        return Number(b.tamano_gb || 0) - Number(a.tamano_gb || 0);
+      }
+      const ra = evaluarRecomendacion(a);
+      const rb = evaluarRecomendacion(b);
+      if (ra.prioridad !== rb.prioridad) return ra.prioridad - rb.prioridad;
+      return Number(b.tamano_gb || 0) - Number(a.tamano_gb || 0);
+    });
+
+    tbody.innerHTML = ordenados
       .map((m) => {
         const af = m.afinamiento || {};
+        const desg = af.precision_desglose || {};
+        const cam = m.cam_ficha || null;
         const precTxt = af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--";
         const scoreTxt = af.score_general != null ? `${Number(af.score_general).toFixed(1)}/100` : "--";
+        const tokVal = af.tok_s_medido && Number(af.tok_s_medido) > 0 ? Number(af.tok_s_medido) : null;
+        const speedTier = tokVal != null ? classifyGenerativeSpeed(tokVal) : null;
+        const ttftMs = desg.ttft_p95_ms ? Number(desg.ttft_p95_ms) : null;
+        const segPct = cam?.seguridad_fiabilidad?.seguridad_score_pct;
+
         const catBadge = m.categoria === "embedding"
           ? `<span class="badge badge-cyan">Embedding</span>`
-          : `<span class="badge badge-indigo">Generativo</span>`;
-        const winTags = [];
-        if (winners.global?.modelo_id === m.id) winTags.push("Ganador Global");
-        if (winners.idioma?.modelo_id === m.id) winTags.push("Ganador Idioma");
-        if (winners.codigo?.modelo_id === m.id) winTags.push("Ganador Código");
-        const winHtml = winTags.length
-          ? ` <span class="badge badge-amber">🏆 ${esc(winTags.join(" · "))}</span>`
-          : "";
+          : `<span class="badge badge-indigo">${esc(m.categoria || "Generativo")}</span>`;
+        const desgloseParts = [
+          desg.json_pct != null ? `JSON ${desg.json_pct}%` : null,
+          desg.codigo_pct != null ? `Cód ${desg.codigo_pct}%` : null,
+          desg.factual_pct != null ? `Fact ${desg.factual_pct}%` : null,
+          desg.herramientas_pct != null ? `Tools ${desg.herramientas_pct}%` : null,
+          segPct != null ? `Seg ${segPct}%` : null,
+        ].filter(Boolean);
+        const calidadHtml = `
+          <div>Score: <strong>${scoreTxt}</strong> · Prec: <strong>${precTxt}</strong></div>
+          ${desgloseParts.length ? `<div class="muted-text" style="font-size:11px;">${esc(desgloseParts.join(" · "))}</div>` : ""}
+        `;
+
+        const aptitudTimeout = tokVal != null
+          ? (tokVal >= 10 && (!ttftMs || ttftMs <= 4000) ? "Apto sin timeouts" : tokVal < 5 ? "Solo tareas sin prisa" : "Uso moderado")
+          : "Sin medir";
+        const velHtml = tokVal != null
+          ? `<div><strong>${tokVal.toFixed(1)} tok/s</strong> ${speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : ""}</div>
+             <div class="muted-text" style="font-size:11px;">TTFT: ${ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s` : "--"} · ${esc(aptitudTimeout)}</div>`
+          : `<div class="muted-text">Sin medir</div>`;
+
+        const cfgParts = [
+          af.n_gpu_layers != null ? `ngl=${af.n_gpu_layers}` : null,
+          af.ctx_size != null ? `ctx=${af.ctx_size}` : null,
+          af.kv_cache_tipo ? `KV=${af.kv_cache_tipo}` : null,
+          cam?.limites_detectados?.punto_dulce != null ? `T=${cam.limites_detectados.punto_dulce}` : null,
+        ].filter(Boolean);
+        const cfgHtml = `
+          <div><strong>${Number(m.tamano_gb || 0).toFixed(2)} GB</strong></div>
+          ${cfgParts.length ? `<div class="muted-text" style="font-size:11px;">${esc(cfgParts.join(" · "))}</div>` : ""}
+        `;
+
+        const rec = evaluarRecomendacion(m);
         const esUltimoGen = m.en_disco && m.categoria !== "embedding" && genEnDisco.length <= 1;
         const estado = m.en_disco
           ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>${esUltimoGen ? ' <span class="badge badge-amber">Último generativo</span>' : ""}`
           : `<span class="badge badge-indigo">Archivado en SQLite</span>`;
         const accion = m.en_disco
-          ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}" data-last-gen="${esUltimoGen ? "1" : "0"}">Descartar y liberar disco</button>`
-          : `<span class="muted-text">Datos conservados</span>`;
+          ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}" data-last-gen="${esUltimoGen ? "1" : "0"}" style="margin-top:4px;">Descartar y liberar</button>`
+          : `<span class="muted-text" style="font-size:11px;">Datos conservados</span>`;
+
         return `
           <tr>
-            <td><strong>${esc(m.nombre_legible)}</strong> ${catBadge}${winHtml}<div class="muted-text">${esc(m.id)}</div></td>
-            <td>Prec: <strong>${precTxt}</strong> · Score: <strong>${scoreTxt}</strong></td>
-            <td>${Number(m.tamano_gb || 0).toFixed(2)} GB</td>
-            <td>${estado}</td>
-            <td>${accion}</td>
+            <td>
+              <button type="button" class="btn btn-ghost btn-xs btn-phase6-detail" data-model="${esc(m.id)}" style="padding:0;font-weight:700;text-align:left;">${esc(m.nombre_legible)}</button>
+              <div>${catBadge}</div>
+              <div class="muted-text" style="font-size:11px;">${esc(m.id)}</div>
+            </td>
+            <td>${calidadHtml}</td>
+            <td>${velHtml}</td>
+            <td>${cfgHtml}</td>
+            <td>${rec.html}</td>
+            <td><div>${estado}</div><div>${accion}</div></td>
           </tr>
         `;
       })
       .join("");
+
+    tbody.querySelectorAll(".btn-phase6-detail").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mid = btn.getAttribute("data-model");
+        if (mid) openModelDetailInspector(mid);
+      });
+    });
 
     tbody.querySelectorAll(".btn-archive-model").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -3653,9 +4114,17 @@
       setPhasesRailVisible(false);
     });
 
-    $("btn-toggle-activity")?.addEventListener("click", () => {
+    $("phase6-sort-select")?.addEventListener("change", renderPhase6ArchiveTable);
+    $("btn-toggle-activity")?.addEventListener("click", async () => {
       const panel = $("right-activity-panel");
-      setRightActivityVisible(panel ? panel.classList.contains("hidden") : true, true);
+      const opening = panel ? panel.classList.contains("hidden") : true;
+      setRightActivityVisible(opening, true);
+      if (opening) {
+        try {
+          const calData = await api("/api/calibration/progress");
+          renderCalibrationBanner(calData);
+        } catch (_) {}
+      }
     });
 
     $("btn-collapse-right-panel")?.addEventListener("click", () => {
@@ -5110,6 +5579,12 @@
     cargarEstadoWorkerUI();
     cargarEstadoOAuthUI();
     cargarLineasRojasUI();
+    api("/api/calibration/progress")
+      .then((calData) => {
+        renderCalibrationBanner(calData);
+        if (calData?.activa) startCalibrationPolling();
+      })
+      .catch(() => {});
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);

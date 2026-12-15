@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from guarida_manager.arbol_nodos import ArbolNodosCodigo, similitud_coseno
 from guarida_manager.engine.client import ClienteLlamaOffline
+from guarida_manager.telemetry import MonitorTelemetriaHardware
 from guarida_manager.tuning.perfiles import PerfilBateria
 
 # Semilla determinista de texto estructurado para construir prompts
@@ -201,11 +202,19 @@ class BateriaEstresLlama:
         # 2. Repeticiones válidas
         metricas_clave: list[float] = []
         for r in range(self.perfil.repeticiones_max):
+            pausa_antes = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+            MonitorTelemetriaHardware.comprobar_y_aplicar_proteccion_termica()
+            pausa_delta = max(0.0, MonitorTelemetriaHardware.obtener_segundos_pausa_termica() - pausa_antes)
+            if pausa_delta > 0 and self.deadline_ts is not None:
+                self.deadline_ts += pausa_delta
             if r > 0 and self._presupuesto_agotado():
                 break
+            temp_antes = MonitorTelemetriaHardware.obtener_temperatura_actual()
             try:
                 res = funcion_ejecutar_una_rep(rep_idx=r + 1, es_calentamiento=False)
                 res["es_calentamiento"] = False
+                res.setdefault("temperatura_c", temp_antes)
+                res.setdefault("pausa_termica_s", round(pausa_delta, 2))
                 resultados.append(res)
 
                 metrica_referencia = res.get("tg_tok_s") or res.get("pp_tok_s") or 0.0

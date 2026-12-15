@@ -68,6 +68,7 @@ from guarida_manager.telemetry import MonitorTelemetriaHardware
 from guarida_manager.web.routes import agents as routes_agents
 from guarida_manager.web.routes import analytics as routes_analytics
 from guarida_manager.web.routes import auth as routes_auth
+from guarida_manager.web.routes import easy as routes_easy
 from guarida_manager.web.routes import integrations as routes_integrations
 from guarida_manager.web.routes import memory as routes_memory
 from guarida_manager.web.routes import models as routes_models
@@ -77,6 +78,7 @@ from guarida_manager.web.routes import worker as routes_worker
 
 _ROUTERS_HTTP = (
     routes_auth,
+    routes_easy,
     routes_agents,
     routes_analytics,
     routes_models,
@@ -300,18 +302,33 @@ class ControladorWebGuarida:
         self._lote_descarga_inicio_ts: Optional[float] = None
         self._lock_calibracion = threading.Lock()
         self._calibracion_trabajos: dict[str, dict[str, Any]] = {}
+        self._auto_contexto: dict[str, dict[str, Any]] = {}
         self._calibracion_orden = 0
         self._calibracion_lote_inicio_ts: Optional[float] = None
         self._calibracion_lote_inicio_hora: Optional[str] = None
+        self._calibracion_lote_pausa_base_s: float = 0.0
         self._calibracion_duraciones_ok: list[float] = []
-        self._calibracion_eventos: deque[str] = deque(maxlen=12)
+        self._calibracion_eventos: deque[str] = deque(maxlen=20)
+        try:
+            hist_raw = self.cache.obtener_preferencia("calibracion_historial_cola", [])
+            self._calibracion_historial: list[dict[str, Any]] = (
+                list(hist_raw)[-30:] if isinstance(hist_raw, list) else []
+            )
+        except Exception:
+            self._calibracion_historial = []
         self._tel_progreso_cache_ts: float = 0.0
         self._tel_progreso_cache: Optional[dict[str, Any]] = None
         self._token_acceso_lan: str = self._auth.token_acceso_lan
         self.expuesto_en_red: bool = False
         self._auth_fallos_por_ip: dict[str, list[float]] = self._auth.fallos_por_ip
         self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
-        self._ultimas_actualizaciones: Optional[dict[str, Any]] = None
+        try:
+            upd_raw = self.cache.obtener_preferencia("ultimas_actualizaciones_sistema", None)
+            self._ultimas_actualizaciones: Optional[dict[str, Any]] = (
+                dict(upd_raw) if isinstance(upd_raw, dict) else None
+            )
+        except Exception:
+            self._ultimas_actualizaciones = None
         self.coordinador_cpu = CoordinadorCPU()
         self.orquestador_agentes = OrquestadorMultiAgente(coordinador=self.coordinador_cpu)
         from guarida_manager.worker.service import WorkerService
@@ -1079,6 +1096,10 @@ class ControladorWebGuarida:
                 "SISTEMA",
             )
         self._ultimas_actualizaciones = res
+        try:
+            self.cache.guardar_preferencia("ultimas_actualizaciones_sistema", res)
+        except Exception:
+            pass
         for h in res.get("herramientas") or []:
             if h.get("hay_actualizacion"):
                 self._consola(
@@ -1124,6 +1145,40 @@ class ControladorWebGuarida:
         self._ultimas_actualizaciones = self.comprobar_actualizaciones_sistema()
         return res
 
+    def _liberar_binarios_llama_en_uso(self) -> Optional[str]:
+        """Detiene el servidor llama.cpp activo y procesos residuales en binarios/ para liberar DLLs en Windows."""
+        modelo_previo: Optional[str] = None
+        if self.gestor_server.esta_activo():
+            modelo_previo = self.modelo_activo_id
+            self._consola("Deteniendo llama-server activo antes de actualizar binarios...", "SISTEMA")
+            try:
+                self.gestor_server.detener_servidor()
+            except Exception:
+                pass
+        try:
+            raiz_bin = str((DIRECTORIO_RAIZ_GUARIDA / "binarios").resolve()).lower()
+            procs_objetivo = []
+            for proc in psutil.process_iter(["pid", "name", "exe"]):
+                try:
+                    exe_path = str(proc.info.get("exe") or "")
+                    nombre_p = str(proc.info.get("name") or "").lower()
+                    if exe_path and nombre_p.startswith("llama-") and raiz_bin in str(Path(exe_path).resolve()).lower():
+                        proc.terminate()
+                        procs_objetivo.append(proc)
+                except Exception:
+                    continue
+            if procs_objetivo:
+                _, vivos = psutil.wait_procs(procs_objetivo, timeout=3.0)
+                for proc in vivos:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                time.sleep(0.3)
+        except Exception:
+            pass
+        return modelo_previo
+
     def actualizar_llama_server(
         self,
         build_tag: Optional[str] = None,
@@ -1146,12 +1201,23 @@ class ControladorWebGuarida:
                 raise ValueError("No se pudo obtener la ultima version remota de llama-server.")
             tag = str(llama_info["version_remota"])
             sha = sha or llama_info.get("sha256_remoto")
-        res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
-            build_tag=tag,
-            sha256_esperado=sha,
-            gestor_cache=self.cache,
-            callback_progreso=lambda msg, pct: self._consola(f"[{pct:.0f}%] {msg}", "SISTEMA"),
-        )
+        modelo_previo = self._liberar_binarios_llama_en_uso()
+        try:
+            res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
+                build_tag=tag,
+                sha256_esperado=sha,
+                gestor_cache=self.cache,
+                callback_progreso=lambda msg, pct: self._consola(f"[{pct:.0f}%] {msg}", "SISTEMA"),
+            )
+        finally:
+            if modelo_previo:
+                try:
+                    self.iniciar_motor(modelo_previo)
+                except Exception as exc_rec:
+                    self._consola(
+                        f"Aviso: no se pudo reiniciar automáticamente '{modelo_previo}' tras actualizar: {exc_rec}",
+                        "SISTEMA",
+                    )
         if res.get("promovida"):
             self._consola(
                 f"llama-server actualizado a '{res.get('version_nueva')}' "
@@ -1159,6 +1225,10 @@ class ControladorWebGuarida:
                 f"reafinamiento: {'recomendado' if res.get('requiere_reafinamiento') else 'no requerido'})",
                 "SISTEMA",
             )
+            try:
+                self.comprobar_actualizaciones_sistema()
+            except Exception:
+                pass
         else:
             self._consola(
                 f"Actualizacion de llama-server revertida (rollback={res.get('rollback_ejecutado')}): "
@@ -1213,6 +1283,18 @@ class ControladorWebGuarida:
                 if opt
                 else None
             )
+            extra_args_opt = None
+            if opt and opt.get("extra_args_json"):
+                try:
+                    extra_args_opt = json.loads(opt["extra_args_json"])
+                except Exception:
+                    extra_args_opt = None
+            with self._lock_calibracion:
+                hist_mod = [
+                    dict(h)
+                    for h in reversed(self._calibracion_historial)
+                    if h.get("modelo_id") == mod.id
+                ][:10]
             catalogo.append(
                 {
                     "id": mod.id,
@@ -1242,14 +1324,21 @@ class ControladorWebGuarida:
                     "cam_ficha": self.cache.obtener_preferencia(
                         f"cam_ficha_{mod.id}_{hw.hash_hardware}", None
                     ),
+                    "afinamiento_historial": hist_mod,
                     "afinamiento": (
                         {
                             "n_gpu_layers": opt.get("n_gpu_layers", 0),
                             "ctx_size": opt.get("ctx_size", 4096),
                             "batch_size": opt.get("batch_size", 512),
+                            "ubatch_size": opt.get("ubatch_size"),
                             "kv_cache_tipo": opt.get("kv_cache_tipo", "f16"),
+                            "flash_attn": opt.get("flash_attn"),
+                            "extra_args": extra_args_opt,
                             "tok_s_medido": opt.get("tok_s_medido", 0.0),
+                            "gtt_pico_mb": opt.get("gtt_pico_mb"),
                             "threads": opt.get("threads"),
+                            "fecha_afinamiento": opt.get("fecha_afinamiento"),
+                            "nota": opt.get("motivo_descarte_o_nota"),
                             "precision_pct": opt.get("precision_pct"),
                             "score_general": opt.get("score_general"),
                             "precision_desglose": desglose_opt,
@@ -1662,6 +1751,45 @@ class ControladorWebGuarida:
                 return self.cliente.completar_chat(**kwargs)
             raise
 
+    def _construir_resumen_config_ganadora(self, modelo_id: str) -> dict[str, Any]:
+        """Construye un resumen compacto de la configuracion ganadora (hardware + CAM) para un modelo."""
+        resumen: dict[str, Any] = {}
+        try:
+            hw = self._obtener_hw()
+            opt = self.cache.obtener_configuracion_optima(modelo_id, hw.hash_hardware)
+            if opt:
+                resumen["hardware"] = {
+                    "n_gpu_layers": opt.get("n_gpu_layers"),
+                    "ctx_size": opt.get("ctx_size"),
+                    "kv_cache_tipo": opt.get("kv_cache_tipo"),
+                    "batch_size": opt.get("batch_size"),
+                    "ubatch_size": opt.get("ubatch_size"),
+                    "flash_attn": opt.get("flash_attn"),
+                    "threads": opt.get("threads"),
+                    "tok_s_medido": opt.get("tok_s_medido"),
+                    "precision_pct": opt.get("precision_pct"),
+                    "score_general": opt.get("score_general"),
+                }
+            cam = self.cache.obtener_preferencia(f"cam_ficha_{modelo_id}_{hw.hash_hardware}", None)
+            if isinstance(cam, dict):
+                perfiles = cam.get("perfiles_descubiertos") or {}
+                lim = cam.get("limites_detectados") or {}
+                resumen["cam"] = {
+                    "punto_dulce": lim.get("punto_dulce"),
+                    "limite_fiabilidad": lim.get("limite_fiabilidad"),
+                    "limite_coherencia": lim.get("limite_coherencia"),
+                    "mejor_sampling": cam.get("mejor_sampling"),
+                    "estrategia_ganadora": (cam.get("estrategias_razonamiento") or {}).get("estrategia_ganadora"),
+                    "prompt_precision": (perfiles.get("precision") or {}).get("prompt_nombre"),
+                    "temps_categoria": {
+                        k: (v.get("temperature") if isinstance(v, dict) else None)
+                        for k, v in perfiles.items()
+                    },
+                }
+        except Exception:
+            pass
+        return resumen
+
     def _actualizar_progreso_calibracion(
         self,
         modelo_id: str,
@@ -1677,6 +1805,10 @@ class ControladorWebGuarida:
         reiniciar_si_inactivo: bool = False,
     ) -> None:
         ahora = time.monotonic()
+        hora_str = time.strftime("%H:%M:%S")
+        historial_a_guardar: Optional[list[dict[str, Any]]] = None
+        entrada_hist_pendiente: Optional[dict[str, Any]] = None
+
         with self._lock_calibracion:
             if reiniciar_si_inactivo:
                 hay_activos = any(
@@ -1686,42 +1818,116 @@ class ControladorWebGuarida:
                 if not hay_activos:
                     self._calibracion_trabajos.clear()
                     self._calibracion_lote_inicio_ts = ahora
-                    self._calibracion_lote_inicio_hora = time.strftime("%H:%M:%S")
+                    self._calibracion_lote_inicio_hora = hora_str
+                    self._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
                     self._calibracion_eventos.clear()
 
             if self._calibracion_lote_inicio_ts is None:
                 self._calibracion_lote_inicio_ts = ahora
-                self._calibracion_lote_inicio_hora = time.strftime("%H:%M:%S")
+                self._calibracion_lote_inicio_hora = hora_str
+                self._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+
+            auto_ctx = self._auto_contexto.get(modelo_id)
+            es_subetapa_auto = bool(auto_ctx and nombre != auto_ctx.get("nombre"))
+            if es_subetapa_auto and auto_ctx is not None:
+                nombre = str(auto_ctx["nombre"])
+                if estado == "ok":
+                    estado = "probando"
 
             prev = self._calibracion_trabajos.get(modelo_id)
             if prev:
                 orden = prev.get("orden", 0)
                 iniciado_ts = prev.get("iniciado_ts")
+                inicio_hora = prev.get("inicio_hora") or hora_str
+                pausa_base_s = float(prev.get("pausa_termica_base_s") or 0.0)
+                eventos_job = list(prev.get("eventos_job") or [])
+                hist_reg = bool(prev.get("historial_registrado"))
             else:
                 self._calibracion_orden += 1
                 orden = self._calibracion_orden
                 iniciado_ts = None
+                inicio_hora = hora_str
+                pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+                eventos_job = []
+                hist_reg = False
 
             if estado == "probando" and (iniciado_ts is None or (prev and prev.get("estado") == "en_cola")):
                 iniciado_ts = ahora
+                inicio_hora = hora_str
+                pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+                hist_reg = False
 
-            if estado == "ok" and iniciado_ts is not None:
-                dur = max(1.0, ahora - float(iniciado_ts))
-                self._calibracion_duraciones_ok.append(dur)
-                if len(self._calibracion_duraciones_ok) > 12:
-                    self._calibracion_duraciones_ok = self._calibracion_duraciones_ok[-12:]
+            dur_job: Optional[float] = None
+            if estado in ("ok", "error") and iniciado_ts is not None:
+                pausa_job_s = max(0.0, MonitorTelemetriaHardware.obtener_segundos_pausa_termica() - pausa_base_s)
+                dur_job = round(max(1.0, (ahora - float(iniciado_ts)) - pausa_job_s), 1)
+                if estado == "ok":
+                    self._calibracion_duraciones_ok.append(dur_job)
+                    if len(self._calibracion_duraciones_ok) > 12:
+                        self._calibracion_duraciones_ok = self._calibracion_duraciones_ok[-12:]
 
             if paso_texto:
                 ultimo = self._calibracion_eventos[-1] if self._calibracion_eventos else ""
+                linea_ev = f"[{hora_str}] {paso_texto}"
                 if not ultimo.endswith(paso_texto):
-                    self._calibracion_eventos.append(f"[{time.strftime('%H:%M:%S')}] {paso_texto}")
-            pct = round((paso / max(1, total_pasos)) * 100.0, 1) if estado != "ok" else 100.0
+                    self._calibracion_eventos.append(linea_ev)
+                if not eventos_job or not eventos_job[-1].endswith(paso_texto):
+                    eventos_job.append(linea_ev)
+                    if len(eventos_job) > 40:
+                        eventos_job = eventos_job[-40:]
+
+            etapa_actual = int(auto_ctx["etapa_actual"]) if auto_ctx else None
+            total_etapas = int(auto_ctx["total_etapas"]) if auto_ctx else None
+            etapa_nombre = str(auto_ctx.get("etapa_nombre") or "") if auto_ctx else None
+
+            if estado == "ok":
+                pct = 100.0
+            elif auto_ctx and total_etapas and total_etapas > 1 and etapa_actual:
+                sub_frac = min(1.0, max(0.0, paso / max(1, total_pasos)))
+                pct = round(min(99.5, ((etapa_actual - 1 + sub_frac) / total_etapas) * 100.0), 1)
+            else:
+                pct = round((paso / max(1, total_pasos)) * 100.0, 1)
+            es_nuevo_terminal = estado in ("ok", "error") and (
+                not hist_reg
+                or (prev and (prev.get("estado") != estado or prev.get("nombre") != (nombre or modelo_id)))
+            )
+            if es_nuevo_terminal:
+                hist_reg = True
+                nom_low = str(nombre or modelo_id).lower()
+                tipo_proc = (
+                    "auto_3_en_1"
+                    if "auto 3-en-1" in nom_low
+                    else ("barrido" if ("barrido" in nom_low or "sweep" in nom_low) else ("cam" if "cam" in nom_low else "precision"))
+                )
+                entrada_hist_pendiente = {
+                    "id": f"{modelo_id}_{int(time.time())}",
+                    "modelo_id": modelo_id,
+                    "nombre": nombre or modelo_id,
+                    "tipo_proceso": tipo_proc,
+                    "estado": estado,
+                    "fecha_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "inicio_hora": inicio_hora,
+                    "fin_hora": hora_str,
+                    "duracion_s": dur_job,
+                    "pasos_totales": int(total_pasos),
+                    "paso_texto": paso_texto,
+                    "precision_pct": precision_pct,
+                    "score_general": score_general,
+                    "tg_mediana": tg_mediana,
+                    "error": error,
+                    "eventos": list(eventos_job),
+                    "configuracion_ganadora": {},
+                }
+
             self._calibracion_trabajos[modelo_id] = {
                 "modelo_id": modelo_id,
                 "nombre": nombre or modelo_id,
                 "estado": estado,
                 "paso": int(paso),
                 "total_pasos": int(total_pasos),
+                "etapa_actual": etapa_actual,
+                "total_etapas": total_etapas,
+                "etapa_nombre": etapa_nombre,
                 "pct": pct,
                 "paso_texto": paso_texto,
                 "precision_pct": precision_pct,
@@ -1730,7 +1936,24 @@ class ControladorWebGuarida:
                 "error": error,
                 "orden": orden,
                 "iniciado_ts": iniciado_ts,
+                "inicio_hora": inicio_hora,
+                "pausa_termica_base_s": pausa_base_s,
+                "eventos_job": eventos_job,
+                "historial_registrado": hist_reg,
             }
+
+        if entrada_hist_pendiente is not None:
+            entrada_hist_pendiente["configuracion_ganadora"] = self._construir_resumen_config_ganadora(modelo_id)
+            with self._lock_calibracion:
+                self._calibracion_historial.append(entrada_hist_pendiente)
+                if len(self._calibracion_historial) > 30:
+                    self._calibracion_historial = self._calibracion_historial[-30:]
+                historial_a_guardar = list(self._calibracion_historial)
+            if historial_a_guardar is not None:
+                try:
+                    self.cache.guardar_preferencia("calibracion_historial_cola", historial_a_guardar)
+                except Exception:
+                    pass
 
     def obtener_progreso_calibracion(self) -> dict[str, Any]:
         """Devuelve el progreso en vivo de los tests de precisión en Fase 4 y su tiempo restante."""
@@ -1742,8 +1965,10 @@ class ControladorWebGuarida:
             )
             lote_inicio = self._calibracion_lote_inicio_ts
             lote_inicio_hora = self._calibracion_lote_inicio_hora
+            lote_pausa_base_s = float(self._calibracion_lote_pausa_base_s or 0.0)
             dur_ok = list(self._calibracion_duraciones_ok)
             eventos_cal = list(self._calibracion_eventos)
+            historial_cal = list(reversed(self._calibracion_historial))[:20]
 
         trabajos = [
             {
@@ -1752,6 +1977,9 @@ class ControladorWebGuarida:
                 "estado": t["estado"],
                 "paso": t["paso"],
                 "total_pasos": t["total_pasos"],
+                "etapa_actual": t.get("etapa_actual"),
+                "total_etapas": t.get("total_etapas"),
+                "etapa_nombre": t.get("etapa_nombre"),
                 "pct": t["pct"],
                 "paso_texto": t["paso_texto"],
                 "precision_pct": t.get("precision_pct"),
@@ -1772,19 +2000,34 @@ class ControladorWebGuarida:
         errores = sum(1 for t in trabajos if t["estado"] == "error")
         total_modelos = len(trabajos)
 
-        pasos_totales = sum(max(1, t["total_pasos"]) for t in trabajos)
+        pasos_totales = 0.0
         pasos_hechos = 0.0
         for t, t_raw in zip(trabajos, crudos):
-            tot_t = max(1, t["total_pasos"])
-            if t["estado"] in ("ok", "error"):
-                pasos_hechos += tot_t
-            elif t["estado"] == "probando":
-                hechos_base = max(0, t["paso"] - 1)
-                ini_t = t_raw.get("iniciado_ts")
-                elapsed_t = max(0.0, ahora - float(ini_t)) if ini_t else 0.0
-                dur_paso_est = (sum(dur_ok) / len(dur_ok) / tot_t) if dur_ok else (180.0 if "Auto" in t["nombre"] else 90.0)
-                frac_intra = min(0.85, elapsed_t / max(30.0, dur_paso_est)) if elapsed_t >= 1.0 else 0.0
-                pasos_hechos += min(float(tot_t) - 0.05, hechos_base + frac_intra)
+            tot_et = int(t.get("total_etapas") or 0)
+            if tot_et > 1:
+                pasos_totales += float(tot_et)
+                if t["estado"] in ("ok", "error"):
+                    pasos_hechos += float(tot_et)
+                elif t["estado"] == "probando":
+                    et_act = max(1, int(t.get("etapa_actual") or 1))
+                    tot_sub = max(1, int(t["total_pasos"]))
+                    sub_base = max(0.0, float(t["paso"] - 1)) / tot_sub
+                    ini_t = t_raw.get("iniciado_ts")
+                    elapsed_t = max(0.0, ahora - float(ini_t)) if ini_t else 0.0
+                    frac_intra = min(0.85 / tot_sub, (elapsed_t / 600.0) * (1.0 / tot_sub)) if elapsed_t >= 1.0 else 0.0
+                    pasos_hechos += min(float(tot_et) - 0.05, float(et_act - 1) + sub_base + frac_intra)
+            else:
+                tot_t = max(1, t["total_pasos"])
+                pasos_totales += float(tot_t)
+                if t["estado"] in ("ok", "error"):
+                    pasos_hechos += float(tot_t)
+                elif t["estado"] == "probando":
+                    hechos_base = max(0, t["paso"] - 1)
+                    ini_t = t_raw.get("iniciado_ts")
+                    elapsed_t = max(0.0, ahora - float(ini_t)) if ini_t else 0.0
+                    dur_paso_est = (sum(dur_ok) / len(dur_ok) / tot_t) if dur_ok else (180.0 if "Auto" in t["nombre"] else 90.0)
+                    frac_intra = min(0.85, elapsed_t / max(30.0, dur_paso_est)) if elapsed_t >= 1.0 else 0.0
+                    pasos_hechos += min(float(tot_t) - 0.05, hechos_base + frac_intra)
         pct_global = round(min(100.0, (pasos_hechos / pasos_totales) * 100.0), 1) if pasos_totales > 0 else 0.0
 
         def _estimacion_base_trabajo(trab: Optional[dict[str, Any]]) -> float:
@@ -1813,14 +2056,28 @@ class ControladorWebGuarida:
                 return 600.0
             return 120.0
 
+        estado_pausa = MonitorTelemetriaHardware.pausa_termica_en_curso()
+        pausa_total_ahora = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+        lote_pausa_s = round(max(0.0, pausa_total_ahora - lote_pausa_base_s), 1) if lote_inicio else 0.0
+
         dur_media_modelo = _estimacion_base_trabajo(actual_raw)
         eta_actual_s: Optional[float] = None
         if actual_raw and actual_raw["estado"] == "probando":
             ini = actual_raw.get("iniciado_ts")
+            pausa_job_base = float(actual_raw.get("pausa_termica_base_s") or 0.0)
+            pausa_job_s = max(0.0, pausa_total_ahora - pausa_job_base)
+            tot_et = int(actual_raw.get("total_etapas") or 0)
             paso_act = max(1, int(actual_raw.get("paso") or 1))
             tot_p = max(1, int(actual_raw.get("total_pasos") or 4))
-            elapsed_act = max(0.0, ahora - float(ini)) if ini else 0.0
-            if paso_act > 1 and elapsed_act >= 1.0:
+            elapsed_act = max(0.0, (ahora - float(ini)) - pausa_job_s) if ini else 0.0
+            if tot_et > 1:
+                pct_act = max(0.0, min(99.5, float(actual_raw.get("pct") or 0.0)))
+                if pct_act >= 5.0 and elapsed_act >= 5.0:
+                    est_total_auto = elapsed_act / (pct_act / 100.0)
+                    eta_actual_s = round(max(15.0, est_total_auto - elapsed_act), 1)
+                else:
+                    eta_actual_s = round(max(30.0, dur_media_modelo - elapsed_act), 1)
+            elif paso_act > 1 and elapsed_act >= 1.0:
                 sec_por_paso = elapsed_act / (paso_act - 1)
                 eta_actual_s = round(max(5.0, (tot_p - (paso_act - 1)) * sec_por_paso), 1)
             elif elapsed_act >= dur_media_modelo * 0.85:
@@ -1837,7 +2094,7 @@ class ControladorWebGuarida:
             eta_total_s = round((eta_actual_s or dur_media_modelo) + (en_cola * dur_media_modelo), 1)
 
         actual_pub = next((t for t in trabajos if t["modelo_id"] == actual_raw["modelo_id"]), None) if actual_raw else None
-        transcurrido_s = round(max(0.0, ahora - float(lote_inicio)), 1) if lote_inicio else 0.0
+        transcurrido_s = round(max(0.0, (ahora - float(lote_inicio)) - lote_pausa_s), 1) if lote_inicio else 0.0
         hora_fin_est = (
             time.strftime("%H:%M:%S", time.localtime(time.time() + float(eta_total_s)))
             if activa and eta_total_s is not None
@@ -1855,6 +2112,7 @@ class ControladorWebGuarida:
             "activa": activa,
             "trabajos": trabajos,
             "eventos": eventos_cal,
+            "historial": historial_cal,
             "telemetria": self._tel_progreso_cache if activa else None,
             "resumen": {
                 "actual": actual_pub,
@@ -1867,6 +2125,9 @@ class ControladorWebGuarida:
                 "eta_actual_s": eta_actual_s,
                 "eta_total_s": eta_total_s,
                 "transcurrido_s": transcurrido_s,
+                "pausa_termica_activa": bool(estado_pausa.get("activa")),
+                "pausa_termica_s": lote_pausa_s,
+                "pausa_termica_temp_c": estado_pausa.get("temperatura_c"),
                 "inicio_hora": lote_inicio_hora,
                 "hora_fin_est": hora_fin_est,
             },
@@ -2047,13 +2308,20 @@ class ControladorWebGuarida:
                     )
                     res_sweep = {"ok": True, "omitido_safetensors": True, "tok_s_medido": None}
                 else:
+                    with self._lock_calibracion:
+                        self._auto_contexto[target_id] = {
+                            "nombre": nombre_mod,
+                            "etapa_actual": 1,
+                            "total_etapas": 3,
+                            "etapa_nombre": "Fase 1/3 · Barrido Hardware",
+                        }
                     self._actualizar_progreso_calibracion(
                         modelo_id=target_id,
                         nombre=nombre_mod,
                         estado="probando",
                         paso=1,
-                        total_pasos=3,
-                        paso_texto="Auto 1/3: Barrido empírico llama.cpp (ngl, ctx, KV)...",
+                        total_pasos=6,
+                        paso_texto="Fase 1/3: Barrido empírico llama.cpp (ngl, ctx, KV)...",
                         reiniciar_si_inactivo=not en_segundo_plano,
                     )
                     res_sweep = self.ejecutar_barrido_real_modelo(
@@ -2062,13 +2330,20 @@ class ControladorWebGuarida:
                         en_segundo_plano=False,
                     )
 
+                with self._lock_calibracion:
+                    self._auto_contexto[target_id] = {
+                        "nombre": nombre_mod,
+                        "etapa_actual": 2,
+                        "total_etapas": 3,
+                        "etapa_nombre": "Fase 2/3 · Tests de Precisión",
+                    }
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
                     nombre=nombre_mod,
                     estado="probando",
-                    paso=2,
-                    total_pasos=3,
-                    paso_texto="Auto 2/3: Tests de Precisión (JSON, código AST, factual)...",
+                    paso=1,
+                    total_pasos=4,
+                    paso_texto="Fase 2/3: Tests de Precisión (JSON, código AST, factual)...",
                 )
                 res_prec = self.calibrar_precision_modelo_activo(
                     modelo_id=target_id,
@@ -2076,13 +2351,20 @@ class ControladorWebGuarida:
                     modo_evaluacion=modo_evaluacion,
                 )
 
+                with self._lock_calibracion:
+                    self._auto_contexto[target_id] = {
+                        "nombre": nombre_mod,
+                        "etapa_actual": 3,
+                        "total_etapas": 3,
+                        "etapa_nombre": "Fase 3/3 · Calibración CAM",
+                    }
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
                     nombre=nombre_mod,
                     estado="probando",
-                    paso=3,
-                    total_pasos=3,
-                    paso_texto="Auto 3/3: Calibración Adaptativa CAM (temperatura, prompt, perfiles)...",
+                    paso=1,
+                    total_pasos=7,
+                    paso_texto="Fase 3/3: Calibración Adaptativa CAM (temperatura, prompt, perfiles)...",
                 )
                 res_cam = self.calibrar_adaptativo_cam(
                     modelo_id=target_id,
@@ -2092,6 +2374,8 @@ class ControladorWebGuarida:
 
                 prec_pct = res_prec.get("precision_pct")
                 tok_s = res_sweep.get("tok_s_medido")
+                with self._lock_calibracion:
+                    self._auto_contexto.pop(target_id, None)
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
                     nombre=nombre_mod,
@@ -2112,6 +2396,8 @@ class ControladorWebGuarida:
                     "cam": res_cam,
                 }
             except Exception as exc:
+                with self._lock_calibracion:
+                    self._auto_contexto.pop(target_id, None)
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
                     nombre=nombre_mod,
@@ -2127,12 +2413,19 @@ class ControladorWebGuarida:
                 return {"ok": False, "error": str(exc)}
 
         if en_segundo_plano:
+            with self._lock_calibracion:
+                self._auto_contexto[target_id] = {
+                    "nombre": nombre_mod,
+                    "etapa_actual": 1,
+                    "total_etapas": 3,
+                    "etapa_nombre": "Fase 1/3 · Barrido Hardware",
+                }
             self._actualizar_progreso_calibracion(
                 modelo_id=target_id,
                 nombre=nombre_mod,
                 estado="en_cola",
                 paso=0,
-                total_pasos=3,
+                total_pasos=6,
                 paso_texto="En cola para Auto 3-en-1 (Barrido -> Tests -> CAM)...",
             )
             threading.Thread(target=_ejecutar_auto, daemon=True).start()
@@ -2425,7 +2718,7 @@ class ControladorWebGuarida:
             estado="probando",
             paso=1,
             total_pasos=4,
-            paso_texto="Arrancando motor llama-server...",
+            paso_texto="1/4 Carga: Arrancando motor llama-server...",
             reiniciar_si_inactivo=True,
         )
 
@@ -2455,26 +2748,26 @@ class ControladorWebGuarida:
             def _ejecutar_bateria_precision() -> list[dict[str, Any]]:
                 res_ejec: list[dict[str, Any]] = []
                 self._actualizar_progreso_calibracion(
-                    target_id, nombre_mod, "probando", 2, 4, "Test 1/3: Formato JSON estructurado..."
+                    target_id, nombre_mod, "probando", 2, 4, "2/4 JSON: Formato JSON estructurado..."
                 )
                 self._consola(f"[{target_id}] Escenario 1/3: Formato JSON estructurado...", "TESTS")
                 res_ejec.extend(bateria.ejecutar_escenario_calidad())
                 if es_clinico:
                     self._actualizar_progreso_calibracion(
-                        target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Razonamiento clinico y enfoque conductual..."
+                        target_id, nombre_mod, "probando", 3, 4, "3/4 Clínico: Razonamiento clínico y enfoque conductual..."
                     )
                     self._consola(f"[{target_id}] Escenario 2/3: Razonamiento clinico diferencial...", "TESTS")
                     res_ejec.extend(bateria.ejecutar_escenario_razonamiento_clinico())
                 else:
                     self._actualizar_progreso_calibracion(
-                        target_id, nombre_mod, "probando", 3, 4, "Test 2/3: Código Python (AST)..."
+                        target_id, nombre_mod, "probando", 3, 4, "3/4 Código AST: Edición y ejecución..."
                     )
                     self._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
                     res_ejec.extend(bateria.ejecutar_escenario_edicion_codigo())
                 self._actualizar_progreso_calibracion(
-                    target_id, nombre_mod, "probando", 4, 4, "Test 3/5: Fidelidad factual..."
+                    target_id, nombre_mod, "probando", 4, 4, "4/4 Factual: Fidelidad factual, instrucciones y herramientas..."
                 )
-                self._consola(f"[{target_id}] Escenario 3/5: Fidelidad factual...", "TESTS")
+                self._consola(f"[{target_id}] Escenario 3/3: Fidelidad factual...", "TESTS")
                 res_ejec.extend(bateria.ejecutar_escenario_precision_factual())
 
                 if hasattr(bateria, "ejecutar_escenario_instrucciones_razonamiento"):
@@ -2642,8 +2935,9 @@ class ControladorWebGuarida:
                         INSERT INTO bench_ejecuciones (
                             config_id, escenario, rep, es_calentamiento,
                             prompt_n, predicted_n, pp_tok_s, tg_tok_s,
-                            ttft_ms, latencia_total_ms, exito, calidad_pct
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            ttft_ms, latencia_total_ms, exito, calidad_pct,
+                            temperatura_c, pausa_termica_s
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                         """,
                         (
                             cfg_id,
@@ -2658,6 +2952,8 @@ class ControladorWebGuarida:
                             float(ej.get("latencia_total_ms") or 0.0),
                             int(ej.get("exito", 1)),
                             float(ej.get("calidad_pct") or precision_pct),
+                            ej.get("temperatura_c"),
+                            float(ej.get("pausa_termica_s") or 0.0),
                         ),
                     )
             except Exception:
@@ -2686,7 +2982,7 @@ class ControladorWebGuarida:
             estado="ok",
             paso=4,
             total_pasos=4,
-            paso_texto="Completado",
+            paso_texto=f"Tests de precisión completados ({precision_pct:.1f}%)",
             precision_pct=precision_pct,
             score_general=score_general,
             tg_mediana=round(tg_mediana, 2),
@@ -3265,6 +3561,10 @@ class ControladorWebGuarida:
                 prioridad += 2.0
             if obj == "codigo" and mod.categoria == "coder":
                 prioridad += 2.0
+            elif obj == "redaccion" and (mod.categoria == "redaccion" or getattr(mod, "es_escritor", False)):
+                prioridad += 3.0
+            elif obj == "redaccion" and mod.categoria == "chat":
+                prioridad += 1.0
             elif obj == "clinico" and mod.categoria == "clinico":
                 prioridad += 3.0
             elif obj in ("chat", "documentos") and mod.categoria == "chat":
@@ -3583,6 +3883,8 @@ class ControladorWebGuarida:
         hid = str(herramienta_id or "").strip()
         if not hid:
             raise ValueError("Se requiere 'herramienta_id'.")
+        if hid in ("llama-server", "all"):
+            self._liberar_binarios_llama_en_uso()
 
         def _make_cb(tool_name: str, disp_name: str):
             ultimo_pct = [-15.0]
@@ -4330,7 +4632,8 @@ class ControladorWebGuarida:
                     tam_modelo_gb = Path(ruta_m).stat().st_size / (1024**3)
                 except OSError:
                     tam_modelo_gb = 0.0
-                intentos_carga = max(40, min(240, int(tam_modelo_gb * 6)))
+                # Margen amplio para modelos grandes (ej. 22B ~13 GB en CPU/fallback): 15s base + 9s/GB (tope 300s).
+                intentos_carga = max(60, min(600, int(tam_modelo_gb * 18) + 30))
 
                 ruta_log_srv = DIRECTORIO_LOGS / "llama-server.log"
                 offset_log = _tamano_archivo_seguro(ruta_log_srv)
@@ -4389,7 +4692,8 @@ class ControladorWebGuarida:
                         _leer_log_desde(ruta_log_srv, offset_log)
                         or _leer_log_desde(ruta_log_srv, 0)
                     )
-                    code = self.gestor_server.proceso.poll() if self.gestor_server.proceso else "Timeout"
+                    poll_code = self.gestor_server.proceso.poll() if self.gestor_server.proceso else None
+                    code = poll_code if poll_code is not None else "Timeout"
                     self.gestor_server.detener_servidor()
                     self._consola(
                         f"No se pudo iniciar llama-server para '{modelo_id}' (código {code}).",
@@ -6544,7 +6848,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         return datos
 
     def _servir_estatico(self, ruta_rel: str) -> None:
-        nombre = "index.html" if ruta_rel in ("", "/") else ruta_rel.lstrip("/")
+        if ruta_rel in ("/facil", "/facil/", "/setup", "/setup/"):
+            nombre = "facil.html"
+        elif ruta_rel in ("", "/"):
+            nombre = "index.html"
+        else:
+            nombre = ruta_rel.lstrip("/")
         if "/" in nombre or "\\" in nombre or ".." in nombre:
             self._enviar_json(HTTPStatus.NOT_FOUND, {"error": "Recurso no encontrado"})
             return
@@ -6593,7 +6902,18 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     self._servir_login_remoto()
                 return
 
-            if ruta in ("/", "/app.js", "/styles.css", "/api/status"):
+            if ruta in (
+                "/",
+                "/facil",
+                "/setup",
+                "/app.js",
+                "/facil.js",
+                "/styles.css",
+                "/facil.css",
+                "/api/status",
+                "/api/easy/status",
+                "/api/easy/progress",
+            ):
                 ctrl.registrar_latido_web()
 
             if not ruta.startswith("/api/"):
@@ -6840,6 +7160,7 @@ def ejecutar_web_hasta_cierre(
     abrir_navegador: bool = True,
     minimizar_consola: bool = True,
     gestor_cache: Optional[GestorCache] = None,
+    ruta_inicial: str = "/",
 ) -> None:
     """Mantiene GuarIdA en segundo plano sirviendo la web hasta que se cierre en el navegador."""
     global _SERVIDOR_WEB_BG
@@ -6870,7 +7191,8 @@ def ejecutar_web_hasta_cierre(
     _registrar_resumen_arranque(srv.controlador)
 
     if abrir_navegador:
-        webbrowser.open(url)
+        sufijo = ruta_inicial if ruta_inicial.startswith("/") else f"/{ruta_inicial}"
+        webbrowser.open(url if sufijo == "/" else f"{url}{sufijo}")
 
     try:
         while not srv.controlador.debe_finalizar_por_cierre_web():
@@ -6904,6 +7226,7 @@ def iniciar_servidor_web(
     abrir_navegador: bool = True,
     gestor_cache: Optional[GestorCache] = None,
     remoto: bool = False,
+    ruta_inicial: str = "/",
 ) -> None:
     """Arranca el servidor web autoalojado de GuarIdA y abre opcionalmente el navegador."""
     inicializar_logging()
@@ -6952,7 +7275,9 @@ def iniciar_servidor_web(
     _registrar_resumen_arranque(ctrl)
 
     if abrir_navegador:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        sufijo = ruta_inicial if ruta_inicial.startswith("/") else f"/{ruta_inicial}"
+        destino_nav = url if sufijo == "/" else f"{url}{sufijo}"
+        threading.Timer(0.6, lambda: webbrowser.open(destino_nav)).start()
 
     try:
         servidor.serve_forever()

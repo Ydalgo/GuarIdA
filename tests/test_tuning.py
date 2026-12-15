@@ -970,6 +970,47 @@ class TestAfinamientoUniversalYExplicacionUsuario(unittest.TestCase):
         self.assertEqual(res_vencido, [])
         cli_vencido.completar_texto.assert_not_called()
 
+    def test_analitica_global_incluye_configuraciones_optimas_sin_bench_sesiones(self):
+        import json
+        from guarida_manager.cache import ConfiguracionOptimaRegistro, GestorCache
+        from guarida_manager.tuning.informes import GeneradorInformesTuning
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "inf.db")
+            with cache.sesion() as conn:
+                conn.execute(
+                    "INSERT INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                    ("qwen3-4b-q4", "Qwen/Qwen3-4B-GGUF", "qwen3.gguf", "qwen3.gguf", "disponible"),
+                )
+            cache.guardar_configuracion_optima(
+                ConfiguracionOptimaRegistro(
+                    modelo_id="qwen3-4b-q4",
+                    hash_hardware="hw-inf",
+                    n_gpu_layers=32,
+                    ctx_size=4096,
+                    batch_size=512,
+                    kv_cache_tipo="q8_0",
+                    tok_s_medido=28.5,
+                    gtt_pico_mb=3200.0,
+                    fecha_afinamiento="2026-12-15T12:00:00Z",
+                    precision_pct=90.0,
+                )
+            )
+            with cache.sesion() as conn:
+                conn.execute(
+                    "UPDATE configuraciones_optimas SET score_general = ?, precision_desglose_json = ? WHERE modelo_id = ?;",
+                    (84.2, json.dumps({"json_pct": 100.0, "codigo_pct": 85.0, "ttft_p95_ms": 950.0}), "qwen3-4b-q4"),
+                )
+            gen = GeneradorInformesTuning(gestor_cache=cache)
+            hw_stub = type("HW", (), {"hash_hardware": "hw-inf"})()
+            analitica = gen.obtener_analitica_global(hw=hw_stub)
+            self.assertEqual(len(analitica["configs"]), 1)
+            cfg = analitica["configs"][0]
+            self.assertEqual(cfg["modelo_id"], "qwen3-4b-q4")
+            self.assertEqual(cfg["tg_mediana"], 28.5)
+            self.assertEqual(cfg["precision_pct"], 90.0)
+            self.assertEqual(cfg["score"], 84.2)
+
 
 if __name__ == "__main__":
     unittest.main()

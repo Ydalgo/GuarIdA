@@ -112,5 +112,6 @@
 | **IDEA-094** | `IMPLEMENTADAS` | Ingesta de enlaces web/intranet (unico, mismo dominio o profundidad X) en RAG y grafo AST | RAG / Proyectos / Web | [`IDEA-094`](IMPLEMENTADAS/IDEA-094-ingesta-enlaces-web-intranet-recursiva-rag.md) |
 | **IDEA-095** | `IMPLEMENTADAS` | Buzon anonimo de reportes de fallos y sugerencias sin login obligatorio en GitHub | Web UI / Reportes | [`IDEA-095`](IMPLEMENTADAS/IDEA-095-buzon-anonimo-reportes-sin-login.md) |
 | **IDEA-096** | `IMPLEMENTADAS` | Dinamizacion de bloques estaticos mediante SQLite + Plantillas y Motor MSDA | Nucleo / MSDA / Persistencia | [`IDEA-096`](IMPLEMENTADAS/IDEA-096-dinamizacion-bd-plantillas-y-motor-msda.md) |
+| **IDEA-097** | `PENDIENTES` | Presupuesto adaptativo de contexto util y pruebas de degradacion por temperatura | Calibracion CAM / RAG / Chat | [`IDEA-097`](PENDIENTES/IDEA-097-presupuesto-contexto-util-por-temperatura.md) |
 
 [Volver al indice principal de documentacion](../README.md)

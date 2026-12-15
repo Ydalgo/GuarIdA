@@ -378,6 +378,49 @@
             </div>
           </div>
           <div class="phase-body">
+            <details class="card analytics-card" id="phase4-guide-details" style="margin-bottom:12px;">
+              <summary class="finetune-summary">
+                <strong>Guía de Fases y Procesos de Afinamiento (info extra)</strong>
+                <span class="muted-text">Qué hace cada fase, cada subproceso interno y cómo se elige la configuración y temperatura ganadora</span>
+              </summary>
+              <div class="tuning-guide-grid" style="margin-top:10px;">
+                <div class="tuning-guide-phase">
+                  <div class="tuning-guide-head"><strong>Fase 1 · Barrido Hardware (llama.cpp)</strong> <span class="badge badge-indigo">6 procesos</span></div>
+                  <p class="muted-text">Encuentra la combinación física más rápida y estable para tu CPU/GPU/RAM sin saturar memoria.</p>
+                  <ul class="tuning-guide-list">
+                    <li><strong>0. Línea base CPU y capacidades:</strong> detecta flags soportados por <code>llama-server</code> y mide la velocidad base en CPU.</li>
+                    <li><strong>1. Capas GPU/iGPU (<code>ngl</code>):</strong> prueba cuántas capas caben en VRAM/GTT sin provocar OOM ni cuelgues.</li>
+                    <li><strong>2. Ventana de contexto (<code>ctx</code>):</strong> valida tamaños de memoria de conversación (2k, 4k, 8k+) manteniendo estabilidad.</li>
+                    <li><strong>3. Lote y FlashAttention (<code>batch</code> / <code>ubatch</code> / <code>FA</code>):</strong> optimiza el procesamiento paralelo de documentos (RAG) y atención.</li>
+                    <li><strong>4. Compresión KV Cache:</strong> compara <code>f16</code>, <code>q8_0</code> y <code>q4_0</code> para ahorrar RAM/VRAM sin perder calidad.</li>
+                    <li><strong>5. Flags avanzados y validación:</strong> ajusta hilos (<code>threads</code>), <code>poll</code> y decodificación especulativa si aplica.</li>
+                  </ul>
+                </div>
+                <div class="tuning-guide-phase">
+                  <div class="tuning-guide-head"><strong>Fase 2 · Tests de Precisión y Score General</strong> <span class="badge badge-cyan">4 procesos</span></div>
+                  <p class="muted-text">Mide la fiabilidad real del modelo usando la configuración hardware ganadora de la Fase 1.</p>
+                  <ul class="tuning-guide-list">
+                    <li><strong>1. Carga y verificación del motor:</strong> levanta el servidor con los parámetros ganadores y verifica respuesta estable.</li>
+                    <li><strong>2. Formato JSON estricto:</strong> comprueba si devuelve JSON válido sin texto extra ni bloques rotos.</li>
+                    <li><strong>3. Código Python (AST) / Clínico:</strong> valida sintaxis, lógica y ejecución real (o razonamiento clínico según perfil).</li>
+                    <li><strong>4. Fidelidad a datos y TTFT P95:</strong> mide exactitud factual, honestidad para no inventar datos y tiempo hasta el primer token.</li>
+                  </ul>
+                </div>
+                <div class="tuning-guide-phase">
+                  <div class="tuning-guide-head"><strong>Fase 3 · Calibración Adaptativa CAM</strong> <span class="badge badge-emerald">7 sub-fases</span></div>
+                  <p class="muted-text">Analiza todas las temperaturas y estilos de prompt para elegir la mejor configuración por categoría de uso.</p>
+                  <ul class="tuning-guide-list">
+                    <li><strong>1. Reconocimiento:</strong> detecta parámetros de muestreo admitidos (<code>temperature</code>, <code>top_p</code>, <code>min_p</code>, <code>repeat_penalty</code>).</li>
+                    <li><strong>2. Barrido de temperatura:</strong> evalúa la curva completa (0.1 a 1.0) midiendo precisión objetiva y creatividad útil.</li>
+                    <li><strong>3. Optimización de muestreo:</strong> compara candidatos (<code>estandar</code>, <code>focalizado</code>, <code>diverso</code>) en el punto dulce.</li>
+                    <li><strong>4. Prompt madre (P0-P4):</strong> compite estilos (Base, Analítico, Creativo, Conciso) con <em>Successive Halving</em>.</li>
+                    <li><strong>5. Perfiles por categoría y límites:</strong> asigna la mejor temperatura para cada uso (Precisión, Matemáticas, Código, Equilibrado, Análisis, Creatividad, Redacción, Exploración) y detecta el umbral de degradación.</li>
+                    <li><strong>6. Hold-out, Contexto (LIM), Razonamiento y Seguridad:</strong> valida preguntas reservadas, memoria en textos largos, estrategia ganadora (<em>directo</em> vs <em>reflection</em> vs <em>self-consistency</em>) y resistencia adversarial.</li>
+                    <li><strong>7. Ficha CAM:</strong> guarda la ficha completa en SQLite asociada al modelo y hardware actual.</li>
+                  </ul>
+                </div>
+              </div>
+            </details>
             <div id="phase4-calibration-banner" class="download-live-banner hidden" style="margin:0 0 12px 0;" aria-live="polite"></div>
             <h3 style="margin:4px 0 8px;">1. Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
             <div id="phase4-models-grid" class="phase4-grid"></div>
@@ -645,7 +688,15 @@
             <div>
               <span class="phase-kicker">PÁGINA 6 DE 10</span>
               <h1>Descartes y Limpieza de Disco</h1>
-              <p class="muted-text">Descarta los modelos que no vayas a usar: <strong>sus métricas y configuración óptima se conservan en SQLite</strong> y el archivo pesado se borra del disco.</p>
+              <p class="muted-text">Compara calidad, velocidad, latencia, desglose por tarea y recomendación automática antes de descartar: <strong>sus métricas y configuración óptima se conservan en SQLite</strong> y el archivo pesado se borra del disco.</p>
+            </div>
+            <div class="toolbar-actions">
+              <select id="phase6-sort-select" class="btn btn-outline btn-sm" title="Ordenar modelos para decidir descartes">
+                <option value="discard_first">Ordenar: Candidatos a descartar primero</option>
+                <option value="score_desc">Ordenar: Mejor Score General</option>
+                <option value="speed_desc">Ordenar: Más rápidos (tok/s)</option>
+                <option value="size_desc">Ordenar: Mayor tamaño (GB)</option>
+              </select>
             </div>
           </div>
           <div class="phase-body">
@@ -655,11 +706,12 @@
                 <table class="catalog-table">
                   <thead>
                     <tr>
-                      <th>Modelo</th>
-                      <th>Precisión / Score</th>
-                      <th>Tamaño</th>
-                      <th>Estado</th>
-                      <th>Acción</th>
+                      <th>Modelo y Uso</th>
+                      <th>Calidad y Desglose</th>
+                      <th>Velocidad y Latencia</th>
+                      <th>Config. Ganadora y Tamaño</th>
+                      <th>Recomendación</th>
+                      <th>Estado y Acción</th>
                     </tr>
                   </thead>
                   <tbody id="phase6-models-tbody"></tbody>

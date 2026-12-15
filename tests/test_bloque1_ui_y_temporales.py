@@ -129,6 +129,37 @@ class TestLimpiezaTemporalesYUI(unittest.TestCase):
         self.assertFalse(m["viable_hardware"])
         self.assertIn("Apple Silicon", m["motivo_inviable"])
 
+    def test_buscador_comodines_y_filtro_embeddings_enriquece_query(self):
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        urls_consultadas: list[str] = []
+
+        def _fake_json(url: str, _timeout: float):
+            urls_consultadas.append(url)
+            if "huggingface.co" in url and "search=embed" in url:
+                return [
+                    {
+                        "id": "BAAI/bge-m3-GGUF",
+                        "tags": ["gguf", "feature-extraction"],
+                        "downloads": 50000,
+                        "likes": 200,
+                        "siblings": [{"rfilename": "bge-m3-Q4_K_M.gguf", "size": 450_000_000}],
+                    }
+                ]
+            return []
+
+        res = BuscadorModelosRemotos.buscar_modelos(
+            "*",
+            repositorio="huggingface",
+            tarea="embedding",
+            solo_compatibles=False,
+            hardware={"ram_total_gb": 16.0, "vram_total_gb": 0.0},
+            fetch_json=_fake_json,
+        )
+        self.assertTrue(any("search=embed" in u for u in urls_consultadas))
+        self.assertEqual(res["total"], 1)
+        self.assertEqual(res["resultados"][0]["categoria"], "embedding")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,13 +31,20 @@ def main(argv: Optional[list[str]] = None) -> None:
         action="store_true",
         help="Cerrar automáticamente GuarIdA al cerrar la pestaña del navegador",
     )
+    parser.add_argument(
+        "--facil",
+        action="store_true",
+        help="Abrir directamente el asistente simplificado para usuarios noveles (/facil)",
+    )
     args = parser.parse_args(argv)
+    ruta_inicial = "/facil" if getattr(args, "facil", False) else "/"
     if args.auto_close and not args.remoto:
         ejecutar_web_hasta_cierre(
             host=args.host,
             port=args.port,
             abrir_navegador=not args.no_browser,
             minimizar_consola=False,
+            ruta_inicial=ruta_inicial,
         )
     else:
         iniciar_servidor_web(
@@ -45,6 +52,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             port=args.port,
             abrir_navegador=not args.no_browser,
             remoto=args.remoto,
+            ruta_inicial=ruta_inicial,
         )
 
 

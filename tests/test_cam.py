@@ -244,6 +244,147 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
             self.assertEqual(h3["indice"], 3)
             self.assertEqual(h3["idioma"], "en")  # cualquier idioma != es -> ingles
 
+    def test_historial_cola_configuracion_ganadora_y_para_que(self):
+        from guarida_manager.calibracion.parameters.sampling import PERFILES_COMPORTAMIENTO_BASE
+        from guarida_manager.web.server import ControladorWebGuarida
+
+        for clave, perf in PERFILES_COMPORTAMIENTO_BASE.items():
+            self.assertTrue(
+                bool(str(perf.get("para_que") or "").strip()),
+                f"Falta 'para_que' en perfil {clave}",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "hist.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id="qwen3-4b-q4",
+                nombre="CAM · Qwen3 4B",
+                estado="probando",
+                paso=1,
+                total_pasos=7,
+                paso_texto="Fase 1/7: Reconocimiento...",
+            )
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id="qwen3-4b-q4",
+                nombre="CAM · Qwen3 4B",
+                estado="ok",
+                paso=7,
+                total_pasos=7,
+                paso_texto="CAM listo (Punto dulce T=0.2)",
+                precision_pct=92.0,
+            )
+            prog = ctrl.obtener_progreso_calibracion()
+            self.assertFalse(prog["activa"])
+            self.assertTrue(len(prog["historial"]) >= 1)
+            ultimo = prog["historial"][0]
+            self.assertEqual(ultimo["modelo_id"], "qwen3-4b-q4")
+            self.assertEqual(ultimo["estado"], "ok")
+            self.assertTrue(len(ultimo["eventos"]) >= 2)
+            self.assertIn("configuracion_ganadora", ultimo)
+            modelos = ctrl.listar_catalogo_modelos()
+            mod_q = next((m for m in modelos if m["id"] == "qwen3-4b-q4"), None)
+            self.assertIsNotNone(mod_q)
+            self.assertTrue(len(mod_q.get("afinamiento_historial") or []) >= 1)
+
+    def test_auto_3_en_1_mantiene_fases_y_progreso_monotono(self):
+        from guarida_manager.web.server import ControladorWebGuarida
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "auto_prog.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto["qwen3-4b-q4"] = {
+                    "nombre": "Auto 3-en-1 · Qwen3",
+                    "etapa_actual": 1,
+                    "total_etapas": 3,
+                    "etapa_nombre": "Fase 1/3 · Barrido Hardware",
+                }
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id="qwen3-4b-q4",
+                nombre="Barrido · Qwen3",
+                estado="ok",
+                paso=6,
+                total_pasos=6,
+                paso_texto="Barrido listo",
+            )
+            prog1 = ctrl.obtener_progreso_calibracion()
+            self.assertTrue(prog1["activa"])
+            self.assertEqual(prog1["resumen"]["actual"]["nombre"], "Auto 3-en-1 · Qwen3")
+            self.assertEqual(prog1["resumen"]["actual"]["etapa_actual"], 1)
+            self.assertEqual(prog1["resumen"]["actual"]["total_etapas"], 3)
+            self.assertEqual(len(prog1["historial"]), 0)
+
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto["qwen3-4b-q4"] = {
+                    "nombre": "Auto 3-en-1 · Qwen3",
+                    "etapa_actual": 3,
+                    "total_etapas": 3,
+                    "etapa_nombre": "Fase 3/3 · Calibración CAM",
+                }
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id="qwen3-4b-q4",
+                nombre="CAM · Qwen3",
+                estado="probando",
+                paso=2,
+                total_pasos=7,
+                paso_texto="Sub-fase 2/7: Evaluando temperatura T=0.1...",
+            )
+            prog3 = ctrl.obtener_progreso_calibracion()
+            self.assertEqual(prog3["resumen"]["actual"]["nombre"], "Auto 3-en-1 · Qwen3")
+            self.assertEqual(prog3["resumen"]["actual"]["etapa_actual"], 3)
+            self.assertEqual(prog3["resumen"]["actual"]["paso"], 2)
+            self.assertEqual(prog3["resumen"]["actual"]["total_pasos"], 7)
+            self.assertGreater(prog3["resumen"]["pct_global"], 66.0)
+            self.assertGreater(prog3["resumen"]["actual"]["pct"], 66.0)
+
+    def test_pausa_termica_se_descuenta_de_tiempos_y_presupuesto(self):
+        from guarida_manager.telemetry import MonitorTelemetriaHardware
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.perfiles import PerfilBateria
+        from guarida_manager.web.server import ControladorWebGuarida
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = GestorCache(Path(tmp) / "pausa_term.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+            with MonitorTelemetriaHardware._lock_pausa_termica:
+                pausa_orig = MonitorTelemetriaHardware._pausa_termica_acumulada_s
+            try:
+                ctrl._actualizar_progreso_calibracion(
+                    modelo_id="qwen3-4b-q4",
+                    nombre="CAM · Qwen3",
+                    estado="probando",
+                    paso=1,
+                    total_pasos=7,
+                    paso_texto="Sub-fase 1/7: Reconociendo...",
+                )
+                with ctrl._lock_calibracion:
+                    ctrl._calibracion_lote_inicio_ts -= 100.0
+                    ctrl._calibracion_trabajos["qwen3-4b-q4"]["iniciado_ts"] -= 100.0
+                with MonitorTelemetriaHardware._lock_pausa_termica:
+                    MonitorTelemetriaHardware._pausa_termica_acumulada_s = pausa_orig + 60.0
+
+                prog = ctrl.obtener_progreso_calibracion()
+                self.assertAlmostEqual(prog["resumen"]["pausa_termica_s"], 60.0, delta=1.0)
+                self.assertLess(prog["resumen"]["transcurrido_s"], 50.0)
+
+                bateria = BateriaEstresLlama(
+                    cliente=object(),
+                    perfil=PerfilBateria(nombre="test", descripcion="t", repeticiones_min=1, repeticiones_max=1, calentamientos_descartados=0, enfriamiento_segundos=0.0),
+                    deadline_ts=1000.0,
+                )
+                with patch.object(MonitorTelemetriaHardware, "obtener_temperatura_actual", side_effect=[85.0, 68.0]), \
+                     patch("guarida_manager.telemetry.time.sleep", return_value=None), \
+                     patch("guarida_manager.telemetry.time.monotonic", side_effect=[10.0, 70.0]):
+                    bateria._ejecutar_repeticiones_adaptativas(
+                        "calidad",
+                        lambda rep_idx, es_calentamiento: {"escenario": "calidad", "rep": rep_idx, "tg_tok_s": 20.0},
+                    )
+                self.assertAlmostEqual(bateria.deadline_ts, 1060.0, delta=0.5)
+            finally:
+                with MonitorTelemetriaHardware._lock_pausa_termica:
+                    MonitorTelemetriaHardware._pausa_termica_acumulada_s = pausa_orig
+
 
 if __name__ == "__main__":
     unittest.main()

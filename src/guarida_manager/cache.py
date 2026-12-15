@@ -378,12 +378,19 @@ class GestorCache:
                     latencia_total_ms REAL NOT NULL DEFAULT 0.0,
                     exito INTEGER NOT NULL DEFAULT 1,
                     calidad_pct REAL DEFAULT 100.0,
+                    temperatura_c REAL,
+                    pausa_termica_s REAL DEFAULT 0.0,
                     FOREIGN KEY (config_id) REFERENCES bench_configs(id) ON DELETE CASCADE
                 );
                 """
             )
             # Migración idempotente de columnas para configuraciones_optimas y tablas de tuning
             try:
+                cols_ej = [row[1] for row in conexion.execute("PRAGMA table_info(bench_ejecuciones);").fetchall()]
+                if "temperatura_c" not in cols_ej:
+                    conexion.execute("ALTER TABLE bench_ejecuciones ADD COLUMN temperatura_c REAL;")
+                if "pausa_termica_s" not in cols_ej:
+                    conexion.execute("ALTER TABLE bench_ejecuciones ADD COLUMN pausa_termica_s REAL DEFAULT 0.0;")
                 cols = [row[1] for row in conexion.execute("PRAGMA table_info(configuraciones_optimas);").fetchall()]
                 if "threads" not in cols:
                     conexion.execute("ALTER TABLE configuraciones_optimas ADD COLUMN threads INTEGER;")
