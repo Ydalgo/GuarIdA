@@ -365,9 +365,12 @@ def obtener_estado_facil(ctrl: Any) -> dict[str, Any]:
         else f"Ordenador con {ram_gb:.0f} GB de memoria"
     )
 
+    from guarida_manager.os_optimizer import diagnosticar_gpu_y_tdr
+
     return {
         "estado_general": estado_general,
         "objetivo_configurado": str(perfil.get("objetivo") or "codigo"),
+        "os_tuning": diagnosticar_gpu_y_tdr(),
         "resumen_pc": {
             "memoria_gb": round(ram_gb, 1),
             "tiene_grafica_dedicada": gpu_dedicada,

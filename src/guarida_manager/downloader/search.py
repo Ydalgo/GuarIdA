@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.parse
 import urllib.request
@@ -21,6 +22,118 @@ _CUANT_PATRON = re.compile(
     re.IGNORECASE,
 )
 _PARAMS_PATRON = re.compile(r"(\d+(?:\.\d+)?)\s*[bB]\b")
+
+
+AUTORES_OFICIALES = {
+    "ggml-org",
+    "qwen",
+    "mistralai",
+    "google",
+    "meta-llama",
+    "microsoft",
+    "deepseek-ai",
+    "allenai",
+    "library",
+    "nvidia",
+    "ibm-granite",
+}
+
+AUTORES_VERIFICADOS = {
+    "lmstudio-community",
+    "bartowski",
+    "unsloth",
+    "maziyarpanahi",
+    "mradermacher",
+    "thebloke",
+    "ista-daslab",
+    "quantfactory",
+    "second-state",
+    "tensorblock",
+}
+
+_TOKENS_VARIANTE_ALTERADA = (
+    "heretic",
+    "abliterated",
+    "unbound",
+    "uncensored",
+    "jailbreak",
+    "nsfw",
+)
+
+
+def evaluar_confianza_modelo(item: dict[str, Any]) -> dict[str, Any]:
+    """Calcula el indice de fiabilidad (0-100) y nivel de confianza de un modelo remoto."""
+    repo_origen = str(item.get("repo_origen") or "").strip()
+    autor = repo_origen.split("/", 1)[0].strip().lower() if "/" in repo_origen else ""
+    nombre = str(item.get("nombre_legible") or "").strip().lower()
+    tags_low = [str(t).lower() for t in (item.get("tags") or [])]
+    texto_busq = " ".join([repo_origen.lower(), nombre, *tags_low])
+    repositorio = str(item.get("repositorio") or "").lower()
+
+    motivos: list[str] = []
+    if autor in AUTORES_OFICIALES:
+        pts_autor = 45
+        motivos.append(f"Publicador oficial ({autor})")
+    elif autor in AUTORES_VERIFICADOS:
+        pts_autor = 35
+        motivos.append(f"Cuantizador/grupo verificado ({autor})")
+    else:
+        pts_autor = 10
+        motivos.append(f"Publicador no verificado ({autor or 'desconocido'})")
+
+    descargas = max(0, int(item.get("descargas") or 0))
+    likes = max(0, int(item.get("likes") or 0))
+    pts_desc = min(16.0, math.log10(descargas + 1) * 4.0) if descargas > 0 else 0.0
+    pts_likes = min(9.0, math.log10(likes + 1) * 4.5) if likes > 0 else 0.0
+    pts_pop = round(pts_desc + pts_likes)
+    if descargas > 0 or likes > 0:
+        motivos.append(f"{descargas} descargas · {likes} likes")
+
+    pts_traza = 0
+    if item.get("tiene_sha256"):
+        pts_traza += 5
+        motivos.append("SHA-256 disponible")
+    if item.get("tiene_base_model") or repositorio == "ollama":
+        pts_traza += 5
+    if item.get("url_descarga") or str(item.get("formato") or "gguf").lower() == "gguf":
+        pts_traza += 5
+
+    tam_gb = float(item.get("tamano_gb") or 0.0)
+    m_b = re.search(r"(\d+(?:\.\d+)?)b\b", texto_busq)
+    pts_coh = 10
+    if m_b:
+        b_val = float(m_b.group(1))
+        if b_val >= 7.0 and 0 < tam_gb < 2.0:
+            pts_coh = 4
+            motivos.append("Tamaño pequeño respecto a parámetros declarados")
+        elif tam_gb > 0:
+            pts_coh = 15
+
+    es_alterado = any(tok in texto_busq for tok in _TOKENS_VARIANTE_ALTERADA)
+    penalizacion = 20 if es_alterado else 0
+    if es_alterado:
+        motivos.append("Variante modificada/sin salvaguardas")
+
+    score = max(0, min(100, int(round(pts_autor + pts_pop + pts_traza + pts_coh - penalizacion))))
+    if autor in AUTORES_OFICIALES and score >= 75 and not es_alterado:
+        nivel = "oficial"
+        etiqueta = "Oficial"
+    elif score >= 65 and not es_alterado:
+        nivel = "verificado"
+        etiqueta = "Verificado"
+    elif score >= 40 and not es_alterado:
+        nivel = "comunidad"
+        etiqueta = "Comunidad"
+    else:
+        nivel = "experimental"
+        etiqueta = "Experimental"
+
+    return {
+        "score_confianza": score,
+        "nivel_confianza": nivel,
+        "etiqueta_confianza": etiqueta,
+        "motivos_confianza": motivos,
+    }
 
 
 def _inferir_cuantizacion(texto: str) -> str:
@@ -127,6 +240,7 @@ class BuscadorModelosRemotos:
             siblings = item.get("siblings") or []
             gguf_file = ""
             tamano_gb = 0.0
+            tiene_sha256 = False
             for sib in siblings:
                 if not isinstance(sib, dict):
                     continue
@@ -137,10 +251,14 @@ class BuscadorModelosRemotos:
                     sz = sib.get("size")
                     if isinstance(sz, (int, float)) and sz > 0:
                         tamano_gb = round(float(sz) / (1024**3), 2)
+                    lfs_info = sib.get("lfs")
+                    if isinstance(lfs_info, dict) and lfs_info.get("sha256"):
+                        tiene_sha256 = True
                     if "q4_k_m" in rf.lower():
                         break
             if tamano_gb <= 0:
                 tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
+            tiene_base_model = any(str(t).lower().startswith("base_model:") for t in tags)
             resultados.append({
                 "id": _slug_id("hf", repo_id, cuant),
                 "nombre_legible": repo_id.split("/")[-1],
@@ -152,6 +270,9 @@ class BuscadorModelosRemotos:
                 "categoria": _inferir_categoria(repo_id, tags),
                 "descargas": int(item.get("downloads") or 0),
                 "likes": int(item.get("likes") or 0),
+                "tags": tags[:15],
+                "tiene_sha256": tiene_sha256,
+                "tiene_base_model": tiene_base_model,
                 "url_web": f"https://huggingface.co/{repo_id}",
                 "url_descarga": (
                     f"https://huggingface.co/{repo_id}/resolve/main/{gguf_file}"
@@ -359,9 +480,16 @@ class BuscadorModelosRemotos:
             if solo_compatibles and not viable_hw:
                 ocultados_hardware += 1
                 continue
+            item.update(evaluar_confianza_modelo(item))
             filtrados.append(item)
 
-        filtrados.sort(key=lambda x: (0 if x.get("viable_hardware") else 1, -int(x.get("descargas") or 0)))
+        filtrados.sort(
+            key=lambda x: (
+                0 if x.get("viable_hardware") else 1,
+                -int(x.get("score_confianza") or 0),
+                -int(x.get("descargas") or 0),
+            )
+        )
         return {
             "resultados": filtrados,
             "total": len(filtrados),

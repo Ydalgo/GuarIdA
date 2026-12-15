@@ -55,6 +55,18 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
+    if ruta == "/api/easy/os-tuning/apply":
+        from guarida_manager.os_optimizer import aplicar_optimizacion_sistema_admin
+
+        res = aplicar_optimizacion_sistema_admin(revertir=False)
+        handler._enviar_json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
+        return True
+    if ruta == "/api/easy/os-tuning/revert":
+        from guarida_manager.os_optimizer import aplicar_optimizacion_sistema_admin
+
+        res = aplicar_optimizacion_sistema_admin(revertir=True)
+        handler._enviar_json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
+        return True
     if ruta == "/api/easy/book/index":
         gestor = GestorContinuidadLibro(ctrl.cache, libro_id=str(body.get("libro_id") or "default"))
         res = gestor.indexar_capitulo(

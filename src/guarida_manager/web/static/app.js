@@ -995,6 +995,7 @@
     if ($("locale-lang-select")) $("locale-lang-select").value = cfg.idioma || "es";
     if ($("locale-region-select")) $("locale-region-select").value = cfg.region_normativa || "ES_EU";
     if ($("locale-norm-badge")) $("locale-norm-badge").textContent = cfg.region_normativa || "ES_EU";
+    loadOsTuningStatus();
     if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion || "";
     applyLocaleUI(cfg.idioma || "es");
     return cfg;
@@ -4476,24 +4477,41 @@
             (ocultados > 0 ? ` · ${ocultados} ocultado(s) por no caber en tu hardware` : "");
         }
         resultsEl.innerHTML = lista.length
-          ? lista.map((item, idx) => `
+          ? lista.map((item, idx) => {
+              const nivel = item.nivel_confianza || "comunidad";
+              const confCls =
+                nivel === "oficial"
+                  ? "badge-emerald"
+                  : nivel === "verificado"
+                    ? "badge-cyan"
+                    : nivel === "experimental"
+                      ? "badge-amber"
+                      : "badge-muted";
+              const confTxt = `${item.etiqueta_confianza || "Comunidad"}${item.score_confianza != null ? ` · ${item.score_confianza}/100` : ""}`;
+              const motivosTxt = Array.isArray(item.motivos_confianza) ? item.motivos_confianza.join(" | ") : "";
+              return `
               <div class="dl-card">
                 <div class="dl-card-head">
                   <div>
                     <strong>${esc(item.nombre_legible)}</strong>
                     <div class="muted-text">${esc(item.repositorio)} · ${esc(item.cuantizacion)} · ${Number(item.tamano_gb || 0).toFixed(2)} GB · ${esc(item.categoria)}</div>
                   </div>
-                  <span class="badge ${item.viable_hardware ? "badge-emerald" : "badge-amber"}">
-                    ${item.viable_hardware ? "Compatible" : "Exigente"}
-                  </span>
+                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+                    <span class="badge ${confCls}" title="${esc(motivosTxt)}">${esc(confTxt)}</span>
+                    <span class="badge ${item.viable_hardware ? "badge-emerald" : "badge-amber"}">
+                      ${item.viable_hardware ? "Compatible" : "Exigente"}
+                    </span>
+                  </div>
                 </div>
                 <div class="muted-text" style="font-size:11.5px;word-break:break-all;">${esc(item.repo_origen)}</div>
+                ${motivosTxt ? `<div class="muted-text" style="font-size:11px;margin-top:3px;">${esc(motivosTxt)}</div>` : ""}
                 <div class="row-actions" style="margin-top:8px;justify-content:flex-end;gap:6px;">
                   ${item.url_web ? `<a class="btn btn-ghost btn-xs" href="${esc(item.url_web)}" target="_blank" rel="noopener">Ver ficha</a>` : ""}
                   <button class="btn btn-primary btn-xs btn-add-remote-model" data-idx="${idx}" type="button">Añadir y descargar</button>
                 </div>
               </div>
-            `).join("")
+            `;
+            }).join("")
           : `<div class="muted-text">No se encontraron modelos con esos filtros.</div>`;
         resultsEl.querySelectorAll(".btn-add-remote-model").forEach((b) => {
           b.addEventListener("click", async () => {
@@ -4528,7 +4546,77 @@
       }
     }
 
-    $("btn-remote-search")?.addEventListener("click", ejecutarBusquedaRemotaModelos);
+    async function loadOsTuningStatus() {
+    const card = $("phase1-os-tuning-card");
+    if (!card) return;
+    try {
+      const ost = await api("/api/system/os-tuning");
+      if (!ost || !ost.soportado) {
+        card.classList.add("hidden");
+        return;
+      }
+      card.classList.remove("hidden");
+      const badge = $("phase1-os-tuning-badge");
+      const details = $("phase1-os-tuning-details");
+      const btnApply = $("btn-phase1-os-tuning-apply");
+      const btnRev = $("btn-phase1-os-tuning-revert");
+      if (ost.tdr_bajo_para_ia) {
+        if (badge) {
+          badge.className = "badge badge-amber";
+          badge.textContent = `TdrDelay=${ost.tdr_delay_s}s`;
+        }
+        details?.classList.remove("hidden");
+        btnApply?.classList.remove("hidden");
+        btnRev?.classList.add("hidden");
+      } else {
+        if (badge) {
+          badge.className = "badge badge-emerald";
+          badge.textContent = `Optimizado (${ost.tdr_delay_s}s)`;
+        }
+        details?.classList.add("hidden");
+        btnApply?.classList.add("hidden");
+        btnRev?.classList.remove("hidden");
+      }
+    } catch (_) {}
+  }
+
+  $("btn-phase1-os-tuning-apply")?.addEventListener("click", async () => {
+    const btn = $("btn-phase1-os-tuning-apply");
+    const msg = $("phase1-os-tuning-msg");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/system/os-tuning/apply", { method: "POST", body: JSON.stringify({}) });
+      if (msg) {
+        msg.textContent = res.requiere_reinicio
+          ? "Aplicado para todos los usuarios. Reinicia Windows para activar TdrDelay=30s."
+          : "Aplicado.";
+      }
+      showToast("Optimización única aplicada", "ok");
+      await loadOsTuningStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btn-phase1-os-tuning-revert")?.addEventListener("click", async () => {
+    const btn = $("btn-phase1-os-tuning-revert");
+    const msg = $("phase1-os-tuning-msg");
+    btn.disabled = true;
+    try {
+      await api("/api/system/os-tuning/revert", { method: "POST", body: JSON.stringify({}) });
+      if (msg) msg.textContent = "Revertido. Reinicia Windows para restaurar TDR original.";
+      showToast("Optimización revertida", "info");
+      await loadOsTuningStatus();
+    } catch (err) {
+      showToast(err.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btn-remote-search")?.addEventListener("click", ejecutarBusquedaRemotaModelos);
     $("remote-search-q")?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();

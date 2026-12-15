@@ -4533,6 +4533,12 @@ class ControladorWebGuarida:
 
         with self._lock_motor:
             self._consola(f"Preparando motor de inferencia para '{modelo_id}'...", "MOTOR")
+            try:
+                from guarida_manager.os_optimizer import liberar_memoria_previa_carga
+
+                liberar_memoria_previa_carga()
+            except Exception:
+                pass
             self._asegurar_rag_clinico_si_aplica([modelo_id])
             locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
             if modelo_id not in locales:
@@ -7230,6 +7236,18 @@ def iniciar_servidor_web(
 ) -> None:
     """Arranca el servidor web autoalojado de GuarIdA y abre opcionalmente el navegador."""
     inicializar_logging()
+    try:
+        from guarida_manager.os_optimizer import diagnosticar_gpu_y_tdr, optimizar_proceso_actual
+
+        optimizar_proceso_actual(activar_timer_1ms=True, plan_alto_rendimiento=True)
+        tdr_info = diagnosticar_gpu_y_tdr()
+        if tdr_info.get("tdr_bajo_para_ia"):
+            print(
+                f"  [AVISO GPU] TdrDelay={tdr_info.get('tdr_delay_s')}s en Windows (<10s puede causar ErrorDeviceLost en Vulkan con prompts largos).",
+                flush=True,
+            )
+    except Exception:
+        pass
     ctrl = ControladorWebGuarida(gestor_cache=gestor_cache)
     ctrl.expuesto_en_red = host not in ("127.0.0.1", "localhost", "::1")
     ctrl.iniciar_comprobacion_actualizaciones_asincrona()

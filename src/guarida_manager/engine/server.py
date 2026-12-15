@@ -739,10 +739,10 @@ class GestorLlamaServer:
 
         cmd = config.construir_comando()
 
-        # En Windows evitamos ventana emergente de consola
+        # En Windows evitamos ventana emergente de consola y priorizamos inferencia (sin admin)
         creationflags = 0
         if platform.system() == "Windows":
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | 0x00008000
 
         if ruta_log is not None:
             ruta_log.parent.mkdir(parents=True, exist_ok=True)
@@ -780,6 +780,12 @@ class GestorLlamaServer:
         self._config_activa = config
         self._timestamp_inicio = time.time()
         _SERVIDORES_ACTIVOS.add(self)
+        try:
+            from guarida_manager.os_optimizer import optimizar_proceso_hijo
+
+            optimizar_proceso_hijo(proceso.pid, prioridad_alta=True)
+        except Exception:
+            pass
 
         return {
             "pid": proceso.pid,

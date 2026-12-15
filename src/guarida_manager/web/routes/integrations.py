@@ -21,6 +21,11 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
     if ruta == "/api/tools":
         handler._enviar_json(HTTPStatus.OK, {"herramientas": ctrl.listar_herramientas_bunker()})
         return True
+    if ruta == "/api/system/os-tuning":
+        from guarida_manager.os_optimizer import diagnosticar_gpu_y_tdr
+
+        handler._enviar_json(HTTPStatus.OK, diagnosticar_gpu_y_tdr())
+        return True
     if ruta == "/api/updates":
         forzar_comp = (qs.get("comprobar") or [""])[0].lower() in ("1", "true", "si")
         datos_up = (
@@ -223,6 +228,20 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
     if ruta == "/api/hardware/redetect":
         res = ctrl.redetectar_hardware()
         handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/system/os-tuning/apply":
+        from guarida_manager.os_optimizer import aplicar_optimizacion_sistema_admin
+
+        res = aplicar_optimizacion_sistema_admin(revertir=False)
+        status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
+        handler._enviar_json(status, res)
+        return True
+    if ruta == "/api/system/os-tuning/revert":
+        from guarida_manager.os_optimizer import aplicar_optimizacion_sistema_admin
+
+        res = aplicar_optimizacion_sistema_admin(revertir=True)
+        status = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
+        handler._enviar_json(status, res)
         return True
     if ruta == "/api/tools/download":
         res = ctrl.descargar_herramienta_bunker(

@@ -155,6 +155,24 @@
           <div class="phase-body">
             <div id="phase1-hw-cards" class="phase1-grid"></div>
             <div id="phase1-tier-box" class="card analytics-card"></div>
+            <div class="card analytics-card hidden" id="phase1-os-tuning-card" style="margin-bottom:12px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Optimización única del equipo para GPU y Worker autónomo (Windows)</h3>
+                  <p class="muted-text">Opcional · Se aplica 1 sola vez para todos los usuarios y evita cuelgues <code>ErrorDeviceLost</code> en Vulkan y carga lenta de modelos por Windows Defender.</p>
+                </div>
+                <span id="phase1-os-tuning-badge" class="badge badge-amber">TdrDelay=2s</span>
+              </div>
+              <div id="phase1-os-tuning-details" class="muted-text" style="font-size:12.5px;line-height:1.45;margin:6px 0 10px 0;">
+                <strong>Beneficios:</strong> fija <code>TdrDelay=30s</code> y <code>TdrDdiDelay=30s</code> en <code>HKLM</code>, excluye <code>binarios\</code> y <code>datos\models\</code> en Defender y habilita el esquema <em>Alto rendimiento</em>.<br/>
+                <strong>Riesgos y por qué pide UAC (1 sola vez):</strong> modificar <code>HKLM</code> y Defender requiere privilegios elevados esta única vez (luego GuarIdA y el Worker corren como usuario normal). Si un kernel GPU se bloquea de verdad, Windows tardará hasta 30s en recuperar pantalla. Requiere reiniciar Windows y es 100% reversible (<code>backup_os_admin.json</code>).
+              </div>
+              <div class="toolbar-actions" style="justify-content:flex-start;">
+                <button id="btn-phase1-os-tuning-apply" class="btn btn-primary btn-sm" type="button">Optimizar Windows (1 sola vez)</button>
+                <button id="btn-phase1-os-tuning-revert" class="btn btn-ghost btn-sm hidden" type="button">Revertir optimización</button>
+                <span id="phase1-os-tuning-msg" class="muted-text"></span>
+              </div>
+            </div>
             <div class="card analytics-card">
               <div class="card-header row-between">
                 <div>

@@ -373,7 +373,7 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
                     perfil=PerfilBateria(nombre="test", descripcion="t", repeticiones_min=1, repeticiones_max=1, calentamientos_descartados=0, enfriamiento_segundos=0.0),
                     deadline_ts=1000.0,
                 )
-                with patch.object(MonitorTelemetriaHardware, "obtener_temperatura_actual", side_effect=[85.0, 68.0]), \
+                with patch.object(MonitorTelemetriaHardware, "obtener_temperatura_actual", side_effect=[85.0, 68.0, 68.0]), \
                      patch("guarida_manager.telemetry.time.sleep", return_value=None), \
                      patch("guarida_manager.telemetry.time.monotonic", side_effect=[10.0, 70.0]):
                     bateria._ejecutar_repeticiones_adaptativas(

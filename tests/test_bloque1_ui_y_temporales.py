@@ -160,6 +160,85 @@ class TestLimpiezaTemporalesYUI(unittest.TestCase):
         self.assertEqual(res["total"], 1)
         self.assertEqual(res["resultados"][0]["categoria"], "embedding")
 
+    def test_indice_fiabilidad_y_ordenacion_publicadores(self):
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        def _fake_json(url: str, _timeout: float):
+            if "huggingface.co" not in url:
+                return []
+            return [
+                {
+                    "id": "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF",
+                    "tags": ["gguf"],
+                    "downloads": 800,
+                    "likes": 5,
+                    "siblings": [{"rfilename": "Qwen4-35B-A3B-Heretic-Q4_K_M.gguf", "size": 21_700_000_000}],
+                },
+                {
+                    "id": "strata-engine/Qwen4-35B-A3B-Strata",
+                    "tags": ["gguf"],
+                    "downloads": 1200,
+                    "likes": 8,
+                    "siblings": [{"rfilename": "Qwen4-35B-A3B-Strata-Q4_K_M.gguf", "size": 21_700_000_000}],
+                },
+                {
+                    "id": "lmstudio-community/Qwen4-35B-A3B-GGUF",
+                    "tags": ["gguf", "base_model:Qwen/Qwen4-35B-A3B"],
+                    "downloads": 15000,
+                    "likes": 80,
+                    "siblings": [{"rfilename": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 21_700_000_000, "lfs": {"sha256": "abc123"}}],
+                },
+                {
+                    "id": "ggml-org/Qwen4-35B-A3B-GGUF",
+                    "tags": ["gguf", "base_model:Qwen/Qwen4-35B-A3B"],
+                    "downloads": 25000,
+                    "likes": 140,
+                    "siblings": [{"rfilename": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 21_700_000_000, "lfs": {"sha256": "def456"}}],
+                },
+            ]
+
+        res = BuscadorModelosRemotos.buscar_modelos(
+            "Qwen4-35B",
+            repositorio="huggingface",
+            solo_compatibles=False,
+            hardware={"ram_total_gb": 32.0, "vram_total_gb": 16.0},
+            fetch_json=_fake_json,
+        )
+        ids = [r["repo_origen"] for r in res["resultados"]]
+        self.assertEqual(ids[0], "ggml-org/Qwen4-35B-A3B-GGUF")
+        self.assertEqual(ids[1], "lmstudio-community/Qwen4-35B-A3B-GGUF")
+        self.assertEqual(ids[-1], "synthetic0x/Qwen4-35B-A3B-Heretic-GGUF")
+        self.assertEqual(res["resultados"][0]["nivel_confianza"], "oficial")
+        self.assertEqual(res["resultados"][1]["nivel_confianza"], "verificado")
+        self.assertEqual(res["resultados"][-1]["nivel_confianza"], "experimental")
+
+    def test_os_optimizer_sin_admin(self):
+        import os
+        import platform
+        from guarida_manager.os_optimizer import (
+            detectar_ram_hogs_usuario,
+            diagnosticar_gpu_y_tdr,
+            liberar_memoria_previa_carga,
+            optimizar_proceso_actual,
+            optimizar_proceso_hijo,
+        )
+
+        res_act = optimizar_proceso_actual(activar_timer_1ms=True)
+        res_mem = liberar_memoria_previa_carga(recortar_otros_procesos=False)
+        res_hijo = optimizar_proceso_hijo(os.getpid(), prioridad_alta=False)
+        hogs = detectar_ram_hogs_usuario()
+        tdr = diagnosticar_gpu_y_tdr()
+        self.assertIsInstance(hogs, list)
+        self.assertIn("ram_recuperada_mb", res_mem)
+        if platform.system() == "Windows":
+            self.assertTrue(tdr["soportado"])
+            self.assertIn("tdr_delay_s", tdr)
+        if platform.system() == "Windows":
+            self.assertTrue(res_act["ecoqos_desactivado"])
+            self.assertTrue(res_act["timer_1ms"])
+            self.assertTrue(res_mem["working_set_recortado"])
+            self.assertTrue(res_hijo["ecoqos_desactivado"])
+
 
 if __name__ == "__main__":
     unittest.main()

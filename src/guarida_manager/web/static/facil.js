@@ -138,6 +138,31 @@
     } else {
       stopPolling();
     }
+
+    const osCard = $("easy-os-tuning-card");
+    const ost = data.os_tuning;
+    if (osCard && ost && ost.soportado) {
+      osCard.classList.remove("hidden");
+      const badgeOs = $("easy-os-tuning-badge");
+      const btnApply = $("btn-easy-os-tuning-apply");
+      const btnRev = $("btn-easy-os-tuning-revert");
+      const bodyOs = $("easy-os-tuning-body");
+      if (ost.tdr_bajo_para_ia) {
+        badgeOs.className = "status-badge status-pending";
+        badgeOs.textContent = `TdrDelay=${ost.tdr_delay_s}s`;
+        btnApply.classList.remove("hidden");
+        btnRev.classList.add("hidden");
+        bodyOs.classList.remove("hidden");
+      } else {
+        badgeOs.className = "status-badge status-ready";
+        badgeOs.textContent = `Optimizado (${ost.tdr_delay_s}s)`;
+        btnApply.classList.add("hidden");
+        btnRev.classList.remove("hidden");
+        bodyOs.classList.add("hidden");
+      }
+    } else if (osCard) {
+      osCard.classList.add("hidden");
+    }
   }
 
   function startPolling() {
@@ -260,6 +285,46 @@
       }, 1800);
     } catch (_) {
       showError(`Copia manualmente esta dirección: ${url}`);
+    }
+  });
+
+  $("btn-easy-os-tuning-apply")?.addEventListener("click", async () => {
+    showError("");
+    const btn = $("btn-easy-os-tuning-apply");
+    const msg = $("easy-os-tuning-msg");
+    btn.disabled = true;
+    try {
+      const res = await apiPost("/api/easy/os-tuning/apply", {});
+      if (msg) {
+        msg.textContent = res.requiere_reinicio
+          ? "Optimización aplicada para todos los usuarios. Reinicia Windows una vez para activar TdrDelay=30s."
+          : "Optimización aplicada.";
+        msg.classList.remove("hidden");
+      }
+      await refreshStatus();
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $("btn-easy-os-tuning-revert")?.addEventListener("click", async () => {
+    showError("");
+    const btn = $("btn-easy-os-tuning-revert");
+    const msg = $("easy-os-tuning-msg");
+    btn.disabled = true;
+    try {
+      await apiPost("/api/easy/os-tuning/revert", {});
+      if (msg) {
+        msg.textContent = "Configuración revertida. Reinicia Windows para aplicar los valores originales.";
+        msg.classList.remove("hidden");
+      }
+      await refreshStatus();
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      btn.disabled = false;
     }
   });
 

@@ -50,6 +50,32 @@
       </div>
     </section>
 
+    <!-- Tarjeta 2b: Optimización única Windows (solo cuando aplica) -->
+    <section class="easy-card hidden" id="easy-os-tuning-card" aria-label="Optimización única del equipo">
+      <div class="card-row">
+        <div>
+          <span class="kicker">Optimización única del equipo (Windows)</span>
+          <h2 id="easy-os-tuning-title">Evitar cortes en GPU y acelerar carga de modelos</h2>
+        </div>
+        <span id="easy-os-tuning-badge" class="status-badge status-pending">Pendiente</span>
+      </div>
+      <div id="easy-os-tuning-body" class="tips-list" style="margin-top:8px;">
+        <div class="tip-item tip-consejo">
+          <strong>Importancia y beneficios (se instala 1 sola vez para todos los usuarios)</strong>
+          <p>Fija <code>TdrDelay=30s</code> para evitar que Windows reinicie la gráfica en prompts largos (<code>ErrorDeviceLost</code>, clave para el Worker autónomo), excluye <code>binarios\</code> y <code>datos\models\</code> de Defender para cargar modelos mucho más rápido y habilita el plan Alto rendimiento.</p>
+        </div>
+        <div class="tip-item tip-aviso">
+          <strong>Riesgos y por qué pide administrador (UAC) esta única vez</strong>
+          <p>Cambiar el registro global (<code>HKLM</code>) y reglas de Defender exige permiso de administrador una sola vez; luego GuarIdA y el Worker funcionan siempre como usuario normal. Si un cálculo GPU se bloquea de verdad, Windows tardará hasta 30s en recuperar la pantalla. Requiere reiniciar Windows y es 100% reversible.</p>
+        </div>
+      </div>
+      <div class="connect-buttons" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="btn-easy-os-tuning-apply" class="btn-secondary" type="button">Optimizar Windows (1 sola vez)</button>
+        <button id="btn-easy-os-tuning-revert" class="btn-link hidden" type="button">Revertir cambios</button>
+      </div>
+      <p id="easy-os-tuning-msg" class="helper-note hidden"></p>
+    </section>
+
     <!-- Tarjeta 3: Acción automática / Progreso / Control del Worker -->
     <section class="easy-card easy-action-card" aria-label="Configuración automática">
       <span class="kicker">3. Ponerlo en marcha</span>

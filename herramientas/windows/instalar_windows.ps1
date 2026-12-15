@@ -1,5 +1,6 @@
-param(
-    [switch]$SinHerramientas
+﻿param(
+    [switch]$SinHerramientas,
+    [switch]$SinPrompt
 )
 
 $ErrorActionPreference = "Stop"
@@ -85,3 +86,20 @@ print("Herramientas listas.")
 
 Write-Host ""
 Write-Host "[OK] Instalacion completada. Ejecuta Iniciar_GuarIdA.bat o Iniciar_Web.bat." -ForegroundColor Green
+
+if (-not $SinPrompt -and [Environment]::UserInteractive) {
+    try {
+        $regTdr = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name "TdrDelay" -ErrorAction SilentlyContinue
+        $tdrVal = if ($null -ne $regTdr.TdrDelay) { [int]$regTdr.TdrDelay } else { 2 }
+        if ($tdrVal -lt 10) {
+            Write-Host ""
+            Write-Host "[RECOMENDACION GPU / WORKER] TdrDelay=$tdrVal s (valor bajo para prompts largos en GPU/iGPU)." -ForegroundColor Yellow
+            Write-Host "Puedes ejecutar Optimizar_Sistema_Admin.bat una sola vez (pide admin/UAC) para" -ForegroundColor Yellow
+            Write-Host "fijar TdrDelay=30s y excluir binarios/modelos de Defender para todos los usuarios." -ForegroundColor Yellow
+            $optResp = Read-Host "¿Revisar detalles y aplicar ahora? [s/N]"
+            if ($optResp -match "^[sSyY]") {
+                & (Join-Path $PSScriptRoot "optimizar_sistema_admin.ps1") -RaizRepo $Raiz
+            }
+        }
+    } catch {}
+}
