@@ -382,13 +382,13 @@ def resolver_ruta_binario_llama(ruta_solicitada: Optional[Path | str] = None) ->
 
 
 def ejecutar_listado_dispositivos_llama(ruta_binario: Path) -> str:
+    from guarida_manager.engine.server import construir_entorno_binario_llama, ejecutar_binario_sin_popups
+
     ejecutable = str(ruta_binario.resolve())
-    proceso = subprocess.run(
+    proceso = ejecutar_binario_sin_popups(
         [ejecutable, "--list-devices"],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
+        timeout=15.0,
+        env=construir_entorno_binario_llama(ruta_binario),
     )
     salida_combinada = f"{proceso.stdout}\n{proceso.stderr}".strip()
     return salida_combinada

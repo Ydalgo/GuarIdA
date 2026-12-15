@@ -400,3 +400,61 @@ class ControladorPresupuestoContexto:
                 total -= elementos[idx].tokens_est
 
         return [el for idx, el in enumerate(elementos) if conservar[idx]]
+
+
+def calcular_factor_contexto_util_por_temperatura(
+    temperatura: float,
+    categoria: str = "general",
+    perfil_cam: Optional[dict[str, Any]] = None,
+    suelo_minimo: float = 0.35,
+) -> float:
+    """Determina el multiplicador de contexto util RAG/historial segun temperatura y calibracion CAM (IDEA-097)."""
+    suelo = max(0.25, min(1.0, float(suelo_minimo)))
+    temp = max(0.0, float(temperatura))
+    nivel = "baja" if temp <= 0.25 else ("media" if temp <= 0.60 else "alta")
+
+    if isinstance(perfil_cam, dict):
+        mapa_cam = (
+            perfil_cam.get("presupuesto_contexto_temperatura", {}).get("factor_por_temperatura")
+            if "presupuesto_contexto_temperatura" in perfil_cam
+            else perfil_cam.get("factor_por_temperatura")
+        )
+        if isinstance(mapa_cam, dict) and nivel in mapa_cam:
+            return round(max(suelo, min(1.0, float(mapa_cam[nivel]))), 2)
+
+    cat = (categoria or "general").strip().lower()
+    if nivel == "baja":
+        return 1.0
+    if nivel == "media":
+        return 1.0 if cat in ("codigo", "precision", "analisis", "rag") else 0.85
+    # Temperatura alta (> 0.60): acotar ruido documental en tareas creativas/redaccion respetando el suelo
+    factor_base = 0.75 if cat in ("codigo", "precision", "analisis", "rag") else 0.60
+    return round(max(suelo, factor_base), 2)
+
+
+def aplicar_presupuesto_adaptativo_por_temperatura(
+    decision: DecisionPresupuestoContexto,
+    temperatura: float,
+    categoria: str = "general",
+    perfil_cam: Optional[dict[str, Any]] = None,
+    suelo_tokens_rag: int = 256,
+    suelo_top_k: int = 2,
+) -> DecisionPresupuestoContexto:
+    """Ajusta el presupuesto RAG/top_k de una DecisionPresupuestoContexto sin recortar ctx_size del servidor (IDEA-097)."""
+    factor = calcular_factor_contexto_util_por_temperatura(
+        temperatura=temperatura,
+        categoria=categoria,
+        perfil_cam=perfil_cam,
+    )
+    if factor >= 0.999:
+        return decision
+    nuevo_presupuesto = max(suelo_tokens_rag, int(round(decision.presupuesto_tokens_rag * factor)))
+    nuevo_top_k = max(suelo_top_k, int(round(decision.top_k_sugerido * factor)))
+    return DecisionPresupuestoContexto(
+        complejidad=decision.complejidad,
+        presupuesto_tokens_rag=nuevo_presupuesto,
+        top_k_sugerido=nuevo_top_k,
+        incluir_grafo_multihop=decision.incluir_grafo_multihop,
+        max_dependencias_grafo=decision.max_dependencias_grafo,
+        motivo=f"{decision.motivo} | IDEA-097 factor_temp={factor:.2f} (T={temperatura:.2f})",
+    )

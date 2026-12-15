@@ -621,6 +621,114 @@ class TestDownloader(unittest.TestCase):
                 self.assertIn("Espacio en disco agotado", str(ctx2.exception))
                 self.assertFalse(ruta_part.exists())
 
+    def test_filtro_shards_y_auxiliares_gguf_en_buscador_hf(self) -> None:
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        def _fake_json(_url: str, _to: float):
+            return [
+                {
+                    "id": "org/Qwen4-35B-A3B-GGUF",
+                    "downloads": 5000,
+                    "likes": 120,
+                    "tags": ["gguf"],
+                    "siblings": [
+                        {"rfilename": "mmproj-Qwen4-35B-A3B-Q8_0.gguf", "size": 500_000_000},
+                        {"rfilename": "mtp-Qwen4-35B-A3B-Q4_0.gguf", "size": 10_400_000},
+                        {"rfilename": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", "size": 10_400_000},
+                        {"rfilename": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 21_500_000_000},
+                    ],
+                }
+            ]
+
+        res = BuscadorModelosRemotos.buscar_huggingface("Qwen4", limit=5, timeout_s=2.0, fetch_json=_fake_json)
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["filename"], "Qwen4-35B-A3B-Q4_K_M.gguf")
+
+    def test_ollama_oci_resuelve_sha256_y_blob(self) -> None:
+        import json
+        from guarida_manager.downloader.models import DescargadorModelos
+
+        sha_esperado = "797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662"
+        manifest = {
+            "layers": [
+                {
+                    "mediaType": "application/vnd.ollama.image.model",
+                    "digest": f"sha256:{sha_esperado}",
+                    "size": 45949216,
+                }
+            ]
+        }
+
+        res = DescargadorModelos._resolver_ollama_oci(
+            "library/all-minilm",
+            tag="latest",
+            fetch_fn=lambda _u, _t: json.dumps(manifest).encode("utf-8"),
+        )
+        self.assertIsNotNone(res)
+        url_blob, sha, size_b = res
+        self.assertEqual(sha, sha_esperado)
+        self.assertEqual(size_b, 45949216)
+        self.assertEqual(
+            url_blob,
+            f"https://registry.ollama.ai/v2/library/all-minilm/blobs/sha256:{sha_esperado}",
+        )
+
+    def test_descargas_paralelas_misma_ruta_se_serializan_sin_corrupcion(self) -> None:
+        import hashlib
+        import tempfile
+        import threading
+        from pathlib import Path
+        from unittest.mock import patch
+        from guarida_manager.downloader.core import DescargadorSeguro
+
+        contenido = b"GGUF-DATA-SAFE-" * 512
+        sha = hashlib.sha256(contenido).hexdigest()
+
+        class _FakeResp:
+            def __init__(self) -> None:
+                self.status = 200
+                self.headers = {"Content-Length": str(len(contenido))}
+                self._offset = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self, n: int) -> bytes:
+                if self._offset >= len(contenido):
+                    return b""
+                chunk = contenido[self._offset : self._offset + n]
+                self._offset += len(chunk)
+                return chunk
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "mismo_archivo.gguf"
+            errores: list[Exception] = []
+
+            def _worker():
+                try:
+                    DescargadorSeguro.descargar_archivo(
+                        url="https://example.org/test.gguf",
+                        ruta_destino=dest,
+                        sha256_esperado=sha,
+                        permitir_reanudacion=True,
+                    )
+                except Exception as exc:
+                    errores.append(exc)
+
+            with patch("guarida_manager.downloader.core.urllib.request.urlopen", side_effect=lambda *_a, **_kw: _FakeResp()):
+                t1 = threading.Thread(target=_worker)
+                t2 = threading.Thread(target=_worker)
+                t1.start()
+                t2.start()
+                t1.join(timeout=5)
+                t2.join(timeout=5)
+
+            self.assertEqual(errores, [])
+            self.assertEqual(dest.read_bytes(), contenido)
+
 
 if __name__ == "__main__":
     unittest.main()

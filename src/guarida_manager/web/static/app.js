@@ -4785,19 +4785,27 @@
           method: "POST",
           body: JSON.stringify({ cerrado: nextCerrado }),
         });
+        if (state.status) {
+          state.status.bunker = res;
+          updateStatusUI(state.status);
+        }
         showToast(
           res.cerrado
             ? "Búnker cerrado: aislamiento 100% offline restaurado."
             : "Búnker abierto: modo desarrollo y acceso de red habilitados.",
           res.cerrado ? "ok" : "info"
         );
-        if (!res.cerrado) {
-          try {
-            const upd = await api("/api/updates");
-            if (state.status) state.status.actualizaciones = upd;
-          } catch (_) {}
-        }
         await Promise.all([refreshStatus(), refreshTunnelStatus(), loadBook(false), loadTools()]);
+        if (!res.cerrado) {
+          api("/api/updates")
+            .then((upd) => {
+              if (state.status) {
+                state.status.actualizaciones = upd;
+                renderUpdatesBanner(upd, false);
+              }
+            })
+            .catch(() => {});
+        }
       } catch (err) {
         showToast(err.message, "err");
       } finally {

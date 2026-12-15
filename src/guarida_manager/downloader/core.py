@@ -8,6 +8,7 @@ import os
 import shutil
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -59,6 +60,18 @@ class DescargadorSeguro:
     """Motor centralizado de descarga atómica, reintentos con backoff, verificación criptográfica y extracción segura."""
 
     CHUNK_SIZE = 128 * 1024  # 128 KB por fragmento
+    _LOCK_REGISTRO = threading.Lock()
+    _LOCKS_POR_RUTA: dict[Path, threading.Lock] = {}
+
+    @classmethod
+    def _obtener_lock_ruta(cls, ruta: Path) -> threading.Lock:
+        clave = ruta.resolve()
+        with cls._LOCK_REGISTRO:
+            lock = cls._LOCKS_POR_RUTA.get(clave)
+            if lock is None:
+                lock = threading.Lock()
+                cls._LOCKS_POR_RUTA[clave] = lock
+            return lock
 
     @classmethod
     def descargar_archivo(
@@ -92,6 +105,38 @@ class DescargadorSeguro:
 
         ruta_parcial = ruta_destino.with_suffix(ruta_destino.suffix + ".part")
 
+        with cls._obtener_lock_ruta(ruta_destino):
+            return cls._descargar_con_lock(
+                url=url,
+                ruta_destino=ruta_destino,
+                ruta_parcial=ruta_parcial,
+                sha256_esperado=sha256_esperado,
+                permitir_reanudacion=permitir_reanudacion,
+                callback_progreso=callback_progreso,
+                timeout=timeout,
+                user_agent=user_agent,
+                max_reintentos=max_reintentos,
+                reintento_backoff=reintento_backoff,
+                debe_cancelar=debe_cancelar,
+                log=log,
+            )
+
+    @classmethod
+    def _descargar_con_lock(
+        cls,
+        url: str,
+        ruta_destino: Path,
+        ruta_parcial: Path,
+        sha256_esperado: Optional[str],
+        permitir_reanudacion: bool,
+        callback_progreso: Optional[Callable[[str, float], None]],
+        timeout: float,
+        user_agent: str,
+        max_reintentos: int,
+        reintento_backoff: float,
+        debe_cancelar: Optional[Callable[[], bool]],
+        log: Callable[[str, float], None],
+    ) -> Path:
         for intento in range(max_reintentos):
             bytes_existentes = ruta_parcial.stat().st_size if (permitir_reanudacion and ruta_parcial.exists()) else 0
             encabezados = {"User-Agent": user_agent}

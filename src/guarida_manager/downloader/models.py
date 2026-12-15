@@ -1605,9 +1605,24 @@ class DescargadorModelos:
                     f"{(bytes_req + margen_seg) / (1024**3):.2f} GB (incluyendo margen de seguridad)."
                 )
 
+        es_ollama = (
+            str(modelo.repo_hf or "").strip().startswith("library/")
+            or str(modelo.id or "").strip().startswith("ollama-")
+        )
         url_hf = f"https://huggingface.co/{modelo.repo_hf}/resolve/{modelo.revision}/{modelo.filename}"
         sha_esperado = modelo.sha256_esperado
-        if not sha_esperado and not es_pesos_nativos and self.cache is not None:
+        if es_ollama:
+            repo_ollama = str(modelo.repo_hf or "").strip()
+            if "/" not in repo_ollama and repo_ollama:
+                repo_ollama = f"library/{repo_ollama}"
+            log(f"Consultando manifiesto OCI y SHA-256 oficial en Ollama Registry para {repo_ollama}...", 1.0)
+            res_oci = self._resolver_ollama_oci(repo_ollama, tag=modelo.revision if modelo.revision != "main" else "latest")
+            if res_oci is None:
+                raise ValueError(
+                    f"No se pudo resolver la capa GGUF ni el SHA-256 en Ollama Registry para '{repo_ollama}'."
+                )
+            url_hf, sha_esperado, _size_oci = res_oci
+        elif not sha_esperado and not es_pesos_nativos and self.cache is not None:
             try:
                 verif_bd = self.cache.obtener_verificacion_catalogo("modelo", modelo.id)
                 if verif_bd and verif_bd.get("url_verificada") and verif_bd.get("sha256_verificado"):
@@ -1615,7 +1630,7 @@ class DescargadorModelos:
                     sha_esperado = str(verif_bd["sha256_verificado"])
             except Exception:
                 pass
-        if not sha_esperado and not permitir_inseguro:
+        if not es_ollama and not sha_esperado and not permitir_inseguro:
             log(f"Consultando hash SHA-256 LFS en Hugging Face para {modelo.filename}...", 1.0)
             sha_esperado = self._resolver_sha256_remoto_hf(
                 modelo.repo_hf,
@@ -1728,6 +1743,54 @@ class DescargadorModelos:
         except Exception as e:
             log(f"Interrupción en la descarga de {modelo.filename}: {e}", 0.0)
             raise
+
+    @staticmethod
+    def _resolver_ollama_oci(
+        repo_ollama: str,
+        tag: str = "latest",
+        fetch_fn: Optional[Callable[[str, int], bytes]] = None,
+    ) -> Optional[tuple[str, str, int]]:
+        """Resuelve URL del blob GGUF, SHA-256 y tamaño desde el registro OCI oficial de Ollama."""
+        import json
+        import urllib.request
+
+        repo_limpio = str(repo_ollama or "").strip().strip("/")
+        if not repo_limpio or ".." in repo_limpio:
+            return None
+        if "/" not in repo_limpio:
+            repo_limpio = f"library/{repo_limpio}"
+
+        def _fetch_default(url: str, timeout: int) -> bytes:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": "GuarIdA-Bunker-Downloader/1.0",
+                    "Accept": "application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read(1024 * 256)
+
+        lector = fetch_fn or _fetch_default
+        tags_probar = [tag] if tag == "latest" else [tag, "latest"]
+        for t in tags_probar:
+            try:
+                url_man = f"https://registry.ollama.ai/v2/{repo_limpio}/manifests/{t}"
+                raw = lector(url_man, 10)
+                data = json.loads(raw.decode("utf-8"))
+                for capa in data.get("layers") or []:
+                    if not isinstance(capa, dict):
+                        continue
+                    if capa.get("mediaType") == "application/vnd.ollama.image.model":
+                        digest = str(capa.get("digest") or "").strip().lower()
+                        if digest.startswith("sha256:") and re.fullmatch(r"[0-9a-f]{64}", digest[7:]):
+                            sha_hex = digest[7:]
+                            size_b = int(capa.get("size") or 0)
+                            url_blob = f"https://registry.ollama.ai/v2/{repo_limpio}/blobs/{digest}"
+                            return url_blob, sha_hex, size_b
+            except Exception:
+                continue
+        return None
 
     @staticmethod
     def _resolver_sha256_remoto_hf(
@@ -1863,10 +1926,15 @@ class DescargadorModelos:
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     datos = json.loads(resp.read().decode("utf-8"))
                 siblings = datos.get("siblings", [])
-                ggufs = [
+                ggufs_raw = [
                     s.get("rfilename", "")
                     for s in siblings
                     if s.get("rfilename", "").lower().endswith(".gguf")
+                ]
+                ggufs = [
+                    g for g in ggufs_raw
+                    if not Path(g).name.lower().startswith(("mmproj", "imatrix", "mtp-"))
+                    and not re.search(r"-\d{5}-of-\d{5}\.gguf$", g.lower())
                 ]
                 if not ggufs:
                     continue

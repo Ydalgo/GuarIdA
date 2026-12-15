@@ -106,15 +106,13 @@ class DescubridorCapacidades:
 
     @classmethod
     def extraer_version(cls, ruta_binario: Path) -> str:
-        from guarida_manager.engine.server import construir_entorno_binario_llama
+        from guarida_manager.engine.server import construir_entorno_binario_llama, ejecutar_binario_sin_popups
+        from guarida_manager.logger import obtener_logger
 
         try:
-            p = subprocess.run(
+            p = ejecutar_binario_sin_popups(
                 [str(ruta_binario), "--version"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
+                timeout=10.0,
                 env=construir_entorno_binario_llama(ruta_binario),
             )
             salida = (p.stdout or "") + (p.stderr or "")
@@ -127,8 +125,8 @@ class DescubridorCapacidades:
             lineas = salida.strip().splitlines()
             if lineas:
                 return lineas[0][:50].strip()
-        except Exception:
-            pass
+        except Exception as exc:
+            obtener_logger("binarios").warning("No se pudo extraer version de '%s': %s", ruta_binario, exc)
         return "desconocida"
 
     @classmethod
@@ -182,16 +180,14 @@ class DescubridorCapacidades:
 
     @classmethod
     def descubrir_dispositivos(cls, ruta_binario: Path) -> list[str]:
-        from guarida_manager.engine.server import construir_entorno_binario_llama
+        from guarida_manager.engine.server import construir_entorno_binario_llama, ejecutar_binario_sin_popups
+        from guarida_manager.logger import obtener_logger
 
         dispositivos: list[str] = []
         try:
-            p = subprocess.run(
+            p = ejecutar_binario_sin_popups(
                 [str(ruta_binario), "--list-devices"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
+                timeout=10.0,
                 env=construir_entorno_binario_llama(ruta_binario),
             )
             salida = (p.stdout or "") + (p.stderr or "")
@@ -199,8 +195,8 @@ class DescubridorCapacidades:
                 linea_limpia = linea.strip()
                 if linea_limpia and not linea_limpia.lower().startswith("available") and not linea_limpia.startswith("-"):
                     dispositivos.append(linea_limpia)
-        except Exception:
-            pass
+        except Exception as exc:
+            obtener_logger("binarios").warning("Fallo al listar dispositivos en '%s': %s", ruta_binario, exc)
         return dispositivos
 
     @classmethod
@@ -224,22 +220,20 @@ class DescubridorCapacidades:
 
         version = cls.extraer_version(ruta_server)
 
-        from guarida_manager.engine.server import construir_entorno_binario_llama
+        from guarida_manager.engine.server import construir_entorno_binario_llama, ejecutar_binario_sin_popups
+        from guarida_manager.logger import obtener_logger
 
         # Extraer ayuda de llama-server
         ayuda_texto = ""
         try:
-            p = subprocess.run(
+            p = ejecutar_binario_sin_popups(
                 [str(ruta_server), "--help"],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
+                timeout=15.0,
                 env=construir_entorno_binario_llama(ruta_server),
             )
             ayuda_texto = (p.stdout or "") + "\n" + (p.stderr or "")
-        except Exception:
-            pass
+        except Exception as exc:
+            obtener_logger("binarios").warning("Fallo al extraer '--help' de '%s': %s", ruta_server, exc)
 
         flags_parseados = cls.parsear_ayuda(ayuda_texto)
 

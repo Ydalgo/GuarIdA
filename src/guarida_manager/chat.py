@@ -301,17 +301,7 @@ def estimar_tok_s_modelo(
         except Exception:
             pass
 
-    m_temp = DefinicionModeloCatalogo(
-        id=modelo_id,
-        nombre=modelo_id,
-        categoria="chat",
-        tamano_gb=tam_gb,
-        ram_minima_gb=tam_gb * 1.3,
-        vram_recomendada_gb=tam_gb * 1.1,
-        repo_hf="local/custom",
-        filename=Path(ruta_local).name if ruta_local else f"{modelo_id}.gguf",
-    )
-    ev = ComparadorModelosHardware.evaluar_modelo_completo(m_temp.id, m_temp.tamano_gb, hw, cache)
+    ev = ComparadorModelosHardware.evaluar_modelo_completo(modelo_id, tam_gb, hw, cache)
     return ev.tok_s_estimado, ev.clasificacion_chat, False
 
 

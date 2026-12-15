@@ -5,7 +5,7 @@
 - **Titulo:** Presupuesto adaptativo de contexto util y pruebas de degradacion por temperatura
 - **Identificador:** IDEA-097
 - **Fecha de propuesta:** 2026-12-15
-- **Estado:** Pendiente
+- **Estado:** Implementada
 - **Prioridad estimada:** Media
 - **Area del sistema afectada:** Calibracion CAM / RAG / Chat (`calibracion/`, `contexto_adaptativo.py`, `chat.py`)
 

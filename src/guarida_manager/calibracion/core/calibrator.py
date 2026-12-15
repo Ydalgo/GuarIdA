@@ -11,7 +11,10 @@ from typing import Any, Callable, Optional
 from guarida_manager.telemetry import MonitorTelemetriaHardware
 
 from guarida_manager.calibracion.core.optimizer import successive_halving
-from guarida_manager.calibracion.evaluation.context_eval import evaluar_contexto_y_lost_in_middle
+from guarida_manager.calibracion.evaluation.context_eval import (
+    evaluar_contexto_y_lost_in_middle,
+    evaluar_degradacion_contexto_por_temperatura,
+)
 from guarida_manager.calibracion.evaluation.metrics import (
     detectar_limites_curva,
     medir_creatividad_util,
@@ -378,6 +381,20 @@ class CalibradorAdaptativoCAM:
             mejor_prompt_eq["texto"],
             params_eq,
         )
+        if modo == "completo":
+            _notificar("Sub-fase 6/7: Midiendo degradación de contexto por temperatura (IDEA-097)...", 6)
+            presupuesto_contexto_temperatura = evaluar_degradacion_contexto_por_temperatura(
+                self._invocar_modelo,
+                mejor_prompt_eq["texto"],
+                params_eq,
+            )
+        else:
+            presupuesto_contexto_temperatura = {
+                "matriz": [],
+                "factor_por_temperatura": {"baja": 1.0, "media": 0.85, "alta": 0.6},
+                "degradacion_temp_alta_pct": 0.0,
+                "suelo_minimo_bloques": 2,
+            }
         _notificar("Sub-fase 6/7: Comparando directo vs reflection vs self-consistency...", 6)
         estrategias_razonamiento = evaluar_estrategias_razonamiento(
             self._invocar_modelo,
@@ -410,6 +427,7 @@ class CalibradorAdaptativoCAM:
             "limites_detectados": limites,
             "validacion_holdout": validacion_holdout,
             "contexto_memoria": contexto_memoria,
+            "presupuesto_contexto_temperatura": presupuesto_contexto_temperatura,
             "estrategias_razonamiento": estrategias_razonamiento,
             "seguridad_fiabilidad": seguridad_fiabilidad,
         }

@@ -385,6 +385,47 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
                 with MonitorTelemetriaHardware._lock_pausa_termica:
                     MonitorTelemetriaHardware._pausa_termica_acumulada_s = pausa_orig
 
+    def test_idea_097_degradacion_contexto_por_temperatura_y_presupuesto_adaptativo(self) -> None:
+        from guarida_manager.calibracion.evaluation.context_eval import (
+            evaluar_degradacion_contexto_por_temperatura,
+        )
+        from guarida_manager.contexto_adaptativo import (
+            DecisionPresupuestoContexto,
+            aplicar_presupuesto_adaptativo_por_temperatura,
+        )
+
+        def _fake_invocar(_sys: str, prompt_u: str, params: dict, _max_tok: int) -> str:
+            temp = float(params.get("temperature", 0.5))
+            # A temperatura alta (>=0.8), falla con mucho ruido (8 bloques) pero acierta con contexto acotado
+            if temp >= 0.8 and prompt_u.count("Nota de archivo histórico") >= 6:
+                return "Respuesta distraida"
+            if "GUARIDA-7429" in prompt_u:
+                return "GUARIDA-7429"
+            return "GUARIDA-9053"
+
+        res = evaluar_degradacion_contexto_por_temperatura(_fake_invocar, "sys", {})
+        self.assertEqual(res["factor_por_temperatura"]["baja"], 1.0)
+        self.assertLess(res["factor_por_temperatura"]["alta"], 1.0)
+        self.assertGreater(res["degradacion_temp_alta_pct"], 0.0)
+
+        dec = DecisionPresupuestoContexto(
+            complejidad="alta",
+            presupuesto_tokens_rag=3000,
+            top_k_sugerido=6,
+            incluir_grafo_multihop=True,
+            max_dependencias_grafo=6,
+            motivo="base",
+        )
+        ajustada = aplicar_presupuesto_adaptativo_por_temperatura(
+            dec,
+            temperatura=0.85,
+            categoria="redaccion",
+            perfil_cam={"presupuesto_contexto_temperatura": res},
+        )
+        self.assertLess(ajustada.presupuesto_tokens_rag, 3000)
+        self.assertGreaterEqual(ajustada.presupuesto_tokens_rag, 256)
+        self.assertGreaterEqual(ajustada.top_k_sugerido, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

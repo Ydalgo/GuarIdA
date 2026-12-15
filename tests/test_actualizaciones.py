@@ -345,6 +345,106 @@ class TestActualizacionesOnline(unittest.TestCase):
             self.assertIsNotNone(ctrl2._ultimas_actualizaciones)
             self.assertTrue(ctrl2._ultimas_actualizaciones.get("comprobado"))
 
+    def test_despliegue_paquete_en_subcarpeta_copia_todas_las_dlls(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from guarida_manager.downloader.binaries import GestorBinariosLlama
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            dir_dest = raiz / "gpu"
+            dir_dest.mkdir(parents=True)
+            (dir_dest / "llama-server.exe").write_bytes(b"old-exe")
+            (dir_dest / "obsoleta.dll").write_bytes(b"old-dll")
+
+            ruta_zip = raiz / "llama-b13335-win.zip"
+            with zipfile.ZipFile(ruta_zip, "w") as zf:
+                zf.writestr("build/bin/llama-server.exe", b"new-exe")
+                zf.writestr("build/bin/llama-common.dll", b"new-common-dll")
+                zf.writestr("build/bin/ggml-vulkan.dll", b"new-vulkan-dll")
+
+            exe = GestorBinariosLlama._desplegar_paquete_comprimido(
+                archivo_comprimido=ruta_zip,
+                directorio_destino=dir_dest,
+                nombre_ejecutable="llama-server.exe",
+                sistema_operativo="Windows",
+                limpiar_previos=True,
+            )
+
+            self.assertEqual(exe, dir_dest / "llama-server.exe")
+            self.assertEqual((dir_dest / "llama-server.exe").read_bytes(), b"new-exe")
+            self.assertEqual((dir_dest / "llama-common.dll").read_bytes(), b"new-common-dll")
+            self.assertEqual((dir_dest / "ggml-vulkan.dll").read_bytes(), b"new-vulkan-dll")
+            self.assertFalse((dir_dest / "obsoleta.dll").exists())
+
+    def test_rollback_preserva_dlls_si_archivo_esta_bloqueado(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.downloader.binaries import GestorBinariosLlama
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            dir_dest = raiz / "gpu"
+            dir_dest.mkdir(parents=True)
+            (dir_dest / "llama-server.exe").write_bytes(b"v1-exe")
+            (dir_dest / "llama-common.dll").write_bytes(b"v1-common-dll")
+
+            ruta_zip = raiz / "llama-b13335-win.zip"
+            with zipfile.ZipFile(ruta_zip, "w") as zf:
+                zf.writestr("llama-server.exe", b"v2-exe")
+                zf.writestr("llama-common.dll", b"v2-common-dll")
+
+            cache = GestorCache(raiz / "cache.db")
+
+            def _instalar_bloqueado(dest: Path, _tag: str) -> Path:
+                with patch.object(
+                    GestorBinariosLlama,
+                    "_verificar_archivos_desbloqueados",
+                    side_effect=PermissionError("Archivo bloqueado en uso"),
+                ):
+                    return GestorBinariosLlama._desplegar_paquete_comprimido(
+                        archivo_comprimido=ruta_zip,
+                        directorio_destino=dest,
+                        nombre_ejecutable="llama-server.exe",
+                        sistema_operativo="Windows",
+                        limpiar_previos=True,
+                    )
+
+            res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
+                build_tag="b13335",
+                gestor_cache=cache,
+                callback_instalar=_instalar_bloqueado,
+                directorio_objetivo=dir_dest,
+            )
+
+            self.assertFalse(res["promovida"])
+            self.assertTrue(res["rollback_ejecutado"])
+            self.assertIn("bloqueado", res["motivo_rollback"].lower())
+            self.assertEqual((dir_dest / "llama-server.exe").read_bytes(), b"v1-exe")
+            self.assertEqual((dir_dest / "llama-common.dll").read_bytes(), b"v1-common-dll")
+
+    def test_ejecutar_binario_sin_popups_registra_error_dll_en_log(self):
+        import subprocess
+        from unittest.mock import patch
+        from guarida_manager.engine.server import ejecutar_binario_sin_popups
+
+        fake_proc = subprocess.CompletedProcess(
+            args=["llama-server.exe", "--version"],
+            returncode=-1073741515,
+            stdout="",
+            stderr="",
+        )
+        with patch("guarida_manager.engine.server.subprocess.run", return_value=fake_proc):
+            with self.assertLogs("guarida.binarios", level="ERROR") as cm:
+                res = ejecutar_binario_sin_popups(["llama-server.exe", "--version"])
+
+        self.assertEqual(res.returncode, -1073741515)
+        self.assertTrue(any("0xC0000135" in msg or "STATUS_DLL_NOT_FOUND" in msg for msg in cm.output))
+
 
 if __name__ == "__main__":
     unittest.main()

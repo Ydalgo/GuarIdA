@@ -245,7 +245,13 @@ class BuscadorModelosRemotos:
                 if not isinstance(sib, dict):
                     continue
                 rf = str(sib.get("rfilename") or "")
-                if rf.lower().endswith(".gguf"):
+                rf_low = rf.lower()
+                nombre_rf = rf_low.rsplit("/", 1)[-1]
+                if (
+                    rf_low.endswith(".gguf")
+                    and not nombre_rf.startswith(("mmproj", "imatrix", "mtp-"))
+                    and not re.search(r"-\d{5}-of-\d{5}\.gguf$", rf_low)
+                ):
                     gguf_file = rf
                     cuant = _inferir_cuantizacion(rf)
                     sz = sib.get("size")
@@ -254,7 +260,7 @@ class BuscadorModelosRemotos:
                     lfs_info = sib.get("lfs")
                     if isinstance(lfs_info, dict) and lfs_info.get("sha256"):
                         tiene_sha256 = True
-                    if "q4_k_m" in rf.lower():
+                    if "q4_k_m" in rf_low:
                         break
             if tamano_gb <= 0:
                 tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
@@ -264,7 +270,7 @@ class BuscadorModelosRemotos:
                 "nombre_legible": repo_id.split("/")[-1],
                 "repositorio": "huggingface",
                 "repo_origen": repo_id,
-                "filename": gguf_file or f"{repo_id.split('/')[-1]}.{cuant}.gguf",
+                "filename": gguf_file or f"{repo_id.replace('/', '_')}.{cuant}.gguf",
                 "cuantizacion": cuant,
                 "tamano_gb": tamano_gb,
                 "categoria": _inferir_categoria(repo_id, tags),

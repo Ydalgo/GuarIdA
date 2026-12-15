@@ -1155,14 +1155,22 @@ class ControladorWebGuarida:
                 self.gestor_server.detener_servidor()
             except Exception:
                 pass
+        else:
+            try:
+                self.gestor_server.terminar_procesos_huerfanos("llama-server")
+            except Exception:
+                pass
         try:
-            raiz_bin = str((DIRECTORIO_RAIZ_GUARIDA / "binarios").resolve()).lower()
+            raiz_bin = os.path.normcase(str((DIRECTORIO_RAIZ_GUARIDA / "binarios").resolve()))
             procs_objetivo = []
             for proc in psutil.process_iter(["pid", "name", "exe"]):
                 try:
                     exe_path = str(proc.info.get("exe") or "")
                     nombre_p = str(proc.info.get("name") or "").lower()
-                    if exe_path and nombre_p.startswith("llama-") and raiz_bin in str(Path(exe_path).resolve()).lower():
+                    en_binarios = bool(
+                        exe_path and os.path.normcase(str(Path(exe_path).resolve())).startswith(raiz_bin)
+                    )
+                    if en_binarios or nombre_p.startswith("llama-"):
                         proc.terminate()
                         procs_objetivo.append(proc)
                 except Exception:
@@ -1174,7 +1182,9 @@ class ControladorWebGuarida:
                         proc.kill()
                     except Exception:
                         pass
-                time.sleep(0.3)
+                if vivos:
+                    psutil.wait_procs(vivos, timeout=2.0)
+                time.sleep(0.5)
         except Exception:
             pass
         return modelo_previo

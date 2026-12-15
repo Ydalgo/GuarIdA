@@ -17,6 +17,7 @@ from guarida_manager import DIRECTORIO_RAIZ_GUARIDA
 from guarida_manager.cache import GestorCache
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.hardware import obtener_informacion_hardware
+from guarida_manager.logger import obtener_logger
 
 FLAGS_PERMITIDOS_EXTRA_ARGS = {
     "--threads", "-t", "--threads-http",
@@ -90,6 +91,54 @@ def construir_entorno_binario_llama(
     return env
 
 
+def ejecutar_binario_sin_popups(
+    cmd: list[str],
+    timeout: float = 10.0,
+    env: Optional[dict[str, str]] = None,
+) -> subprocess.CompletedProcess[str]:
+    """Ejecuta un binario suprimiendo cuadros modales de error de DLL en Windows y registrando fallos en el log."""
+    modo_previo: Optional[int] = None
+    kernel32 = None
+    if platform.system() == "Windows":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            # SEM_FAILCRITICALERRORS (0x0001) | SEM_NOGPFAULTERRORBOX (0x0002)
+            modo_previo = kernel32.SetErrorMode(0x0001 | 0x0002)
+        except Exception:
+            kernel32 = None
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=env,
+        )
+    finally:
+        if kernel32 is not None and modo_previo is not None:
+            try:
+                kernel32.SetErrorMode(modo_previo)
+            except Exception:
+                pass
+
+    if proc.returncode in (-1073741515, 0xC0000135):
+        _logger_bin = obtener_logger("binarios")
+        _logger_bin.error(
+            "Error de sistema al ejecutar '%s': falta una DLL requerida (0xC0000135 / STATUS_DLL_NOT_FOUND).",
+            " ".join(cmd),
+        )
+    elif proc.returncode != 0 and not (proc.stdout or "").strip() and not (proc.stderr or "").strip():
+        _logger_bin = obtener_logger("binarios")
+        _logger_bin.warning(
+            "Ejecucion de '%s' finalizo con codigo %s sin salida.",
+            " ".join(cmd),
+            proc.returncode,
+        )
+    return proc
+
+
 def obtener_ayuda_binario(binario: Optional[Path]) -> str:
     """Devuelve la salida de `--help` del binario (cacheada por ruta y mtime). Cadena vacía si no es ejecutable."""
     if not binario:
@@ -100,18 +149,16 @@ def obtener_ayuda_binario(binario: Optional[Path]) -> str:
         clave = f"{binario}:{Path(binario).stat().st_mtime_ns}"
         if clave in _CACHE_AYUDA_BINARIO:
             return _CACHE_AYUDA_BINARIO[clave]
-        proc = subprocess.run(
+        proc = ejecutar_binario_sin_popups(
             [str(binario), "--help"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
+            timeout=15.0,
             env=construir_entorno_binario_llama(binario),
         )
         texto = (proc.stdout or "") + "\n" + (proc.stderr or "")
         _CACHE_AYUDA_BINARIO[clave] = texto
         return texto
-    except Exception:
+    except Exception as exc:
+        obtener_logger("binarios").warning("Fallo al obtener '--help' de '%s': %s", binario, exc)
         return ""
 
 

@@ -63,7 +63,7 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
         from guarida_manager.limpieza_temporales import escanear_temporales_seguros
 
         rutas = ctrl.obtener_rutas_sistema()
-        datos_dir = rutas.get("datos_dir") or str(ctrl.cache.db_path.parent)
+        datos_dir = rutas.get("datos_dir") or str(ctrl.cache.ruta_db.parent)
         edad_h = float((qs.get("edad_horas") or ["24"])[0] or 24)
         incluir_logs = (qs.get("incluir_logs") or ["0"])[0].lower() in ("1", "true", "si")
         handler._enviar_json(
@@ -105,7 +105,7 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
         if gestor is None:
             from guarida_manager.security.lineas_rojas import VerificadorLineasRojas
 
-            gestor = VerificadorLineasRojas(db_path=ctrl.cache.db_path)
+            gestor = VerificadorLineasRojas(db_path=ctrl.cache.ruta_db)
             ctrl._verificador_lineas_rojas = gestor
         handler._enviar_json(HTTPStatus.OK, gestor.obtener_estado())
         return True
@@ -133,7 +133,7 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         from guarida_manager.limpieza_temporales import limpiar_temporales_seguros
 
         rutas = ctrl.obtener_rutas_sistema()
-        datos_dir = rutas.get("datos_dir") or str(ctrl.cache.db_path.parent)
+        datos_dir = rutas.get("datos_dir") or str(ctrl.cache.ruta_db.parent)
         res = limpiar_temporales_seguros(
             datos_dir,
             edad_minima_horas=float(body.get("edad_horas", 24.0)),
@@ -173,7 +173,7 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         if gestor is None:
             from guarida_manager.security.lineas_rojas import VerificadorLineasRojas
 
-            gestor = VerificadorLineasRojas(db_path=ctrl.cache.db_path)
+            gestor = VerificadorLineasRojas(db_path=ctrl.cache.ruta_db)
             ctrl._verificador_lineas_rojas = gestor
         try:
             res = gestor.configurar(

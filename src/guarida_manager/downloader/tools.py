@@ -211,12 +211,20 @@ class GestorHerramientasBunker:
         # Intentar ejecutar comando de versión
         version_str = None
         try:
+            from guarida_manager.engine.server import construir_entorno_binario_llama, ejecutar_binario_sin_popups
+            from guarida_manager.logger import obtener_logger
+
             cmd = [str(ruta)] + herramienta.comando_comprobacion
-            proceso = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+            proceso = ejecutar_binario_sin_popups(
+                cmd,
+                timeout=5.0,
+                env=construir_entorno_binario_llama(ruta) if herramienta.id == "llama-server" else None,
+            )
             salida = (proceso.stdout or proceso.stderr).strip().splitlines()
             if salida:
                 version_str = salida[0].strip()
-        except Exception:
+        except Exception as exc:
+            obtener_logger("binarios").warning("Fallo al verificar version de '%s': %s", herramienta.id, exc)
             version_str = "Instalada (sin respuesta de versión)"
 
         return EstadoHerramienta(
