@@ -223,3 +223,25 @@ Ejecutado en una unica pasada mediante [`evaluar_examen_ciego.py`](../../herrami
 2. **Cuatro categorias ya en nivel util de produccion:** `codigo` (**91.7%** en `0.06 ms`), `pii_privacidad` (**88.3%** en `0.06 ms` con `Pretagger v2`), `grounding` (**88.3%** con `H11` / **86.7%** con `H7`/`H8b`), `seguridad` (**86.7%** con `H8b`/`H11`, +35 pts sobre Laya zero-shot) y `routing` (**80.0%** con `H8b`).
 3. **Bug de umbral en `pii_privacidad`:** `Pretagger v2` alcanzo `88.3%` en PII, pero su certeza en casos negativos/medios (`0.75`) quedo por debajo del umbral congelado (`0.90`), por lo que `H8b`/`H11` delegaron PII a los embeddings (`56.7%`), perdiendo ~4 puntos globales.
 4. **Brecha restante (`urgencia` 65–68%, `intencion` 62–67%, `adversarial` 62–68%):** los casos implicitos y fronterizos sin palabras clave obvias demuestran que un clasificador ligero todavia no alcanza el `>= 85%` global en esas 3 tareas sin mas entrenamiento multilingue real (especialmente en `ES`/`SV`).
+
+---
+
+## 11. Ablacion y Recombinacion de Capas sin Reentrenar (Post-Examen)
+
+> [!NOTE]
+> Estas variantes reordenan capas y umbrales sobre los mismos artefactos congelados (sin reentrenar pesos) tras analizar los fallos del examen ciego de 480 casos ([`bench_recombinacion_sin_reentrenar.py`](../../herramientas/bench_recombinacion_sin_reentrenar.py)). Al ser una optimizacion *post-hoc* sobre el conjunto de 480 casos, sus cifras muestran el techo arquitectonico de la combinacion actual y deberan revalidarse en una futura ronda independiente.
+
+| Arquitectura Recombinada (0 reentrenamiento) | RAM | Exam 480 Acc (F1) | ES / EN / SV | P50 / Media (ms) | `adv` / `pii` / `cod` / `gnd` / `rout` / `seg` |
+| :--- | ---: | :--- | :--- | ---: | :--- |
+| `H8b_original_congelado` (referencia) | 920 MB | 73.33% (75.94%) | 71.9 / 73.8 / 74.4% | 82.09 / 70.37 | 61.7 / 56.7 / 88.3 / 86.7 / 80.0 / 86.7% |
+| `Combo_A_H8b_con_PII_Python` | 920 MB | 77.71% (78.38%) | 76.9 / 79.4 / 76.9% | 79.65 / 61.78 | 61.7 / **88.3** / **91.7** / 86.7 / 80.0 / 86.7% |
+| **`Combo_B_sub1GB_LayaB0_Adv`** | **920 MB** | **78.75% (78.75%)** | 77.5 / 81.9 / **76.9%** | 79.62 / 61.69 | **70.0** / **88.3** / **91.7** / 86.7 / 80.0 / 86.7% |
+| **`Combo_C_CPU_puro_360MB`** | **360 MB** | **76.46% (76.01%)** | 73.1 / **82.5** / 73.8% | **0.17 / 41.14** | **70.0** / **88.3** / **91.7** / 86.7 / 61.7 / 78.3% |
+| `Combo_D_Voto_4_capas_H11_adv` | 3500 MB | 75.62% (74.40%) | 76.2 / 79.4 / 71.2% | 152.32 / 124.05 | **73.3** / **88.3** / **91.7** / 80.0 / 63.3 / 85.0% |
+| `Combo_E_Especialistas_Full` | 3500 MB | 78.96% (79.00%) | 75.6 / **82.5** / **78.8%** | 147.49 / 128.60 | **70.0** / **88.3** / **91.7** / **88.3** / 80.0 / 86.7% |
+| **`Combo_F_Consenso_sub1GB`** | **920 MB** | **78.96% (79.00%)** | **78.8 / 82.5 / 75.6%** | 131.43 / 106.99 | **70.0** / **88.3** / **91.7** / 86.7 / 80.0 / 86.7% |
+
+### Hallazgos clave de la recombinacion
+- **Subida de `+5.63 puntos` sin entrenar ni un peso nuevo (`73.33% -> 78.96%`):** `Combo_F_Consenso_sub1GB` (`< 1 GB` RAM) iguala exactamente la precision del stack pesado de `3.5 GB` (`Combo_E = 78.96%`), prescindiendo por completo de `mDeBERTa-v3`.
+- **Modo ultraligero 100% CPU (`Combo_C_CPU_puro_360MB`):** con solo **360 MB de RAM** (`Pretagger v2 + Potion + Laya ONNX`), logra **`76.46%`** en **`41.1 ms` de media (`P50 = 0.17 ms`)**, superando al anterior `H8b` de `920 MB` (`73.33%`).
+- **Consenso en `adversarial` (`Combo_D`):** mezclar `0.6 * Laya_B0_zeroshot + 0.4 * SuperStack` eleva `adversarial` al maximo de la serie (**`73.33%`**).
