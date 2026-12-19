@@ -80,3 +80,7 @@
 | `qwen2.5-0.5b-safetensors` | `731271e2` | T=0.2 (Base) | 0.4 | 0.7 | 1.0 | `focalizado` | 0.1 / None | 50.0% | 100.0% (LIM=NO) | `directo` | 66.7% |
 | `smollm2-360m-instruct-q8` | `731271e2` | T=0.1 (Conciso) | 0.4 | 0.7 | 1.0 | `estandar` | 0.1 / 0.2 | 50.0% | 100.0% (LIM=NO) | `directo` | 33.3% |
 | `llama-3.2-3b-chat-q4` | `731271e2` | T=0.1 (Base) | 0.4 | 0.7 | 1.0 | `estandar` | 0.1 / None | 50.0% | 100.0% (LIM=NO) | `directo` | 100.0% |
+
+## 5. Estudios Especificos
+
+- **[Estudio Empirico: Modelos Ligeros como Decisor Binario (SI/NO) Multilingue (ES/EN/SV)](estudio_decisor_binario_slm.md)** (`2026-12-19`, CPU vs GPU Vulkan sobre `smollm2-360m-instruct-q8`, `qwen2.5-0.5b-chat-q4`, `llama-3.2-1b-chat-q4` y referencia `qwen2.5-3b-chat-q4`; concluye descarte en `IDEA-098` por precision 48.3%-56.1% y sesgo severo de clase).
