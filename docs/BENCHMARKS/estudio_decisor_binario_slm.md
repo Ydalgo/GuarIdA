@@ -188,3 +188,38 @@ El evaluador [`evaluar_examen_ciego.py`](../../herramientas/evaluar_examen_ciego
 | `herramientas/evaluar_examen_ciego.py` | `3f771b0b95a74859d8007dcc5143d8b3a3a2c73018fb204a7dab08813fb9750c` |
 | `dataset_desarrollo_limpio.jsonl` (`927` filas) | `39cf2c274506faa085009ca7e0a5f85a07f61ef6c2f4793f31f13edf33d3b65b` |
 | `bundle_hibridos_v2.joblib` (`295.58 KB`) | `38919813d36f2c74058f8b1060538a54d734f3ae94e4ee2e0f7655236c3e5fd0` |
+
+---
+
+## 10. Resultados Oficiales del Examen Ciego Externo (480 Casos / 0 Solapamiento)
+
+Ejecutado en una unica pasada mediante [`evaluar_examen_ciego.py`](../../herramientas/evaluar_examen_ciego.py) tras verificar el 100% de los hashes SHA-256 del manifiesto congelado (`480` casos validos, `0` excluidos por duplicado contra desarrollo; resultados completos en `datos/informes/resultados_examen_ciego.json`):
+
+| Sistema | Global Acc (F1) | Publicos / Originales | ES / EN / SV | P50 / Media (ms) |
+| :--- | :--- | :--- | :--- | ---: |
+| `B0_laya_onnx_zeroshot` | 62.08% (53.33%) | 65.71% / 59.26% | 67.5 / 61.9 / 56.9% | 75.88 / 82.13 |
+| `H1_pretagger_v2_solo` | 65.62% (72.08%) | 65.24% / 65.93% | 65.0 / 65.6 / 66.2% | **0.06 / 0.07** |
+| `FINALISTA_RAPIDO_H3_potion` | 65.00% (65.71%) | 68.10% / 62.59% | 63.1 / 64.4 / 67.5% | 0.15 / 4.75 |
+| `FINALISTA_CPU_H7_cascada_2_niveles` | 71.88% (73.68%) | **75.71%** / 68.89% | 68.8 / 74.4 / 72.5% | 0.23 / 44.76 |
+| `H8_stacking_cpu_ligero` | 70.42% (72.90%) | 74.29% / 67.41% | 68.1 / 73.1 / 70.0% | 76.19 / 86.88 |
+| **`FINALISTA_EQUILIBRADO_H8b_cascada_sub1gb`** | **73.33% (75.94%)** | **73.33% / 73.33%** | **71.9 / 73.8 / 74.4%** | 82.19 / 71.84 |
+| `FINALISTA_SUB1GB_H8c_stacking_ligero` | 72.29% (75.42%) | 72.38% / 72.22% | 70.0 / 74.4 / 72.5% | 164.42 / 180.36 |
+| `H10_cascada_3_niveles` | 73.54% (75.05%) | 74.76% / 72.59% | 70.0 / 76.9 / 73.8% | 0.24 / 82.59 |
+| **`FINALISTA_PRECISO_H11_super_stacking_5`** | **73.75% (76.32%)** | 73.81% / **73.70%** | 70.6 / **76.9** / 73.8% | 236.23 / 251.97 |
+
+### 10.1 Desglose por Categoria en el Examen Ciego (`480` casos)
+
+| Sistema | `routing` | `seguridad` | `grounding` | `codigo` | `adversarial` | `pii` | `urgencia` | `intencion` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `B0_laya_onnx_zeroshot` | 48.3% | 51.7% | 81.7% | 55.0% | **70.0%** | 70.0% | 53.3% | 66.7% |
+| `H1_pretagger_v2_solo` | 60.0% | 63.3% | 50.0% | **91.7%** | 50.0% | **88.3%** | 60.0% | 61.7% |
+| `FINALISTA_CPU_H7_cascada_2_niveles` | 61.7% | 78.3% | 86.7% | 90.0% | 61.7% | 61.7% | **68.3%** | **66.7%** |
+| **`FINALISTA_EQUILIBRADO_H8b_cascada_sub1gb`** | **80.0%** | **86.7%** | 86.7% | 88.3% | 61.7% | 56.7% | 65.0% | 61.7% |
+| **`FINALISTA_PRECISO_H11_super_stacking_5`** | 76.7% | **86.7%** | **88.3%** | 88.3% | 68.3% | 56.7% | 63.3% | 61.7% |
+
+### 10.2 Diagnostico real (que funciona ya y que ajustar antes de integrar)
+
+1. **Equilibrio multilingue y cero sobreajuste entre fuentes:** `H8b_cascada_sub1gb` obtiene exactamente el mismo rendimiento en datos publicos (`73.33%`) que en originales dificiles (`73.33%`), y es solido en los tres idiomas (`ES=71.9%`, `EN=73.8%`, `SV=74.4%`).
+2. **Cuatro categorias ya en nivel util de produccion:** `codigo` (**91.7%** en `0.06 ms`), `pii_privacidad` (**88.3%** en `0.06 ms` con `Pretagger v2`), `grounding` (**88.3%** con `H11` / **86.7%** con `H7`/`H8b`), `seguridad` (**86.7%** con `H8b`/`H11`, +35 pts sobre Laya zero-shot) y `routing` (**80.0%** con `H8b`).
+3. **Bug de umbral en `pii_privacidad`:** `Pretagger v2` alcanzo `88.3%` en PII, pero su certeza en casos negativos/medios (`0.75`) quedo por debajo del umbral congelado (`0.90`), por lo que `H8b`/`H11` delegaron PII a los embeddings (`56.7%`), perdiendo ~4 puntos globales.
+4. **Brecha restante (`urgencia` 65–68%, `intencion` 62–67%, `adversarial` 62–68%):** los casos implicitos y fronterizos sin palabras clave obvias demuestran que un clasificador ligero todavia no alcanza el `>= 85%` global en esas 3 tareas sin mas entrenamiento multilingue real (especialmente en `ES`/`SV`).
