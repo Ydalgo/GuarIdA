@@ -114,5 +114,6 @@
 | **IDEA-096** | `IMPLEMENTADAS` | Dinamizacion de bloques estaticos mediante SQLite + Plantillas y Motor MSDA | Nucleo / MSDA / Persistencia | [`IDEA-096`](IMPLEMENTADAS/IDEA-096-dinamizacion-bd-plantillas-y-motor-msda.md) |
 | **IDEA-097** | `IMPLEMENTADAS` | Presupuesto adaptativo de contexto util y pruebas de degradacion por temperatura | Calibracion CAM / RAG / Chat | [`IDEA-097`](IMPLEMENTADAS/IDEA-097-presupuesto-contexto-util-por-temperatura.md) |
 | **IDEA-098** | `DESCARTADAS` | Uso de SLM generativo ultraligero (`0.36B-1B`) como herramienta de decision binaria (`SI`/`NO`) | Orquestador / Inferencia | [`IDEA-098`](DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md) |
+| **IDEA-099** | `EN_DESARROLLO` | Arquitectura hibrida en cascada de decisores binarios multilingues (`Pretagger v2 + Potion + Laya ONNX + bge-m3`) | Enrutamiento / Orquestador | [`IDEA-099`](EN_DESARROLLO/IDEA-099-hibridacion-cascada-decisores-multilingues.md) |
 
 [Volver al indice principal de documentacion](../README.md)

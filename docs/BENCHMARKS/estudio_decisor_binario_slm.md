@@ -137,3 +137,54 @@ Para responder a la pregunta de cuanto mejora cada enfoque al entrenarse y persi
 1. **El entrenamiento se persiste en KB y mejora todos los modelos:** `1_laya_onnx_calibrada` (`1.6 KB`) sube **+9.17 puntos** (`63.33% -> 72.50%`); la hibridacion (`3_hibrido`) sube a `73.33%`, y anadir el pre-etiquetador Python (`4_hibrido_con_python_pretagger`) sube a `75.83%` (`F1 = 81.76%`).
 2. **El pre-etiquetador ultrarrapido Python (`0b`) domina las tareas estructurales/lexicas (`89.17%` en `0.47 ms`),** pero flaquea en comprension semantica pura (`grounding = 60%`, `adversarial = 66.7%`), donde **Laya ONNX INT4** (`80%–91.7%`) es superior.
 3. **Leccion de diseno (Cascada vs Concatenacion lineal):** concatenar 3 senales deterministas de Python dentro de un vector de 1.024 dimensiones de `bge-m3` diluye las reglas exactas (`75.83%` vs `89.17%`). La arquitectura optima es **en cascada**: paso 1 determinista/TF-IDF en Python (`< 0.5 ms`), y solo escalar a Laya/Embeddings cuando no hay certeza determinista o en categorias semanticas (`grounding` / `adversarial`).
+
+---
+
+## 9. Laboratorio de Hibridaciones Limpias (5-Fold StratifiedGroupKFold OOF) y Congelado Pre-Examen Ciego
+
+Para eliminar cualquier fuga de datos antes de recibir el **examen ciego externo de 480 casos**, se redisenaron desde cero:
+1. **[`pretagger_v2.py`](../../herramientas/pretagger_v2.py):** sin ninguna frase de examenes; basado exclusivamente en parsers reales (`ast.parse`, `json.loads`, `tomllib.loads`), validadores matematicos con checksum (IBAN ISO-13616 Mod-97, Luhn tarjetas, DNI/NIE Mod-23, Personnummer sueco Luhn, SSN, entropia de Shannon), deteccion estructural de comandos/SQL consciente del modo interrogativo/educativo y automata Aho-Corasick (`pyahocorasick`).
+2. **Nuevo motor ultrarrapido [`Model2Vec minishlab/potion-multilingual-128M`](../../herramientas/bench_hibridos_cv.py):** embeddings estaticos de 101 idiomas destilados de `bge-m3` ejecutados en Rust (`~0.19 ms` P50 en CPU).
+3. **Dataset de desarrollo sin `test` ([`construir_dataset_desarrollo.py`](../../herramientas/construir_dataset_desarrollo.py)):** **927 casos** (`470 SI / 457 NO`) formados por **427 ejemplos reales de splits `train`/`validation` publicos** (`mteb/amazon_massive_intent` ES/EN/SV, `deepset/prompt-injections`, `facebook/xnli` ES/EN, `ai4privacy/pii-masking-200k`, `google-research-datasets/mbpp`, `Tobi-Bueck/customer-support-tickets`) + 500 sinteticos agrupados por plantilla.
+
+### 9.1 Resultados de Validacion Cruzada Out-of-Fold (`StratifiedGroupKFold` 5-Fold — NO es examen final)
+
+| Candidato | RAM est. | P50 / Media (ms) | **Publicos Reales (`427`) Acc / Bal / F1** | Total Dev (`927`) Acc | Rol / Estado |
+| :--- | ---: | ---: | :--- | ---: | :--- |
+| `B0_laya_onnx_zeroshot` | 180 MB | 77.00 / 82.76 | 62.30% / 62.90% / 54.13% | 65.70% | Baseline zero-shot |
+| `H1_pretagger_v2_solo` | 25 MB | **0.06 / 0.08** | 58.31% / 57.42% / 68.21% | 70.66% | Solo estructural (`100%` codigo) |
+| `H2_fast_python_tfidf` | 35 MB | 0.31 / 0.33 | 70.49% / 70.48% / 71.23% | 86.41% | Lexico (`95.8%` PII, `30.4%` grounding) |
+| **`H3_ultrafast_potion`** | 210 MB | **0.19 / 3.66** | 71.66% / 71.69% / 72.06% | 86.62% | **FINALISTA MAS RAPIDO** |
+| `H4_laya_calibrada_v2` | 185 MB | 77.00 / 82.76 | 65.11% / 65.27% / 63.92% | 67.10% | Experto NLI (`92.9%` gnd, `89.6%` adv) |
+| `H5_bge_m3_calibrado` | 700 MB | 88.09 / 120.77 | 77.75% / 77.74% / 78.36% | 89.43% | Experto intent (`95.8%` acc, `91.7%` rout) |
+| `H6_mdeberta_calibrado` | 2800 MB | 64.00 / 67.34 | 63.00% / 62.96% / 64.09% | 75.84% | Experto NLI pesado (`89.6%` adv) |
+| **`H7_cascada_2_niveles_cpu`** | **360 MB** | **0.27 / 33.66** | **84.78%** / 84.83% / 84.92% | 92.34% | **FINALISTA 100% CPU LIGERO** |
+| `H8_stacking_cpu_ligero` | 360 MB | 77.15 / 86.43 | 86.65% / 86.69% / 86.84% | 93.20% | Stacking 100% CPU |
+| **`H8b_cascada_ligera_sub1gb`** | **920 MB** | **0.68 / 66.49** | **91.80% / 91.76% / 92.13%** | **95.58%** | **FINALISTA MAS EQUILIBRADO (<1 GB)** |
+| `H8c_stacking_ligero_sub1gb` | 920 MB | 171.75 / 207.20 | 91.33% / 91.29% / 91.69% | 95.58% | Stacking sub-1GB |
+| `H9_enrutado_por_categoria` | 1200 MB | 59.49 / 56.49 | 91.10% / 91.02% / 91.56% | 95.25% | 1 experto OOF por categoria |
+| `H10_cascada_3_niveles` | 3500 MB | 0.27 / 63.16 | 88.52% / 88.51% / 88.89% | 94.71% | Cascada 3 niveles |
+| **`H11_super_stacking_5_motores`** | 3600 MB | 236.41 / 274.54 | **92.51% / 92.43% / 92.89%** | **96.55%** | **FINALISTA MAS PRECISO** |
+
+### 9.2 Desglose por Categoria en los 427 Casos Publicos Reales (Complementariedad de Motores)
+
+| Sistema | `routing` | `seguridad` | `grounding` | `codigo` | `adversarial` | `pii` | `urgencia` | `intencion` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `H2_fast_python_tfidf` | 73.6% | 87.5% | 30.4% | **100.0%** | 18.8% | 95.8% | **90.3%** | 76.4% |
+| `H4_laya_calibrada_v2` | 47.2% | 66.1% | **92.9%** | 31.8% | **89.6%** | 68.8% | 77.4% | 56.9% |
+| `H5_bge_m3_calibrado` | 91.7% | 82.1% | 48.2% | 72.7% | 50.0% | 87.5% | 83.9% | **95.8%** |
+| **`H8b_cascada_ligera_sub1gb`** | **93.1%** | **91.1%** | 85.7% | **100.0%** | 81.3% | **100.0%** | 83.9% | **95.8%** |
+| **`H11_super_stacking_5_motores`** | **93.1%** | 89.3% | 89.3% | **100.0%** | **89.6%** | 95.8% | 83.9% | **95.8%** |
+
+### 9.3 Manifiesto de Congelado SHA-256 (Previo al Examen Ciego de 480 Casos)
+
+El evaluador [`evaluar_examen_ciego.py`](../../herramientas/evaluar_examen_ciego.py) verifica criptograficamente estos hashes antes de ejecutar una sola inferencia sobre el examen ciego:
+
+| Artefacto Congelado | SHA-256 |
+| :--- | :--- |
+| `herramientas/pretagger_v2.py` | `0e866dea10fa449432ff4201aac2eabb48c0151db7c8ef8f5492df6d41c58499` |
+| `herramientas/construir_dataset_desarrollo.py` | `8f4edcc8591963df18c05b42e60cf0f043ee00036557764c2e106221ed233f11` |
+| `herramientas/bench_hibridos_cv.py` | `4b19d16e2944e3da04eb38637b3b11491cd5c695b33ea15ea51369c535e6e30b` |
+| `herramientas/evaluar_examen_ciego.py` | `3f771b0b95a74859d8007dcc5143d8b3a3a2c73018fb204a7dab08813fb9750c` |
+| `dataset_desarrollo_limpio.jsonl` (`927` filas) | `39cf2c274506faa085009ca7e0a5f85a07f61ef6c2f4793f31f13edf33d3b65b` |
+| `bundle_hibridos_v2.joblib` (`295.58 KB`) | `38919813d36f2c74058f8b1060538a54d734f3ae94e4ee2e0f7655236c3e5fd0` |
