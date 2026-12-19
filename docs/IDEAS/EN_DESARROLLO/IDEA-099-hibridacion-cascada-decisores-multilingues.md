@@ -2,47 +2,63 @@
 
 ## 1. Identificacion de la idea
 
-- **Titulo:** Arquitectura hibrida en cascada de decisores binarios multilingues (`Pretagger v2 + Model2Vec Potion + Laya ONNX INT4 + bge-m3`)
+- **Titulo:** Stack hibrido en cascada (`Combo_B` / `Combo_C`) para GuarIdA con ampliacion de entrenamiento y autoentrenamiento continuo local
 - **Identificador:** IDEA-099
 - **Fecha de propuesta:** 2026-12-19
-- **Estado:** En desarrollo
-- **Prioridad estimada:** Media
-- **Area del sistema afectada:** Enrutamiento / Seguridad / Orquestador (`llama.cpp` + CPU ONNX)
+- **Estado:** En desarrollo (validado en 960 casos ciegos; pendiente de ampliacion de corpus e integracion en chat/worker)
+- **Prioridad estimada:** Media-Alta
+- **Area del sistema afectada:** Orquestador / Enrutamiento / Seguridad DLP / RAG / `GuarIdA Local Worker`
 
 ## 2. Origen y motivacion
 
 **¿De donde surge la idea?**
 
-Tras descartar en [`IDEA-098`](../DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md) el uso *zero-shot* de SLMs generativos (`48.3% - 56.1%`) e identificar fugas en el primer prototipo de reglas regex sobre el examen de 120 casos, se diseno un protocolo riguroso sin contaminacion: dataset de desarrollo con **427 casos reales de splits `train`/`validation` publicos** (`MASSIVE` ES/EN/SV, `deepset/prompt-injections`, `facebook/xnli`, `ai4privacy/pii-masking-200k`, `mbpp`, `customer-support-tickets`) + 500 sinteticos agrupados, validacion cruzada **StratifiedGroupKFold Out-of-Fold (5-fold)** y congelado criptografico SHA-256 previo a un examen ciego externo de 480 casos.
+Tras descartar en [`IDEA-098`](../DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md) los SLMs generativos *zero-shot* (`48.3%–56.1%`) y validar el sistema congelado sobre **dos examenes ciegos independientes de 480 casos cada uno (`960` casos totales en `ES`/`EN`/`SV`, 0 duplicados)** en [`estudio_decisor_binario_slm.md`](../../BENCHMARKS/estudio_decisor_binario_slm.md).
 
 **¿Que necesidad o mejora aborda?**
 
-Disponer de un sistema auxiliar ultrarrapido y preciso en hardware modesto (`< 1 GB` RAM) capaz de decidir en `ES`/`EN`/`SV` sobre 8 tareas ortogonales (`routing`, `seguridad`, `grounding`, `codigo`, `adversarial`, `pii_privacidad`, `urgencia_prioridad`, `intencion_accion`).
+Aliviar al modelo generativo principal en hardware modesto ejecutando en **CPU y con minima RAM (`360–920 MB`)** tareas previas y de vigilancia (`codigo`, `pii_privacidad`, `seguridad`, `grounding`, `routing`) en milisegundos, y dotar al sistema de un mecanismo de **autoentrenamiento seguro** para mejorar continuamente las categorias implicitas (`urgencia_prioridad`, `intencion_accion`, `adversarial`).
 
 ## 3. Descripcion de la propuesta
 
-Combinar motores ortogonales donde cada uno cubre la debilidad estructural de los demas:
-1. **Nivel 1 (`< 0.7 ms`, CPU pura):** [`pretagger_v2.py`](../../../herramientas/pretagger_v2.py) (parsers reales `ast.parse`/`json.loads`/`tomllib`, checksums matematicos IBAN Mod-97, Luhn, DNI/NIE Mod-23, Personnummer sueco, entropia de Shannon y automata Aho-Corasick) + embeddings estaticos en Rust **`Model2Vec minishlab/potion-multilingual-128M`** (101 idiomas) + TF-IDF.
-2. **Nivel 2 Semantica relacional (`~77 ms`, `180 MB` RAM CPU):** **`androidli/laya-multilingual-onnx-int4`** calibrado por categoria para `grounding` y `adversarial`.
-3. **Nivel 3 Intencion y enrutamiento (`~88 ms`, `700 MB` RAM):** **`bge-m3-Q4_K_M`** con cabeza lineal para consultas ambiguas de `routing`, `intencion_accion` y `seguridad`.
+### 3.1 Arquitectura del Stack Ganador (`Combo_B_sub1GB_LayaB0_Adv` y perfil `Combo_C_CPU_puro_360MB`)
+1. **Capa 1 — Python Estructural Determinista ([`pretagger_v2.py`](../../../herramientas/pretagger_v2.py), `< 0.1 ms`, `~25 MB` RAM):**
+   - `codigo` (`90.0%–91.7%`): `ast.parse`, `json.loads`, `tomllib.loads` y reglas SQL/JS.
+   - `pii_privacidad` (`81.7%–88.3%`): checksums reales (IBAN Mod-97, Luhn tarjetas, DNI/NIE Mod-23, Personnummer sueco Luhn, SSN) y entropia de Shannon.
+   - 20 rasgos estructurales + automata Aho-Corasick (`pyahocorasick`).
+2. **Capa 2 — Filtro Rapido CPU (`TF-IDF` + `Model2Vec potion-multilingual-128M`, `< 1 ms`, `~210 MB` RAM):**
+   - Resuelve consultas claras (`|2p - 1| >= 0.82`) en `< 1 ms`.
+3. **Capa 3 — Decisor Semantico ONNX INT4 (`androidli/laya-multilingual-onnx-int4`, `~76–80 ms`, `180.4 MB` RAM CPU):**
+   - `adversarial` (`60.0%–70.0%` con `Laya B0`) y `grounding` (`71.7%–86.7%` con stacking CPU).
+4. **Capa 4 — Escalado para Dudas (`bge-m3-Q4_K_M` + meta-clasificador `.joblib`, `~88 ms`):**
+   - Solo en `Combo_B` (`~920 MB` totales o `~220 MB` incrementales si `bge-m3` ya esta cargado en RAG); se omite en `Combo_C` (`360 MB` totales, `0 MB` VRAM).
+
+### 3.2 Ampliacion de Entrenamientos y Autoentrenamiento Local
+1. **Ampliacion del corpus base multilingue:** incorporar mas ejemplos reales `train`/`validation` de tickets multilingues (`ES`/`SV`, no solo `EN`), peticiones implicitas para `intencion_accion` y corpus NLI variados para `adversarial`.
+2. **Autoentrenamiento seguro en `GuarIdA Local Worker` (proactivo, sin red):**
+   - **Captura de casos dudosos (*Active Learning*):** cuando la cascada cae en zona de incertidumbre (`|2p - 1| < 0.70`) y escala al LLM principal o al usuario, registrar en SQLite el par anonimizado `(texto_hash/resumen, categoria, veredicto_llm_o_usuario)`.
+   - **Destilacion nocturna/inactiva (*Teacher -> Student*):** en momentos de baja carga, el `Local Worker` reentrena en `< 1 s` las cabezas ligeras `.joblib` (`Pretagger + Potion + Laya/bge-m3`) sin tocar pesos base de `mmBERT`/`bge-m3`.
+   - **Gate obligatorio de validacion y rollback:** antes de sustituir el `.joblib` activo, evaluar contra un *hold-out* fijo congelado; solo promover el nuevo artefacto si mejora o mantiene `Balanced Accuracy` y sesgo sin regresion.
+   - **Regla anti-envenenamiento:** prohibido autoentrenar con fragmentos externos no confiables (chunks web de RAG) ni con entradas marcadas como `seguridad = SI` sin confirmacion determinista o del juez LLM.
 
 ## 4. Beneficios esperados
 
-- En validacion cruzada *Out-of-Fold* sobre los **427 casos publicos reales**, la cascada sub-1GB (`H8b_cascada_ligera_sub1gb`) alcanza **`91.80%` de precision (`F1 = 92.13%`)** con **`P50 = 0.68 ms` (`Media = 66.5 ms`)** y **`~920 MB` de RAM**, superando en **+14 a +33 puntos** a cualquier motor individual (`58.3% - 77.8%`).
-- Variante 100% CPU sin `llama-server` (`H7_cascada_2_niveles_cpu` / `H8_stacking_cpu_ligero`): **`84.78% - 86.65%`** en publicos reales con solo **`~360 MB` de RAM**.
+- **Ahorro directo de latencia y tokens:** `76.46%–78.75%` (`v1`) y `69.79%–72.08%` (`v2`) con `0.07 ms` en `codigo`/`pii` y `41–81 ms` de media global, evitando despertares innecesarios del LLM grande, busquedas web o inyecciones indirectas en RAG.
+- **Mejora continua sin coste de GPU:** reentrenar las cabezas `.joblib` en CPU cuesta `< 1 s` y permite adaptar el router al vocabulario real del usuario.
 
 ## 5. Riesgos, coste y dependencias
 
-- Dependencias adicionales ligeras fuera del nucleo actual (`onnxruntime`, `model2vec-rs`, `pyahocorasick`), mantenidas aisladas del runtime principal mientras dura el estudio.
-- Pendiente de superar el **examen ciego externo de 480 casos** sin reentrenar ni tocar umbrales.
+- **Riesgo de deriva o envenenamiento en autoentrenamiento:** mitigado mediante *hold-out* congelado obligatorio, bloqueo de datos externos no confiables y rollback automatico.
+- **Dependencias ligeras:** `onnxruntime`, `model2vec-rs`, `pyahocorasick` (aisladas mientras no se apruebe la integracion en `src/guarida_manager/`).
 
 ## 6. Alternativas o enfoques posibles
 
-1. **`H3_ultrafast_potion` (Mas rapido, ~210 MB RAM):** `P50 = 0.19 ms`, `71.66%` en publicos (`86.62%` global), ideal si no hay verificacion NLI (`grounding`/`adversarial`).
-2. **`H8b_cascada_ligera_sub1gb` (Mas equilibrado, ~920 MB RAM):** `P50 = 0.68 ms` (`Media = 66.5 ms`), `91.80%` en publicos.
-3. **`H11_super_stacking_5_motores` (Mas preciso, ~3.6 GB RAM):** incluye `mDeBERTa-v3 OpenVINO`, alcanzando `92.51%` en publicos (`P50 = 236.4 ms`), con menor relacion ganancia/RAM frente a `H8b`.
+1. **Integracion modular minima (solo Capa 1 `Pretagger v2`):** `0` dependencias nuevas, `< 0.1 ms`, `90%–91.7%` en `codigo` y `81.7%–88.3%` en `pii_privacidad`.
+2. **Integracion `Combo_C_CPU_puro_360MB`:** recomendada para equipos modestos de 8 GB RAM (`0 MB` VRAM).
+3. **Integracion `Combo_B_sub1GB_LayaB0_Adv` + autoentrenamiento:** recomendada cuando `bge-m3` ya reside en memoria para RAG.
 
 ## 7. Criterio de activacion o cierre
 
-- **Condiciones para pasar a planificacion / integracion en GuarIdA:** en el primer examen ciego externo de 480 casos ([`estudio_decisor_binario_slm.md`](../../BENCHMARKS/estudio_decisor_binario_slm.md), seccion 10), `H8b_cascada_ligera_sub1gb` alcanzo **`73.33%`** global (`80.0%` routing, `86.7%` seguridad, `86.7%` grounding, `88.3%` codigo) y `H1_pretagger_v2_solo` **`88.3%`** en PII y **`91.7%`** en codigo en `0.06 ms`, pero quedo por debajo del `>= 85%` global por un umbral de cascada mejorable en PII y menor precision en `urgencia`/`intencion_accion`/`adversarial`. Se mantiene en `EN_DESARROLLO`: candidato viable desde ya como **modulo auxiliar acotado** para `codigo`, `pii_privacidad`, `seguridad`, `grounding` y `routing` (no como sustituto general en `urgencia`/`intencion`).
-- **Referencias vinculadas:** [`estudio_decisor_binario_slm.md`](../../BENCHMARKS/estudio_decisor_binario_slm.md), [`IDEA-098`](../DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md), [`bench_hibridos_cv.py`](../../../herramientas/bench_hibridos_cv.py).
+- **Estado tras 960 casos ciegos (`v1` + `v2`):** validado como modulo auxiliar acotado para `codigo`, `pii_privacidad`, `grounding`, `routing` y `seguridad`.
+- **Siguiente hito para pasar a `PLANIFICADAS`:** implementar el pipeline de ampliacion de corpus multilingue (`ES`/`SV`) + ciclo de autoentrenamiento con *hold-out* y verificar una mejora sostenida en `urgencia_prioridad`, `intencion_accion` y `adversarial` antes de conectarlo a `chat.py` y `worker/`.
+- **Referencias vinculadas:** [`estudio_decisor_binario_slm.md`](../../BENCHMARKS/estudio_decisor_binario_slm.md), [`IDEA-098`](../DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md), [`bench_recombinacion_sin_reentrenar.py`](../../../herramientas/bench_recombinacion_sin_reentrenar.py), [`pretagger_v2.py`](../../../herramientas/pretagger_v2.py).

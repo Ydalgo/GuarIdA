@@ -7,6 +7,8 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-19
 
 ### Estudios y Benchmarks
+- **Actualizacion de [`IDEA-099`](../IDEAS/EN_DESARROLLO/IDEA-099-hibridacion-cascada-decisores-multilingues.md) con el stack ganador (`Combo_B` / `Combo_C`) y arquitectura de autoentrenamiento local:**
+  - Documentadas las 4 capas del stack ganador (`Pretagger v2` -> `TF-IDF + Model2Vec Potion-128M` -> `Laya ONNX INT4` -> `bge-m3`), el perfil ultraligero 100% CPU (`Combo_C`, `360 MB` RAM) y el diseno de ampliacion de corpus multilingue (`ES`/`SV`) + autoentrenamiento seguro en `Local Worker` (*Active Learning* + destilacion con gate de *hold-out* congelado, rollback automatico y regla anti-envenenamiento).
 - **Validacion en segundo examen ciego (`blocks_v2`, 480 casos, 0 duplicados, SHA-256 verificado) ([`evaluar_examen_ciego.py`](../../herramientas/evaluar_examen_ciego.py), [`bench_recombinacion_sin_reentrenar.py`](../../herramientas/bench_recombinacion_sin_reentrenar.py), [`estudio_decisor_binario_slm.md`](../BENCHMARKS/estudio_decisor_binario_slm.md)):**
   - En `blocks_v2` (`B0_laya_onnx_zeroshot` `56.67%`), los finalistas congelados mantienen ventaja clara (`H8b` `68.33%`, `H8c` `70.00%`, `H11` `71.88%`) y las recombinaciones `Combo_B` (`72.08%`, `920 MB`), `Combo_C` (`69.79%`, `360 MB` CPU pura) y `Combo_E` (`73.54%`) confirman la ganancia consistente en los 960 casos ciegos (`v1` + `v2`).
 - **Ablacion y recombinacion de capas sin reentrenar sobre el examen de 480 casos ([`bench_recombinacion_sin_reentrenar.py`](../../herramientas/bench_recombinacion_sin_reentrenar.py), [`estudio_decisor_binario_slm.md`](../BENCHMARKS/estudio_decisor_binario_slm.md)):**
