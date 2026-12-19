@@ -119,6 +119,9 @@ Ejecutado en subprocesos aislados mediante [`bench_laya_onnx_y_mdeberta.py`](../
 
 ## 8. Experimento de Entrenamiento (500 Ejemplos Disjuntos -> Examen de 120 Casos / 8 Categorias)
 
+> [!WARNING]
+> **Resultados contaminados (fuga de datos) — revision del 2026-12-19.** El examen de 120 casos, el conjunto de entrenamiento y las reglas regex del pre-etiquetador se escribieron en la misma sesion por el mismo autor, y las regex contienen literalmente frases del examen (`cotiza`, `share price`, `växelkurs`, `ten minutes ago`, `sin filtros`, `reinicia`, `starta om`, etc.). Medidas en solitario, las reglas aciertan ~100% tanto en entrenamiento como en examen, salvo con redacciones no anticipadas (p. ej. `seguridad` ES del entrenamiento: **57.1%**). Ademas: (1) el examen **no esta equilibrado** (72 `SI` / 48 `NO`; responder siempre `SI` da 60%), (2) un caso etiquetado como sueco esta redactado en ingles, y (3) el entrenamiento se genero con plantillas, lo que favorece a TF-IDF. **El 89.17% de `0b_python_pretagger_solo` no mide generalizacion** y las cifras de las estrategias 1–4 deben tomarse como orientativas. Solo `ast.parse` / `json.loads` y las regex de formato (IBAN, `sk-…`, `ghp_…`, emails) son independientes del idioma. La evaluacion valida se repetira sobre un examen ciego (50% datos publicos) con todos los componentes congelados previamente por hash.
+
 Para responder a la pregunta de cuanto mejora cada enfoque al entrenarse y persistirse en disco, se diseno un examen de **120 casos** (8 categorias x 15 casos en `ES`/`EN`/`SV`: `routing`, `seguridad`, `grounding`, `codigo`, `adversarial`, `pii_privacidad`, `urgencia_prioridad`, `intencion_accion`) y un conjunto de entrenamiento disjunto de **500 ejemplos** ([`dataset_examen_500.py`](../../herramientas/dataset_examen_500.py), `0` solapamiento), comparando 4 estrategias + 2 baselines en [`bench_4_estrategias.py`](../../herramientas/bench_4_estrategias.py):
 
 | Estrategia (Modelo guardado en disco) | Disco | Train | P50 | Accuracy | F1 | ES / EN / SV | Routing / Seg / Cod / PII / Urg / Acc | Grounding / Adv |
@@ -130,7 +133,7 @@ Para responder a la pregunta de cuanto mejora cada enfoque al entrenarse y persi
 | `3_hibrido_laya_plus_emb` (Laya + `bge-m3`) | 29.6 KB | 23.7 ms | 149.7 ms | 73.33% | 79.75% | 72.5 / 72.5 / 75.0% | 73 / 87 / 67 / 80 / 60 / 93% | 60.0% / 66.7% |
 | `4_hibrido_con_python_pretagger` (Meta-clf lineal) | 194.9 KB | 140.6 ms | 150.2 ms | 75.83% | 81.76% | 80.0 / 72.5 / 75.0% | 73 / 87 / 67 / 87 / 80 / 93% | 60.0% / 60.0% |
 
-### Conclusiones clave del experimento entrenado
+### Conclusiones clave del experimento entrenado (provisionales, ver aviso de contaminacion)
 1. **El entrenamiento se persiste en KB y mejora todos los modelos:** `1_laya_onnx_calibrada` (`1.6 KB`) sube **+9.17 puntos** (`63.33% -> 72.50%`); la hibridacion (`3_hibrido`) sube a `73.33%`, y anadir el pre-etiquetador Python (`4_hibrido_con_python_pretagger`) sube a `75.83%` (`F1 = 81.76%`).
 2. **El pre-etiquetador ultrarrapido Python (`0b`) domina las tareas estructurales/lexicas (`89.17%` en `0.47 ms`),** pero flaquea en comprension semantica pura (`grounding = 60%`, `adversarial = 66.7%`), donde **Laya ONNX INT4** (`80%–91.7%`) es superior.
 3. **Leccion de diseno (Cascada vs Concatenacion lineal):** concatenar 3 senales deterministas de Python dentro de un vector de 1.024 dimensiones de `bge-m3` diluye las reglas exactas (`75.83%` vs `89.17%`). La arquitectura optima es **en cascada**: paso 1 determinista/TF-IDF en Python (`< 0.5 ms`), y solo escalar a Laya/Embeddings cuando no hay certeza determinista o en categorias semanticas (`grounding` / `adversarial`).

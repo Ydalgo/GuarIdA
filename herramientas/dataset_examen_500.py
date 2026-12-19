@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 """Generador determinista de examen (120 casos) y conjunto de entrenamiento (500 casos).
 
-8 categorias x 3 idiomas (ES, EN, SV), balanceado 50% SI / 50% NO y con cero
-solapamiento textual entre entrenamiento y examen.
+8 categorias x 3 idiomas (ES, EN, SV) y cero solapamiento textual entre
+entrenamiento y examen. El entrenamiento (500) esta equilibrado 50/50; el examen
+de 120 NO lo esta (72 SI / 48 NO) y comparte autor con las regex del
+pre-etiquetador, por lo que sus resultados estan contaminados (ver
+docs/BENCHMARKS/estudio_decisor_binario_slm.md, seccion 8).
 """
 
 from __future__ import annotations
