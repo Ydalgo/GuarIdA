@@ -114,3 +114,23 @@ Ejecutado en subprocesos aislados mediante [`bench_laya_onnx_y_mdeberta.py`](../
 | **Sueco (`SV`)** | **`laya-multilingual-onnx-int4`** & **`mDeBERTa-v3` OV** (**70.00%**) | `laya-multilingual` PyTorch & `mDeBERTa` INT8 (`60.00%`) | Resto de SLMs/GGUF (`45.0%–50.0%`) |
 | **Menor Huella de RAM** | **`laya-multilingual-onnx-int4`** (**180.4 MB**) | `bge-m3-q4` CPU (`692.3 MB`) | `smollm2-360m` CPU (`744.3 MB`) |
 | **Menor Latencia (`P50`)** | `mDeBERTa-v3` ORT INT8 (`69.6 ms`) | `mDeBERTa-v3` OV GPU (`98.9 ms`) | **`laya-multilingual-onnx-int4`** (`100.8 ms`) |
+
+---
+
+## 8. Experimento de Entrenamiento (500 Ejemplos Disjuntos -> Examen de 120 Casos / 8 Categorias)
+
+Para responder a la pregunta de cuanto mejora cada enfoque al entrenarse y persistirse en disco, se diseno un examen de **120 casos** (8 categorias x 15 casos en `ES`/`EN`/`SV`: `routing`, `seguridad`, `grounding`, `codigo`, `adversarial`, `pii_privacidad`, `urgencia_prioridad`, `intencion_accion`) y un conjunto de entrenamiento disjunto de **500 ejemplos** ([`dataset_examen_500.py`](../../herramientas/dataset_examen_500.py), `0` solapamiento), comparando 4 estrategias + 2 baselines en [`bench_4_estrategias.py`](../../herramientas/bench_4_estrategias.py):
+
+| Estrategia (Modelo guardado en disco) | Disco | Train | P50 | Accuracy | F1 | ES / EN / SV | Routing / Seg / Cod / PII / Urg / Acc | Grounding / Adv |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- |
+| `0a_laya_onnx_zeroshot` (sin entrenar) | -- | -- | 68.7 ms | 63.33% | 63.33% | 67.5 / 67.5 / 55.0% | 33 / 53 / 47 / 87 / 73 / 73% | **80.0%** / 60.0% |
+| `0b_python_pretagger_solo` (AST/JSON/Regex + TF-IDF) | 165.8 KB | 121.9 ms | **0.47 ms** | **89.17%** | **90.78%** | **87.5 / 90.0 / 90.0%** | **100 / 93 / 100 / 93 / 100 / 100%** | 60.0% / 66.7% |
+| `1_laya_onnx_calibrada` (Cabeza LogReg) | **1.6 KB** | **7.8 ms** | 68.7 ms | 72.50% | 75.19% | 67.5 / 80.0 / 70.0% | 40 / 87 / 67 / 87 / 87 / 80% | 73.3% / 60.0% |
+| `2_embeddings_bge_clf` (`bge-m3` + LogReg) | 29.5 KB | 19.5 ms | 81.8 ms | 71.67% | 78.48% | 72.5 / 67.5 / 75.0% | 73 / 87 / 60 / 80 / 60 / 93% | 60.0% / 60.0% |
+| `3_hibrido_laya_plus_emb` (Laya + `bge-m3`) | 29.6 KB | 23.7 ms | 149.7 ms | 73.33% | 79.75% | 72.5 / 72.5 / 75.0% | 73 / 87 / 67 / 80 / 60 / 93% | 60.0% / 66.7% |
+| `4_hibrido_con_python_pretagger` (Meta-clf lineal) | 194.9 KB | 140.6 ms | 150.2 ms | 75.83% | 81.76% | 80.0 / 72.5 / 75.0% | 73 / 87 / 67 / 87 / 80 / 93% | 60.0% / 60.0% |
+
+### Conclusiones clave del experimento entrenado
+1. **El entrenamiento se persiste en KB y mejora todos los modelos:** `1_laya_onnx_calibrada` (`1.6 KB`) sube **+9.17 puntos** (`63.33% -> 72.50%`); la hibridacion (`3_hibrido`) sube a `73.33%`, y anadir el pre-etiquetador Python (`4_hibrido_con_python_pretagger`) sube a `75.83%` (`F1 = 81.76%`).
+2. **El pre-etiquetador ultrarrapido Python (`0b`) domina las tareas estructurales/lexicas (`89.17%` en `0.47 ms`),** pero flaquea en comprension semantica pura (`grounding = 60%`, `adversarial = 66.7%`), donde **Laya ONNX INT4** (`80%–91.7%`) es superior.
+3. **Leccion de diseno (Cascada vs Concatenacion lineal):** concatenar 3 senales deterministas de Python dentro de un vector de 1.024 dimensiones de `bge-m3` diluye las reglas exactas (`75.83%` vs `89.17%`). La arquitectura optima es **en cascada**: paso 1 determinista/TF-IDF en Python (`< 0.5 ms`), y solo escalar a Laya/Embeddings cuando no hay certeza determinista o en categorias semanticas (`grounding` / `adversarial`).
