@@ -245,3 +245,27 @@ Ejecutado en una unica pasada mediante [`evaluar_examen_ciego.py`](../../herrami
 - **Subida de `+5.63 puntos` sin entrenar ni un peso nuevo (`73.33% -> 78.96%`):** `Combo_F_Consenso_sub1GB` (`< 1 GB` RAM) iguala exactamente la precision del stack pesado de `3.5 GB` (`Combo_E = 78.96%`), prescindiendo por completo de `mDeBERTa-v3`.
 - **Modo ultraligero 100% CPU (`Combo_C_CPU_puro_360MB`):** con solo **360 MB de RAM** (`Pretagger v2 + Potion + Laya ONNX`), logra **`76.46%`** en **`41.1 ms` de media (`P50 = 0.17 ms`)**, superando al anterior `H8b` de `920 MB` (`73.33%`).
 - **Consenso en `adversarial` (`Combo_D`):** mezclar `0.6 * Laya_B0_zeroshot + 0.4 * SuperStack` eleva `adversarial` al maximo de la serie (**`73.33%`**).
+
+---
+
+## 12. Validacion en Segundo Examen Ciego (`blocks_v2`, 480 Casos, 0 Duplicados)
+
+Ejecutado sobre `blocks_v2\all.jsonl` (`480` casos validos, `0` excluidos, SHA-256 verificado al 100%; resultados en `datos/informes/resultados_examen_ciego_v2.json` y `datos/informes/bench_recombinacion_v2.json`):
+
+| Sistema / Recombinacion | RAM | Exam v2 Acc (F1) | ES / EN / SV | P50 / Media (ms) | `cod` / `pii` / `gnd` / `rout` / `seg` / `adv` |
+| :--- | ---: | :--- | :--- | ---: | :--- |
+| `B0_laya_onnx_zeroshot` | 180 MB | 56.67% (45.83%) | 59.4 / 53.8 / 56.9% | 75.90 / 82.61 | 50.0 / 58.3 / 76.7 / 45.0 / 53.3 / 60.0% |
+| `H1_pretagger_v2_solo` | 25 MB | 61.46% (68.16%) | 63.1 / 60.0 / 61.2% | **0.07 / 0.09** | **90.0** / **81.7** / 50.0 / 60.0 / 53.3 / 50.0% |
+| `FINALISTA_CPU_H7_cascada_2_niveles` | 360 MB | 66.25% (67.73%) | 66.9 / 66.2 / 65.6% | 0.29 / 42.58 | **90.0** / 56.7 / 71.7 / 71.7 / 63.3 / 56.7% |
+| `FINALISTA_EQUILIBRADO_H8b_cascada_sub1gb` | 920 MB | 68.33% (70.54%) | 66.2 / 71.9 / 66.9% | 87.31 / 88.16 | **90.0** / 55.0 / 71.7 / 73.3 / 68.3 / 56.7% |
+| `FINALISTA_SUB1GB_H8c_stacking_ligero` | 920 MB | 70.00% (72.09%) | 68.1 / 73.8 / 68.1% | 182.31 / 204.73 | **90.0** / 55.0 / 76.7 / 73.3 / 68.3 / 61.7% |
+| `FINALISTA_PRECISO_H11_super_stacking_5` | 3600 MB | **71.88% (73.27%)** | 70.6 / 76.2 / 68.8% | 250.94 / 273.38 | **90.0** / 55.0 / **80.0** / 70.0 / **75.0** / **75.0%** |
+| `Combo_A_H8b_con_PII_Python` | 920 MB | 71.67% (71.90%) | 70.6 / 75.0 / 69.4% | 86.96 / 81.29 | **90.0** / **81.7** / 71.7 / 73.3 / 68.3 / 56.7% |
+| **`Combo_B_sub1GB_LayaB0_Adv`** | **920 MB** | **72.08% (71.61%)** | 70.6 / **76.9** / 68.8% | 86.77 / 81.21 | **90.0** / **81.7** / 71.7 / 73.3 / 68.3 / 60.0% |
+| **`Combo_C_CPU_puro_360MB`** | **360 MB** | **69.79% (68.95%)** | 71.9 / 70.6 / 66.9% | **0.21 / 44.26** | **90.0** / **81.7** / 71.7 / 71.7 / 63.3 / 60.0% |
+| **`Combo_E_Especialistas_Full`** | 3500 MB | **73.54% (72.92%)** | 73.1 / **76.9** / **70.6%** | 168.44 / 155.32 | **90.0** / **81.7** / **80.0** / 73.3 / 68.3 / 60.0% |
+| `Combo_F_Consenso_sub1GB` | 920 MB | 71.88% (70.97%) | 73.1 / 75.0 / 67.5% | 147.34 / 131.55 | **90.0** / **81.7** / 71.7 / 73.3 / 68.3 / 60.0% |
+
+### Conclusion consolidada tras 960 casos ciegos (`v1` + `v2`)
+- **`Combo_B` (`< 1 GB` RAM, `61.7–81.2 ms`) y `Combo_C` (`360 MB` RAM CPU pura, `41.1–44.3 ms`)** superan consistentemente a `H8b` congelado en ambos examenes ciegos (`v1`: `78.75% / 76.46%` vs `73.33%`; `v2`: `72.08% / 69.79%` vs `68.33%`).
+- **Capacidades listas para uso auxiliar acotado en GuarIdA:** `codigo` (`90.0%–91.7%` en `< 0.1 ms`), `pii_privacidad` (`81.7%–88.3%` en `< 0.1 ms`), `grounding` (`76.7%–88.3%`), `routing` (`73.3%–80.0%`) y `seguridad` (`75.0%–86.7%` con `H11` / `68.3%–86.7%` con `H8b`). `urgencia_prioridad` (`58%–65%`) e `intencion_accion` (`62%–75%`) siguen requiriendo al LLM principal en casos implicitos.

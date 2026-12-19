@@ -127,8 +127,15 @@ def _eval_regla(
 
 
 def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Recombinacion pura de capas sin reentrenar.")
+    ap.add_argument("--examen-jsonl", type=str, default=r"d:\ydalgo\Escritorio\test\blocks\all.jsonl")
+    ap.add_argument("--salida-json", type=str, default=str(DIR_INFORMES / "bench_recombinacion_sin_reentrenar.json"))
+    args = ap.parse_args()
+
     laya_pkg = r"C:\Users\ydalgo\.gemini\antigravity\brain\32a72c85-e7c0-44f2-b759-7723594c18a2\scratch\laya_pkg"
-    casos_exam, _ = cargar_y_validar_jsonl_ciego(Path(r"d:\ydalgo\Escritorio\test\blocks\all.jsonl"))
+    casos_exam, _ = cargar_y_validar_jsonl_ciego(Path(args.examen_jsonl))
     tag_hash = hashlib.sha256("\n".join(c["id"] + c["texto"] for c in casos_exam).encode("utf-8")).hexdigest()[:10]
     s_ex = _calcular_senales(casos_exam, f"ciego_{tag_hash}", laya_pkg)
 
@@ -244,7 +251,7 @@ def main() -> None:
         )
         print(f"   Cats: {re_ex['cats']}", flush=True)
 
-    out_path = DIR_INFORMES / "bench_recombinacion_sin_reentrenar.json"
+    out_path = Path(args.salida_json)
     out_path.write_text(json.dumps(res_lista, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\n[OK] Guardado en {out_path}", flush=True)
 
