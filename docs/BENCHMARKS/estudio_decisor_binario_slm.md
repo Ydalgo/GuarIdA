@@ -59,3 +59,22 @@ Evaluar empiricamente si merece la pena integrar en **GuarIdA** un modelo ligero
 1. **Velocidad y huella reales:** `qwen2.5-0.5b-chat-q4` en GPU Vulkan alcanza **8.03 req/s** (`P50 = 128.9 ms`, `P95 = 165.1 ms`) consumiendo solo **758 MB de RAM**. En CPU arranca en **0.6–1.5 s** frente a **4.4–6.6 s** en Vulkan (compilacion/carga de shaders).
 2. **El cuello de botella no es la velocidad, es la fiabilidad:** los SLMs generativos de `0.36B–1B` (e incluso `3B` zero-shot forzado al primer token con gramatica `SI|NO`) oscilan entre **48.3% y 56.1% de accuracy** (equivalente a lanzar una moneda al aire) y en **sueco (`SV`) ninguno supera el 50.0%**.
 3. **Veredicto:** **NO integrar** SLMs generativos genericos de `<3B` como decisores binarios `SI/NO` en **GuarIdA**. Para enrutamiento o clasificacion rapida de bajo consumo es preferible mantener modelos especializados de **embeddings / reranking** (p. ej. `qwen3-embedding-0.6b-q5`, con `94.3%` verificado en [`docs/BENCHMARKS/README.md`](README.md)) o clasificadores encoder supervisados dedicados.
+
+---
+
+## 5. Experimento Real con `convaiinnovations/laya-multilingual` y Encoders GGUF (`llama.cpp`)
+
+Para contrastar si un **modelo de decision no-autoregresivo real (System 1)** supera a los SLMs generativos en la misma bateria de 60 casos (`ES`/`EN`/`SV`) x 3 repeticiones (180 inferencias por ejecucion), se evaluo [`bench_laya_y_encoders.py`](../../herramientas/bench_laya_y_encoders.py):
+
+| Modelo | Motor / Backend | Load (ms) | RAM Pico (MB) | P50 / P95 (ms) | Req/s | Accuracy | F1 | Sesgo `SI` | ES / EN / SV |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `convaiinnovations/laya-multilingual` (322M) | `laya` + PyTorch CPU | 25097.0 | 2301.4 | 224.1 / 273.5 | 4.42 | **63.33%** | **54.17%** | 30.0% | **70.0%** / **60.0%** / **60.0%** |
+| `bge-m3-q4` (567M, coseno) | `llama.cpp` CPU (`--embeddings`) | 3626.6 | 692.3 | 910.9 / 1114.1 | 1.43 | 48.33% | 47.46% | 48.3% | 50.0% / 45.0% / 50.0% |
+| `bge-m3-q4` (567M, coseno) | `llama.cpp` GPU Vulkan | 3540.8 | 699.9 | 528.5 / 647.4 | 2.15 | 46.67% | 44.83% | 46.7% | 50.0% / 40.0% / 50.0% |
+| `qwen3-embedding-0.6b-q5` (0.6B, coseno) | `llama.cpp` CPU (`--embeddings`) | 2358.6 | 843.2 | 735.7 / 2762.6 | 0.89 | 53.33% | 50.00% | 43.3% | 50.0% / 65.0% / 45.0% |
+| `qwen3-embedding-0.6b-q5` (0.6B, coseno) | `llama.cpp` GPU Vulkan | 2863.6 | 954.7 | 315.3 / 487.7 | 2.54 | 50.00% | 46.43% | 43.3% | 45.0% / 60.0% / 45.0% |
+
+### Desglose por categoria de `laya-multilingual` (`TP=39, TN=75, FP=15, FN=51`, Confianza media `0.8497`)
+- **Comprension linguistica (`grounding` = `83.33%`, `adversarial` = `83.33%`):** supera con claridad a todos los SLMs generativos (`360M–3B`) y a los embeddings por coseno (`41.7%–75.0%`).
+- **Criterio tecnico *zero-shot* (`routing` = `50.0%`, `seguridad` = `50.0%`, `codigo` = `50.0%`):** sin entrenamiento/calibracion (`agent.fit`) en esos dominios especificos, su precision cae al 50%.
+- **Coste en GuarIdA:** requiere `PyTorch + Transformers` fuera de `llama.cpp`, tarda **25.1 s** en cargar y consume **2.3 GB de RAM**, por lo que tampoco justifica su integracion *zero-shot* en GuarIdA en esta fase.
