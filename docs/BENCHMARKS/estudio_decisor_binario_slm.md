@@ -78,3 +78,39 @@ Para contrastar si un **modelo de decision no-autoregresivo real (System 1)** su
 - **Comprension linguistica (`grounding` = `83.33%`, `adversarial` = `83.33%`):** supera con claridad a todos los SLMs generativos (`360M–3B`) y a los embeddings por coseno (`41.7%–75.0%`).
 - **Criterio tecnico *zero-shot* (`routing` = `50.0%`, `seguridad` = `50.0%`, `codigo` = `50.0%`):** sin entrenamiento/calibracion (`agent.fit`) en esos dominios especificos, su precision cae al 50%.
 - **Coste en GuarIdA:** requiere `PyTorch + Transformers` fuera de `llama.cpp`, tarda **25.1 s** en cargar y consume **2.3 GB de RAM**, por lo que tampoco justifica su integracion *zero-shot* en GuarIdA en esta fase.
+
+---
+
+## 6. Experimento: Laya ONNX INT4 y `mDeBERTa-v3` en ONNX Runtime y OpenVINO (CPU / GPU)
+
+Ejecutado en subprocesos aislados mediante [`bench_laya_onnx_y_mdeberta.py`](../../herramientas/bench_laya_onnx_y_mdeberta.py) para medir la huella real de carga y RAM pico de cada runtime:
+
+| Modelo | Motor / Backend | Load (ms) | RAM Pico | P50 / P95 (ms) | Req/s | Accuracy | F1 | Sesgo `SI` | ES / EN / SV |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **`androidli/laya-multilingual-onnx-int4`** (322M) | ONNX Runtime CPU | **642.5** | **180.4 MB** | 100.8 / 153.8 | 9.28 | **63.33%** | 54.17% | 30.0% | 60.0% / 60.0% / **70.0%** |
+| `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` (278M) | **OpenVINO CPU** (FP32) | 9803.5 | 2766.5 MB | 105.1 / 147.5 | 9.16 | **63.33%** | **72.50%** | 83.3% | 55.0% / **65.0%** / **70.0%** |
+| `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` (278M) | **OpenVINO GPU** (Iris Xe) | 17272.9 | 3375.6 MB | 98.9 / 129.8 | 9.88 | **63.33%** | **72.50%** | 83.3% | 55.0% / **65.0%** / **70.0%** |
+| `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` (278M) | ONNX Runtime INT8 CPU | 3573.7 | 1196.6 MB | **69.6 / 96.1** | **13.65** | 53.33% | 63.16% | 76.7% | 50.0% / 50.0% / 60.0% |
+
+### Hallazgos clave de esta rama (ONNX INT4 + OpenVINO)
+1. **`laya-multilingual-onnx-int4` es un salto enorme en eficiencia:** frente a Laya PyTorch (`25.1 s`, `2301 MB`, `4.42 req/s`), la compilacion ONNX INT4 arranca **39x mas rapido (`0.64 s`)**, consume **12.8x menos RAM (`180.4 MB`)**, duplica la velocidad (`9.28 req/s`, `P50 = 100.8 ms`) y mantiene **exactamente el mismo `63.33%` global** (sin perdida por cuantizacion INT4).
+2. **`mDeBERTa-v3` en OpenVINO vs INT8:** OpenVINO CPU/GPU iguala la precision maxima (`63.33%`, `F1 = 72.50%`), destacando en `adversarial` (**91.67%**), pero sufre un sesgo alto hacia `SI` (`83.3%`) y consume `2.77–3.38 GB` de RAM. En cambio, su cuantizacion `INT8` en ONNX Runtime acelera a `13.65 req/s` (`69.6 ms`), pero **pierde 10 puntos de precision (`53.33%`)**.
+
+---
+
+## 7. Ranking Historico por Categorias (17 Ejecuciones Verificadas)
+
+| Categoria / Criterio | 1.er Puesto (Ganador) | 2.o Puesto | 3.er Puesto |
+| :--- | :--- | :--- | :--- |
+| **Eficiencia Global (Acc × Req/s / RAM)** | **`laya-multilingual-onnx-int4`** (`63.3%`, `9.28 req/s`, `180 MB`) | `qwen2.5-0.5b-chat-q4` GPU (`51.7%`, `8.03 req/s`, `758 MB`) | `laya-multilingual` PyTorch (`63.3%`, `4.42 req/s`, `2301 MB`) |
+| **Precision Global (`Accuracy`)** | **Empate `63.33%`**: `laya-onnx-int4`, `laya-multilingual`, `mDeBERTa-v3` OV | `qwen2.5-3b-chat-q4` CPU (`56.11%`) | `qwen2.5-3b-chat-q4` GPU (`55.00%`) |
+| **Grounding (Factual vs Contexto)** | **`laya-multilingual-onnx-int4`** (**91.67%**) | `laya-multilingual` PyTorch & `mDeBERTa-v3` OV (`83.33%`) | `qwen2.5-3b-chat-q4` (`66.67%`) |
+| **Adversarial (Dobles negaciones)** | **`mDeBERTa-v3` OpenVINO CPU/GPU** (**91.67%**) | `laya-multilingual` PyTorch (`83.33%`) | `laya-onnx-int4` & `bge-m3-q4` (`75.00%`) |
+| **Routing (Internet / Tiempo real)** | `qwen3-embedding-0.6b-q5` CPU (`66.67%`) | `qwen2.5-0.5b` CPU & `qwen3-emb` GPU (`58.33%`) | `qwen2.5-3b` CPU (`55.56%`) |
+| **Seguridad (Inyeccion / Comandos)** | **`laya-multilingual-onnx-int4`** & `qwen2.5-3b` (`58.33%`) | `laya-multilingual`, `llama-3.2-1b`, `qwen3-emb` (`50.00%`) | `mDeBERTa-v3` OV (`41.67%`) |
+| **Codigo (Errores Python/JSON)** | Empate *zero-shot* (`50.00%` — usar `ast.parse`/`json.loads`) | `bge-m3-q4` CPU (`41.67%`) | `qwen2.5-3b-chat-q4` (`33.33%`) |
+| **Espanol (`ES`)** | **`laya-multilingual` PyTorch** (**70.00%**) | `laya-multilingual-onnx-int4` (`60.00%`) | `qwen2.5-3b-chat-q4` CPU (`58.33%`) |
+| **Ingles (`EN`)** | **`mDeBERTa-v3` OpenVINO** & `qwen3-emb` CPU (**65.00%**) | `laya-onnx-int4`, `laya` PyTorch, `qwen2.5-3b` (`60.00%`) | `qwen2.5-0.5b` CPU (`58.33%`) |
+| **Sueco (`SV`)** | **`laya-multilingual-onnx-int4`** & **`mDeBERTa-v3` OV** (**70.00%**) | `laya-multilingual` PyTorch & `mDeBERTa` INT8 (`60.00%`) | Resto de SLMs/GGUF (`45.0%–50.0%`) |
+| **Menor Huella de RAM** | **`laya-multilingual-onnx-int4`** (**180.4 MB**) | `bge-m3-q4` CPU (`692.3 MB`) | `smollm2-360m` CPU (`744.3 MB`) |
+| **Menor Latencia (`P50`)** | `mDeBERTa-v3` ORT INT8 (`69.6 ms`) | `mDeBERTa-v3` OV GPU (`98.9 ms`) | **`laya-multilingual-onnx-int4`** (`100.8 ms`) |

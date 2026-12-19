@@ -7,10 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-19
 
 ### Estudios y Benchmarks
-- **Estudio empirico de SLMs ligeros, `convaiinnovations/laya-multilingual` real y encoders GGUF como decisor binario (`SI`/`NO`) multilingue (`ES`/`EN`/`SV`) ([`bench_decisor_multilingue.py`](../../herramientas/bench_decisor_multilingue.py), [`bench_laya_y_encoders.py`](../../herramientas/bench_laya_y_encoders.py), [`test_bench_decisor_multilingue.py`](../../tests/test_bench_decisor_multilingue.py), [`estudio_decisor_binario_slm.md`](../BENCHMARKS/estudio_decisor_binario_slm.md), [`IDEA-098`](../IDEAS/DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md)):**
-  - Ejecutado barrido de punto dulce con `llama-bench.exe` y bateria de estres de 60 casos x 3 repeticiones sobre SLMs generativos (`smollm2-360m-instruct-q8`, `qwen2.5-0.5b-chat-q4`, `llama-3.2-1b-chat-q4`, `qwen2.5-3b-chat-q4`: 1.560 inferencias), `convaiinnovations/laya-multilingual` real en PyTorch CPU (180 inferencias) y encoders GGUF por coseno (`bge-m3-q4`, `qwen3-embedding-0.6b-q5` en CPU y GPU Vulkan: 720 inferencias).
-  - Verificado que los SLMs generativos (`48.33% - 56.11%`) y los encoders por coseno (`46.67% - 53.33%`) no superan el azar efectivo; `laya-multilingual` alcanza `63.33%` global (`83.33%` en `grounding` y `adversarial`, `70.0%` ES / `60.0%` EN / `60.0%` SV, `P50=224.1 ms`), pero se queda en `50.0%` *zero-shot* en `routing`/`seguridad`/`codigo` con `25.1 s` de carga y `2.3 GB` de RAM en PyTorch.
-  - Documentado el descarte de integracion en `IDEA-098` y verificada la suite `test_bench_decisor_multilingue.py` (`4/4 OK`).
+- **Estudio empirico de SLMs ligeros, `laya-multilingual` (PyTorch y ONNX INT4), `mDeBERTa-v3` (ONNX INT8 y OpenVINO CPU/GPU) y encoders GGUF como decisor binario (`SI`/`NO`) multilingue (`ES`/`EN`/`SV`) ([`bench_decisor_multilingue.py`](../../herramientas/bench_decisor_multilingue.py), [`bench_laya_y_encoders.py`](../../herramientas/bench_laya_y_encoders.py), [`bench_laya_onnx_y_mdeberta.py`](../../herramientas/bench_laya_onnx_y_mdeberta.py), [`test_bench_decisor_multilingue.py`](../../tests/test_bench_decisor_multilingue.py), [`estudio_decisor_binario_slm.md`](../BENCHMARKS/estudio_decisor_binario_slm.md), [`IDEA-098`](../IDEAS/DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md)):**
+  - Completadas 17 ejecuciones verificadas en CPU, GPU Vulkan, ONNX Runtime (INT4/INT8) y OpenVINO (CPU/GPU Intel Iris Xe), generando el ranking historico por categorias.
+  - Verificado que `androidli/laya-multilingual-onnx-int4` lidera en eficiencia (`180.4 MB` RAM, `642.5 ms` carga, `9.28 req/s`, `63.33%` global, `91.67%` en `grounding`, `70.0%` en sueco) y `mDeBERTa-v3` OpenVINO lidera en `adversarial` (`91.67%`), aunque todos mantienen `<= 58.3%` *zero-shot* en `routing`/`seguridad`/`codigo` sin calibracion supervisada (`IDEA-098` descartada para integracion *zero-shot*).
+  - Verificada la suite `test_bench_decisor_multilingue.py` (`4/4 OK`).
 
 ---
 
