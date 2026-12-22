@@ -147,6 +147,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
   - `test_acciones_so.py` (`2026-12-12`): **`6/6 OK`** (`1.040s`, ejecucion de comandos SO `ejecutar_comando` con permiso previo obligatorio, bloqueo de encadenamiento shell, doble puerta usuario + autorizacion nativa del SO para privilegios elevados UAC/Polkit/sudo/osascript, despacho en chat `<tool_call>`, herramientas MCP `guarida_ejecutar_comando_so`/`guarida_listar_permisos_so` y RBAC `ROL_ADMIN` en `/api/os/permissions/approve`)
   - `test_downloader.py` (`2026-12-12`): **`14/14 OK`** (`2.943s`)
   - `test_tuning.py` (`2026-12-12`): **`29/29 OK`** (`8.017s`)
+  - `test_tools.py` (`2026-12-22`): **`4/4 OK`** (`0.450s`)
+  - `test_security_critical.py` (`2026-12-22`): **`17/17 OK`** (`6.047s`)
+  - `test_actualizaciones.py` (`2026-12-22`): **`12/12 OK`** (`3.661s`)
+  - `test_web.py` (`2026-12-22`): **`33/33 OK`** (`56.389s`, incluye `test_embeddings_auto_2_en_1_individual_y_lote` para `Auto 2-en-1` de embeddings individual y por lote)
   - `test_web.py` (`2026-12-12`): **`30/30 OK`** (`72.405s`)
   - `test_tuning.py` (`2026-12-10`): **`29/29 OK`** (`5.212s`, incluye `test_bateria_respeta_timeout_por_peticion_y_deadline`)
   - `test_security_critical.py` (`2026-12-10`): **`17/17 OK`** (`8.475s`, incluye resolucion SHA-256 por tag en `_resolver_sha256_remoto_github` para `ast-grep` `0.38.1`)
@@ -228,6 +232,10 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.35 | 2026-12-19 | Ejecucion unica oficial `evaluar_examen_ciego.py` sobre 480 casos ciegos (`0` excluidos, SHA-256 verificado al 100%) | Evaluacion ciega de finalistas congelados (`H3`, `H7`, `H8b`, `H8c`, `H11`) y baselines (`B0`, `H1`) en `ES`/`EN`/`SV` | `H8b` `73.33%` (`86.7%` seguridad/grounding, `80.0%` routing, `71.9/73.8/74.4%` ES/EN/SV); `H1` `91.7%` codigo y `88.3%` PII en `0.06 ms` |
 | 1.36 | 2026-12-19 | Recombinacion post-examen `bench_recombinacion_sin_reentrenar.py` (0 pesos reentrenados) + suites `test_*.py` (`10/10 OK`) | Intercambio de capas por dominio (`Pretagger v2` en PII/codigo, `Laya B0` en adversarial, `H8b`/`bge-m3` en routing/seguridad) | `Combo_B` `78.75%` (`61.7 ms` media, `920 MB`), `Combo_F` `78.96%` (`920 MB`), `Combo_C` `76.46%` (`360 MB` 100% CPU, `P50=0.17 ms`) |
 | 1.37 | 2026-12-19 | Validacion en segundo examen ciego `blocks_v2` (480 casos, 0 duplicados, SHA-256 verificado) + suites `test_*.py` (`10/10 OK`) | Reevaluacion completa de congelados y `Combo_A..F` sobre muestra ciego v2 | `H11` `71.88%`, `Combo_B` `72.08%` (`920 MB`), `Combo_C` `69.79%` (`360 MB`), `Combo_E` `73.54%`; confirma ventaja sobre `H8b` (`68.33%`) |
+| 1.38 | 2026-12-22 | Suite `test_web.py` (`33/33 OK`, `56.389s`) | Modo `Auto 2-en-1` (`Barrido llama.cpp -> Tests RAG`) para embeddings individual y en lote (`Probar todos`) | Verifica flujo `2-en-1` sin CAM en `/api/models/auto-calibrate` y `/api/embeddings/calibrate` |
+| 1.39 | 2026-12-22 | Suites `test_tools.py` (`4/4 OK`, `0.450s`), `test_security_critical.py` (`17/17 OK`, `6.047s`), `test_actualizaciones.py` (`12/12 OK`, `3.661s`) + descarga real SHA-256 de `ast-grep` y `cloudflared` | Actualizacion de manifiesto (`ast-grep 0.51.4`, `cloudflared 2026.12.2`, `ripgrep 16.0.0`), ordenacion por `st_mtime` y resiliencia en descarga de herramientas | Desbloquea descarga segura *fail-closed* con SHA-256 y evita bloqueo de lote por herramientas opcionales sin release |
+| 1.40 | 2026-12-22 | Suites `test_tools.py` (`4/4 OK`, `2.442s`), `test_security_critical.py` (`17/17 OK`, `6.398s`) + descarga real SHA-256 de `github-token-manager` | Pinning de commit inmutable `ffc8389b` + SHA-256 en `MANIFIESTO_HERRAMIENTAS` y `tools.py` para `github-token-manager` | Permite descarga segura y verificada de `GitHub Token Manager` en Windows y Linux |
+| 1.41 | 2026-12-22 | Suites `test_bloque1_ui_y_temporales.py` (`7/7 OK`, `0.559s`) y `test_downloader.py` (`15/17 OK`, `test_filtro_shards_y_auxiliares_gguf_en_buscador_hf` `OK`; 2 errores por disco `D:` con `4.85 GB` libres) | Filtro de auxiliares `dflash` y `/mtp/` en `models.py` y `search.py` | Evita descargar borradores DFlash incompatibles con carga standalone |
 
 ## 10. Referencias y trazabilidad
 

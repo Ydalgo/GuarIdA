@@ -2287,6 +2287,14 @@ class ControladorWebGuarida:
 
         return _ejecutar()
 
+    def _es_modelo_embedding(self, modelo_id: str) -> bool:
+        """Determina si un modelo pertenece a la categoria de embeddings."""
+        mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+        if mod_def is not None:
+            return mod_def.categoria == "embedding"
+        low = str(modelo_id or "").lower()
+        return any(tok in low for tok in ("embed", "bge-", "bge_", "minilm", "jina", "snowflake"))
+
     def ejecutar_auto_completo_modelo(
         self,
         modelo_id: str,
@@ -2296,24 +2304,30 @@ class ControladorWebGuarida:
         modo_cam: str = "rapido",
         en_segundo_plano: bool = False,
     ) -> dict[str, Any]:
-        """Ejecuta en orden optimo: 1) Barrido llama.cpp -> 2) Tests de Precision -> 3) Calibrar CAM."""
+        """Ejecuta en orden optimo: 1) Barrido llama.cpp -> 2) Tests (y 3) CAM en generativos)."""
         target_id = str(modelo_id or "").strip()
         if not target_id:
             raise ValueError("Se requiere 'modelo_id' para la calibración automática completa.")
 
+        es_embedding = self._es_modelo_embedding(target_id)
         mod_def = CatalogoModelos.obtener_modelo(target_id)
-        nombre_mod = f"Auto 3-en-1 · {mod_def.nombre_legible if mod_def else target_id}"
+        etiqueta_auto = "Auto 2-en-1" if es_embedding else "Auto 3-en-1"
+        nombre_mod = f"{etiqueta_auto} · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar_auto() -> dict[str, Any]:
             t_inicio_auto = time.monotonic()
+            total_etapas = 2 if es_embedding else 3
             try:
                 locales_auto = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
                 ruta_auto = (locales_auto.get(target_id) or {}).get("ruta_local")
                 es_tensores_auto = self._es_modelo_safetensors(target_id, ruta_auto)
-                self._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM)...", "TESTS")
+                if es_embedding:
+                    self._consola(f"[{target_id}] Iniciando Auto completo embedding (1. Barrido -> 2. Tests RAG)...", "TESTS")
+                else:
+                    self._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM)...", "TESTS")
                 if es_tensores_auto:
                     self._consola(
-                        f"[{target_id}] Modelo Safetensors nativo detectado: omitiendo barrido llama.cpp y pasando a Tests + CAM.",
+                        f"[{target_id}] Modelo Safetensors nativo detectado: omitiendo barrido llama.cpp.",
                         "TESTS",
                     )
                     res_sweep = {"ok": True, "omitido_safetensors": True, "tok_s_medido": None}
@@ -2322,8 +2336,8 @@ class ControladorWebGuarida:
                         self._auto_contexto[target_id] = {
                             "nombre": nombre_mod,
                             "etapa_actual": 1,
-                            "total_etapas": 3,
-                            "etapa_nombre": "Fase 1/3 · Barrido Hardware",
+                            "total_etapas": total_etapas,
+                            "etapa_nombre": f"Fase 1/{total_etapas} · Barrido Hardware",
                         }
                     self._actualizar_progreso_calibracion(
                         modelo_id=target_id,
@@ -2331,7 +2345,7 @@ class ControladorWebGuarida:
                         estado="probando",
                         paso=1,
                         total_pasos=6,
-                        paso_texto="Fase 1/3: Barrido empírico llama.cpp (ngl, ctx, KV)...",
+                        paso_texto=f"Fase 1/{total_etapas}: Barrido empírico llama.cpp (ngl, ctx, KV)...",
                         reiniciar_si_inactivo=not en_segundo_plano,
                     )
                     res_sweep = self.ejecutar_barrido_real_modelo(
@@ -2339,6 +2353,47 @@ class ControladorWebGuarida:
                         perfil=perfil,
                         en_segundo_plano=False,
                     )
+
+                if es_embedding:
+                    with self._lock_calibracion:
+                        self._auto_contexto[target_id] = {
+                            "nombre": nombre_mod,
+                            "etapa_actual": 2,
+                            "total_etapas": 2,
+                            "etapa_nombre": "Fase 2/2 · Tests de Embedding",
+                        }
+                    self._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_mod,
+                        estado="probando",
+                        paso=1,
+                        total_pasos=3,
+                        paso_texto="Fase 2/2: Tests RAG de Embedding (Top-1, Recall@3, MRR)...",
+                    )
+                    res_emb = self.calibrar_embedding(modelo_id=target_id, nivel=nivel)
+                    prec_pct = res_emb.get("precision_pct")
+                    emb_por_s = res_emb.get("emb_por_s")
+                    with self._lock_calibracion:
+                        self._auto_contexto.pop(target_id, None)
+                    self._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_mod,
+                        estado="ok",
+                        paso=2,
+                        total_pasos=2,
+                        paso_texto="Auto 2-en-1 completado (Barrido + Tests Embedding)",
+                        precision_pct=prec_pct,
+                        tg_mediana=emb_por_s,
+                    )
+                    self._consola(f"[{target_id}] Auto completo 2-en-1 embedding finalizado correctamente.", "TESTS")
+                    self._registrar_tiempo_proceso(target_id, "auto_2_en_1_embedding", t_inicio_auto, exito=True)
+                    return {
+                        "ok": True,
+                        "modelo_id": target_id,
+                        "tipo": "embedding",
+                        "sweep": res_sweep,
+                        "embedding": res_emb,
+                    }
 
                 with self._lock_calibracion:
                     self._auto_contexto[target_id] = {
@@ -2413,22 +2468,23 @@ class ControladorWebGuarida:
                     nombre=nombre_mod,
                     estado="error",
                     paso=1,
-                    total_pasos=3,
-                    paso_texto="Error en Auto 3-en-1",
+                    total_pasos=total_etapas,
+                    paso_texto=f"Error en {etiqueta_auto}",
                     error=str(exc),
                 )
-                self._consola(f"[{target_id}] Error en Auto 3-en-1: {exc}", "ERROR")
+                self._consola(f"[{target_id}] Error en {etiqueta_auto}: {exc}", "ERROR")
                 if not en_segundo_plano:
                     raise
                 return {"ok": False, "error": str(exc)}
 
         if en_segundo_plano:
+            total_etapas = 2 if es_embedding else 3
             with self._lock_calibracion:
                 self._auto_contexto[target_id] = {
                     "nombre": nombre_mod,
                     "etapa_actual": 1,
-                    "total_etapas": 3,
-                    "etapa_nombre": "Fase 1/3 · Barrido Hardware",
+                    "total_etapas": total_etapas,
+                    "etapa_nombre": f"Fase 1/{total_etapas} · Barrido Hardware",
                 }
             self._actualizar_progreso_calibracion(
                 modelo_id=target_id,
@@ -2436,7 +2492,11 @@ class ControladorWebGuarida:
                 estado="en_cola",
                 paso=0,
                 total_pasos=6,
-                paso_texto="En cola para Auto 3-en-1 (Barrido -> Tests -> CAM)...",
+                paso_texto=(
+                    "En cola para Auto 2-en-1 (Barrido -> Tests Embedding)..."
+                    if es_embedding
+                    else "En cola para Auto 3-en-1 (Barrido -> Tests -> CAM)..."
+                ),
             )
             threading.Thread(target=_ejecutar_auto, daemon=True).start()
             return {"ok": True, "en_cola": True, "modelo_id": target_id}
@@ -3363,8 +3423,11 @@ class ControladorWebGuarida:
         self,
         modelos_ids: Optional[list[str]] = None,
         en_segundo_plano: bool = True,
+        auto: bool = False,
+        nivel: str = "quick",
+        perfil: str = "rapido",
     ) -> dict[str, Any]:
-        """Ejecuta los tests RAG de todos los embeddings en disco con progreso vivo."""
+        """Ejecuta los tests RAG (o Auto 2-en-1: Barrido + Tests RAG) de los embeddings en disco."""
         if modelos_ids is not None:
             objetivo = [str(m) for m in modelos_ids if str(m).strip()]
         else:
@@ -3372,8 +3435,7 @@ class ControladorWebGuarida:
             objetivo = [
                 m["id"]
                 for m in locales
-                if (CatalogoModelos.obtener_modelo(m["id"]) is not None and CatalogoModelos.obtener_modelo(m["id"]).categoria == "embedding")
-                or any(tok in m["id"].lower() for tok in ("embed", "bge-", "minilm"))
+                if self._es_modelo_embedding(m["id"])
             ]
 
         objetivo = list(dict.fromkeys(objetivo))
@@ -3382,18 +3444,20 @@ class ControladorWebGuarida:
 
         for idx, mid in enumerate(objetivo):
             mod_def = CatalogoModelos.obtener_modelo(mid)
+            nombre_base = mod_def.nombre_legible if mod_def else mid
             self._actualizar_progreso_calibracion(
                 modelo_id=mid,
-                nombre=mod_def.nombre_legible if mod_def else mid,
+                nombre=f"Auto 2-en-1 · {nombre_base}" if auto else nombre_base,
                 estado="en_cola",
                 paso=0,
-                total_pasos=3,
-                paso_texto="En cola...",
+                total_pasos=6 if auto else 3,
+                paso_texto="En cola para Auto 2-en-1 (Barrido -> Tests Embedding)..." if auto else "En cola...",
                 reiniciar_si_inactivo=(idx == 0),
             )
 
+        modo_desc = "Auto 2-en-1 (Barrido -> Tests RAG)" if auto else "tests RAG"
         self._consola(
-            f"Encolando {len(objetivo)} embedding(s) para tests RAG Fase 4: {', '.join(objetivo)}",
+            f"Encolando {len(objetivo)} embedding(s) para {modo_desc} Fase 4: {', '.join(objetivo)}",
             "TESTS",
         )
 
@@ -3401,7 +3465,22 @@ class ControladorWebGuarida:
             resultados: list[dict[str, Any]] = []
             for mid in objetivo:
                 try:
-                    resultados.append(self.calibrar_embedding(modelo_id=mid))
+                    if auto:
+                        res_auto = self.ejecutar_auto_completo_modelo(
+                            modelo_id=mid,
+                            perfil=perfil,
+                            nivel=nivel,
+                            en_segundo_plano=False,
+                        )
+                        emb_res = res_auto.get("embedding") if isinstance(res_auto, dict) else None
+                        if isinstance(emb_res, dict):
+                            emb_res = dict(emb_res)
+                            emb_res["sweep"] = res_auto.get("sweep")
+                            resultados.append(emb_res)
+                        else:
+                            resultados.append(res_auto)
+                    else:
+                        resultados.append(self.calibrar_embedding(modelo_id=mid, nivel=nivel))
                 except Exception as exc:
                     self._consola(
                         f"Embedding '{mid}' omitido por error en test: {self._traducir_error_modelo(exc)}",
@@ -3411,11 +3490,12 @@ class ControladorWebGuarida:
 
         if en_segundo_plano:
             threading.Thread(target=_lote, daemon=True).start()
-            return {"ok": True, "iniciado": True, "modelos": objetivo}
+            return {"ok": True, "iniciado": True, "auto": auto, "modelos": objetivo}
         res_sync = _lote()
         return {
             "ok": True,
             "iniciado": False,
+            "auto": auto,
             "modelos": objetivo,
             "resultados": res_sync,
             "ganadores": self.obtener_ganadores_embedding(),
@@ -3972,7 +4052,9 @@ class ControladorWebGuarida:
                         pct=0.0,
                         mensaje=str(exc),
                     )
-                    raise
+                    self._consola(f"Error descargando herramienta '{est.id}': {exc}", "ERROR")
+                    if est.es_critica:
+                        raise
             return {
                 "ok": True,
                 "herramienta_id": "all",
@@ -4029,6 +4111,7 @@ class ControladorWebGuarida:
                 pct=0.0,
                 mensaje=str(exc),
             )
+            self._consola(f"Error descargando herramienta '{hid}': {exc}", "ERROR")
             raise
 
     @staticmethod

@@ -1100,6 +1100,56 @@ class TestServidorWebGuarida(unittest.TestCase):
             mods_data = json.loads(raw_m)
             self.assertEqual(mods_data["emb_ganadores"]["global"]["modelo_id"], "bge-m3-q4")
 
+    def test_embeddings_auto_2_en_1_individual_y_lote(self):
+        from unittest.mock import patch
+
+        locales_fake = [
+            {
+                "id": "bge-m3-q4",
+                "nombre_legible": "BGE-M3 Q4",
+                "categoria": "embedding",
+                "ruta_local": "C:/fake/bge-m3-q4.gguf",
+                "tamano_gb": 0.44,
+                "en_disco": True,
+            }
+        ]
+        sweep_fake = {"ok": True, "modelo_id": "bge-m3-q4", "n_gpu_layers": 99, "ctx_size": 2048, "kv_cache_tipo": "f16", "tok_s_medido": 120.0}
+        emb_fake = {"ok": True, "modelo_id": "bge-m3-q4", "precision_pct": 95.0, "score_general": 92.0, "emb_por_s": 42.0}
+
+        with (
+            patch("guarida_manager.menu_actions.obtener_modelos_locales", return_value=locales_fake),
+            patch.object(self.ctrl, "ejecutar_barrido_real_modelo", return_value=sweep_fake) as mock_sweep,
+            patch.object(self.ctrl, "calibrar_embedding", return_value=emb_fake) as mock_emb,
+            patch.object(self.ctrl, "calibrar_precision_modelo_activo") as mock_prec,
+            patch.object(self.ctrl, "calibrar_adaptativo_cam") as mock_cam,
+        ):
+            code, res = self._post(
+                "/api/models/auto-calibrate",
+                {"modelo_id": "bge-m3-q4", "perfil": "rapido", "nivel": "quick", "async": False},
+            )
+            self.assertEqual(code, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["tipo"], "embedding")
+            self.assertEqual(res["sweep"]["n_gpu_layers"], 99)
+            self.assertEqual(res["embedding"]["precision_pct"], 95.0)
+            mock_sweep.assert_called_once()
+            mock_emb.assert_called_once_with(modelo_id="bge-m3-q4", nivel="quick")
+            mock_prec.assert_not_called()
+            mock_cam.assert_not_called()
+
+            mock_sweep.reset_mock()
+            mock_emb.reset_mock()
+            code_lote, res_lote = self._post(
+                "/api/embeddings/calibrate",
+                {"todos": True, "async": False, "auto": True, "nivel": "standard"},
+            )
+            self.assertEqual(code_lote, 200)
+            self.assertTrue(res_lote["ok"])
+            self.assertTrue(res_lote["auto"])
+            self.assertEqual(res_lote["modelos"], ["bge-m3-q4"])
+            mock_sweep.assert_called_once()
+            mock_emb.assert_called_once_with(modelo_id="bge-m3-q4", nivel="standard")
+
     def test_opencode_status_y_sync_endpoints(self):
         import os
         from unittest.mock import patch

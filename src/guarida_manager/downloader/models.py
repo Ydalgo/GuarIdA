@@ -1933,7 +1933,8 @@ class DescargadorModelos:
                 ]
                 ggufs = [
                     g for g in ggufs_raw
-                    if not Path(g).name.lower().startswith(("mmproj", "imatrix", "mtp-"))
+                    if not Path(g).name.lower().startswith(("mmproj", "imatrix", "mtp-", "dflash"))
+                    and "/mtp/" not in f"/{g.lower()}"
                     and not re.search(r"-\d{5}-of-\d{5}\.gguf$", g.lower())
                 ]
                 if not ggufs:

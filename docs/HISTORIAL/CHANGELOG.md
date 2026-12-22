@@ -4,6 +4,29 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-22
+
+### Funcionalidades y Correcciones
+- **Filtro de modelos auxiliares `dflash` / carpeta `MTP/` en Hugging Face ([`models.py`](../../src/guarida_manager/downloader/models.py), [`search.py`](../../src/guarida_manager/downloader/search.py)):**
+  - Excluidos archivos especulativos `dflash*` y la subcarpeta `/mtp/` en el buscador remoto y resolución de URLs, evitando descargar borradores de ~229 MB (`dflash-Qwen4-35B-A3B-Q4_K_M.gguf`) que fallan al arrancar standalone (`dflash requires ctx_other to be set`).
+- **Descarga segura con SHA-256 de `GitHub Token Manager` (`Ydalgo/GitHub-Token-Manager`) ([`manifest.py`](../../src/guarida_manager/downloader/manifest.py), [`tools.py`](../../src/guarida_manager/downloader/tools.py)):**
+  - Añadida entrada `github-token-manager` en `MANIFIESTO_HERRAMIENTAS` apuntando al archivo de commit inmutable `ffc8389be2ca8fc9a743377fb47e2df2a7eb7b3d.zip` (sin `/refs/heads/` ni `/releases/latest/`) con `sha256_win_x64` y `sha256_linux_x64` fijados (`840418451a0db11b4fcebf24949bff35681f04eb21c4e641890c4832fa760171`).
+  - Verificado con descarga real SHA-256 (`lanzador.cmd` desplegado) y suites `test_tools.py` (`4/4 OK`, `2.442s`) y `test_security_critical.py` (`17/17 OK`, `6.398s`).
+- **Claridad visual de ganadores por categoría en tarjetas de Embeddings ([`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Promovidos `Idioma` y `Código AST` al bloque principal `.phase4-scores` con resaltado de la métrica ganadora y línea explícita de motivo en las tarjetas ganadoras (`★ Ganador RAG`, `Mejor Idioma`, `Mejor Código`) y en el banner `#phase4-emb-winner`.
+- **Descarga segura con SHA-256 de `ast-grep`, `cloudflared`, resolución de `ripgrep` actualizado y resiliencia en descarga de herramientas ([`manifest.py`](../../src/guarida_manager/downloader/manifest.py), [`tools.py`](../../src/guarida_manager/downloader/tools.py), [`web/server.py`](../../src/guarida_manager/web/server.py)):**
+  - Actualizado `MANIFIESTO_HERRAMIENTAS` a `ast-grep` `0.51.4` y `cloudflared` `2026.12.2` (releases oficiales con `digest` SHA-256 en GitHub Releases API, desbloqueando el modo *fail-closed*) y `ripgrep` `16.0.0` con sus hashes SHA-256 Windows/Linux.
+  - Ordenada la búsqueda de ejecutables en `GestorHerramientasBunker.resolver_ruta_ejecutable` por `st_mtime` descendente para priorizar la versión más reciente tras actualizaciones (`ripgrep 16.0.0` frente a `14.1.1`) y consultada la última release en GitHub cuando una herramienta opcional no tiene URL estática en el manifiesto.
+  - Registrado en `guarida.log` (`[ERROR]`) cualquier fallo en `descargar_herramienta_bunker` (incluidos rechazos `ValueError` *fail-closed*) sin abortar el lote `"all"` si falla una herramienta no crítica (`not est.es_critica`).
+  - Verificado con descarga real SHA-256 de `ast-grep` (`0.51.4`) y `cloudflared` (`2026.12.2`), y suites `test_tools.py` (`4/4 OK`, `0.450s`), `test_security_critical.py` (`17/17 OK`, `6.047s`) y `test_actualizaciones.py` (`12/12 OK`, `3.661s`).
+- **Modo `⚡ Auto (2 en 1)` para motores de Embeddings (individual y lote "Probar todos") ([`web/server.py`](../../src/guarida_manager/web/server.py), [`routes/models.py`](../../src/guarida_manager/web/routes/models.py), [`app.js`](../../src/guarida_manager/web/static/app.js), [`index.html`](../../src/guarida_manager/web/static/index.html), [`test_web.py`](../../tests/test_web.py)):**
+  - Extendido `ejecutar_auto_completo_modelo` (`POST /api/models/auto-calibrate`) para detectar modelos de embedding (`_es_modelo_embedding`) y ejecutar el flujo **2-en-1** (`1) Barrido llama.cpp -> 2) Tests de Embedding RAG`, omitiendo barrido si es Safetensors nativo y sin ejecutar CAM).
+  - Extendido `calibrar_embeddings_lote` (`POST /api/embeddings/calibrate`) con `auto`, `nivel` y `perfil`, manteniendo compatibilidad con `auto=False` y activando `auto=True` desde el botón `#btn-calibrate-embeddings-phase4` (*Probar todos los Embeddings (Auto 2 en 1)*).
+  - Añadido botón `⚡ Auto (2 en 1)` (`.btn-phase4-auto-emb`) en cada tarjeta de embedding de Fase 4.
+  - Verificado con `test_web.py` (`33/33 OK`, `56.389s`, incluye `test_embeddings_auto_2_en_1_individual_y_lote`).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-19
 
 ### Estudios y Benchmarks

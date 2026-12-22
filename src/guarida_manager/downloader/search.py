@@ -249,7 +249,8 @@ class BuscadorModelosRemotos:
                 nombre_rf = rf_low.rsplit("/", 1)[-1]
                 if (
                     rf_low.endswith(".gguf")
-                    and not nombre_rf.startswith(("mmproj", "imatrix", "mtp-"))
+                    and not nombre_rf.startswith(("mmproj", "imatrix", "mtp-", "dflash"))
+                    and "/mtp/" not in f"/{rf_low}"
                     and not re.search(r"-\d{5}-of-\d{5}\.gguf$", rf_low)
                 ):
                     gguf_file = rf

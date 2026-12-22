@@ -180,9 +180,15 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
             res = ctrl.calibrar_embeddings_lote(
                 modelos_ids=mods_list,
                 en_segundo_plano=bool(body.get("async", True)),
+                auto=bool(body.get("auto", False)),
+                nivel=str(body.get("nivel") or "quick"),
+                perfil=str(body.get("perfil") or "rapido"),
             )
         else:
-            res = ctrl.calibrar_embedding(modelo_id=str(body.get("modelo_id") or ""))
+            res = ctrl.calibrar_embedding(
+                modelo_id=str(body.get("modelo_id") or ""),
+                nivel=str(body.get("nivel") or "quick"),
+            )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     if ruta == "/api/models/archive":

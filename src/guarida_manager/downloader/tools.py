@@ -99,8 +99,10 @@ class GestorHerramientasBunker:
             es_critica=False,
             comando_comprobacion=["--help"],
             nombre_binario_final="lanzador.cmd" if platform.system() == "Windows" else "lanzador.sh",
-            url_win_x64=None,
-            url_linux_x64=None,
+            url_win_x64=MANIFIESTO_HERRAMIENTAS["github-token-manager"].url_win_x64,
+            url_linux_x64=MANIFIESTO_HERRAMIENTAS["github-token-manager"].url_linux_x64,
+            sha256_win_x64=MANIFIESTO_HERRAMIENTAS["github-token-manager"].sha256_win_x64,
+            sha256_linux_x64=MANIFIESTO_HERRAMIENTAS["github-token-manager"].sha256_linux_x64,
         ),
         "cloudflared": DefinicionHerramienta(
             id="cloudflared",
@@ -167,7 +169,11 @@ class GestorHerramientasBunker:
 
         try:
             if dir_herramienta.exists():
-                candidatos_dir = sorted(dir_herramienta.rglob(binario_nombre))
+                candidatos_dir = sorted(
+                    dir_herramienta.rglob(binario_nombre),
+                    key=lambda p: p.stat().st_mtime if p.exists() else 0.0,
+                    reverse=True,
+                )
                 for c in candidatos_dir:
                     try:
                         if c.exists() and os.access(c, os.X_OK if platform.system() != "Windows" else os.F_OK):
@@ -374,8 +380,10 @@ class GestorHerramientasBunker:
         sistema = platform.system()
         url = herramienta.url_win_x64 if sistema == "Windows" else herramienta.url_linux_x64
         sha_github_digest: Optional[str] = None
-        if forzar and url and herramienta_id in cls.REPOS_GITHUB_HERRAMIENTAS:
-            url, sha_github_digest = cls._resolver_ultima_url_github(herramienta_id, sistema, url)
+        if (forzar or not url) and herramienta_id in cls.REPOS_GITHUB_HERRAMIENTAS:
+            url_resuelta, sha_github_digest = cls._resolver_ultima_url_github(herramienta_id, sistema, url or "")
+            if url_resuelta:
+                url = url_resuelta
 
         if not url:
             raise NotImplementedError(

@@ -2656,9 +2656,9 @@
         const l = winners.idioma;
         const c = winners.codigo;
         winBox.innerHTML =
-          `<strong>★ Ganador global RAG:</strong> <code>${esc(g.modelo_id)}</code> (Score ${Number(g.score_general || 0).toFixed(1)}/100)` +
-          (l ? ` · <strong>Mejor Idioma:</strong> <code>${esc(l.modelo_id)}</code> (${Number(l.idioma_pct || 0).toFixed(0)}%)` : "") +
-          (c ? ` · <strong>Mejor Código/AST:</strong> <code>${esc(c.modelo_id)}</code> (${Number(c.codigo_pct || 0).toFixed(0)}%)` : "");
+          `<strong>★ Ganador global RAG:</strong> <code>${esc(g.modelo_id)}</code> (Precisión ${Number(g.precision_pct || 0).toFixed(1)}% · Score ${Number(g.score_general || 0).toFixed(1)}/100)` +
+          (l ? ` · <strong>Mejor Idioma:</strong> <code>${esc(l.modelo_id)}</code> (Idioma ${Number(l.idioma_pct || 0).toFixed(0)}%)` : "") +
+          (c ? ` · <strong>Mejor Código/AST:</strong> <code>${esc(c.modelo_id)}</code> (Código AST ${Number(c.codigo_pct || 0).toFixed(0)}%)` : "");
         winBox.classList.remove("hidden");
       } else {
         winBox.classList.add("hidden");
@@ -2684,11 +2684,27 @@
         const isGlobal = globalWinId && m.id === globalWinId;
         const isLang = langWinId && m.id === langWinId && !isGlobal;
         const isCode = codeWinId && m.id === codeWinId && !isGlobal;
+        const winsLang = langWinId && m.id === langWinId;
+        const winsCode = codeWinId && m.id === codeWinId;
 
         const badgesList = [];
         if (isGlobal) badgesList.push(`<span class="badge badge-emerald">★ Ganador RAG</span>`);
         if (isLang) badgesList.push(`<span class="badge badge-cyan">Mejor Idioma</span>`);
         if (isCode) badgesList.push(`<span class="badge badge-indigo">Mejor Código</span>`);
+
+        const winnerReasons = [];
+        if (isGlobal && hasScores) {
+          winnerReasons.push(`★ Mejor media global (Precisión ${af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--"} · Score ${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"})`);
+        }
+        if (winsLang && hasScores) {
+          winnerReasons.push(`Mejor en texto/idioma (${desg.idioma_pct ?? "--"}%)`);
+        }
+        if (winsCode && hasScores) {
+          winnerReasons.push(`Mejor en Código AST (${desg.codigo_pct ?? "--"}%)`);
+        }
+        const winnerReasonHtml = winnerReasons.length
+          ? `<div style="font-size:12px;color:var(--accent-2,#34d399);font-weight:600;">${esc(winnerReasons.join(" · "))}</div>`
+          : "";
 
         const statusBadge = testing
           ? `<span class="badge badge-indigo">Probando ${job.paso}/${job.total_pasos}</span>`
@@ -2720,20 +2736,26 @@
               </div>
               ${statusBadge}
             </div>
+            ${winnerReasonHtml}
             ${liveProgress}
             <div class="phase4-scores">
               <div>Top-1: <strong>${hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--"}</strong></div>
               <div>Recall@3: <strong>${hasScores && desg.recall3_pct != null ? `${desg.recall3_pct}%` : "--"}</strong></div>
               <div>MRR: <strong>${hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--"}</strong></div>
-              <div>Score General: <strong>${hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
+              <div>Score General: <strong${isGlobal ? ' style="color:#10b981;"' : ""}>${hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
+              <div>Idioma: <strong${winsLang ? ' style="color:#0284c7;"' : ""}>${hasScores && desg.idioma_pct != null ? `${desg.idioma_pct}%` : "--"}</strong></div>
+              <div>Código AST: <strong${winsCode ? ' style="color:#4f46e5;"' : ""}>${hasScores && desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--"}</strong></div>
             </div>
             ${hasScores && desg.ndcg5_pct != null ? `<div class="muted-text" style="font-size:11.5px;">nDCG@5: <strong>${desg.ndcg5_pct}%</strong> · Recall@5: <strong>${desg.recall5_pct ?? "--"}%</strong> · Robustez: <strong>${desg.robustez_pct ?? "--"}%</strong> · Calidad/Rend/Ef: ${desg.calidad_pct ?? "--"}/${desg.rendimiento_pct ?? "--"}/${desg.eficiencia_pct ?? "--"}%${desg.latencia_p95_ms ? ` · P95: ${desg.latencia_p95_ms} ms` : ""}</div>` : ""}
-            <div class="muted-text">Idioma: ${hasScores ? `${desg.idioma_pct ?? "--"}%` : "--"} · Código AST: ${hasScores ? `${desg.codigo_pct ?? "--"}%` : "--"} · ${hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s` : "sin medir"}${hasScores && desg.dimensiones ? ` · ${desg.dimensiones}d` : ""}</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm btn-phase4-calibrate-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : hasScores ? "Repetir Tests de Embedding" : "Ejecutar Tests de Embedding"}
+            <div class="muted-text">Velocidad: ${hasScores && desg.emb_por_s ? `<strong>${Number(desg.emb_por_s).toFixed(1)} frag/s</strong>` : "sin medir"}${hasScores && desg.dimensiones ? ` · ${desg.dimensiones}d` : ""}</div>
+            <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm btn-phase4-auto-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Embedding (RAG)">
+                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (2 en 1)"}
               </button>
-              <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Optimizar threads y batch con llama-bench (-embd 1)">
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
+                ${hasScores ? "Repetir Tests de Embedding" : "Tests de Embedding"}
+              </button>
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
                 Barrido llama.cpp
               </button>
             </div>
@@ -2741,6 +2763,31 @@
         `;
       })
       .join("");
+
+    grid.querySelectorAll(".btn-phase4-auto-emb").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando Auto 2-en-1 para '${mid}' (Barrido -> Tests Embedding)...`, "info");
+        try {
+          setRightActivityVisible(true, false);
+          const nivel = $("phase4-benchmark-level")?.value || "quick";
+          await api("/api/models/auto-calibrate", {
+            method: "POST",
+            body: JSON.stringify({
+              modelo_id: mid,
+              perfil: "rapido",
+              nivel,
+              async: true,
+            }),
+          });
+          startCalibrationPolling();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
 
     grid.querySelectorAll(".btn-phase4-calibrate-emb").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -4705,11 +4752,13 @@
         return;
       }
       btn.disabled = true;
-      showToast(`Iniciando tests RAG de ${embs.length} embedding(s)...`, "info");
+      showToast(`Iniciando Auto 2-en-1 (Barrido -> Tests RAG) de ${embs.length} embedding(s)...`, "info");
       try {
+        setRightActivityVisible(true, false);
+        const nivel = $("phase4-benchmark-level")?.value || "quick";
         await api("/api/embeddings/calibrate", {
           method: "POST",
-          body: JSON.stringify({ todos: true, async: true }),
+          body: JSON.stringify({ todos: true, async: true, auto: true, nivel }),
         });
         startCalibrationPolling();
       } catch (err) {
