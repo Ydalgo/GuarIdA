@@ -1131,6 +1131,53 @@ class TestServidorWebGuarida(unittest.TestCase):
             CatalogoModelos.MODELOS.pop(mid_remoto, None)
             self.ctrl._invalidar_caches_modelos()
 
+    def test_importar_modelo_gguf_local_endpoint(self):
+        from unittest.mock import patch
+        from guarida_manager.downloader.models import CatalogoModelos
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            aux = tmp_path / "dflash-demo.gguf"
+            aux.write_bytes(b"GGUF" + b"\x00" * 16)
+            with self.assertRaises(urllib.error.HTTPError) as ctx_aux:
+                self._post("/api/models/import-local", {"ruta": str(aux), "copiar": False})
+            self.assertEqual(ctx_aux.exception.code, 400)
+            err_aux = json.loads(ctx_aux.exception.read().decode("utf-8"))
+            self.assertIn("auxiliar", err_aux["error"].lower())
+
+            valido = tmp_path / "MiModeloManual-Q4_K_M.gguf"
+            valido.write_bytes(b"GGUF" + b"\x00" * 64)
+            mod_id_creado = None
+            try:
+                with patch("guarida_manager.downloader.models.validar_integridad_gguf_estricta", return_value=(True, "OK")):
+                    code_ok, res_ok = self._post(
+                        "/api/models/import-local",
+                        {
+                            "ruta": str(valido),
+                            "nombre_legible": "Mi Modelo Manual",
+                            "categoria": "coder",
+                            "copiar": False,
+                        },
+                    )
+                self.assertEqual(code_ok, 200)
+                self.assertTrue(res_ok["ok"])
+                mod_id_creado = res_ok["modelo"]["id"]
+                self.assertEqual(res_ok["modelo"]["nombre_legible"], "Mi Modelo Manual")
+                self.assertEqual(res_ok["modelo"]["categoria"], "coder")
+
+                code_m, raw_m, _ = self._get("/api/models")
+                self.assertEqual(code_m, 200)
+                mods_data = json.loads(raw_m)
+                encontrado = next((m for m in mods_data["modelos"] if m["id"] == mod_id_creado), None)
+                self.assertIsNotNone(encontrado)
+                self.assertTrue(encontrado["en_disco"])
+            finally:
+                if mod_id_creado:
+                    CatalogoModelos.MODELOS.pop(mod_id_creado, None)
+                    with self.ctrl.cache.sesion() as conn:
+                        conn.execute("DELETE FROM modelos WHERE id = ?;", (mod_id_creado,))
+                self.ctrl._invalidar_caches_modelos()
+
     def test_embeddings_auto_2_en_1_individual_y_lote(self):
         from unittest.mock import patch
 

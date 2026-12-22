@@ -362,6 +362,47 @@
               <div id="remote-search-status" class="muted-text" style="margin-bottom:8px;"></div>
               <div id="remote-search-results" class="phase3-cards-grid"></div>
             </div>
+
+            <div class="downloads-section card">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                <div>
+                  <h3>5. Importar Modelo <code>.gguf</code> Manualmente (Ya descargado en tu PC)</h3>
+                  <p class="muted-text">Registra un archivo <code>.gguf</code> que ya hayas descargado por tu cuenta (funciona 100% offline, incluso con el Modo Búnker cerrado).</p>
+                </div>
+              </div>
+              <div class="mini-card" style="margin-bottom:12px;font-size:12.5px;line-height:1.5;">
+                <strong>Normas y cómo importar un <code>.gguf</code> a mano:</strong>
+                <ul style="margin:6px 0 0 18px;padding:0;">
+                  <li><strong>Formato válido:</strong> solo archivos <code>.gguf</code> con cabecera <code>GGUF</code> íntegra.</li>
+                  <li><strong>No selecciones archivos auxiliares:</strong> evita <code>mmproj-*</code>, <code>imatrix-*</code>, <code>mtp-*</code> o <code>dflash-*</code> (no arrancan solos).</li>
+                  <li><strong>Modelos divididos (shards):</strong> si el modelo viene en partes (<code>-00001-of-00002.gguf</code>), pon todas las partes en la misma carpeta y selecciona la parte <code>00001</code>.</li>
+                  <li><strong>Ubicación:</strong> con <em>Copiar a datos/models/</em> se guarda dentro del búnker; si tienes poco espacio en disco, desmárcalo para vincularlo en su ruta actual sin duplicarlo.</li>
+                  <li><strong>Siguiente paso:</strong> tras importarlo aparecerá en <strong>Fase 4</strong> para ejecutar <code>⚡ Auto (3 en 1)</code> / <code>Auto (2 en 1)</code>.</li>
+                </ul>
+              </div>
+              <div class="row-actions" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                <button id="btn-pick-local-gguf" class="btn btn-outline btn-sm" type="button">Elegir archivo .gguf...</button>
+                <input id="local-gguf-path" type="text" placeholder="Ruta completa del archivo .gguf (ej. D:\Descargas\modelo.gguf)" style="flex:2;min-width:240px;padding:6px 10px;" />
+                <input id="local-gguf-name" type="text" placeholder="Nombre visible (opcional)" style="flex:1;min-width:160px;padding:6px 10px;" />
+                <select id="local-gguf-cat" style="padding:6px 8px;">
+                  <option value="chat">Categoría: Chat</option>
+                  <option value="coder">Categoría: Código</option>
+                  <option value="reasoning">Categoría: Razonamiento</option>
+                  <option value="redaccion">Categoría: Redacción</option>
+                  <option value="uncensored">Categoría: Sin censura</option>
+                  <option value="embedding">Categoría: Embeddings</option>
+                  <option value="clinico">Categoría: Clínico</option>
+                </select>
+              </div>
+              <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                  <input type="checkbox" id="local-gguf-copy" checked />
+                  <span>Copiar archivo a <code>datos/models/</code> (desmarcar para usar su ruta actual sin duplicar espacio)</span>
+                </label>
+                <button id="btn-import-local-gguf" class="btn btn-primary btn-sm" type="button">Importar modelo .gguf</button>
+              </div>
+              <div id="local-gguf-status" class="muted-text" style="margin-top:8px;"></div>
+            </div>
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Fase 1</button>

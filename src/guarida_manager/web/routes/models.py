@@ -250,6 +250,15 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         mod = ctrl.registrar_modelo_remoto(body)
         handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": mod})
         return True
+    if ruta == "/api/models/import-local":
+        mod = ctrl.importar_modelo_gguf_local(
+            ruta_origen=str(body.get("ruta") or ""),
+            nombre_legible=str(body.get("nombre_legible") or ""),
+            categoria=str(body.get("categoria") or "chat"),
+            copiar=bool(body.get("copiar", True)),
+        )
+        handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": mod})
+        return True
     if ruta == "/api/inference-server/profile":
         from guarida_manager.inference_server import (
             MODOS_SERVIDOR,

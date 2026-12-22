@@ -7,6 +7,12 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-22
 
 ### Funcionalidades y Correcciones
+- **Botón `▶ Enviar ahora` y orden FIFO en la cola del chat ([`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Añadido botón `▶ Enviar ahora` en `renderChatQueue` cuando `!state.sending` para reanudar mensajes pausados tras detener una generación (`Detener`), actualizado `finally` para refrescar la barra de cola en cualquier escenario y garantizado el orden FIFO si se envía una nueva consulta habiendo mensajes en cola.
+- **Importación manual de modelos `.gguf` locales con normas y validación estricta ([`web/server.py`](../../src/guarida_manager/web/server.py), [`routes/models.py`](../../src/guarida_manager/web/routes/models.py), [`authorization.py`](../../src/guarida_manager/security/authorization.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`test_web.py`](../../tests/test_web.py)):**
+  - Añadido `modo="gguf"` en `seleccionar_ruta_nativa` (`POST /api/fs/pick`) y `importar_modelo_gguf_local` (`POST /api/models/import-local`), con validación estricta de cabecera GGUF (`validar_integridad_gguf_estricta`), rechazo de archivos auxiliares (`mmproj`, `imatrix`, `mtp-`, `dflash`), comprobación de espacio en disco al copiar y opción de vincular sin duplicar.
+  - Añadida la tarjeta **5. Importar Modelo `.gguf` Manualmente** en Fase 3 con las normas de importación visibles y selector de categoría.
+  - Verificado con `test_web.py` (`35/35 OK`, `74.985s`, incluye `test_importar_modelo_gguf_local_endpoint`) y `test_security_critical.py` (`17/17 OK`, `6.743s`).
 - **Rehidratación de modelos remotos (`hf-*`, `ollama-*`) en el catálogo web tras reinicio ([`web/server.py`](../../src/guarida_manager/web/server.py), [`test_web.py`](../../tests/test_web.py)):**
   - Añadido `_hidratar_modelos_locales_en_catalogo` en `listar_catalogo_modelos` para reconstruir en `CatalogoModelos.MODELOS` los modelos descargados desde el buscador remoto (`Hugging Face` / `Ollama`) y persistidos en SQLite, evitando que desaparezcan de Fase 3, Fase 4 y Fase 6 al reiniciar el servidor.
 - **Filtro de modelos auxiliares `dflash` / carpeta `MTP/` en Hugging Face ([`models.py`](../../src/guarida_manager/downloader/models.py), [`search.py`](../../src/guarida_manager/downloader/search.py)):**

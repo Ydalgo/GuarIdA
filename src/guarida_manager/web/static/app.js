@@ -3876,6 +3876,20 @@
       chip.appendChild(btnDel);
       bar.appendChild(chip);
     });
+    if (!state.sending && cola.length > 0) {
+      const btnSendNow = document.createElement("button");
+      btnSendNow.type = "button";
+      btnSendNow.className = "btn btn-primary btn-xs";
+      btnSendNow.textContent = "▶ Enviar ahora";
+      btnSendNow.title = "Enviar el siguiente mensaje de la cola";
+      btnSendNow.addEventListener("click", () => {
+        if (state.sending || !state.chatQueue || !state.chatQueue.length) return;
+        const siguiente = state.chatQueue.shift();
+        renderChatQueue();
+        if (siguiente) sendChatMessage(siguiente.mensaje, siguiente);
+      });
+      bar.appendChild(btnSendNow);
+    }
     const btnClear = document.createElement("button");
     btnClear.type = "button";
     btnClear.className = "btn btn-ghost btn-xs";
@@ -3921,6 +3935,15 @@
       renderChatQueue();
       showToast(`Consulta añadida a la cola (${state.chatQueue.length}).`, "info");
       return;
+    }
+
+    if (!optsOverride && state.chatQueue && state.chatQueue.length > 0) {
+      state.chatQueue.push(itemPayload);
+      const primero = state.chatQueue.shift();
+      renderChatQueue();
+      if (primero) {
+        return sendChatMessage(primero.mensaje, primero);
+      }
     }
 
     state.sending = true;
@@ -4069,8 +4092,10 @@
         const siguiente = state.chatQueue.shift();
         renderChatQueue();
         if (siguiente) {
-          setTimeout(() => sendChatMessage(siguiente.mensaje, siguiente), 60);
+          setTimeout(() => sendChatMessage(siguiente.mensaje, siguiente), 30);
         }
+      } else {
+        renderChatQueue();
       }
     }
   }
@@ -4668,6 +4693,58 @@
       if (ev.key === "Enter") {
         ev.preventDefault();
         ejecutarBusquedaRemotaModelos();
+      }
+    });
+
+    $("btn-pick-local-gguf")?.addEventListener("click", async () => {
+      const btn = $("btn-pick-local-gguf");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/fs/pick", {
+          method: "POST",
+          body: JSON.stringify({ modo: "gguf" }),
+        });
+        if (res.cancelado) return;
+        if (res.ruta && $("local-gguf-path")) $("local-gguf-path").value = res.ruta;
+        if (res.nombre_sugerido && $("local-gguf-name") && !$("local-gguf-name").value.trim()) {
+          $("local-gguf-name").value = res.nombre_sugerido;
+        }
+      } catch (err) {
+        showToast(err.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("btn-import-local-gguf")?.addEventListener("click", async () => {
+      const btn = $("btn-import-local-gguf");
+      const ruta = ($("local-gguf-path")?.value || "").trim();
+      const nombre_legible = ($("local-gguf-name")?.value || "").trim();
+      const categoria = $("local-gguf-cat")?.value || "chat";
+      const copiar = Boolean($("local-gguf-copy")?.checked);
+      const statusEl = $("local-gguf-status");
+      if (!ruta) {
+        showToast("Selecciona o escribe la ruta del archivo .gguf.", "err");
+        return;
+      }
+      btn.disabled = true;
+      if (statusEl) statusEl.textContent = "Validando cabecera GGUF e importando modelo...";
+      try {
+        const res = await api("/api/models/import-local", {
+          method: "POST",
+          body: JSON.stringify({ ruta, nombre_legible, categoria, copiar }),
+        });
+        const mod = res.modelo || {};
+        if (statusEl) {
+          statusEl.textContent = `Importado '${mod.nombre_legible || mod.id}' (${Number(mod.tamano_gb || 0).toFixed(2)} GB). Ya disponible en Fase 4.`;
+        }
+        showToast(`Modelo '${mod.nombre_legible || mod.id}' importado correctamente.`, "ok");
+        await Promise.all([loadCatalog(), refreshStatus()]);
+      } catch (err) {
+        if (statusEl) statusEl.textContent = `Error: ${err.message}`;
+        showToast(err.message, "err");
+      } finally {
+        btn.disabled = false;
       }
     });
 

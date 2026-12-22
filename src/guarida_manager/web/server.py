@@ -527,6 +527,110 @@ class ControladorWebGuarida:
             hardware=self._obtener_hw(),
         )
 
+    def importar_modelo_gguf_local(
+        self,
+        ruta_origen: str,
+        nombre_legible: str = "",
+        categoria: str = "chat",
+        copiar: bool = True,
+    ) -> dict[str, Any]:
+        """Valida e importa manualmente un archivo .gguf descargado en el equipo al catálogo local."""
+        import re
+        import shutil
+        from guarida_manager.downloader.models import validar_integridad_gguf_estricta
+        from guarida_manager import DIRECTORIO_MODELOS
+
+        raw_ruta = str(ruta_origen or "").strip().strip('"').strip("'")
+        if not raw_ruta:
+            raise ValueError("Debes indicar o seleccionar la ruta del archivo .gguf.")
+        src = Path(raw_ruta).expanduser()
+        if not src.exists() or not src.is_file():
+            raise ValueError(f"No se encontró el archivo '{raw_ruta}'.")
+        if src.suffix.lower() != ".gguf":
+            raise ValueError("Solo se admiten archivos con extensión .gguf.")
+
+        nombre_arch = src.name
+        nombre_low = nombre_arch.lower()
+        if nombre_low.startswith(("mmproj", "imatrix", "mtp-", "dflash")):
+            raise ValueError(
+                f"'{nombre_arch}' es un archivo auxiliar (mmproj/imatrix/mtp/dflash) y no puede importarse como modelo independiente."
+            )
+
+        es_valido, motivo = validar_integridad_gguf_estricta(src)
+        if not es_valido:
+            raise ValueError(f"El archivo .gguf no es válido o está incompleto: {motivo}")
+
+        cat_norm = str(categoria or "chat").strip().lower()
+        if cat_norm not in ("chat", "coder", "reasoning", "redaccion", "uncensored", "embedding", "clinico", "vision"):
+            cat_norm = "chat"
+
+        DIRECTORIO_MODELOS.mkdir(parents=True, exist_ok=True)
+        src_res = src.resolve()
+        dir_mods_res = DIRECTORIO_MODELOS.resolve()
+        ya_en_bunker = src_res.parent == dir_mods_res
+
+        if copiar and not ya_en_bunker:
+            destino = dir_mods_res / nombre_arch
+            tam_bytes = src_res.stat().st_size
+            libre_bytes = shutil.disk_usage(dir_mods_res).free
+            if libre_bytes < tam_bytes + 100 * 1024 * 1024:
+                raise ValueError(
+                    f"Espacio insuficiente en '{dir_mods_res}': disponibles {libre_bytes / (1024**3):.2f} GB, "
+                    f"necesarios {(tam_bytes / (1024**3)) + 0.1:.2f} GB. Desmarca 'Copiar a datos/models/' para vincularlo sin duplicar."
+                )
+            if destino.exists() and destino.resolve() != src_res:
+                slug_extra = re.sub(r"[^a-z0-9_-]+", "-", src.stem.lower()).strip("-") or "modelo"
+                destino = dir_mods_res / f"{slug_extra}_{int(time.time())}.gguf"
+            shutil.copy2(src_res, destino)
+            ruta_final = destino.resolve()
+        else:
+            ruta_final = src_res
+
+        slug = re.sub(r"[^a-z0-9._-]+", "-", src.stem.lower()).strip("-.") or "modelo-gguf"
+        mod_id = slug if slug.startswith("local-") else f"local-{slug}"
+        if mod_id in CatalogoModelos.MODELOS:
+            mod_existente = CatalogoModelos.MODELOS[mod_id]
+            if Path(getattr(mod_existente, "filename", "")).name != ruta_final.name:
+                mod_id = f"{mod_id}-{int(time.time()) % 10000}"
+
+        tam_mb = round(ruta_final.stat().st_size / (1024.0 * 1024.0), 2)
+        tam_gb = round(tam_mb / 1024.0, 2)
+        nombre_final = str(nombre_legible or "").strip() or src.stem
+
+        with self.cache.sesion() as conn:
+            conn.execute(
+                """
+                INSERT INTO modelos (id, repo_hf, filename, ruta_local, estado)
+                VALUES (?, ?, ?, ?, 'descargado')
+                ON CONFLICT(id) DO UPDATE SET
+                    ruta_local = excluded.ruta_local,
+                    filename = excluded.filename,
+                    estado = 'descargado',
+                    motivo_descarte = NULL;
+                """,
+                (mod_id, f"local/{nombre_final}", ruta_final.name, str(ruta_final)),
+            )
+
+        locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
+        self._hidratar_modelos_locales_en_catalogo(locales)
+        if mod_id in CatalogoModelos.MODELOS:
+            from dataclasses import replace
+            CatalogoModelos.MODELOS[mod_id] = replace(
+                CatalogoModelos.MODELOS[mod_id],
+                nombre_legible=nombre_final,
+                categoria=cat_norm,
+                tamano_gb=tam_gb or 0.1,
+            )
+        self._invalidar_caches_modelos()
+        self._consola(f"Modelo GGUF '{mod_id}' ({tam_gb:.2f} GB) importado desde {ruta_final}", "DESCARGA")
+        return {
+            "id": mod_id,
+            "nombre_legible": nombre_final,
+            "categoria": cat_norm,
+            "ruta_local": str(ruta_final),
+            "tamano_gb": tam_gb,
+        }
+
     def registrar_modelo_remoto(self, item: dict[str, Any]) -> dict[str, Any]:
         """Registra en el catalogo local y SQLite un modelo descubierto en el buscador remoto."""
         from guarida_manager.downloader.search import BuscadorModelosRemotos
@@ -3825,17 +3929,15 @@ class ControladorWebGuarida:
         }
 
     def seleccionar_ruta_nativa(self, modo: str = "folder") -> dict[str, Any]:
-        """Abre el explorador nativo de Windows (carpeta o archivos) sin ventana de consola."""
+        """Abre el explorador nativo de Windows (carpeta, archivos o modelo .gguf) sin ventana de consola."""
         modo_norm = (modo or "folder").strip().lower()
-        if modo_norm not in ("folder", "files"):
-            raise ValueError("Modo inválido; usa 'folder' o 'files'.")
+        if modo_norm not in ("folder", "files", "gguf"):
+            raise ValueError("Modo inválido; usa 'folder', 'files' o 'gguf'.")
         if os.name != "nt":
             raise RuntimeError("El selector gráfico nativo solo está disponible en Windows.")
 
-        self._consola(
-            f"Abriendo selector nativo de {'archivos' if modo_norm == 'files' else 'carpeta'}...",
-            "SISTEMA",
-        )
+        etiqueta_modo = "modelo .gguf" if modo_norm == "gguf" else ("archivos" if modo_norm == "files" else "carpeta")
+        self._consola(f"Abriendo selector nativo de {etiqueta_modo}...", "SISTEMA")
         if modo_norm == "folder":
             ps_script = (
                 "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
@@ -3845,6 +3947,18 @@ class ControladorWebGuarida:
                 "$d.Description = 'Selecciona la carpeta de tu proyecto o documentos'; "
                 "$d.ShowNewFolderButton = $true; "
                 "if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }; "
+                "$f.Dispose()"
+            )
+        elif modo_norm == "gguf":
+            ps_script = (
+                "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                "$d.Title = 'Selecciona un modelo GGUF descargado (.gguf)'; "
+                "$d.Multiselect = $false; "
+                "$d.Filter = 'Modelos GGUF (*.gguf)|*.gguf|Todos los archivos|*.*'; "
+                "if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }; "
                 "$f.Dispose()"
             )
         else:
@@ -3875,14 +3989,14 @@ class ControladorWebGuarida:
             self._consola("Selección de ruta cancelada por el usuario.", "SISTEMA")
             return {"ok": False, "cancelado": True}
 
-        if modo_norm == "folder":
+        if modo_norm in ("folder", "gguf"):
             ruta = lineas[0]
-            self._consola(f"Carpeta seleccionada: {ruta}", "SISTEMA")
+            self._consola(f"{'Archivo GGUF' if modo_norm == 'gguf' else 'Carpeta'} seleccionado: {ruta}", "SISTEMA")
             return {
                 "ok": True,
-                "modo": "folder",
+                "modo": modo_norm,
                 "ruta": ruta,
-                "nombre_sugerido": Path(ruta).name or "Proyecto",
+                "nombre_sugerido": (Path(ruta).stem if modo_norm == "gguf" else Path(ruta).name) or "Modelo",
             }
 
         archivos_validos = [Path(p) for p in lineas if Path(p).is_file()]

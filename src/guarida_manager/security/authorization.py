@@ -39,6 +39,7 @@ RUTAS_OPERADOR_POST = frozenset({
     "/api/embeddings/calibrate",
     "/api/models/archive",
     "/api/models/download",
+    "/api/models/import-local",
     "/api/downloads/cancel",
     "/api/models/download-compliant-embeddings",
     "/api/models/download-selected",
