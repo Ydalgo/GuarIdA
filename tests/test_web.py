@@ -1100,6 +1100,37 @@ class TestServidorWebGuarida(unittest.TestCase):
             mods_data = json.loads(raw_m)
             self.assertEqual(mods_data["emb_ganadores"]["global"]["modelo_id"], "bge-m3-q4")
 
+    def test_rehidratacion_modelos_remotos_en_catalogo_web(self):
+        from unittest.mock import patch
+        from guarida_manager.downloader.models import CatalogoModelos
+
+        mid_remoto = "hf-demo-remote-uncensored-q4_k_m"
+        CatalogoModelos.MODELOS.pop(mid_remoto, None)
+        locales_fake = [
+            {
+                "id": mid_remoto,
+                "repo_hf": "demo/Remote-Uncensored-GGUF",
+                "filename": "Remote-Uncensored.Q4_K_M.gguf",
+                "ruta_local": "C:/fake/Remote-Uncensored.Q4_K_M.gguf",
+                "tamano_mb": 4096.0,
+                "estado": "descargado",
+            }
+        ]
+        try:
+            with patch("guarida_manager.menu_actions.obtener_modelos_locales", return_value=locales_fake):
+                self.ctrl._invalidar_caches_modelos()
+                code_m, raw_m, _ = self._get("/api/models")
+                self.assertEqual(code_m, 200)
+                mods_data = json.loads(raw_m)
+                encontrado = next((m for m in mods_data["modelos"] if m["id"] == mid_remoto), None)
+                self.assertIsNotNone(encontrado)
+                self.assertTrue(encontrado["en_disco"])
+                self.assertEqual(encontrado["categoria"], "uncensored")
+                self.assertEqual(encontrado["tamano_gb"], 4.0)
+        finally:
+            CatalogoModelos.MODELOS.pop(mid_remoto, None)
+            self.ctrl._invalidar_caches_modelos()
+
     def test_embeddings_auto_2_en_1_individual_y_lote(self):
         from unittest.mock import patch
 

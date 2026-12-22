@@ -1247,6 +1247,53 @@ class ControladorWebGuarida:
             )
         return res
 
+    def _hidratar_modelos_locales_en_catalogo(self, locales: dict[str, dict[str, Any]]) -> None:
+        """Rehidrata en CatalogoModelos.MODELOS los modelos remotos/personalizados presentes en disco/SQLite."""
+        from guarida_manager.downloader.models import DefinicionModeloCatalogo
+
+        for mid, loc in locales.items():
+            if mid in CatalogoModelos.MODELOS:
+                continue
+            repo_hf = str(loc.get("repo_hf") or "local").strip()
+            ruta_local = str(loc.get("ruta_local") or "").strip()
+            filename = str(loc.get("filename") or (Path(ruta_local).name if ruta_local else mid)).strip()
+            tam_mb = float(loc.get("tamano_mb") or 0.0)
+            tam_gb = round(tam_mb / 1024.0, 2) if tam_mb > 0 else 1.0
+            low = f"{mid} {repo_hf} {filename}".lower()
+            es_uncensored = any(k in low for k in ("uncensored", "abliterated", "heretic", "dolphin"))
+            if self._es_modelo_embedding(mid):
+                cat = "embedding"
+            elif es_uncensored:
+                cat = "uncensored"
+            elif "coder" in low:
+                cat = "coder"
+            else:
+                cat = "chat"
+            cuant = "Q4_K_M"
+            for q_tok in ("Q8_0", "Q6_K", "Q5_K_M", "Q5_K_S", "Q4_K_M", "Q4_K_S", "Q3_K_M", "Q2_K"):
+                if q_tok.lower() in low:
+                    cuant = q_tok
+                    break
+            nombre_base = repo_hf.split("/")[-1] if "/" in repo_hf else filename.rsplit(".", 1)[0]
+            CatalogoModelos.MODELOS[mid] = DefinicionModeloCatalogo(
+                id=mid,
+                nombre_legible=f"{nombre_base} ({cuant})",
+                categoria=cat,
+                cuantizacion=cuant,
+                idiomas_destacados="multilingüe",
+                repo_hf=repo_hf,
+                filename=filename,
+                tamano_gb=tam_gb,
+                ram_minima_gb=round(tam_gb + 1.5, 2),
+                ram_recomendada_gb=round(tam_gb + 3.0, 2),
+                licencia="Desconocida",
+                training_summary_url=None,
+                copyright_compliant=True,
+                es_sin_censura=es_uncensored,
+                descripcion=f"Modelo local importado ({repo_hf}).",
+                formato="safetensors" if filename.lower().endswith(".safetensors") else "gguf",
+            )
+
     def listar_catalogo_modelos(self) -> list[dict[str, Any]]:
         """Lista todos los modelos del catálogo con evaluación hardware, cumplimiento legal y afinamiento."""
         if self._catalogo_cache is not None:
@@ -1256,6 +1303,7 @@ class ControladorWebGuarida:
         loc_cfg = self.obtener_config_idioma_normativa()
         region_str = loc_cfg["region_normativa"]
         locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
+        self._hidratar_modelos_locales_en_catalogo(locales)
         with self.cache.sesion() as conn:
             filas_reg = conn.execute("SELECT id, estado, motivo_descarte FROM modelos;").fetchall()
         estados_reg = {r["id"]: dict(r) for r in filas_reg}

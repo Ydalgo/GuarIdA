@@ -7,6 +7,8 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-22
 
 ### Funcionalidades y Correcciones
+- **Rehidratación de modelos remotos (`hf-*`, `ollama-*`) en el catálogo web tras reinicio ([`web/server.py`](../../src/guarida_manager/web/server.py), [`test_web.py`](../../tests/test_web.py)):**
+  - Añadido `_hidratar_modelos_locales_en_catalogo` en `listar_catalogo_modelos` para reconstruir en `CatalogoModelos.MODELOS` los modelos descargados desde el buscador remoto (`Hugging Face` / `Ollama`) y persistidos en SQLite, evitando que desaparezcan de Fase 3, Fase 4 y Fase 6 al reiniciar el servidor.
 - **Filtro de modelos auxiliares `dflash` / carpeta `MTP/` en Hugging Face ([`models.py`](../../src/guarida_manager/downloader/models.py), [`search.py`](../../src/guarida_manager/downloader/search.py)):**
   - Excluidos archivos especulativos `dflash*` y la subcarpeta `/mtp/` en el buscador remoto y resolución de URLs, evitando descargar borradores de ~229 MB (`dflash-Qwen4-35B-A3B-Q4_K_M.gguf`) que fallan al arrancar standalone (`dflash requires ctx_other to be set`).
 - **Descarga segura con SHA-256 de `GitHub Token Manager` (`Ydalgo/GitHub-Token-Manager`) ([`manifest.py`](../../src/guarida_manager/downloader/manifest.py), [`tools.py`](../../src/guarida_manager/downloader/tools.py)):**
