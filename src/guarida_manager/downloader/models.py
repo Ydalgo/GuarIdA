@@ -1087,7 +1087,7 @@ class CatalogoModelos:
         region: RegionNormativa = RegionNormativa.ES_EU,
     ) -> list[tuple[DefinicionModeloCatalogo, EvaluacionCumplimiento]]:
         resultados = []
-        for mod in cls.MODELOS.values():
+        for mod in list(cls.MODELOS.values()):
             if categoria and mod.categoria != categoria:
                 continue
 
@@ -1445,7 +1445,7 @@ def limpiar_archivos_modelos_danados(
             except OSError:
                 pass
 
-    por_filename = {m.filename.lower(): m.id for m in CatalogoModelos.MODELOS.values()}
+    por_filename = {m.filename.lower(): m.id for m in list(CatalogoModelos.MODELOS.values())}
     revisados = 0
     validos = 0
 
@@ -1980,7 +1980,7 @@ class DescargadorModelos:
         )
 
         modelos_gguf = [
-            m for m in CatalogoModelos.MODELOS.values()
+            m for m in list(CatalogoModelos.MODELOS.values())
             if getattr(m, "formato", "gguf") == "gguf" and "/" in (m.repo_hf or "")
         ]
         sistema = platform.system()

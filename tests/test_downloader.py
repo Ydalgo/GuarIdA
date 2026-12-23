@@ -627,6 +627,16 @@ class TestDownloader(unittest.TestCase):
         def _fake_json(_url: str, _to: float):
             return [
                 {
+                    "id": "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+                    "downloads": 8000,
+                    "likes": 50,
+                    "tags": ["gguf"],
+                    "siblings": [
+                        {"rfilename": "Qwen4-35B-A3B-abliterated-P3-LoRA-r2.gguf", "size": 69_000_000},
+                        {"rfilename": "Qwen4-35B-A3B-DFlash-Q4_K_M.gguf", "size": 240_000_000},
+                    ],
+                },
+                {
                     "id": "org/Qwen4-35B-A3B-GGUF",
                     "downloads": 5000,
                     "likes": 120,
@@ -635,14 +645,41 @@ class TestDownloader(unittest.TestCase):
                         {"rfilename": "mmproj-Qwen4-35B-A3B-Q8_0.gguf", "size": 500_000_000},
                         {"rfilename": "mtp-Qwen4-35B-A3B-Q4_0.gguf", "size": 10_400_000},
                         {"rfilename": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", "size": 10_400_000},
+                        {"rfilename": "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-Q4_K_M.gguf", "size": 69_000_000},
+                        {"rfilename": "Qwen4-35B-A3B-DFlash-Q4_K_M.gguf", "size": 240_000_000},
                         {"rfilename": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 21_500_000_000},
                     ],
-                }
+                },
             ]
 
         res = BuscadorModelosRemotos.buscar_huggingface("Qwen4", limit=5, timeout_s=2.0, fetch_json=_fake_json)
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0]["filename"], "Qwen4-35B-A3B-Q4_K_M.gguf")
+
+    def test_filtro_y_bloqueo_ollama_incompatibles_llama_cpp(self) -> None:
+        from guarida_manager.downloader.search import BuscadorModelosRemotos
+
+        def _fake_text(url: str, _to: float) -> str:
+            if "ollama.com/search" in url:
+                return (
+                    '<a href="/library/snowflake-arctic-embed2"></a>'
+                    '<a href="/library/embeddinggemma"></a>'
+                    '<a href="/library/all-minilm"></a>'
+                )
+            return "<span>45 MB</span>"
+
+        res = BuscadorModelosRemotos.buscar_ollama("embed", limit=10, timeout_s=2.0, fetch_text=_fake_text)
+        self.assertEqual([r["repo_origen"] for r in res], ["library/all-minilm"])
+
+        with self.assertRaises(ValueError):
+            BuscadorModelosRemotos.registrar_modelo_en_catalogo(
+                {
+                    "id": "ollama-embeddinggemma-q4_k_m",
+                    "repositorio": "ollama",
+                    "repo_origen": "library/embeddinggemma",
+                    "filename": "embeddinggemma-Q4_K_M.gguf",
+                }
+            )
 
     def test_ollama_oci_resuelve_sha256_y_blob(self) -> None:
         import json

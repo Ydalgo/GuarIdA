@@ -4,6 +4,39 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-23
+
+### Funcionalidades y Correcciones
+- **Serialización secuencial de la cola `Auto 3-en-1` / `Auto 2-en-1` ([`web/server.py`](../../src/guarida_manager/web/server.py)):**
+  - Añadido `self._lock_ejecucion_calibracion = threading.RLock()` en `ControladorWebGuarida` y aplicado en `ejecutar_auto_completo_modelo` (`_ejecutar_auto`) para ejecutar un modelo tras otro respetando el estado `"en_cola"`, evitando que múltiples instancias de `llama-server.exe` se maten entre sí (`código de salida 15`) o agoten RAM/CPU por concurrencia (`Tiempo de espera agotado 60.0s`).
+- **Matriz 9×2 de Ganadores RAG (Mejor Calidad vs. Mejor Rápido y Bueno) y protección en Descartes ([`web/server.py`](../../src/guarida_manager/web/server.py), [`app.js`](../../src/guarida_manager/web/static/app.js), [`test_web.py`](../../tests/test_web.py)):**
+  - Extendido `estimar_ganador_embeddings` con el índice `agilidad_pct` (combinando velocidad `emb_por_s`, latencia P95 y tamaño en GB) y `por_metrica` para las 9 métricas (`Top-1`, `Recall@3`, `MRR`, `Idioma`, `Recall@5`, `nDCG@5`, `Robustez`, `Margen coseno` y `Código AST`), calculando tanto `mejor_calidad` como `rapido_bueno` (`score_rapido_bueno = q_norm^0.60 * agilidad_pct^0.40`).
+  - Añadido `conservar_ids` (conjunto mínimo X-Motor RAG deduplicado) en `#phase4-emb-winner` junto con la tabla desplegable 9×2, badges en tarjetas de embeddings y protección en Descartes para marcar como `🏆 Conservar` a cualquier embedding ganador en calidad o rápido+bueno.
+- **Columnas filtrables, ordenables y movibles en Descartes y Limpieza de Disco ([`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`styles.css`](../../src/guarida_manager/web/static/styles.css)):**
+  - Añadidas cabeceras interactivas en `#phase6-models-thead` (`renderPhase6ArchiveThead`) con ordenación ascendente/descendente por columna (`[data-sort-col]`), fila de filtros por columna (`[data-filter-col]`, texto/umbral o selector), reordenación por arrastrar y soltar (*drag & drop*) o botones `◀`/`▶` persistida en `localStorage` (`guarida_discard_col_order`), y botón `#btn-phase6-reset-cols` para restablecer orden y filtros.
+- **Bloqueo y limpieza de conversiones Ollama GGUF incompatibles con `llama.cpp` ([`search.py`](../../src/guarida_manager/downloader/search.py), [`test_downloader.py`](../../tests/test_downloader.py)):**
+  - Añadido `_OLLAMA_GGUF_INCOMPATIBLES` y `motivo_ollama_incompatible_llama_cpp` para ocultar en `buscar_ollama` y bloquear en `registrar_modelo_en_catalogo` los modelos `snowflake-arctic-embed2` (tipo inválido en `tokenizer.ggml.precompiled_charsmap`) y `embeddinggemma` (314/316 tensores), manteniendo las variantes compatibles de Hugging Face.
+  - Eliminados de `datos/models/` los archivos `snowflake-arctic-embed2-Q4_K_M.gguf` (`1106.53 MB`) y `embeddinggemma-Q4_K_M.gguf` (`593.06 MB`).
+- **Ficha de detalle completa y botón `Ver ficha` en tarjetas de Embeddings ([`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Añadido `data-model-detail`, botón explícito `Ver ficha` (`.btn-phase4-detail-emb`) y enlace por clic en cada tarjeta de `renderPhase4EmbeddingsGrid`.
+  - Extendido `openModelDetailInspector` para mostrar métricas RAG específicas de embeddings (`Score General RAG`, `Top-1 / Recall@3 / MRR`, `Idioma y Código AST`, `Velocidad de Indexación`, `nDCG@5 / Recall@5 / Robustez`) con semáforo de 5 niveles y badges `★ Ganadora` / `★ Empate`.
+- **Visibilidad de embeddings/modelos descartados en el buscador remoto y seguridad de hilos en `CatalogoModelos.MODELOS` ([`web/server.py`](../../src/guarida_manager/web/server.py), [`models.py`](../../src/guarida_manager/downloader/models.py), [`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Corregido `RuntimeError: dictionary changed size during iteration` en `GET /api/models` (`listar_catalogo_modelos`) y en todas las iteraciones sobre `CatalogoModelos.MODELOS` durante descargas concurrentes, iterando sobre copias `list(...)`.
+  - Rehidratados también los modelos remotos descartados/archivados desde SQLite (`modelos`) en `listar_catalogo_modelos` y añadido badge `Descartado` / `En disco` en los resultados del buscador remoto (`#remote-search-results`).
+- **Semáforo de 5 niveles, estrella dinámica (`★`) de ganadoras/empates y texto descriptivo en métricas ([`app.js`](../../src/guarida_manager/web/static/app.js), [`styles.css`](../../src/guarida_manager/web/static/styles.css)):**
+  - Añadido `classifyMetric5Tier` con 5 niveles de color de fondo (`.metric-tier-very-good` verde, `.metric-tier-good` verde claro, `.metric-tier-acceptable` amarillo, `.metric-tier-bad` naranja y `.metric-tier-unacceptable` rojo) para tarjetas generativas, embeddings y el inspector de detalle.
+  - Añadido `computeMetricWinners` y `renderMetricTileHtml` para comparar dinámicamente cada métrica entre todos los modelos medidos e imponer `★` a la mejor marca (o a todas las empatadas en 1.er puesto), junto con `buildEvalSummaryText` (`.phase4-eval-summary`) en tarjetas y explicaciones en la ficha de detalle.
+- **Filtro estricto de adaptadores LoRA y modelos auxiliares `dflash` en el buscador Hugging Face ([`search.py`](../../src/guarida_manager/downloader/search.py), [`test_downloader.py`](../../tests/test_downloader.py)):**
+  - Añadido `_es_gguf_modelo_valido` y `_GGUF_AUX_PATRON` en `BuscadorModelosRemotos.buscar_huggingface` (con `&full=true` para obtener `size` y `lfs`) para excluir adaptadores `lora`/`adapter`, borradores `dflash`/`draft`/`speculative`, `mmproj`, `imatrix`, `mtp`, fragmentos divididos y archivos `< 500 MB` en repositorios `>= 3B`, además de descartar repositorios sin ningún `.gguf` válido.
+  - Eliminados de `datos/models/` los archivos inválidos `SC117_Qwen4-35B-A3B-abliterated-UD-GGUF.Q4_K_M.gguf` (adaptador LoRA de `65.87 MB`, `general.type = adapter`) y `unsloth_Qwen4-35B-A3B-GGUF.Q4_K_M.gguf` (modelo auxiliar `dflash` de `229.22 MB`).
+- **Reorganización del libro web a 5 fases, `Auto (3 en 1)` en lote y ayuda ampliada en Agentes ([`web/server.py`](../../src/guarida_manager/web/server.py), [`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`test_web.py`](../../tests/test_web.py)):**
+  - Fusionadas **Hardware + Descargas** en **Fase 1**, **Chat + Entorno IDE (Grafo AST)** en **Fase 4** (con pestañas `#btn-phase4-tab-chat` y `#btn-phase4-tab-ide`), y **Agentes, Memoria y Utilidades + Descartes y Limpieza** en **Fase 5**; eliminada por completo la sección de **Informes**.
+  - Enriquecidas todas las tarjetas de Fase 5 (Memoria Declarativa, Roles/Coordinador CPU, OpenCode, Orquestador Multi-Agente, Worker y OAuth2) con explicaciones detalladas de uso y opciones.
+  - Actualizado `#btn-calibrate-all-phase4` (*Probar todos los modelos en disco (Auto 3 en 1)*) para ejecutar `/api/models/auto-calibrate` (Barrido -> Tests -> CAM) en cada modelo generativo en disco.
+  - Verificado con `test_downloader.py` (`17/17 OK`, `4.274s`) y `test_web.py` (`35/35 OK`, `113.082s`).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-22
 
 ### Funcionalidades y Correcciones

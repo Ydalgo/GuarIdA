@@ -173,6 +173,47 @@ def _inferir_categoria(texto: str, tags: Optional[list[str]] = None) -> str:
     return "chat"
 
 
+_GGUF_AUX_PATRON = re.compile(
+    r"(^|[/_.-])(mmproj|imatrix|mtp|dflash|lora|adapter|draft|speculative|projector)([/_.-]|$)",
+    re.IGNORECASE,
+)
+
+
+def _es_gguf_modelo_valido(rfilename: str, repo_id: str = "", size_bytes: Any = None) -> bool:
+    """Filtra archivos GGUF auxiliares (LoRA, mmproj, imatrix, dflash, mtp, shards) o incoherentes."""
+    rf_low = (rfilename or "").strip().lower()
+    if not rf_low.endswith(".gguf"):
+        return False
+    if re.search(r"-\d{5}-of-\d{5}\.gguf$", rf_low):
+        return False
+    if _GGUF_AUX_PATRON.search(rf_low):
+        return False
+    if isinstance(size_bytes, (int, float)) and size_bytes > 0:
+        m_b = _PARAMS_PATRON.search(repo_id or rfilename)
+        if m_b and float(m_b.group(1)) >= 3.0 and float(size_bytes) < 500 * 1024 * 1024:
+            return False
+    return True
+
+
+_OLLAMA_GGUF_INCOMPATIBLES: dict[str, str] = {
+    "snowflake-arctic-embed2": (
+        "GGUF de Ollama incompatible con llama.cpp (tipo inválido en tokenizer.ggml.precompiled_charsmap)"
+    ),
+    "embeddinggemma": (
+        "GGUF de Ollama incompleto para llama.cpp (314 tensores frente a 316 esperados; usa la variante de Hugging Face)"
+    ),
+}
+
+
+def motivo_ollama_incompatible_llama_cpp(slug_o_repo: str) -> Optional[str]:
+    """Devuelve el motivo si un slug/repo de Ollama genera un GGUF incompatible con llama.cpp."""
+    norm = (slug_o_repo or "").strip().lower()
+    if norm.startswith("library/"):
+        norm = norm[len("library/"):]
+    norm = norm.split(":", 1)[0].strip()
+    return _OLLAMA_GGUF_INCOMPATIBLES.get(norm)
+
+
 def _slug_id(repositorio: str, repo_id: str, cuant: str) -> str:
     base = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"{repositorio}-{repo_id}-{cuant}".lower()).strip("-")
     return base[:80]
@@ -222,7 +263,7 @@ class BuscadorModelosRemotos:
         q_enc = urllib.parse.quote(q_limpia or "gguf")
         url = (
             f"https://huggingface.co/api/models?search={q_enc}"
-            f"&filter=gguf&sort=downloads&direction=-1&limit={int(max(1, min(30, limit)))}"
+            f"&filter=gguf&sort=downloads&direction=-1&full=true&limit={int(max(1, min(30, limit)))}"
         )
         datos = fn_json(url, timeout_s)
         if not isinstance(datos, list):
@@ -235,7 +276,11 @@ class BuscadorModelosRemotos:
             repo_id = str(item.get("id") or item.get("modelId") or "").strip()
             if not repo_id or "/" not in repo_id:
                 continue
+            if _GGUF_AUX_PATRON.search(repo_id):
+                continue
             tags = [str(t) for t in (item.get("tags") or []) if t]
+            if any(str(t).lower() in ("lora", "peft", "adapter") for t in tags):
+                continue
             cuant = _inferir_cuantizacion(repo_id)
             siblings = item.get("siblings") or []
             gguf_file = ""
@@ -245,24 +290,19 @@ class BuscadorModelosRemotos:
                 if not isinstance(sib, dict):
                     continue
                 rf = str(sib.get("rfilename") or "")
-                rf_low = rf.lower()
-                nombre_rf = rf_low.rsplit("/", 1)[-1]
-                if (
-                    rf_low.endswith(".gguf")
-                    and not nombre_rf.startswith(("mmproj", "imatrix", "mtp-", "dflash"))
-                    and "/mtp/" not in f"/{rf_low}"
-                    and not re.search(r"-\d{5}-of-\d{5}\.gguf$", rf_low)
-                ):
+                sz = sib.get("size")
+                if _es_gguf_modelo_valido(rf, repo_id=repo_id, size_bytes=sz):
                     gguf_file = rf
                     cuant = _inferir_cuantizacion(rf)
-                    sz = sib.get("size")
                     if isinstance(sz, (int, float)) and sz > 0:
                         tamano_gb = round(float(sz) / (1024**3), 2)
                     lfs_info = sib.get("lfs")
                     if isinstance(lfs_info, dict) and lfs_info.get("sha256"):
                         tiene_sha256 = True
-                    if "q4_k_m" in rf_low:
+                    if "q4_k_m" in rf.lower():
                         break
+            if siblings and not gguf_file:
+                continue
             if tamano_gb <= 0:
                 tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
             tiene_base_model = any(str(t).lower().startswith("base_model:") for t in tags)
@@ -342,6 +382,8 @@ class BuscadorModelosRemotos:
             if slug in vistos:
                 continue
             vistos.add(slug)
+            if motivo_ollama_incompatible_llama_cpp(slug):
+                continue
             ficha = cls._inspeccionar_ficha_ollama(slug, timeout_s, fn_text)
             formato = str(ficha.get("formato") or "gguf")
             cuant = str(ficha.get("cuantizacion") or "Q4_K_M")
@@ -517,6 +559,12 @@ class BuscadorModelosRemotos:
         filename = str(item.get("filename") or "").strip()
         if not mod_id or not repo_origen or not filename:
             raise ValueError("Datos incompletos para registrar el modelo en el catalogo.")
+        motivo_incomp = motivo_ollama_incompatible_llama_cpp(repo_origen)
+        if motivo_incomp and (
+            str(item.get("repositorio") or "").lower() == "ollama"
+            or repo_origen.lower().startswith("library/")
+        ):
+            raise ValueError(f"Modelo no compatible con llama.cpp: {motivo_incomp}")
 
         tam_gb = float(item.get("tamano_gb") or 2.5)
         nuevo = DefinicionModeloCatalogo(

@@ -458,8 +458,9 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("GuaridaAnalytics", ajs)
 
         _, idx_html, _ = self._get("/")
-        self.assertIn("view-analytics", idx_html)
-        self.assertIn("Laboratorio &amp; Guía", idx_html)
+        self.assertIn('id="phase-1"', idx_html)
+        self.assertIn('id="phase-5"', idx_html)
+        self.assertNotIn("view-analytics", idx_html)
 
         # 2. Insertar sesión y config de prueba en SQLite
         with self.cache.sesion() as conn:
@@ -655,11 +656,12 @@ class TestServidorWebGuarida(unittest.TestCase):
 
     def test_libro_10_fases_bloqueo_secuencial(self):
         import urllib.error
+        from unittest.mock import patch
 
         code_ph, raw_ph, _ = self._get("/api/phases")
         self.assertEqual(code_ph, 200)
         ph = json.loads(raw_ph)
-        self.assertEqual(ph["total_fases"], 10)
+        self.assertEqual(ph["total_fases"], 5)
         self.assertEqual(ph["fase_actual"], 1)
         self.assertTrue(ph["fases"][0]["desbloqueada"])
         self.assertFalse(ph["fases"][1]["desbloqueada"])
@@ -668,11 +670,13 @@ class TestServidorWebGuarida(unittest.TestCase):
             self._post("/api/phases/complete", {"fase_num": 2})
         self.assertEqual(ctx_err.exception.code, 400)
 
-        code_c1, res_c1 = self._post("/api/phases/complete", {"fase_num": 1, "resumen": "Hardware OK"})
+        with patch("guarida_manager.web.server.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value="llama-server.exe"), \
+             patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "qwen2.5-3b-chat-q4", "ruta_local": "dummy.gguf"}]):
+            code_c1, res_c1 = self._post("/api/phases/complete", {"fase_num": 1, "resumen": "Hardware y Descargas OK"})
         self.assertEqual(code_c1, 200)
         self.assertEqual(res_c1["fase_actual"], 2)
         self.assertTrue(res_c1["fases"][0]["completada"])
-        self.assertEqual(res_c1["fases"][0]["resumen"], "Hardware OK")
+        self.assertEqual(res_c1["fases"][0]["resumen"], "Hardware y Descargas OK")
         self.assertTrue(res_c1["fases"][1]["desbloqueada"])
 
     def test_ajuste_fino_y_aviso_precision(self):
@@ -897,10 +901,14 @@ class TestServidorWebGuarida(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
 
+        from unittest.mock import patch
+
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.ctrl._consola("Prueba directa de consola", "SISTEMA")
-            self._post("/api/phases/complete", {"fase_num": 1})
+            with patch("guarida_manager.web.server.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value="llama-server.exe"), \
+                 patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "qwen2.5-3b-chat-q4", "ruta_local": "dummy.gguf"}]):
+                self._post("/api/phases/complete", {"fase_num": 1})
             self._post(
                 "/api/settings/fine-tuning",
                 {"modelos_preseleccionados": ["qwen3-4b-q4"]},
@@ -1098,7 +1106,17 @@ class TestServidorWebGuarida(unittest.TestCase):
             code_m, raw_m, _ = self._get("/api/models")
             self.assertEqual(code_m, 200)
             mods_data = json.loads(raw_m)
-            self.assertEqual(mods_data["emb_ganadores"]["global"]["modelo_id"], "bge-m3-q4")
+            gan = mods_data["emb_ganadores"]
+            self.assertEqual(gan["global"]["modelo_id"], "bge-m3-q4")
+            self.assertIn("por_metrica", gan)
+            self.assertEqual(
+                set(gan["por_metrica"].keys()),
+                {"top1", "recall3", "mrr", "idioma", "recall5", "ndcg5", "robustez", "margen_coseno", "codigo"},
+            )
+            self.assertIn("mejor_calidad", gan["por_metrica"]["codigo"])
+            self.assertIn("rapido_bueno", gan["por_metrica"]["codigo"])
+            self.assertIn("agilidad_pct", gan["global"])
+            self.assertIn("bge-m3-q4", gan["conservar_ids"])
 
     def test_rehidratacion_modelos_remotos_en_catalogo_web(self):
         from unittest.mock import patch

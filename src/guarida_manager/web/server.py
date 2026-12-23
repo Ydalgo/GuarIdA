@@ -301,6 +301,7 @@ class ControladorWebGuarida:
         self._orden_descarga = 0
         self._lote_descarga_inicio_ts: Optional[float] = None
         self._lock_calibracion = threading.Lock()
+        self._lock_ejecucion_calibracion = threading.RLock()
         self._calibracion_trabajos: dict[str, dict[str, Any]] = {}
         self._auto_contexto: dict[str, dict[str, Any]] = {}
         self._calibracion_orden = 0
@@ -1409,10 +1410,23 @@ class ControladorWebGuarida:
         locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
         self._hidratar_modelos_locales_en_catalogo(locales)
         with self.cache.sesion() as conn:
-            filas_reg = conn.execute("SELECT id, estado, motivo_descarte FROM modelos;").fetchall()
+            filas_reg = conn.execute(
+                "SELECT id, repo_hf, filename, estado, motivo_descarte FROM modelos;"
+            ).fetchall()
         estados_reg = {r["id"]: dict(r) for r in filas_reg}
+        descartados_remotos = {
+            mid: reg
+            for mid, reg in estados_reg.items()
+            if mid not in locales
+            and (
+                str(reg.get("estado") or "").lower() in ("descartado", "archivado", "archivado_sin_archivo")
+                or bool(str(reg.get("motivo_descarte") or "").strip())
+            )
+        }
+        if descartados_remotos:
+            self._hidratar_modelos_locales_en_catalogo(descartados_remotos)
         catalogo = []
-        for mod in CatalogoModelos.MODELOS.values():
+        for mod in list(CatalogoModelos.MODELOS.values()):
             ev = ComparadorModelosHardware.evaluar_modelo_completo(
                 mod.id, mod.tamano_gb, hw, self.cache
             )
@@ -2467,6 +2481,10 @@ class ControladorWebGuarida:
         nombre_mod = f"{etiqueta_auto} · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar_auto() -> dict[str, Any]:
+            with self._lock_ejecucion_calibracion:
+                return _ejecutar_auto_interno()
+
+        def _ejecutar_auto_interno() -> dict[str, Any]:
             t_inicio_auto = time.monotonic()
             total_etapas = 2 if es_embedding else 3
             try:
@@ -3298,7 +3316,7 @@ class ControladorWebGuarida:
         if not locales:
             locales = {
                 mid
-                for mid, mod in CatalogoModelos.MODELOS.items()
+                for mid, mod in list(CatalogoModelos.MODELOS.items())
                 if mod.categoria == "embedding"
             }
 
@@ -3314,6 +3332,7 @@ class ControladorWebGuarida:
                 (hw.hash_hardware,),
             ).fetchall()
 
+        locales_map = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
         vistos: dict[str, dict[str, Any]] = {}
         for f in filas:
             mid = str(f["modelo_id"])
@@ -3326,6 +3345,14 @@ class ControladorWebGuarida:
             if desg.get("tipo") != "embedding":
                 continue
             mod_def = CatalogoModelos.obtener_modelo(mid)
+            tam_mb = float((locales_map.get(mid) or {}).get("tamano_mb") or 0.0)
+            tam_gb = round(tam_mb / 1024.0, 2) if tam_mb > 0 else float(mod_def.tamano_gb if mod_def else 0.5)
+            emb_s = float(desg.get("emb_por_s") or f["tok_s_medido"] or 0.0)
+            lat_p95 = float(desg.get("latencia_p95_ms") or desg.get("latencia_ms") or 0.0)
+            vel_score = float(desg.get("rendimiento_pct") or (100.0 * (emb_s / (emb_s + 15.0)) if emb_s > 0 else 0.0))
+            lat_score = (100.0 * (250.0 / (lat_p95 + 250.0))) if lat_p95 > 0 else vel_score
+            tam_score = float(desg.get("eficiencia_pct") or max(30.0, min(100.0, 100.0 - (tam_gb * 20.0))))
+            agilidad_pct = round((0.50 * vel_score) + (0.25 * lat_score) + (0.25 * tam_score), 1)
             entry = {
                 "modelo_id": mid,
                 "nombre": mod_def.nombre_legible if mod_def else mid,
@@ -3335,8 +3362,15 @@ class ControladorWebGuarida:
                 "codigo_pct": float(desg.get("codigo_pct") or 0.0),
                 "top1_pct": float(desg.get("top1_pct") or 0.0),
                 "recall3_pct": float(desg.get("recall3_pct") or 0.0),
+                "recall5_pct": float(desg.get("recall5_pct") or 0.0),
                 "mrr_pct": float(desg.get("mrr_pct") or 0.0),
-                "emb_por_s": float(desg.get("emb_por_s") or f["tok_s_medido"] or 0.0),
+                "ndcg5_pct": float(desg.get("ndcg5_pct") or 0.0),
+                "robustez_pct": float(desg.get("robustez_pct") or 0.0),
+                "margen_coseno": float(desg.get("margen_coseno") or 0.0),
+                "emb_por_s": emb_s,
+                "latencia_p95_ms": round(lat_p95, 1),
+                "tamano_gb": tam_gb,
+                "agilidad_pct": agilidad_pct,
             }
             prev = vistos.get(mid)
             if prev is None or entry["score_general"] > prev["score_general"]:
@@ -3344,19 +3378,94 @@ class ControladorWebGuarida:
 
         candidatos = list(vistos.values())
         if not candidatos:
-            res = {"global": None, "idioma": None, "codigo": None, "total_evaluados": 0}
+            res = {
+                "global": None,
+                "idioma": None,
+                "codigo": None,
+                "por_metrica": {},
+                "conservar_ids": {},
+                "total_evaluados": 0,
+            }
             self.cache.guardar_preferencia("emb_ganadores", res)
             return res
 
-        g_global = max(candidatos, key=lambda x: (x["precision_pct"], x["mrr_pct"], x["score_general"]))
-        g_idioma = max(candidatos, key=lambda x: (x["idioma_pct"], x["score_general"]))
-        g_codigo = max(candidatos, key=lambda x: (x["codigo_pct"], x["score_general"]))
+        g_global = max(candidatos, key=lambda x: (x["precision_pct"], x["mrr_pct"], x["score_general"], x["agilidad_pct"]))
+        g_idioma = max(candidatos, key=lambda x: (x["idioma_pct"], x["score_general"], x["agilidad_pct"]))
+        g_codigo = max(candidatos, key=lambda x: (x["codigo_pct"], x["score_general"], x["agilidad_pct"]))
+
+        max_margen = max((max(0.0, float(c["margen_coseno"])) for c in candidatos), default=0.0)
+        metricas_def = [
+            ("top1", "Top-1", "top1_pct", False),
+            ("recall3", "Recall@3", "recall3_pct", False),
+            ("mrr", "MRR", "mrr_pct", False),
+            ("idioma", "Idioma", "idioma_pct", False),
+            ("recall5", "Recall@5", "recall5_pct", False),
+            ("ndcg5", "nDCG@5", "ndcg5_pct", False),
+            ("robustez", "Robustez", "robustez_pct", False),
+            ("margen_coseno", "Margen coseno", "margen_coseno", True),
+            ("codigo", "Código AST", "codigo_pct", False),
+        ]
+        por_metrica: dict[str, Any] = {}
+        conservar_map: dict[str, dict[str, Any]] = {}
+
+        def _touch_conservar(cand: dict[str, Any]) -> dict[str, Any]:
+            mid = cand["modelo_id"]
+            if mid not in conservar_map:
+                conservar_map[mid] = {
+                    "modelo_id": mid,
+                    "nombre": cand["nombre"],
+                    "agilidad_pct": cand["agilidad_pct"],
+                    "emb_por_s": cand["emb_por_s"],
+                    "calidad_wins": [],
+                    "rapido_wins": [],
+                }
+            return conservar_map[mid]
+
+        for m_key, m_label, field, is_coseno in metricas_def:
+            best_q = max(
+                candidatos,
+                key=lambda x: (float(x[field]), x["score_general"], x["agilidad_pct"]),
+            )
+            def _rapido_score(c: dict[str, Any]) -> float:
+                raw_v = max(0.0, float(c[field]))
+                q_norm = ((raw_v / max_margen) * 100.0) if (is_coseno and max_margen > 0) else min(100.0, raw_v)
+                if q_norm <= 0 or c["agilidad_pct"] <= 0:
+                    return 0.0
+                return round((q_norm ** 0.60) * (c["agilidad_pct"] ** 0.40), 1)
+
+            best_fast = max(
+                candidatos,
+                key=lambda x: (_rapido_score(x), float(x[field]), x["agilidad_pct"]),
+            )
+            fast_score = _rapido_score(best_fast)
+            _touch_conservar(best_q)["calidad_wins"].append(m_label)
+            _touch_conservar(best_fast)["rapido_wins"].append(m_label)
+            por_metrica[m_key] = {
+                "label": m_label,
+                "mejor_calidad": {
+                    "modelo_id": best_q["modelo_id"],
+                    "nombre": best_q["nombre"],
+                    "valor": best_q[field],
+                    "agilidad_pct": best_q["agilidad_pct"],
+                    "emb_por_s": best_q["emb_por_s"],
+                },
+                "rapido_bueno": {
+                    "modelo_id": best_fast["modelo_id"],
+                    "nombre": best_fast["nombre"],
+                    "valor": best_fast[field],
+                    "score_rapido_bueno": fast_score,
+                    "agilidad_pct": best_fast["agilidad_pct"],
+                    "emb_por_s": best_fast["emb_por_s"],
+                },
+            }
 
         self.motor_emb_id = g_global["modelo_id"]
         res = {
             "global": g_global,
             "idioma": g_idioma,
             "codigo": g_codigo,
+            "por_metrica": por_metrica,
+            "conservar_ids": conservar_map,
             "total_evaluados": len(candidatos),
         }
         self.cache.guardar_preferencia("emb_ganadores", res)
@@ -3768,7 +3877,7 @@ class ControladorWebGuarida:
         todos_items: list[dict[str, Any]] = []
         embeddings_conformes: list[dict[str, Any]] = []
 
-        for mod in CatalogoModelos.MODELOS.values():
+        for mod in list(CatalogoModelos.MODELOS.values()):
             ev = ComparadorModelosHardware.evaluar_modelo_completo(
                 mod.id, mod.tamano_gb, hw, self.cache
             )
@@ -4040,16 +4149,11 @@ class ControladorWebGuarida:
                 calibrados.append(m["id"])
 
         definiciones = [
-            (1, "Detección de hardware", "Identifica CPU, RAM y memoria gráfica del equipo.", True, "", f"{hw.nombre_gpu_principal} · {hw.ram_total_gb:.0f} GB RAM"),
-            (2, "Recomendaciones", "Elige objetivo y modelos por debajo, justo o por encima del equipo.", True, "", f"Objetivo: {ajuste['objetivo_uso']}"),
-            (3, "Descargas", "Instala llama-server y descarga los modelos seleccionados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{len(locales)} modelo(s) en disco"),
-            (4, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (JSON, código y datos).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
-            (5, "Informes", "Revisa gráficos de rendimiento, Pareto y exporta el informe.", True, "", "Comparativa lista"),
-            (6, "Descartes y Limpieza", "Archiva modelos descartados en SQLite y libera espacio en disco.", len(locales) >= 1, "Debes conservar al menos 1 modelo en disco.", f"{len(locales)} activo(s) en disco"),
-            (7, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"{'Búnker cerrado' if self.modo_bunker_cerrado else 'Búnker abierto'} · Privacidad: {self.proyectos.sanitizador.modo}"),
-            (8, "Chat con Repositorio", "Chatea en local con selector integrado y tus carpetas/archivos.", True, "", f"{len(self.proyectos.listar_proyectos())} proyecto(s)"),
-            (9, "Agentes y Utilidades", "Memoria declarativa inmutable, roles y permisos fuera del modelo.", True, "", "Roles y memoria activos"),
-            (10, "Entorno IDE", "Explora el grafo AST, dependencias y estructura del código.", True, "", "Grafo AST listo"),
+            (1, "Hardware y Descargas", "Analiza tu hardware, instala llama-server y descarga los modelos recomendados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{hw.nombre_gpu_principal} · {len(locales)} modelo(s) en disco"),
+            (2, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (Auto 3 en 1).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
+            (3, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"{'Búnker cerrado' if self.modo_bunker_cerrado else 'Búnker abierto'} · Privacidad: {self.proyectos.sanitizador.modo}"),
+            (4, "Chat y Entorno IDE", "Chatea en local con tus archivos y explora el grafo AST de dependencias.", True, "", f"{len(self.proyectos.listar_proyectos())} proyecto(s) · Grafo AST listo"),
+            (5, "Agentes, Memoria y Descartes", "Memoria inmutable, roles, Worker, OAuth2 y limpieza/descartes de disco.", True, "", f"{len(locales)} modelo(s) activo(s) · Roles y memoria"),
         ]
 
         max_contigua = 0
@@ -4058,7 +4162,7 @@ class ControladorWebGuarida:
                 max_contigua = num
             else:
                 break
-        fase_actual = min(10, max_contigua + 1)
+        fase_actual = min(5, max_contigua + 1)
 
         fases_out: list[dict[str, Any]] = []
         for num, titulo, desc, req_ok, motivo_bloq, resumen_vivo in definiciones:
@@ -4085,7 +4189,7 @@ class ControladorWebGuarida:
             "fases": fases_out,
             "fase_actual": fase_actual,
             "completadas_count": sum(1 for f in fases_out if f["completada"]),
-            "total_fases": 10,
+            "total_fases": 5,
         }
 
     def completar_fase_libro(
@@ -4096,8 +4200,8 @@ class ControladorWebGuarida:
     ) -> dict[str, Any]:
         """Marca una fase del libro como completada validando orden secuencial y requisitos."""
         num = int(fase_num)
-        if num < 1 or num > 10:
-            raise ValueError("Número de fase inválido (debe estar entre 1 y 10).")
+        if num < 1 or num > 5:
+            raise ValueError("Número de fase inválido (debe estar entre 1 y 5).")
 
         estado = self.obtener_libro_fases()
         if num > 1:
@@ -4638,7 +4742,7 @@ class ControladorWebGuarida:
         region_str = loc_cfg["region_normativa"]
         conformes = [
             mod.id
-            for mod in CatalogoModelos.MODELOS.values()
+            for mod in list(CatalogoModelos.MODELOS.values())
             if mod.categoria == "embedding"
             and self._evaluar_cumplimiento_modelo(mod, region_str)["estado"] == EstadoCumplimiento.CONFORME.value
         ]

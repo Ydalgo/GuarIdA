@@ -17,7 +17,7 @@
     sessions: [],
     memory: [],
     book: null,
-    currentPhase: 8,
+    currentPhase: 4,
     lastConfigPhase: 1,
     theme: (() => {
       try {
@@ -479,18 +479,18 @@
     if (!btn) return;
     const enConfig = typeof visible === "boolean"
       ? visible
-      : state.currentPhase !== 8;
+      : state.currentPhase !== 4;
     btn.classList.toggle("active", enConfig);
     const fases = state.book?.fases || [];
-    const fasesVisibles = fases.filter((f) => f.num !== 2);
+    const fasesVisibles = fases;
     const doneVisibles = fasesVisibles.filter((f) => f.completada).length;
-    const totalVisibles = fasesVisibles.length || 9;
+    const totalVisibles = fasesVisibles.length || 5;
     const locales = (state.models || []).filter((m) => m.en_disco && m.categoria !== "embedding");
     const calCount = locales.filter((m) => {
       const af = m.afinamiento || {};
       return af.precision_pct != null && af.tok_s_medido && Number(af.tok_s_medido) > 0 && Boolean(m.cam_ficha);
     }).length;
-    const progTxt = state.book ? `${doneVisibles}/${totalVisibles}` : "9";
+    const progTxt = state.book ? `${doneVisibles}/${totalVisibles}` : "5";
     const calSuffix = locales.length > 0 ? ` · ${calCount}/${locales.length} cal.` : "";
     btn.innerHTML = enConfig
       ? `&larr; Volver al Chat`
@@ -501,7 +501,7 @@
   }
 
   function setPhasesRailVisible(visible) {
-    const enConfig = state.currentPhase !== 8;
+    const enConfig = state.currentPhase !== 4;
     document.body.classList.toggle("workspace-clean-mode", !(visible || enConfig));
     setLeftRailVisible(visible);
     updateConfigToggleButton(enConfig);
@@ -510,18 +510,18 @@
   async function loadBook(autoJumpToCurrent = false) {
     const data = await api("/api/phases");
     state.book = data;
-    if (data.fase_actual && data.fase_actual !== 8) {
+    if (data.fase_actual && data.fase_actual !== 4) {
       state.lastConfigPhase = data.fase_actual;
     }
     if (autoJumpToCurrent) {
-      state.currentPhase = 8;
+      state.currentPhase = 4;
       renderBookRail();
-      openPhase(8, true, true);
+      openPhase(4, true, true);
       setPhasesRailVisible(false);
       return;
     }
     renderBookRail();
-    openPhase(state.currentPhase, true, state.currentPhase === 8);
+    openPhase(state.currentPhase, true, state.currentPhase === 4);
     const rail = document.querySelector(".book-rail");
     setPhasesRailVisible(rail ? !rail.classList.contains("hidden") : false);
   }
@@ -529,9 +529,9 @@
   function renderBookRail() {
     if (!state.book) return;
     const fases = state.book.fases || [];
-    const fasesVisibles = fases.filter((f) => f.num !== 2);
+    const fasesVisibles = fases;
     const doneVisibles = fasesVisibles.filter((f) => f.completada).length;
-    $("book-progress-count").textContent = `${doneVisibles}/${fasesVisibles.length || 9}`;
+    $("book-progress-count").textContent = `${doneVisibles}/${fasesVisibles.length || 5}`;
 
     const segs = $("topbar-progress-segments");
     if (segs) {
@@ -594,15 +594,15 @@
     fases.forEach((f) => {
       const nextBtn = document.querySelector(`[data-complete-phase="${f.num}"]`);
       if (!nextBtn) return;
-      if (f.num === 3) {
+      if (f.num === 1) {
         const pendingSel = getPendingSelectedModels();
         if (pendingSel.length > 0) {
           nextBtn.disabled = false;
-          nextBtn.textContent = `Descargar seleccionados (${pendingSel.length}) y pasar a Fase 4 →`;
-          nextBtn.title = "Descargará automáticamente los modelos que seleccionaste en la Fase 2.";
+          nextBtn.textContent = `Descargar seleccionados (${pendingSel.length}) y pasar a Afinamiento →`;
+          nextBtn.title = "Descargará automáticamente los modelos que seleccionaste.";
           return;
         }
-        nextBtn.textContent = "Completar Fase 3 y pasar a Afinamiento →";
+        nextBtn.textContent = "Completar Fase 1 y pasar a Afinamiento →";
       }
       nextBtn.disabled = !f.requisitos_ok;
       nextBtn.title = f.requisitos_ok ? "" : f.motivo_bloqueo || "Faltan requisitos";
@@ -616,10 +616,28 @@
     return Array.from(state.selectedRecModels).filter((id) => !enDisco.has(id));
   }
 
+  function switchPhase4SubTab(tab) {
+    const isIde = tab === "ide";
+    $("phase4-panel-chat")?.classList.toggle("hidden", isIde);
+    $("phase4-panel-ide")?.classList.toggle("hidden", !isIde);
+    $("btn-phase4-tab-chat")?.classList.toggle("btn-primary", !isIde);
+    $("btn-phase4-tab-chat")?.classList.toggle("btn-outline", isIde);
+    $("btn-phase4-tab-ide")?.classList.toggle("btn-primary", isIde);
+    $("btn-phase4-tab-ide")?.classList.toggle("btn-outline", !isIde);
+    if (isIde) {
+      renderAstProjectsSelect();
+      if (state.activeProjectId) {
+        loadProjectFilesAndAst(state.activeProjectId);
+      } else {
+        renderAstEmptyProjectState();
+      }
+    }
+  }
+
   function openPhase(num, silent = false, bypassLock = false) {
     const fases = state.book?.fases || [];
     const target = fases.find((f) => f.num === num);
-    if (!bypassLock && num !== 8 && target && !target.desbloqueada) {
+    if (!bypassLock && num !== 4 && target && !target.desbloqueada) {
       if (!silent) {
         showToast(
           `Esta página aún está cerrada. Completa primero la Fase ${state.book?.fase_actual || num - 1}.`,
@@ -629,11 +647,11 @@
       return;
     }
 
-    if (num !== 8) {
+    if (num !== 4) {
       state.lastConfigPhase = num;
     }
     state.currentPhase = num;
-    const isChat = num === 8;
+    const isChat = num === 4;
     document.body.classList.toggle("is-chat-view", isChat);
     const railEl = $("book-rail") || document.querySelector(".book-rail");
     const railOpen = railEl ? !railEl.classList.contains("hidden") : false;
@@ -644,86 +662,35 @@
     });
     renderBookRail();
 
-    if (num === 2) loadRecommendations();
-    if (num === 3) {
+    if (num === 1) {
+      loadRecommendations();
       loadTools();
       loadCatalog();
     }
-    if (num === 4) {
+    if (num === 2) {
       loadCatalog();
       loadFineTuning();
     }
-    if (num === 5) window.GuaridaAnalytics?.load();
-    if (num === 6) loadCatalog();
-    if (num === 7) {
+    if (num === 3) {
       refreshTunnelStatus();
       refreshStatus();
     }
-    if (num === 8) {
+    if (num === 4) {
       loadProjects();
       loadSessions();
     }
-    if (num === 9) {
+    if (num === 5) {
       loadMemory();
       refreshOpenCodeStatus();
       refreshCoordinadorStatus();
       refreshMultiAgentStatus();
-    }
-    if (num === 10) {
-      renderAstProjectsSelect();
-      if (state.activeProjectId) {
-        loadProjectFilesAndAst(state.activeProjectId);
-      } else {
-        renderAstEmptyProjectState();
-      }
+      loadCatalog();
     }
   }
 
   async function completePhase(num) {
     try {
-      if (num === 2) {
-        if (state.selectedRecModels.size === 0) {
-          const recFirst = state.recommendations?.recomendado?.[0]?.id;
-          if (recFirst) state.selectedRecModels.add(recFirst);
-        }
-        const savedFt = await api("/api/settings/fine-tuning", {
-          method: "POST",
-          body: JSON.stringify({ modelos_preseleccionados: [...state.selectedRecModels] }),
-        });
-        state.fineTuning = savedFt;
-
-        const data = await api("/api/phases/complete", {
-          method: "POST",
-          body: JSON.stringify({ fase_num: 2 }),
-        });
-        state.book = data;
-        state.currentPhase = 3;
-        state.downloadsModelFilter = state.selectedRecModels.size > 0 ? "selected" : "all";
-        document.querySelectorAll("#downloads-model-filters .filter-btn").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-filter") === state.downloadsModelFilter);
-        });
-        renderBookRail();
-        openPhase(3, true);
-        await Promise.all([loadTools(), loadCatalog()]);
-        const pendingSel = getPendingSelectedModels();
-        if (pendingSel.length > 0) {
-          state.autoAdvancePhase3 = false;
-          showToast(
-            `Descargando ${pendingSel.length} modelo(s) seleccionado(s) en Fase 2...`,
-            "info"
-          );
-          await api("/api/models/download-selected", {
-            method: "POST",
-            body: JSON.stringify({ modelos: pendingSel, async: true }),
-          });
-          startDownloadPolling();
-        } else {
-          showToast("Fase 2 completada. Pasando a la Fase 3.", "ok");
-        }
-        return;
-      }
-
-      if (num === 3) {
+      if (num === 1) {
         const llamaTool = state.tools.find((t) => t.id === "llama-server");
         if (llamaTool && !llamaTool.instalada) {
           showToast("Instalando motor local llama-server antes de continuar...", "info");
@@ -744,7 +711,7 @@
           });
           renderPhase3Models();
           showToast(
-            `Descargando ${pendingSel.length} modelo(s) seleccionado(s) para pasar a Fase 4...`,
+            `Descargando ${pendingSel.length} modelo(s) seleccionado(s) para pasar a Afinamiento...`,
             "info"
           );
           await api("/api/models/download-selected", {
@@ -761,25 +728,16 @@
         body: JSON.stringify({ fase_num: num }),
       });
       state.book = data;
-      let nextPhase = Math.min(10, num + 1);
-      if (num === 1) {
-        state.book = await api("/api/phases/complete", {
-          method: "POST",
-          body: JSON.stringify({ fase_num: 2, resumen: "Integrado en Descargas" }),
-        });
-        nextPhase = 3;
-      }
-      state.currentPhase = nextPhase;
-      renderBookRail();
-      openPhase(nextPhase, true);
-      if (num === 1) {
-        await Promise.all([loadTools(), loadCatalog(), loadRecommendations()]);
-        showToast("Hardware verificado. Mostrando recomendaciones en Descargas.", "ok");
-      } else if (num < 10) {
+      const nextPhase = Math.min(5, num + 1);
+      if (num < 5) {
+        state.currentPhase = nextPhase;
+        renderBookRail();
+        openPhase(nextPhase, true);
         showToast(`Fase ${num} completada. Pasando a la siguiente fase.`, "ok");
       } else {
-        state.currentPhase = 8;
-        openPhase(8, true);
+        state.currentPhase = 4;
+        renderBookRail();
+        openPhase(4, true);
         setPhasesRailVisible(false);
         showToast("Libro de GuarIdA completado al 100%. Abriendo terminal de Chat (puedes volver a mostrar las fases arriba).", "ok");
       }
@@ -1601,7 +1559,7 @@
                 "err"
               );
             } else {
-              await completePhase(3);
+              await completePhase(1);
             }
             return;
           }
@@ -2228,6 +2186,102 @@
     syncRightActivityState();
   }
 
+  function classifyMetric5Tier(val, metricType = "pct") {
+    if (val == null || !Number.isFinite(Number(val))) return null;
+    const v = Number(val);
+    if (metricType === "tok_s") {
+      if (v <= 0) return null;
+      if (v >= 40) return { cls: "metric-tier-very-good", label: "Muy buena", explain: "Velocidad muy fluida (≥40 tok/s)." };
+      if (v >= 20) return { cls: "metric-tier-good", label: "Buena", explain: "Velocidad cómoda para chat y código (20–39 tok/s)." };
+      if (v >= 10) return { cls: "metric-tier-acceptable", label: "Aceptable", explain: "Ritmo utilizable (10–19 tok/s)." };
+      if (v >= 5) return { cls: "metric-tier-bad", label: "Mala", explain: "Generación lenta (5–9 tok/s)." };
+      return { cls: "metric-tier-unacceptable", label: "Inaceptable", explain: "Espera excesiva (<5 tok/s)." };
+    }
+    if (metricType === "emb_s") {
+      if (v <= 0) return null;
+      if (v >= 500) return { cls: "metric-tier-very-good", label: "Muy buena", explain: "Indexación ultrarrápida (≥500 frag/s)." };
+      if (v >= 150) return { cls: "metric-tier-good", label: "Buena", explain: "Indexación ágil (150–499 frag/s)." };
+      if (v >= 50) return { cls: "metric-tier-acceptable", label: "Aceptable", explain: "Velocidad moderada (50–149 frag/s)." };
+      if (v >= 15) return { cls: "metric-tier-bad", label: "Mala", explain: "Indexación lenta (15–49 frag/s)." };
+      return { cls: "metric-tier-unacceptable", label: "Inaceptable", explain: "Indexación muy lenta (<15 frag/s)." };
+    }
+    if (v >= 85) return { cls: "metric-tier-very-good", label: "Muy buena", explain: "Puntuación sobresaliente (≥85%)." };
+    if (v >= 70) return { cls: "metric-tier-good", label: "Buena", explain: "Buen nivel de fiabilidad (70–84%)." };
+    if (v >= 50) return { cls: "metric-tier-acceptable", label: "Aceptable", explain: "Nivel funcional moderado (50–69%)." };
+    if (v >= 30) return { cls: "metric-tier-bad", label: "Mala", explain: "Rendimiento bajo (30–49%); propenso a fallos." };
+    return { cls: "metric-tier-unacceptable", label: "Inaceptable", explain: "Nivel crítico (<30%); no recomendable." };
+  }
+
+  function computeMetricWinners(items, extractors) {
+    const maxByKey = {};
+    const countByKey = {};
+    const measuredByKey = {};
+    Object.keys(extractors).forEach((k) => {
+      const vals = items
+        .map((it) => extractors[k](it))
+        .filter((v) => v != null && Number.isFinite(Number(v)))
+        .map((v) => Math.round(Number(v) * 1000) / 1000);
+      measuredByKey[k] = vals.length;
+      if (!vals.length) return;
+      const mx = Math.max(...vals);
+      if (mx <= 0) return;
+      maxByKey[k] = mx;
+      countByKey[k] = vals.filter((v) => v === mx).length;
+    });
+    return { maxByKey, countByKey, measuredByKey };
+  }
+
+  function getMetricWinnerState(winners, key, val) {
+    if (!winners || val == null || !Number.isFinite(Number(val))) return { isWinner: false, isTie: false, count: 0 };
+    const mx = winners.maxByKey[key];
+    if (mx == null) return { isWinner: false, isTie: false, count: 0 };
+    const norm = Math.round(Number(val) * 1000) / 1000;
+    const isWinner = norm === mx;
+    const count = winners.countByKey[key] || 0;
+    return { isWinner, isTie: isWinner && count > 1, count };
+  }
+
+  function renderMetricTileHtml(label, val, formattedVal, metricType, winners, key) {
+    const tier = classifyMetric5Tier(val, metricType);
+    const win = getMetricWinnerState(winners, key, val);
+    const starHtml = win.isWinner
+      ? `<span class="metric-winner-star" title="${win.isTie ? `Empate en 1.er puesto (${win.count} modelos)` : "Ganadora entre todos los modelos medidos"}">&#9733;</span>`
+      : "";
+    const parts = [];
+    if (tier) parts.push(`${tier.label}: ${tier.explain}`);
+    if (win.isWinner) {
+      parts.push(win.isTie ? `Empate en 1.er puesto (${win.count} modelos medidos).` : "Mejor marca entre todos los modelos medidos.");
+    }
+    const titleAttr = parts.length ? ` title="${esc(parts.join(" "))}"` : "";
+    return `<div class="metric-tile ${tier ? tier.cls : ""}"${titleAttr}><span>${esc(label)}</span><span class="metric-tile-val">${formattedVal}${starHtml}</span></div>`;
+  }
+
+  function buildEvalSummaryText(entries) {
+    const measured = entries.filter((e) => e.val != null && Number.isFinite(Number(e.val)));
+    if (!measured.length) return "";
+    const soleWins = measured.filter((e) => e.win.isWinner && !e.win.isTie).map((e) => e.label);
+    const tieWins = measured.filter((e) => e.win.isWinner && e.win.isTie).map((e) => `${e.label} (${e.win.count})`);
+    const byTier = {
+      "Muy buena": [],
+      "Buena": [],
+      "Aceptable": [],
+      "Mala": [],
+      "Inaceptable": [],
+    };
+    measured.forEach((e) => {
+      if (e.tier && byTier[e.tier.label]) byTier[e.tier.label].push(e.label);
+    });
+    const chunks = [];
+    if (soleWins.length) chunks.push(`★ Líder absoluto en ${soleWins.join(", ")}.`);
+    if (tieWins.length) chunks.push(`★ Empate en 1.er puesto en ${tieWins.join(", ")}.`);
+    const tierDesc = Object.entries(byTier)
+      .filter(([, arr]) => arr.length > 0)
+      .map(([lbl, arr]) => `${lbl}: ${arr.join(", ")}`)
+      .join(" · ");
+    if (tierDesc) chunks.push(`Valoración: ${tierDesc}.`);
+    return chunks.join(" ");
+  }
+
   function openModelDetailInspector(modelId) {
     const m = (state.models || []).find((x) => x.id === modelId);
     const box = $("right-model-detail");
@@ -2255,8 +2309,21 @@
     const secTier = classifySecurityPct(segPct);
     const ttftTier = classifyTtftMs(ttftMs);
 
-    let veredicto = "Ejecuta «Auto (3 en 1)» para obtener todas las métricas reales de calidad, velocidad y calibración CAM.";
-    if (scoreGen != null && tokS != null) {
+    const isEmbedding = m.categoria === "embedding" || desg.tipo === "embedding";
+    let veredicto = isEmbedding
+      ? "Ejecuta «Auto (2 en 1)» para obtener el barrido hardware óptimo y todas las métricas reales de recuperación RAG."
+      : "Ejecuta «Auto (3 en 1)» para obtener todas las métricas reales de calidad, velocidad y calibración CAM.";
+    if (isEmbedding) {
+      if (desg.tipo === "embedding" && scoreGen != null) {
+        if (scoreGen >= 80) {
+          veredicto = "★ Motor RAG sobresaliente: excelente equilibrio entre precisión semántica (Top-1/Recall@3), código AST y velocidad de indexación.";
+        } else if (scoreGen >= 60) {
+          veredicto = "✓ Motor RAG sólido: válido para búsquedas en documentos y código. Compara su Idioma y Código AST frente al ganador.";
+        } else {
+          veredicto = "⚠ Rendimiento RAG moderado/bajo en las pruebas. Úsalo solo si priorizas mínimo consumo de RAM/disco.";
+        }
+      }
+    } else if (scoreGen != null && tokS != null) {
       if (scoreGen < 50 && tokS >= 30) {
         veredicto = "⚡ Muy rápido pero con capacidad limitada: ideal para micro-tareas, clasificación o borradores rápidos; evita usarlo para código complejo o decisiones críticas.";
       } else if (scoreGen >= 75 && tokS >= 10) {
@@ -2271,30 +2338,113 @@
     }
 
     const items = [];
-    items.push({
-      title: "Score General (Nota Global)",
-      val: scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--",
-      badge: scoreTier ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "",
-      explain: "Qué es: media ponderada de calidad de respuestas, precisión técnica, eficiencia y rendimiento. Cómo afecta: es el indicador principal para elegir modelo; un modelo muy rápido con Score bajo cometerá más errores.",
-    });
-    items.push({
-      title: "Precisión y Desglose Técnico",
-      val: prec != null ? `${prec.toFixed(1)}%` : "--",
-      badge: precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)}</span>` : "",
-      explain: `Qué es: acierto real en JSON (${desg.json_pct ?? "--"}%), Código AST (${desg.codigo_pct ?? desg.clinico_pct ?? "--"}%), Fidelidad a datos (${desg.factual_pct ?? "--"}%), Instrucciones (${desg.instrucciones_pct ?? "--"}%) y Herramientas (${desg.herramientas_pct ?? "--"}%). Cómo afecta: si Código o Tools es bajo (p. ej. 0%), no lo elijas para programar ni para agentes.`,
-    });
-    items.push({
-      title: "Velocidad Generativa (t/s)",
-      val: tokS != null ? `${tokS.toFixed(1)} tok/s (~${(tokS * 0.75).toFixed(1)} pal/s)` : "Sin medir",
-      badge: speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : "",
-      explain: `Qué es: ritmo al escribir palabras en tiempo real. ${speedTier ? speedTier.desc : ""} Cómo afecta: marca la comodidad de lectura, pero nunca debe sustituir al Score General.`,
-    });
-    items.push({
-      title: "TTFT P95 (Espera inicial)",
-      val: ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s (${ttftMs} ms)` : "--",
-      badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "",
-      explain: "Qué es: tiempo desde que envías tu mensaje hasta que aparece la primera palabra. Cómo afecta: si supera 4-5s notarás una pausa inicial al enviar contexto o documentos largos.",
-    });
+    const _mkTierCls = (val, type) => classifyMetric5Tier(val, type)?.cls || "";
+    const _mkTierLbl = (val, type) => {
+      const t = classifyMetric5Tier(val, type);
+      return t ? `Valoración ${t.label}: ${t.explain}` : "";
+    };
+
+    if (isEmbedding) {
+      const embsDisk = (state.models || []).filter((x) => x.en_disco && x.categoria === "embedding");
+      const embWinners = computeMetricWinners(embsDisk, {
+        score: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.score_general : null),
+        top1: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.top1_pct : null),
+        idioma: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.idioma_pct : null),
+        codigo: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.codigo_pct : null),
+        emb_s: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.emb_por_s : null),
+      });
+      const _mkEmbWinBadge = (key, val) => {
+        const w = getMetricWinnerState(embWinners, key, val);
+        if (!w.isWinner) return "";
+        return w.isTie
+          ? ` <span class="badge" style="background:rgba(245,158,11,0.2);color:#d97706;">&#9733; Empate (${w.count})</span>`
+          : ` <span class="badge" style="background:rgba(245,158,11,0.2);color:#d97706;">&#9733; Ganadora</span>`;
+      };
+      const hasEmb = desg.tipo === "embedding";
+      const embS = hasEmb && desg.emb_por_s ? Number(desg.emb_por_s) : null;
+      items.push({
+        title: "Score General RAG",
+        val: hasEmb && scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--",
+        cls: _mkTierCls(hasEmb ? scoreGen : null, "pct"),
+        badge: (scoreTier && hasEmb ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "") + _mkEmbWinBadge("score", hasEmb ? scoreGen : null),
+        explain: `${_mkTierLbl(hasEmb ? scoreGen : null, "pct")} Nota global del motor de embeddings combinando precisión de recuperación (Top-1, Recall@3, MRR), calidad semántica y velocidad.`.trim(),
+      });
+      items.push({
+        title: "Recuperación Exacta (Top-1 / Recall@3 / MRR)",
+        val: hasEmb && desg.top1_pct != null ? `${desg.top1_pct}% / ${desg.recall3_pct ?? "--"}% / ${desg.mrr_pct ?? "--"}%` : "--",
+        cls: _mkTierCls(hasEmb ? desg.top1_pct : null, "pct"),
+        badge: _mkEmbWinBadge("top1", hasEmb ? desg.top1_pct : null),
+        explain: `${_mkTierLbl(hasEmb ? desg.top1_pct : null, "pct")} Top-1 mide si el primer fragmento recuperado es el correcto; Recall@3 si aparece entre los 3 primeros; MRR la posición media del acierto.`.trim(),
+      });
+      items.push({
+        title: "Especialidad: Idioma y Código AST",
+        val: hasEmb ? `Idioma ${desg.idioma_pct ?? "--"}% · Código ${desg.codigo_pct ?? "--"}%` : "--",
+        cls: _mkTierCls(hasEmb ? desg.idioma_pct : null, "pct"),
+        badge: _mkEmbWinBadge("idioma", hasEmb ? desg.idioma_pct : null) + _mkEmbWinBadge("codigo", hasEmb ? desg.codigo_pct : null),
+        explain: "Indica el rendimiento específico recuperando documentos en tu idioma frente a fragmentos de código fuente y símbolos AST.",
+      });
+      items.push({
+        title: "Velocidad de Indexación y Latencia",
+        val: embS != null ? `${embS.toFixed(1)} frag/s${desg.dimensiones ? ` (${desg.dimensiones}d)` : ""}` : "Sin medir",
+        cls: _mkTierCls(embS, "emb_s"),
+        badge: _mkEmbWinBadge("emb_s", embS),
+        explain: `${_mkTierLbl(embS, "emb_s")} Fragmentos indexados por segundo al añadir carpetas o documentos.${desg.latencia_p95_ms ? ` Latencia P95: ${desg.latencia_p95_ms} ms.` : ""}`.trim(),
+      });
+      if (hasEmb && desg.ndcg5_pct != null) {
+        items.push({
+          title: "Calidad Avanzada (nDCG@5 / Recall@5 / Robustez)",
+          val: `${desg.ndcg5_pct}% / ${desg.recall5_pct ?? "--"}% / ${desg.robustez_pct ?? "--"}%`,
+          cls: _mkTierCls(desg.ndcg5_pct, "pct"),
+          badge: "",
+          explain: "nDCG@5 evalúa el orden de relevancia en los 5 primeros resultados; Robustez mide estabilidad ante consultas ambiguas o con ruido.",
+        });
+      }
+    } else {
+      const localesGen = (state.models || []).filter((x) => x.en_disco && x.categoria !== "embedding");
+      const genWinners = computeMetricWinners(localesGen, {
+        score: (x) => x.afinamiento?.score_general,
+        prec: (x) => x.afinamiento?.precision_pct,
+        tok_s: (x) => (x.afinamiento?.tok_s_medido && Number(x.afinamiento.tok_s_medido) > 0 ? Number(x.afinamiento.tok_s_medido) : null),
+        seg: (x) => x.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct,
+      });
+
+      const _mkWinBadge = (key, val) => {
+        const w = getMetricWinnerState(genWinners, key, val);
+        if (!w.isWinner) return "";
+        return w.isTie
+          ? ` <span class="badge" style="background:rgba(245,158,11,0.2);color:#d97706;">&#9733; Empate (${w.count})</span>`
+          : ` <span class="badge" style="background:rgba(245,158,11,0.2);color:#d97706;">&#9733; Ganadora</span>`;
+      };
+
+      items.push({
+        title: "Score General (Nota Global)",
+        val: scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--",
+        cls: _mkTierCls(scoreGen, "pct"),
+        badge: (scoreTier ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "") + _mkWinBadge("score", scoreGen),
+        explain: `${_mkTierLbl(scoreGen, "pct")} Qué es: media ponderada de calidad de respuestas, precisión técnica, eficiencia y rendimiento. Cómo afecta: es el indicador principal para elegir modelo; un modelo muy rápido con Score bajo cometerá más errores.`.trim(),
+      });
+      items.push({
+        title: "Precisión y Desglose Técnico",
+        val: prec != null ? `${prec.toFixed(1)}%` : "--",
+        cls: _mkTierCls(prec, "pct"),
+        badge: (precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)}</span>` : "") + _mkWinBadge("prec", prec),
+        explain: `${_mkTierLbl(prec, "pct")} Desglose: JSON (${desg.json_pct ?? "--"}%), Código AST (${desg.codigo_pct ?? desg.clinico_pct ?? "--"}%), Fidelidad a datos (${desg.factual_pct ?? "--"}%), Instrucciones (${desg.instrucciones_pct ?? "--"}%) y Herramientas (${desg.herramientas_pct ?? "--"}%). Si Código o Tools es bajo (p. ej. 0%), no lo elijas para programar ni para agentes.`.trim(),
+      });
+      items.push({
+        title: "Velocidad Generativa (t/s)",
+        val: tokS != null ? `${tokS.toFixed(1)} tok/s (~${(tokS * 0.75).toFixed(1)} pal/s)` : "Sin medir",
+        cls: _mkTierCls(tokS, "tok_s"),
+        badge: (speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : "") + _mkWinBadge("tok_s", tokS),
+        explain: `${_mkTierLbl(tokS, "tok_s")} ${speedTier ? speedTier.desc : ""} Marca la comodidad de lectura, pero nunca debe sustituir al Score General.`.trim(),
+      });
+      items.push({
+        title: "TTFT P95 (Espera inicial)",
+        val: ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s (${ttftMs} ms)` : "--",
+        cls: ttftMs != null ? (ttftMs <= 1500 ? "metric-tier-very-good" : ttftMs <= 3000 ? "metric-tier-good" : ttftMs <= 5000 ? "metric-tier-acceptable" : ttftMs <= 8000 ? "metric-tier-bad" : "metric-tier-unacceptable") : "",
+        badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "",
+        explain: "Qué es: tiempo desde que envías tu mensaje hasta que aparece la primera palabra. Cómo afecta: si supera 4-5s notarás una pausa inicial al enviar contexto o documentos largos.",
+      });
+    }
     const cfgGanadora = {
       hardware: m.afinamiento
         ? {
@@ -2389,8 +2539,9 @@
       items.push({
         title: "Calibración CAM, Razonamiento y Seguridad",
         val: `Hold-out: ${cam.validacion_holdout?.holdout_score_pct ?? "--"}% · Contexto: ${cam.contexto_memoria?.contexto_score_pct ?? "--"}% · Seg.: ${segPct ?? "--"}%`,
-        badge: secTier ? `<span class="param-chip ${secTier.cls}">${esc(secTier.label)}</span>` : "",
-        explain: `Sampling ganador: ${cam.mejor_sampling?.nombre || "--"} (top_p=${cam.mejor_sampling?.top_p ?? "--"}, min_p=${cam.mejor_sampling?.min_p ?? "--"}, repeat_penalty=${cam.mejor_sampling?.repeat_penalty ?? "--"}). Estrategia de razonamiento ganadora: ${cam.estrategias_razonamiento?.estrategia_ganadora || "--"}.`,
+        cls: _mkTierCls(segPct, "pct"),
+        badge: (secTier ? `<span class="param-chip ${secTier.cls}">${esc(secTier.label)}</span>` : "") + _mkWinBadge("seg", segPct),
+        explain: `${_mkTierLbl(segPct, "pct")} Sampling ganador: ${cam.mejor_sampling?.nombre || "--"} (top_p=${cam.mejor_sampling?.top_p ?? "--"}, min_p=${cam.mejor_sampling?.min_p ?? "--"}, repeat_penalty=${cam.mejor_sampling?.repeat_penalty ?? "--"}). Estrategia de razonamiento ganadora: ${cam.estrategias_razonamiento?.estrategia_ganadora || "--"}.`.trim(),
       });
     }
 
@@ -2408,7 +2559,7 @@
       ${items
         .map(
           (it) => `
-          <div class="model-detail-item">
+          <div class="model-detail-item ${esc(it.cls || "")}">
             <div class="model-detail-item-head">
               <strong>${esc(it.title)}</strong>
               <span>${it.badge} <strong>${esc(it.val)}</strong></span>
@@ -2431,9 +2582,20 @@
     if (!grid) return;
     const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
     if (!locales.length) {
-      grid.innerHTML = `<div class="card analytics-card"><p class="muted-text">No hay modelos generativos en disco. Vuelve a la Fase 3 para descargar uno.</p></div>`;
+      grid.innerHTML = `<div class="card analytics-card"><p class="muted-text">No hay modelos generativos en disco. Vuelve a la Fase 1 para descargar uno.</p></div>`;
       return;
     }
+
+    const genWinners = computeMetricWinners(locales, {
+      json: (x) => x.afinamiento?.precision_desglose?.json_pct,
+      code: (x) => {
+        const d = x.afinamiento?.precision_desglose || {};
+        return x.categoria === "clinico" || (d.clinico_pct != null && d.codigo_pct == null) ? d.clinico_pct : d.codigo_pct;
+      },
+      factual: (x) => x.afinamiento?.precision_desglose?.factual_pct,
+      score: (x) => x.afinamiento?.score_general,
+      tok_s: (x) => (x.afinamiento?.tok_s_medido && Number(x.afinamiento.tok_s_medido) > 0 ? Number(x.afinamiento.tok_s_medido) : null),
+    });
 
     grid.innerHTML = locales
       .map((m) => {
@@ -2503,6 +2665,19 @@
           : errMsg
             ? `<div class="muted-text" style="color:#fda4af;">${esc(errMsg)}</div>`
             : "";
+        const isClinico = m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null);
+        const codeLabel = isClinico ? "Razonamiento clínico" : "Código AST";
+        const codeVal = isClinico ? desg.clinico_pct : desg.codigo_pct;
+        const tokSVal = hasLlama ? Number(af.tok_s_medido) : null;
+
+        const evalSummaryTxt = buildEvalSummaryText([
+          { label: "Formato JSON", val: desg.json_pct, tier: classifyMetric5Tier(desg.json_pct, "pct"), win: getMetricWinnerState(genWinners, "json", desg.json_pct) },
+          { label: codeLabel, val: codeVal, tier: classifyMetric5Tier(codeVal, "pct"), win: getMetricWinnerState(genWinners, "code", codeVal) },
+          { label: "Fidelidad datos", val: desg.factual_pct, tier: classifyMetric5Tier(desg.factual_pct, "pct"), win: getMetricWinnerState(genWinners, "factual", desg.factual_pct) },
+          { label: "Score General", val: scoreGen, tier: classifyMetric5Tier(scoreGen, "pct"), win: getMetricWinnerState(genWinners, "score", scoreGen) },
+          { label: "Velocidad", val: tokSVal, tier: classifyMetric5Tier(tokSVal, "tok_s"), win: getMetricWinnerState(genWinners, "tok_s", tokSVal) },
+        ]);
+
         return `
           <div class="card phase4-card ${cardStatusCls} ${selectedCls}" data-model-detail="${esc(m.id)}">
             <div class="row-between">
@@ -2516,11 +2691,13 @@
             ${paramPillsHtml}
             ${liveProgress}
             <div class="phase4-scores">
-              <div>Formato JSON: <strong>${desg.json_pct != null ? `${desg.json_pct}%` : "--"}</strong></div>
-              <div>${m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null) ? "Razonamiento clínico" : "Código AST"}: <strong>${m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null) ? (desg.clinico_pct != null ? `${desg.clinico_pct}%` : "--") : (desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--")}</strong></div>
-              <div>Fidelidad datos: <strong>${desg.factual_pct != null ? `${desg.factual_pct}%` : "--"}</strong></div>
-              <div>Score General: <strong>${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
+              ${renderMetricTileHtml("Formato JSON", desg.json_pct, desg.json_pct != null ? `${desg.json_pct}%` : "--", "pct", genWinners, "json")}
+              ${renderMetricTileHtml(codeLabel, codeVal, codeVal != null ? `${codeVal}%` : "--", "pct", genWinners, "code")}
+              ${renderMetricTileHtml("Fidelidad datos", desg.factual_pct, desg.factual_pct != null ? `${desg.factual_pct}%` : "--", "pct", genWinners, "factual")}
+              ${renderMetricTileHtml("Score General", scoreGen, scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--", "pct", genWinners, "score")}
+              ${renderMetricTileHtml("Velocidad", tokSVal, tokSVal != null ? `${tokSVal.toFixed(1)} tok/s` : "--", "tok_s", genWinners, "tok_s")}
             </div>
+            ${evalSummaryTxt ? `<div class="phase4-eval-summary">${esc(evalSummaryTxt)}</div>` : ""}
             ${desg.calidad_pct != null ? `<div class="muted-text" style="font-size:11.5px;">Calidad: <strong>${desg.calidad_pct}%</strong> · Rendimiento: <strong>${desg.rendimiento_pct ?? "--"}%</strong> · Eficiencia: <strong>${desg.eficiencia_pct ?? "--"}%</strong>${desg.instrucciones_pct != null ? ` · Inst/Raz: <strong>${desg.instrucciones_pct}%</strong>` : ""}${desg.herramientas_pct != null ? ` · Tools: <strong>${desg.herramientas_pct}%</strong>` : ""}${desg.ttft_p95_ms ? ` · TTFT P95: ${desg.ttft_p95_ms} ms` : ""}</div>` : ""}
             ${speedHtml}
             ${m.cam_ficha ? `<div class="muted-text" style="font-size:11.5px;">CAM: Punto dulce T=${m.cam_ficha.limites_detectados?.punto_dulce ?? "--"} · Precisión T=${m.cam_ficha.perfiles_descubiertos?.precision?.temperature ?? "--"} (${esc(m.cam_ficha.perfiles_descubiertos?.precision?.prompt_nombre || "--")}) · Equilib. T=${m.cam_ficha.perfiles_descubiertos?.equilibrado?.temperature ?? "--"} · Creativo T=${m.cam_ficha.perfiles_descubiertos?.creatividad?.temperature ?? "--"} · Código T=${m.cam_ficha.perfiles_descubiertos?.codigo_refactor?.temperature ?? "--"}${m.cam_ficha.mejor_sampling?.nombre ? ` · Sampling: ${esc(m.cam_ficha.mejor_sampling.nombre)}` : ""} · Hold-out: ${m.cam_ficha.validacion_holdout?.holdout_score_pct ?? "--"}%${m.cam_ficha.estrategias_razonamiento ? ` · Estrategia: ${esc(m.cam_ficha.estrategias_razonamiento.estrategia_ganadora || "--")}` : ""}${m.cam_ficha.seguridad_fiabilidad ? ` · Seguridad: ${m.cam_ficha.seguridad_fiabilidad.seguridad_score_pct}%` : ""}</div>` : ""}
@@ -2655,10 +2832,56 @@
         const g = winners.global;
         const l = winners.idioma;
         const c = winners.codigo;
+        const porMetrica = winners.por_metrica || {};
+        const conservarMap = winners.conservar_ids || {};
+        const conservarList = Object.values(conservarMap);
+
+        const matrixRowsHtml = Object.entries(porMetrica)
+          .map(([, row]) => {
+            const mq = row.mejor_calidad || {};
+            const rf = row.rapido_bueno || {};
+            const fmtVal = (v) => (row.label === "Margen coseno" ? Number(v || 0).toFixed(3) : `${Number(v || 0).toFixed(1)}%`);
+            return `
+              <tr>
+                <td><strong>${esc(row.label)}</strong></td>
+                <td><code>${esc(mq.modelo_id || "--")}</code> <span class="muted-text">(${fmtVal(mq.valor)} · ${Number(mq.emb_por_s || 0).toFixed(1)} frag/s)</span></td>
+                <td><code>${esc(rf.modelo_id || "--")}</code> <span class="muted-text">(${fmtVal(rf.valor)} · Agil. ${Number(rf.agilidad_pct || 0).toFixed(0)} · Mix ${Number(rf.score_rapido_bueno || 0).toFixed(1)})</span></td>
+              </tr>
+            `;
+          })
+          .join("");
+
+        const conservarSummaryHtml = conservarList.length
+          ? `<div style="margin-top:8px;font-size:12px;">
+               <strong>Conjunto X-Motor RAG recomendado a conservar (${conservarList.length}):</strong>
+               ${conservarList
+                 .map((item) => {
+                   const tags = [];
+                   if (item.calidad_wins?.length) tags.push(`★ Calidad: ${item.calidad_wins.join(", ")}`);
+                   if (item.rapido_wins?.length) tags.push(`⚡ Rápido+Bueno: ${item.rapido_wins.join(", ")}`);
+                   return `<span class="badge badge-emerald" style="margin:2px 4px 2px 0;" title="${esc(tags.join(" | "))}">${esc(item.modelo_id)}</span>`;
+                 })
+                 .join("")}
+             </div>`
+          : "";
+
         winBox.innerHTML =
-          `<strong>★ Ganador global RAG:</strong> <code>${esc(g.modelo_id)}</code> (Precisión ${Number(g.precision_pct || 0).toFixed(1)}% · Score ${Number(g.score_general || 0).toFixed(1)}/100)` +
-          (l ? ` · <strong>Mejor Idioma:</strong> <code>${esc(l.modelo_id)}</code> (Idioma ${Number(l.idioma_pct || 0).toFixed(0)}%)` : "") +
-          (c ? ` · <strong>Mejor Código/AST:</strong> <code>${esc(c.modelo_id)}</code> (Código AST ${Number(c.codigo_pct || 0).toFixed(0)}%)` : "");
+          `<div><strong>★ Ganador global RAG:</strong> <code>${esc(g.modelo_id)}</code> (Precisión ${Number(g.precision_pct || 0).toFixed(1)}% · Score ${Number(g.score_general || 0).toFixed(1)}/100 · Agil. ${Number(g.agilidad_pct || 0).toFixed(0)})` +
+          (l ? ` · <strong>Mejor Idioma:</strong> <code>${esc(l.modelo_id)}</code> (${Number(l.idioma_pct || 0).toFixed(0)}%)` : "") +
+          (c ? ` · <strong>Mejor Código/AST:</strong> <code>${esc(c.modelo_id)}</code> (${Number(c.codigo_pct || 0).toFixed(0)}%)` : "") +
+          `</div>` +
+          conservarSummaryHtml +
+          (matrixRowsHtml
+            ? `<details style="margin-top:8px;">
+                 <summary style="cursor:pointer;font-size:12px;font-weight:600;">Ver Matriz 9×2 (Mejor Calidad Pura vs. Mejor Rápido y Bueno por cada métrica)</summary>
+                 <div class="table-wrap" style="margin-top:8px;">
+                   <table class="catalog-table" style="font-size:11.5px;">
+                     <thead><tr><th>Métrica</th><th>★ Mejor Calidad Pura</th><th>⚡ Mejor Rápido y Bueno (Calidad + Velocidad/Latencia/Tamaño)</th></tr></thead>
+                     <tbody>${matrixRowsHtml}</tbody>
+                   </table>
+                 </div>
+               </details>`
+            : "");
         winBox.classList.remove("hidden");
       } else {
         winBox.classList.add("hidden");
@@ -2667,9 +2890,19 @@
     }
 
     if (!embs.length) {
-      grid.innerHTML = `<div class="muted-text">No hay motores de embeddings en disco. Descárgalos en la Fase 3 para probarlos.</div>`;
+      grid.innerHTML = `<div class="muted-text">No hay motores de embeddings en disco. Descárgalos en la Fase 1 para probarlos.</div>`;
       return;
     }
+
+    const embWinners = computeMetricWinners(embs, {
+      top1: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.top1_pct : null),
+      recall3: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.recall3_pct : null),
+      mrr: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.mrr_pct : null),
+      score: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.score_general : null),
+      idioma: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.idioma_pct : null),
+      codigo: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.codigo_pct : null),
+      emb_s: (x) => (x.afinamiento?.precision_desglose?.tipo === "embedding" ? x.afinamiento.precision_desglose.emb_por_s : null),
+    });
 
     grid.innerHTML = embs
       .map((m) => {
@@ -2687,20 +2920,27 @@
         const winsLang = langWinId && m.id === langWinId;
         const winsCode = codeWinId && m.id === codeWinId;
 
+        const consEntry = (winners.conservar_ids || {})[m.id] || null;
         const badgesList = [];
         if (isGlobal) badgesList.push(`<span class="badge badge-emerald">★ Ganador RAG</span>`);
         if (isLang) badgesList.push(`<span class="badge badge-cyan">Mejor Idioma</span>`);
         if (isCode) badgesList.push(`<span class="badge badge-indigo">Mejor Código</span>`);
+        if (consEntry?.rapido_wins?.length) {
+          badgesList.push(`<span class="badge badge-emerald" title="Rápido y bueno en: ${esc(consEntry.rapido_wins.join(", "))}">⚡ Rápido+Bueno (${consEntry.rapido_wins.length})</span>`);
+        }
+        if (consEntry?.calidad_wins?.length && !isGlobal) {
+          badgesList.push(`<span class="badge badge-indigo" title="Mejor calidad pura en: ${esc(consEntry.calidad_wins.join(", "))}">★ Calidad (${consEntry.calidad_wins.length})</span>`);
+        }
 
         const winnerReasons = [];
         if (isGlobal && hasScores) {
           winnerReasons.push(`★ Mejor media global (Precisión ${af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--"} · Score ${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"})`);
         }
-        if (winsLang && hasScores) {
-          winnerReasons.push(`Mejor en texto/idioma (${desg.idioma_pct ?? "--"}%)`);
+        if (consEntry?.calidad_wins?.length && hasScores) {
+          winnerReasons.push(`★ Mejor Calidad en: ${consEntry.calidad_wins.join(", ")}`);
         }
-        if (winsCode && hasScores) {
-          winnerReasons.push(`Mejor en Código AST (${desg.codigo_pct ?? "--"}%)`);
+        if (consEntry?.rapido_wins?.length && hasScores) {
+          winnerReasons.push(`⚡ Mejor Rápido+Bueno en: ${consEntry.rapido_wins.join(", ")}`);
         }
         const winnerReasonHtml = winnerReasons.length
           ? `<div style="font-size:12px;color:var(--accent-2,#34d399);font-weight:600;">${esc(winnerReasons.join(" · "))}</div>`
@@ -2727,8 +2967,22 @@
 
         const cardStatusCls = hasScores ? "phase4-card-complete" : "phase4-card-untouched";
 
+        const embSummaryTxt = hasScores
+          ? buildEvalSummaryText([
+              { label: "Top-1", val: desg.top1_pct, tier: classifyMetric5Tier(desg.top1_pct, "pct"), win: getMetricWinnerState(embWinners, "top1", desg.top1_pct) },
+              { label: "Recall@3", val: desg.recall3_pct, tier: classifyMetric5Tier(desg.recall3_pct, "pct"), win: getMetricWinnerState(embWinners, "recall3", desg.recall3_pct) },
+              { label: "MRR", val: desg.mrr_pct, tier: classifyMetric5Tier(desg.mrr_pct, "pct"), win: getMetricWinnerState(embWinners, "mrr", desg.mrr_pct) },
+              { label: "Score General", val: scoreGen, tier: classifyMetric5Tier(scoreGen, "pct"), win: getMetricWinnerState(embWinners, "score", scoreGen) },
+              { label: "Idioma", val: desg.idioma_pct, tier: classifyMetric5Tier(desg.idioma_pct, "pct"), win: getMetricWinnerState(embWinners, "idioma", desg.idioma_pct) },
+              { label: "Código AST", val: desg.codigo_pct, tier: classifyMetric5Tier(desg.codigo_pct, "pct"), win: getMetricWinnerState(embWinners, "codigo", desg.codigo_pct) },
+              { label: "Velocidad", val: desg.emb_por_s, tier: classifyMetric5Tier(desg.emb_por_s, "emb_s"), win: getMetricWinnerState(embWinners, "emb_s", desg.emb_por_s) },
+            ])
+          : "";
+
+        const selectedCls = state.selectedDetailModelId === m.id ? "phase4-card-selected" : "";
+
         return `
-          <div class="card phase4-card ${cardStatusCls}">
+          <div class="card phase4-card ${cardStatusCls} ${selectedCls}" data-model-detail="${esc(m.id)}">
             <div class="row-between">
               <div>
                 <strong>${esc(m.nombre_legible)}</strong>
@@ -2739,13 +2993,15 @@
             ${winnerReasonHtml}
             ${liveProgress}
             <div class="phase4-scores">
-              <div>Top-1: <strong>${hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--"}</strong></div>
-              <div>Recall@3: <strong>${hasScores && desg.recall3_pct != null ? `${desg.recall3_pct}%` : "--"}</strong></div>
-              <div>MRR: <strong>${hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--"}</strong></div>
-              <div>Score General: <strong${isGlobal ? ' style="color:#10b981;"' : ""}>${hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"}</strong></div>
-              <div>Idioma: <strong${winsLang ? ' style="color:#0284c7;"' : ""}>${hasScores && desg.idioma_pct != null ? `${desg.idioma_pct}%` : "--"}</strong></div>
-              <div>Código AST: <strong${winsCode ? ' style="color:#4f46e5;"' : ""}>${hasScores && desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--"}</strong></div>
+              ${renderMetricTileHtml("Top-1", hasScores ? desg.top1_pct : null, hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--", "pct", embWinners, "top1")}
+              ${renderMetricTileHtml("Recall@3", hasScores ? desg.recall3_pct : null, hasScores && desg.recall3_pct != null ? `${desg.recall3_pct}%` : "--", "pct", embWinners, "recall3")}
+              ${renderMetricTileHtml("MRR", hasScores ? desg.mrr_pct : null, hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--", "pct", embWinners, "mrr")}
+              ${renderMetricTileHtml("Score General", hasScores ? scoreGen : null, hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--", "pct", embWinners, "score")}
+              ${renderMetricTileHtml("Idioma", hasScores ? desg.idioma_pct : null, hasScores && desg.idioma_pct != null ? `${desg.idioma_pct}%` : "--", "pct", embWinners, "idioma")}
+              ${renderMetricTileHtml("Código AST", hasScores ? desg.codigo_pct : null, hasScores && desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--", "pct", embWinners, "codigo")}
+              ${renderMetricTileHtml("Velocidad", hasScores ? desg.emb_por_s : null, hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s` : "--", "emb_s", embWinners, "emb_s")}
             </div>
+            ${embSummaryTxt ? `<div class="phase4-eval-summary">${esc(embSummaryTxt)}</div>` : ""}
             ${hasScores && desg.ndcg5_pct != null ? `<div class="muted-text" style="font-size:11.5px;">nDCG@5: <strong>${desg.ndcg5_pct}%</strong> · Recall@5: <strong>${desg.recall5_pct ?? "--"}%</strong> · Robustez: <strong>${desg.robustez_pct ?? "--"}%</strong> · Calidad/Rend/Ef: ${desg.calidad_pct ?? "--"}/${desg.rendimiento_pct ?? "--"}/${desg.eficiencia_pct ?? "--"}%${desg.latencia_p95_ms ? ` · P95: ${desg.latencia_p95_ms} ms` : ""}</div>` : ""}
             <div class="muted-text">Velocidad: ${hasScores && desg.emb_por_s ? `<strong>${Number(desg.emb_por_s).toFixed(1)} frag/s</strong>` : "sin medir"}${hasScores && desg.dimensiones ? ` · ${desg.dimensiones}d` : ""}</div>
             <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
@@ -2758,11 +3014,30 @@
               <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
                 Barrido llama.cpp
               </button>
+              <button type="button" class="btn btn-ghost btn-sm btn-phase4-detail-emb" data-model="${esc(m.id)}" title="Abrir ficha detallada con métricas RAG, configuración ganadora e histórico">
+                Ver ficha
+              </button>
             </div>
+            <div class="phase4-card-hint">Pulsa en la tarjeta o en «Ver ficha» para ver guía y detalle completo &rarr;</div>
           </div>
         `;
       })
       .join("");
+
+    grid.querySelectorAll(".phase4-card[data-model-detail]").forEach((card) => {
+      card.addEventListener("click", (ev) => {
+        if (ev.target.closest("button")) return;
+        const mid = card.getAttribute("data-model-detail");
+        if (mid) openModelDetailInspector(mid);
+      });
+    });
+
+    grid.querySelectorAll(".btn-phase4-detail-emb").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mid = btn.getAttribute("data-model");
+        if (mid) openModelDetailInspector(mid);
+      });
+    });
 
     grid.querySelectorAll(".btn-phase4-auto-emb").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -2827,10 +3102,189 @@
     });
   }
 
-  function renderPhase6ArchiveTable() {
+  const DISCARD_COLS_DEFAULT = ["modelo", "calidad", "velocidad", "config", "recomendacion", "estado"];
+  const DISCARD_COLS_META = {
+    modelo: { label: "Modelo y Uso", filterType: "text", placeholder: "Filtrar nombre/tipo..." },
+    calidad: { label: "Calidad y Desglose", filterType: "text", placeholder: "Score mín. o texto..." },
+    velocidad: { label: "Velocidad y Latencia", filterType: "text", placeholder: "Filtrar tok/s o texto..." },
+    config: { label: "Config. Ganadora y Tamaño", filterType: "text", placeholder: "Filtrar GB/ngl/ctx..." },
+    recomendacion: {
+      label: "Recomendación",
+      filterType: "select",
+      options: [
+        { value: "", label: "Todas" },
+        { value: "conservar", label: "Conservar" },
+        { value: "descartar", label: "Candidato a descartar" },
+        { value: "sin_evaluar", label: "Sin evaluar" },
+        { value: "archivado", label: "Ya archivado" },
+      ],
+    },
+    estado: {
+      label: "Estado y Acción",
+      filterType: "select",
+      options: [
+        { value: "", label: "Todos" },
+        { value: "disco", label: "En disco" },
+        { value: "archivado", label: "Archivado en SQLite" },
+      ],
+    },
+  };
+
+  function loadDiscardColsOrder() {
+    try {
+      const raw = localStorage.getItem("guarida_discard_col_order");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length === DISCARD_COLS_DEFAULT.length &&
+          DISCARD_COLS_DEFAULT.every((k) => parsed.includes(k))
+        ) {
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return [...DISCARD_COLS_DEFAULT];
+  }
+
+  function saveDiscardColsOrder(order) {
+    try {
+      localStorage.setItem("guarida_discard_col_order", JSON.stringify(order));
+    } catch (_) {}
+  }
+
+  if (!state.discardColsOrder) state.discardColsOrder = loadDiscardColsOrder();
+  if (!state.discardColSort) state.discardColSort = { key: null, dir: "desc" };
+  if (!state.discardColFilters) {
+    state.discardColFilters = { modelo: "", calidad: "", velocidad: "", config: "", recomendacion: "", estado: "" };
+  }
+
+  function renderPhase6ArchiveThead() {
+    const thead = $("phase6-models-thead");
+    if (!thead) return;
+    const order = state.discardColsOrder || DISCARD_COLS_DEFAULT;
+    const sortState = state.discardColSort || { key: null, dir: "desc" };
+    const filters = state.discardColFilters || {};
+
+    const titleCells = order
+      .map((colKey, idx) => {
+        const meta = DISCARD_COLS_META[colKey] || { label: colKey };
+        const isSorted = sortState.key === colKey;
+        const sortIcon = isSorted ? (sortState.dir === "asc" ? "&#9650;" : "&#9660;") : "&#8597;";
+        return `
+          <th class="discard-th" draggable="true" data-col-key="${colKey}">
+            <div class="discard-th-bar">
+              <button type="button" class="discard-sort-btn" data-sort-col="${colKey}" title="Ordenar por ${esc(meta.label)}">
+                <span>${esc(meta.label)}</span>
+                <span>${sortIcon}</span>
+              </button>
+              <span class="discard-move-btns">
+                <button type="button" class="discard-move-btn" data-move-col="${colKey}" data-move-dir="-1" ${idx === 0 ? "disabled" : ""} title="Mover columna a la izquierda">&#9664;</button>
+                <button type="button" class="discard-move-btn" data-move-col="${colKey}" data-move-dir="1" ${idx === order.length - 1 ? "disabled" : ""} title="Mover columna a la derecha">&#9654;</button>
+              </span>
+            </div>
+          </th>
+        `;
+      })
+      .join("");
+
+    const filterCells = order
+      .map((colKey) => {
+        const meta = DISCARD_COLS_META[colKey] || {};
+        const curVal = String(filters[colKey] || "");
+        if (meta.filterType === "select") {
+          const opts = (meta.options || [])
+            .map((o) => `<option value="${esc(o.value)}"${curVal === o.value ? " selected" : ""}>${esc(o.label)}</option>`)
+            .join("");
+          return `<th><select class="discard-col-filter" data-filter-col="${colKey}" aria-label="Filtrar ${esc(meta.label)}">${opts}</select></th>`;
+        }
+        return `<th><input type="search" class="discard-col-filter" data-filter-col="${colKey}" value="${esc(curVal)}" placeholder="${esc(meta.placeholder || "Filtrar...")}" aria-label="Filtrar ${esc(meta.label)}" /></th>`;
+      })
+      .join("");
+
+    thead.innerHTML = `<tr>${titleCells}</tr><tr class="discard-filter-row">${filterCells}</tr>`;
+
+    thead.querySelectorAll("[data-sort-col]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const colKey = btn.getAttribute("data-sort-col");
+        if (!colKey) return;
+        if (state.discardColSort.key === colKey) {
+          state.discardColSort.dir = state.discardColSort.dir === "asc" ? "desc" : "asc";
+        } else {
+          state.discardColSort = { key: colKey, dir: colKey === "modelo" ? "asc" : "desc" };
+        }
+        renderPhase6ArchiveTable(true);
+      });
+    });
+
+    thead.querySelectorAll("[data-move-col]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const colKey = btn.getAttribute("data-move-col");
+        const delta = Number(btn.getAttribute("data-move-dir") || 0);
+        const cur = [...state.discardColsOrder];
+        const i = cur.indexOf(colKey);
+        const j = i + delta;
+        if (i < 0 || j < 0 || j >= cur.length) return;
+        [cur[i], cur[j]] = [cur[j], cur[i]];
+        state.discardColsOrder = cur;
+        saveDiscardColsOrder(cur);
+        renderPhase6ArchiveTable(true);
+      });
+    });
+
+    let dragSrcCol = null;
+    thead.querySelectorAll(".discard-th[data-col-key]").forEach((th) => {
+      th.addEventListener("dragstart", (ev) => {
+        dragSrcCol = th.getAttribute("data-col-key");
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = "move";
+          ev.dataTransfer.setData("text/plain", dragSrcCol || "");
+        }
+      });
+      th.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        th.classList.add("drag-over");
+      });
+      th.addEventListener("dragleave", () => {
+        th.classList.remove("drag-over");
+      });
+      th.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        th.classList.remove("drag-over");
+        const targetCol = th.getAttribute("data-col-key");
+        const srcCol = dragSrcCol || ev.dataTransfer?.getData("text/plain");
+        if (!srcCol || !targetCol || srcCol === targetCol) return;
+        const cur = [...state.discardColsOrder];
+        const fromIdx = cur.indexOf(srcCol);
+        const toIdx = cur.indexOf(targetCol);
+        if (fromIdx < 0 || toIdx < 0) return;
+        cur.splice(fromIdx, 1);
+        cur.splice(toIdx, 0, srcCol);
+        state.discardColsOrder = cur;
+        saveDiscardColsOrder(cur);
+        renderPhase6ArchiveTable(true);
+      });
+    });
+
+    thead.querySelectorAll("[data-filter-col]").forEach((inp) => {
+      const evtName = inp.tagName === "SELECT" ? "change" : "input";
+      inp.addEventListener(evtName, () => {
+        const colKey = inp.getAttribute("data-filter-col");
+        if (!colKey) return;
+        state.discardColFilters[colKey] = inp.value || "";
+        renderPhase6ArchiveTable(false);
+      });
+    });
+  }
+
+  function renderPhase6ArchiveTable(rebuildThead = true) {
     const tbody = $("phase6-models-tbody");
     const summaryEl = $("phase6-disk-summary");
     if (!tbody) return;
+    if (rebuildThead || !$("phase6-models-thead")?.querySelector(".discard-th")) {
+      renderPhase6ArchiveThead();
+    }
     const candidatos = state.models.filter((m) => m.en_disco || m.afinamiento);
     const enDisco = state.models.filter((m) => m.en_disco);
     const genEnDisco = enDisco.filter((m) => m.categoria !== "embedding");
@@ -2866,11 +3320,14 @@
         if (winners.global?.modelo_id === m.id) winTags.push("Global");
         if (winners.idioma?.modelo_id === m.id) winTags.push("Idioma");
         if (winners.codigo?.modelo_id === m.id) winTags.push("Código");
+        const cons = (winners.conservar_ids || {})[m.id];
+        if (cons?.calidad_wins?.length) winTags.push(`★ Calidad (${cons.calidad_wins.join(", ")})`);
+        if (cons?.rapido_wins?.length) winTags.push(`⚡ Rápido+Bueno (${cons.rapido_wins.join(", ")})`);
         if (winTags.length) {
           return {
             esConservar: true,
             prioridad: 2,
-            html: `<span class="badge badge-emerald">🏆 Conservar (${esc(winTags.join(" · "))})</span>`,
+            html: `<span class="badge badge-emerald">🏆 Conservar</span><div class="muted-text" style="font-size:11px;">${esc(winTags.join(" · "))}</div>`,
           };
         }
         if (winners.global?.modelo_id) {
@@ -2914,7 +3371,87 @@
     };
 
     const sortMode = $("phase6-sort-select")?.value || "discard_first";
-    const ordenados = [...candidatos].sort((a, b) => {
+    const colSort = state.discardColSort || { key: null, dir: "desc" };
+    const filters = state.discardColFilters || {};
+
+    const getRecBucket = (m, rec) => {
+      if (!m.en_disco) return "archivado";
+      if (rec.esConservar) return "conservar";
+      if (rec.prioridad === 0) return "descartar";
+      return "sin_evaluar";
+    };
+
+    const filtrados = candidatos.filter((m) => {
+      const af = m.afinamiento || {};
+      const desg = af.precision_desglose || {};
+      const cam = m.cam_ficha || null;
+      const rec = evaluarRecomendacion(m);
+      if (filters.modelo) {
+        const q = filters.modelo.trim().toLowerCase();
+        const txt = `${m.nombre_legible || ""} ${m.id || ""} ${m.categoria || ""}`.toLowerCase();
+        if (!txt.includes(q)) return false;
+      }
+      if (filters.calidad) {
+        const q = filters.calidad.trim().toLowerCase();
+        const numMin = Number(q.replace(",", "."));
+        if (Number.isFinite(numMin) && q !== "" && !/[a-z]/i.test(q)) {
+          if (Number(af.score_general ?? -1) < numMin) return false;
+        } else {
+          const txt = `${af.score_general ?? ""} ${af.precision_pct ?? ""} ${desg.json_pct ?? ""} ${desg.codigo_pct ?? ""} ${desg.factual_pct ?? ""}`.toLowerCase();
+          if (!txt.includes(q)) return false;
+        }
+      }
+      if (filters.velocidad) {
+        const q = filters.velocidad.trim().toLowerCase();
+        const tokVal = Number(af.tok_s_medido || desg.emb_por_s || 0);
+        const numMin = Number(q.replace(",", "."));
+        if (Number.isFinite(numMin) && q !== "" && !/[a-z]/i.test(q)) {
+          if (tokVal < numMin) return false;
+        } else {
+          const tierLbl = tokVal > 0 ? (classifyGenerativeSpeed(tokVal)?.label || "") : "sin medir";
+          const txt = `${tokVal} ${tierLbl} ${desg.ttft_p95_ms || ""}`.toLowerCase();
+          if (!txt.includes(q)) return false;
+        }
+      }
+      if (filters.config) {
+        const q = filters.config.trim().toLowerCase();
+        const txt = `${m.tamano_gb ?? ""} gb ngl=${af.n_gpu_layers ?? ""} ctx=${af.ctx_size ?? ""} kv=${af.kv_cache_tipo ?? ""} t=${cam?.limites_detectados?.punto_dulce ?? ""}`.toLowerCase();
+        if (!txt.includes(q)) return false;
+      }
+      if (filters.recomendacion) {
+        if (getRecBucket(m, rec) !== filters.recomendacion) return false;
+      }
+      if (filters.estado) {
+        if (filters.estado === "disco" && !m.en_disco) return false;
+        if (filters.estado === "archivado" && m.en_disco) return false;
+      }
+      return true;
+    });
+
+    const ordenados = [...filtrados].sort((a, b) => {
+      if (colSort.key) {
+        const mult = colSort.dir === "asc" ? 1 : -1;
+        if (colSort.key === "modelo") {
+          return mult * String(a.nombre_legible || a.id).localeCompare(String(b.nombre_legible || b.id), "es");
+        }
+        if (colSort.key === "calidad") {
+          return mult * (Number(a.afinamiento?.score_general ?? -1) - Number(b.afinamiento?.score_general ?? -1));
+        }
+        if (colSort.key === "velocidad") {
+          const va = Number(a.afinamiento?.tok_s_medido || a.afinamiento?.precision_desglose?.emb_por_s || -1);
+          const vb = Number(b.afinamiento?.tok_s_medido || b.afinamiento?.precision_desglose?.emb_por_s || -1);
+          return mult * (va - vb);
+        }
+        if (colSort.key === "config") {
+          return mult * (Number(a.tamano_gb || 0) - Number(b.tamano_gb || 0));
+        }
+        if (colSort.key === "recomendacion") {
+          return mult * (evaluarRecomendacion(a).prioridad - evaluarRecomendacion(b).prioridad);
+        }
+        if (colSort.key === "estado") {
+          return mult * ((a.en_disco ? 1 : 0) - (b.en_disco ? 1 : 0));
+        }
+      }
       if (sortMode === "score_desc") {
         return Number(b.afinamiento?.score_general ?? -1) - Number(a.afinamiento?.score_general ?? -1);
       }
@@ -2929,6 +3466,12 @@
       if (ra.prioridad !== rb.prioridad) return ra.prioridad - rb.prioridad;
       return Number(b.tamano_gb || 0) - Number(a.tamano_gb || 0);
     });
+
+    const colOrder = state.discardColsOrder || DISCARD_COLS_DEFAULT;
+    if (!ordenados.length) {
+      tbody.innerHTML = `<tr><td colspan="${colOrder.length}" class="muted-text">Ningún modelo coincide con los filtros de columna actuales.</td></tr>`;
+      return;
+    }
 
     tbody.innerHTML = ordenados
       .map((m) => {
@@ -2985,20 +3528,20 @@
           ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}" data-last-gen="${esUltimoGen ? "1" : "0"}" style="margin-top:4px;">Descartar y liberar</button>`
           : `<span class="muted-text" style="font-size:11px;">Datos conservados</span>`;
 
-        return `
-          <tr>
-            <td>
+        const cellsMap = {
+          modelo: `<td>
               <button type="button" class="btn btn-ghost btn-xs btn-phase6-detail" data-model="${esc(m.id)}" style="padding:0;font-weight:700;text-align:left;">${esc(m.nombre_legible)}</button>
               <div>${catBadge}</div>
               <div class="muted-text" style="font-size:11px;">${esc(m.id)}</div>
-            </td>
-            <td>${calidadHtml}</td>
-            <td>${velHtml}</td>
-            <td>${cfgHtml}</td>
-            <td>${rec.html}</td>
-            <td><div>${estado}</div><div>${accion}</div></td>
-          </tr>
-        `;
+            </td>`,
+          calidad: `<td>${calidadHtml}</td>`,
+          velocidad: `<td>${velHtml}</td>`,
+          config: `<td>${cfgHtml}</td>`,
+          recomendacion: `<td>${rec.html}</td>`,
+          estado: `<td><div>${estado}</div><div>${accion}</div></td>`,
+        };
+
+        return `<tr>${colOrder.map((k) => cellsMap[k] || "").join("")}</tr>`;
       })
       .join("");
 
@@ -3456,7 +3999,10 @@
           <div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 8 (Chat)</button></div>
         </div>
       `;
-      $("btn-ast-goto-phase8")?.addEventListener("click", () => openPhase(8));
+      $("btn-ast-goto-phase8")?.addEventListener("click", () => {
+        openPhase(4);
+        switchPhase4SubTab("chat");
+      });
     }
     if ($("ast-expansion-container")) {
       $("ast-expansion-container").innerHTML = `<div class="muted-text">Selecciona un proyecto y un nodo AST para expandir dependencias en 2 saltos.</div>`;
@@ -4164,15 +4710,18 @@
       });
     });
 
+    $("btn-phase4-tab-chat")?.addEventListener("click", () => switchPhase4SubTab("chat"));
+    $("btn-phase4-tab-ide")?.addEventListener("click", () => switchPhase4SubTab("ide"));
+
     $("btn-toggle-phases")?.addEventListener("click", () => {
-      if (state.currentPhase === 8) {
-        const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 8
+      if (state.currentPhase === 4) {
+        const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 4
           ? state.lastConfigPhase
-          : (state.book?.fase_actual && state.book.fase_actual !== 8 ? state.book.fase_actual : 1);
+          : (state.book?.fase_actual && state.book.fase_actual !== 4 ? state.book.fase_actual : 1);
         openPhase(faseCfg, true);
         setPhasesRailVisible(true);
       } else {
-        openPhase(8, true, true);
+        openPhase(4, true, true);
         setPhasesRailVisible(false);
       }
     });
@@ -4187,7 +4736,17 @@
       setPhasesRailVisible(false);
     });
 
-    $("phase6-sort-select")?.addEventListener("change", renderPhase6ArchiveTable);
+    $("phase6-sort-select")?.addEventListener("change", () => {
+      state.discardColSort = { key: null, dir: "desc" };
+      renderPhase6ArchiveTable(true);
+    });
+    $("btn-phase6-reset-cols")?.addEventListener("click", () => {
+      state.discardColsOrder = [...DISCARD_COLS_DEFAULT];
+      saveDiscardColsOrder(state.discardColsOrder);
+      state.discardColSort = { key: null, dir: "desc" };
+      state.discardColFilters = { modelo: "", calidad: "", velocidad: "", config: "", recomendacion: "", estado: "" };
+      renderPhase6ArchiveTable(true);
+    });
     $("btn-toggle-activity")?.addEventListener("click", async () => {
       const panel = $("right-activity-panel");
       const opening = panel ? panel.classList.contains("hidden") : true;
@@ -4561,6 +5120,25 @@
                       : "badge-muted";
               const confTxt = `${item.etiqueta_confianza || "Comunidad"}${item.score_confianza != null ? ` · ${item.score_confianza}/100` : ""}`;
               const motivosTxt = Array.isArray(item.motivos_confianza) ? item.motivos_confianza.join(" | ") : "";
+              const repoLow = String(item.repo_origen || "").toLowerCase();
+              const localMatch = (state.models || []).find(
+                (m) =>
+                  m.id === item.id ||
+                  (repoLow && String(m.repo_hf || "").toLowerCase() === repoLow)
+              );
+              const yaEnDisco = Boolean(localMatch?.en_disco);
+              const yaDescartado = Boolean(!yaEnDisco && localMatch?.descartado);
+              const estadoBadge = yaEnDisco
+                ? `<span class="badge badge-emerald">En disco</span>`
+                : yaDescartado
+                  ? `<span class="badge badge-amber" title="${esc(localMatch.motivo_descarte || "Descartado previamente")}">Descartado</span>`
+                  : "";
+              const descartadoNote = yaDescartado
+                ? `<div class="muted-text" style="font-size:11px;color:#b45309;margin-top:3px;">Ya probado y descartado${localMatch.motivo_descarte ? `: ${esc(localMatch.motivo_descarte)}` : ""}</div>`
+                : "";
+              const btnAddHtml = yaEnDisco
+                ? `<button class="btn btn-outline btn-xs" type="button" disabled>Ya en disco &#10003;</button>`
+                : `<button class="btn btn-primary btn-xs btn-add-remote-model" data-idx="${idx}" type="button">${yaDescartado ? "Descargar de nuevo" : "Añadir y descargar"}</button>`;
               return `
               <div class="dl-card">
                 <div class="dl-card-head">
@@ -4569,6 +5147,7 @@
                     <div class="muted-text">${esc(item.repositorio)} · ${esc(item.cuantizacion)} · ${Number(item.tamano_gb || 0).toFixed(2)} GB · ${esc(item.categoria)}</div>
                   </div>
                   <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+                    ${estadoBadge}
                     <span class="badge ${confCls}" title="${esc(motivosTxt)}">${esc(confTxt)}</span>
                     <span class="badge ${item.viable_hardware ? "badge-emerald" : "badge-amber"}">
                       ${item.viable_hardware ? "Compatible" : "Exigente"}
@@ -4577,9 +5156,10 @@
                 </div>
                 <div class="muted-text" style="font-size:11.5px;word-break:break-all;">${esc(item.repo_origen)}</div>
                 ${motivosTxt ? `<div class="muted-text" style="font-size:11px;margin-top:3px;">${esc(motivosTxt)}</div>` : ""}
+                ${descartadoNote}
                 <div class="row-actions" style="margin-top:8px;justify-content:flex-end;gap:6px;">
                   ${item.url_web ? `<a class="btn btn-ghost btn-xs" href="${esc(item.url_web)}" target="_blank" rel="noopener">Ver ficha</a>` : ""}
-                  <button class="btn btn-primary btn-xs btn-add-remote-model" data-idx="${idx}" type="button">Añadir y descargar</button>
+                  ${btnAddHtml}
                 </div>
               </div>
             `;
@@ -4806,14 +5386,24 @@
         return;
       }
       btn.disabled = true;
-      showToast(`Iniciando tests de ${locales.length} modelo(s)...`, "info");
+      showToast(`Iniciando Auto (3 en 1) de ${locales.length} modelo(s) en disco (Barrido -> Tests -> CAM)...`, "info");
       try {
+        setRightActivityVisible(true, false);
         const nivel = $("phase4-benchmark-level")?.value || "quick";
         const modoEval = $("phase4-eval-profile")?.value || "auto";
-        await api("/api/models/calibrate-precision", {
-          method: "POST",
-          body: JSON.stringify({ todos: true, async: true, nivel, modo_evaluacion: modoEval }),
-        });
+        for (const m of locales) {
+          await api("/api/models/auto-calibrate", {
+            method: "POST",
+            body: JSON.stringify({
+              modelo_id: m.id,
+              perfil: "rapido",
+              nivel,
+              modo_evaluacion: modoEval,
+              modo_cam: "rapido",
+              async: true,
+            }),
+          });
+        }
         startCalibrationPolling();
       } catch (err) {
         showToast(err.message, "err");
@@ -4889,7 +5479,7 @@
       }
     });
 
-    $("btn-go-tune-models")?.addEventListener("click", () => openPhase(4, false));
+    $("btn-go-tune-models")?.addEventListener("click", () => openPhase(2, false));
 
     $("pair-select")?.addEventListener("change", (ev) => {
       const sel = ev.currentTarget;
@@ -5983,23 +6573,23 @@
       },
       {
         titulo: "2. Motor local (llama-server)",
-        desc: "El motor de inferencia se ejecuta 100% en tu equipo. Si falta el binario, puedes aprovisionarlo con 'guarida setup' o en Modelos.",
-        fase: 3,
+        desc: "El motor de inferencia se ejecuta 100% en tu equipo. Si falta el binario, puedes aprovisionarlo aquí mismo.",
+        fase: 1,
       },
       {
         titulo: "3. Modelo recomendado",
-        desc: "Descarga un modelo verificado con SHA-256 en la pestaña Modelos (o salta este paso si ya tienes uno).",
-        fase: 3,
+        desc: "Descarga un modelo verificado con SHA-256 en Hardware y Descargas (o salta este paso si ya tienes uno).",
+        fase: 1,
       },
       {
         titulo: "4. Tus proyectos y documentos",
         desc: "Indexa carpetas o documentos para que el chat responda con citas reales de tus archivos.",
-        fase: 6,
+        fase: 4,
       },
       {
         titulo: "5. Listo para chatear",
-        desc: "Todo preparado. Puedes empezar una conversación local en Chat cuando quieras.",
-        fase: 8,
+        desc: "Todo preparado. Puedes empezar una conversación local en Chat e IDE cuando quieras.",
+        fase: 4,
       },
     ];
 
@@ -6033,7 +6623,7 @@
       if (simpleBar) {
         simpleBar.classList.add("hidden");
       }
-      updateConfigToggleButton(state.currentPhase !== 8);
+      updateConfigToggleButton(state.currentPhase !== 4);
     }
 
     if (btnUx) {
@@ -6044,15 +6634,15 @@
     if (btnOpenAdv) {
       btnOpenAdv.addEventListener("click", () => {
         applyUxMode("avanzado");
-        openPhase(4, true, true);
+        openPhase(2, true, true);
       });
     }
 
     const MAPA_SIMPLE = {
-      chat: 8,
-      documentos: 9,
-      proyectos: 6,
-      modelos: 3,
+      chat: 4,
+      documentos: 5,
+      proyectos: 4,
+      modelos: 1,
       ajustes: 1,
     };
 
@@ -6091,7 +6681,7 @@
           renderWizardStep();
         } else if (wizardCard) {
           wizardCard.classList.add("hidden");
-          openPhase(8, true, true);
+          openPhase(4, true, true);
         }
       });
     }
@@ -6102,14 +6692,14 @@
           renderWizardStep();
         } else {
           if (wizardCard) wizardCard.classList.add("hidden");
-          openPhase(8, true, true);
+          openPhase(4, true, true);
         }
       });
     }
     if (btnClose) {
       btnClose.addEventListener("click", () => {
         if (wizardCard) wizardCard.classList.add("hidden");
-        openPhase(8, true, true);
+        openPhase(4, true, true);
       });
     }
 

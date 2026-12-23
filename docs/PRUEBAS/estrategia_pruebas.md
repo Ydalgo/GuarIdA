@@ -8,7 +8,7 @@
 - **Identificador:** TST-ESTRATEGIA-GLOBAL
 - **Versión:** 1.1
 - **Fecha de creación:** 2026-11-01
-- **Última modificación:** 2026-12-02
+- **Última modificación:** 2026-12-23
 - **Estado:** Implementado
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
@@ -42,7 +42,7 @@ Garantizar validación rápida, determinista y 100 % offline de todos los módul
 
 - `test_downloader.py`: integridad GGUF estricta, truncamientos, mantenimiento automático, descargas y catálogo.
 - `test_tuning.py`: descubrimiento de capacidades, búsqueda por etapas, scoring generativo y benchmark RAG de embeddings.
-- `test_web.py`: libro de 10 fases, logs categorizados, banner global de descargas, calibración, embeddings, RAG, memoria, chat SSE y túnel.
+- `test_web.py`: libro de 5 fases (Hardware y Descargas, Afinamiento, Bunkerizado, Chat e IDE, Agentes y Descartes), logs categorizados, banner global de descargas, calibración, embeddings, RAG, memoria, chat SSE y túnel (verificado `35/35 OK` el 2026-12-23).
 - `test_cache.py` / `test_core.py`: segregación SQLite, migraciones, telemetría rotativa y memoria inmutable `superseded`.
 - `test_proyectos.py` / `test_arbol_nodos.py` / `test_bateria_arbol.py` / `test_indice_hibrido.py`: AST, BPE, seguridad de escaneo, RAG híbrido, VLM y servidor MCP.
 - `test_chat.py` / `test_comparator.py` / `test_engine.py` / `test_hardware.py` / `test_security.py` / `test_roles.py`.

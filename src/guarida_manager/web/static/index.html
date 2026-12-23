@@ -85,11 +85,11 @@
 
     <!-- Cuerpo Principal: Índice de Configuración (Oculto en modo limpio) + Lienzo Central + Inspector Opcional -->
     <div class="workbench">
-      <nav class="book-rail hidden" id="book-rail" aria-label="Configuración y 9 Fases de GuarIdA">
+      <nav class="book-rail hidden" id="book-rail" aria-label="Configuración y 5 Fases de GuarIdA">
         <div class="book-rail-head">
-          <span>CONFIGURACIÓN (9 FASES)</span>
+          <span>CONFIGURACIÓN (5 FASES)</span>
           <div style="display:flex;align-items:center;gap:4px;">
-            <span id="book-progress-count" class="badge badge-indigo">0/9</span>
+            <span id="book-progress-count" class="badge badge-indigo">0/5</span>
             <button id="btn-collapse-left-rail" class="btn btn-ghost btn-xs" type="button" title="Ocultar panel izquierdo">&lsaquo;</button>
           </div>
         </div>
@@ -142,15 +142,19 @@
           </div>
         </section>
 
-        <!-- FASE 1: DETECCIÓN DE HARDWARE -->
+        <!-- FASE 1: HARDWARE Y DESCARGAS -->
         <section class="phase-page" id="phase-1" data-phase="1">
           <div class="phase-header">
             <div>
-              <span class="phase-kicker">PÁGINA 1 DE 10</span>
-              <h1 data-i18n="p1_title">Detección real de tu hardware</h1>
-              <p class="muted-text" data-i18n="p1_sub">GuarIdA analiza tu procesador, memoria RAM, gráfica (VRAM/GTT) y disco disponible para adaptar toda la IA a tu equipo real.</p>
+              <span class="phase-kicker">PÁGINA 1 DE 5</span>
+              <h1 data-i18n="p1_title">Hardware, Recomendaciones y Descargas</h1>
+              <p class="muted-text" data-i18n="p1_sub">GuarIdA analiza tu procesador, RAM, GPU y disco disponible para adaptar toda la IA a tu equipo, instalar <code>llama-server</code> y descargar modelos verificados.</p>
             </div>
-            <button id="btn-refresh-hw" class="btn btn-outline btn-sm" type="button" data-i18n="btn_redetect">Redetectar hardware</button>
+            <div class="toolbar-actions">
+              <button id="btn-refresh-hw" class="btn btn-outline btn-sm" type="button" data-i18n="btn_redetect">Redetectar hardware</button>
+              <button id="btn-refresh-tools" class="btn btn-outline btn-sm" type="button">Actualizar descargas</button>
+              <button id="btn-download-all-tools" class="btn btn-primary btn-sm" type="button">Descargar herramientas faltantes</button>
+            </div>
           </div>
           <div class="phase-body">
             <div id="phase1-hw-cards" class="phase1-grid"></div>
@@ -207,29 +211,7 @@
               </div>
               <p id="locale-norm-desc" class="muted-text" style="margin-top:8px;"></p>
             </div>
-          </div>
-          <div class="phase-footer">
-            <span class="phase-footer-note">Comprueba tus datos y pasa a Descargas para ver los modelos recomendados para tu equipo.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="1" type="button">
-              Completar Fase 1 y pasar a Descargas &rarr;
-            </button>
-          </div>
-        </section>
-
-        <!-- FASE 3: DESCARGAS Y RECOMENDACIONES -->
-        <section class="phase-page" id="phase-3" data-phase="3">
-          <div class="phase-header">
-            <div>
-              <span class="phase-kicker">DESCARGAS Y RECOMENDACIONES</span>
-              <h1>Descargas del Búnker</h1>
-              <p class="muted-text">Necesitas el motor local (<code>llama-server</code>) y al menos un modelo descargado en tu disco. Los modelos ideales para tu hardware aparecen destacados con <strong>★ Recomendado</strong>.</p>
-            </div>
-            <div class="toolbar-actions">
-              <button id="btn-refresh-tools" class="btn btn-outline btn-sm" type="button">Actualizar</button>
-              <button id="btn-download-all-tools" class="btn btn-primary btn-sm" type="button">Descargar herramientas faltantes</button>
-            </div>
-          </div>
-          <div class="phase-body">
+            <hr style="border:0;border-top:1px solid var(--border-subtle);margin:16px 0;" />
             <div class="downloads-section card">
               <div class="card-header row-between">
                 <div>
@@ -405,19 +387,18 @@
             </div>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Fase 1</button>
             <span id="phase3-req-note" class="phase-footer-note">Requisito para avanzar: motor <code>llama-server</code> y al menos 1 modelo en disco.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="3" type="button">
-              Completar Fase 3 y pasar a Afinamiento &rarr;
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="1" type="button">
+              Completar Fase 1 y pasar a Afinamiento &rarr;
             </button>
           </div>
         </section>
 
-        <!-- FASE 4: AFINAMIENTO Y TESTS DE PRECISIÓN -->
-        <section class="phase-page" id="phase-4" data-phase="4">
+        <!-- FASE 2: AFINAMIENTO Y TESTS DE PRECISIÓN -->
+        <section class="phase-page" id="phase-2" data-phase="2">
           <div class="phase-header">
             <div>
-              <span class="phase-kicker">PÁGINA 4 DE 10</span>
+              <span class="phase-kicker">PÁGINA 2 DE 5</span>
               <h1>Afinamiento y Tests de Precisión</h1>
               <p class="muted-text">Aquí medimos automáticamente cada modelo descargado en <strong>Formato JSON</strong>, <strong>Código Python (AST)</strong> y <strong>Fidelidad a datos</strong>, y calculamos su <strong>Score General</strong>.</p>
             </div>
@@ -433,7 +414,7 @@
                 <option value="codigo">Perfil: Código AST</option>
               </select>
               <button id="btn-tune-all-main" class="btn btn-outline btn-sm" type="button">Ajuste hardware rápido</button>
-              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button">Probar todos los modelos en disco</button>
+              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (3 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM en todos los modelos en disco">Probar todos los modelos en disco (Auto 3 en 1)</button>
             </div>
           </div>
           <div class="phase-body">
@@ -523,291 +504,19 @@
             </details>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="3" type="button">&larr; Volver a Fase 3</button>
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Hardware y Descargas</button>
             <span id="phase4-req-note" class="phase-footer-note">Requisito para avanzar: ejecuta los tests de precisión en al menos 1 modelo.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="4" type="button">
-              Completar Fase 4 y pasar a Informes &rarr;
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="2" type="button">
+              Completar Fase 2 y pasar a Bunkerizado &rarr;
             </button>
           </div>
         </section>
 
-        <!-- FASE 5: INFORMES Y LABORATORIO -->
-        <section class="phase-page" id="phase-5" data-phase="5">
+        <!-- FASE 3: BUNKERIZADO Y PRIVACIDAD -->
+        <section class="phase-page" id="phase-3" data-phase="3">
           <div class="phase-header">
             <div>
-              <span class="phase-kicker">PÁGINA 5 DE 10</span>
-              <h1>Informes y Comparativa</h1>
-              <p class="muted-text">Compara velocidad, memoria, precisión y frente de Pareto de tus pruebas reales, o exporta el informe completo.</p>
-            </div>
-          </div>
-          <div class="phase-body phase-body-flush">
-            <section class="workspace-view active" id="view-analytics">
-              <div class="subview-toolbar analytics-header">
-                <div>
-                  <h2>Laboratorio &amp; Guía de GuarIdA</h2>
-                  <p class="muted-text">Explora cómo combina el modelo con el árbol AST, la memoria L1 y compara todas las pruebas.</p>
-                </div>
-                <div class="toolbar-actions">
-                  <div class="filter-group" id="analytics-subtabs">
-                    <button class="filter-btn" data-subtab="guide" type="button">Cómo funciona GuarIdA</button>
-                    <button class="filter-btn active" data-subtab="compare" type="button">Comparador de Pruebas y Modelos</button>
-                  </div>
-                  <button id="btn-analytics-refresh" class="btn btn-outline btn-sm" type="button">Actualizar datos</button>
-                  <button id="btn-analytics-export-html" class="btn btn-primary btn-sm" type="button">Exportar Informe HTML / PDF</button>
-                </div>
-              </div>
-
-              <div id="analytics-pane-guide" class="analytics-pane">
-                <div class="card analytics-card">
-                  <div class="card-header row-between">
-                    <div>
-                      <h3>¿Cómo piensa y trabaja GuarIdA paso a paso?</h3>
-                      <p class="muted-text">Haz clic en cualquier etapa del diagrama para ver qué hace exactamente.</p>
-                    </div>
-                    <span id="guide-bunker-badge" class="badge badge-cyan">Hardware local</span>
-                  </div>
-                  <div id="guide-pipeline-svg" class="svg-stage"></div>
-                  <div id="guide-step-detail" class="guide-detail-box"></div>
-                </div>
-
-                <div class="analytics-two-col">
-                  <div class="card analytics-card">
-                    <div class="card-header row-between">
-                      <div>
-                        <h3>Impacto real: Sin AST vs Con GuarIdA AST + Caché KV</h3>
-                        <p class="muted-text">Menos tokens enviados, menos espera y más precisión.</p>
-                      </div>
-                      <div class="toolbar-actions">
-                        <span id="ast-origin-badge" class="badge badge-indigo">Referencia ADR 0015</span>
-                        <button id="btn-run-demo-ast" class="btn btn-outline btn-xs" type="button">Probar comparación AST</button>
-                      </div>
-                    </div>
-                    <div id="guide-ast-compare-svg" class="svg-stage"></div>
-                    <div id="guide-ast-summary" class="ast-impact-summary"></div>
-                  </div>
-                  <div class="card analytics-card">
-                    <div class="card-header">
-                      <h3>Cómo se puntúa cada configuración</h3>
-                    </div>
-                    <div id="guide-scoring-breakdown" class="scoring-guide-box"></div>
-                  </div>
-                </div>
-              </div>
-
-              <div id="analytics-pane-compare" class="analytics-pane active">
-                <div id="analytics-empty-banner" class="alert-banner hidden">
-                  <div>
-                    <strong>Aún no hay pruebas guardadas en la base de datos local.</strong>
-                    Puedes ejecutar tests en la Fase 4 o explorar el tablero con datos reales de referencia (ADR 0016).
-                  </div>
-                  <div class="toolbar-actions">
-                    <button id="btn-go-tune-models" class="btn btn-outline btn-xs" type="button">Volver a Fase 4</button>
-                    <button id="btn-load-demo-data" class="btn btn-primary btn-xs" type="button">Explorar con datos de demo</button>
-                  </div>
-                </div>
-
-                <div id="analytics-demo-banner" class="demo-mode-banner hidden">
-                  <span><strong>Modo demostración activo:</strong> mediciones reales de referencia (ADR 0016) en memoria.</span>
-                  <button id="btn-exit-demo-data" class="btn btn-ghost btn-xs" type="button">Salir de demo</button>
-                </div>
-
-                <div class="card analytics-filters-card">
-                  <div class="filters-grid">
-                    <label class="filter-field"><span>Modelo</span><select id="flt-model"><option value="all">Todos</option></select></label>
-                    <label class="filter-field"><span>Sesión</span><select id="flt-session"><option value="all">Todas</option></select></label>
-                    <label class="filter-field"><span>Etapa</span><select id="flt-stage"><option value="all">Todas</option></select></label>
-                    <label class="filter-field"><span>KV Cache</span><select id="flt-kv"><option value="all">Todos</option></select></label>
-                    <label class="filter-field"><span>Acelerador</span><select id="flt-spec"><option value="all">Todos</option></select></label>
-                    <label class="filter-field"><span>Contexto</span><select id="flt-ctx"><option value="all">Todos</option></select></label>
-                    <label class="filter-field"><span>Precisión mínima: <strong id="flt-prec-val">0%</strong></span><input id="flt-prec-min" type="range" min="0" max="100" step="5" value="0" /></label>
-                    <label class="filter-field"><span>Ordenar por</span>
-                      <select id="flt-sort">
-                        <option value="score_desc">Mejor Score</option>
-                        <option value="precision_desc">Mayor Precisión %</option>
-                        <option value="tg_desc">Mayor Escritura (TG)</option>
-                        <option value="pp_desc">Mayor Lectura (PP)</option>
-                        <option value="ttft_asc">Menor Espera (TTFT)</option>
-                        <option value="mem_asc">Menor Memoria (GB)</option>
-                      </select>
-                    </label>
-                    <div class="filter-field filter-checks">
-                      <label class="checkbox-inline"><input type="checkbox" id="flt-show-failed" /> Mostrar descartadas</label>
-                      <button id="btn-flt-reset" class="btn btn-ghost btn-xs" type="button">Limpiar filtros</button>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="kpi-grid-6" id="analytics-kpis"></div>
-
-                <div class="charts-grid-2">
-                  <div class="card analytics-card">
-                    <div class="card-header row-between">
-                      <div><h3>Mapa de Rendimiento &amp; Pareto</h3></div>
-                      <select id="chart-scatter-mode" class="compact-select">
-                        <option value="prec_tg">Precisión (%) vs Escritura (TG)</option>
-                        <option value="mem_tg">Memoria (GB) vs Escritura (TG)</option>
-                        <option value="ttft_prec">Espera (TTFT ms) vs Precisión (%)</option>
-                        <option value="pp_tg">Lectura (PP) vs Escritura (TG)</option>
-                      </select>
-                    </div>
-                    <div id="chart-pareto-svg" class="svg-stage"></div>
-                  </div>
-                  <div class="card analytics-card">
-                    <div class="card-header row-between">
-                      <div><h3>Comparativa Directa</h3></div>
-                      <select id="chart-bar-metric" class="compact-select">
-                        <option value="score">Score Global</option>
-                        <option value="precision_pct">Precisión (%)</option>
-                        <option value="tg_mediana">Escritura (TG tok/s)</option>
-                        <option value="pp_mediana">Lectura (PP tok/s)</option>
-                        <option value="ttft_ms">Espera TTFT (ms)</option>
-                        <option value="mem_gb">Memoria Pico (GB)</option>
-                      </select>
-                    </div>
-                    <div id="chart-bars-svg" class="svg-stage"></div>
-                  </div>
-                  <div class="card analytics-card">
-                    <div class="card-header row-between">
-                      <div><h3>Evolución por Etapas</h3></div>
-                      <select id="chart-line-metric" class="compact-select">
-                        <option value="score">Score Global</option>
-                        <option value="tg_mediana">Escritura (TG tok/s)</option>
-                        <option value="pp_mediana">Lectura (PP tok/s)</option>
-                        <option value="precision_pct">Precisión (%)</option>
-                      </select>
-                    </div>
-                    <div id="chart-evolution-svg" class="svg-stage"></div>
-                  </div>
-                  <div class="card analytics-card">
-                    <div class="card-header row-between">
-                      <div><h3>Radar Cara a Cara (2–4 Configs)</h3></div>
-                      <span id="radar-count-badge" class="badge badge-indigo">0 selec.</span>
-                    </div>
-                    <div id="chart-radar-svg" class="svg-stage"></div>
-                    <div id="radar-deltas-wrap" class="radar-deltas-wrap"></div>
-                  </div>
-                </div>
-
-                <div id="analytics-selected-explain" class="card analytics-card hidden"></div>
-
-                <div class="card analytics-card">
-                  <div class="card-header row-between">
-                    <h3>Detalle Completo de Pruebas (<span id="analytics-table-count">0</span>)</h3>
-                    <span class="muted-text">Marca 2 a 4 filas para compararlas en el Radar.</span>
-                  </div>
-                  <div class="table-wrap">
-                    <table class="catalog-table analytics-table">
-                      <thead>
-                        <tr>
-                          <th>Radar</th><th>Modelo</th><th>Etapa / Estado</th><th>Parámetros</th>
-                          <th>Precisión</th><th>TG (tok/s)</th><th>PP (tok/s)</th><th>TTFT</th>
-                          <th>Tokens (P/G)</th><th>Memoria</th><th>Score</th><th>Acción</th>
-                        </tr>
-                      </thead>
-                      <tbody id="analytics-tbody"></tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            </section>
-            <div class="card card-subtle" style="margin: 12px 16px;">
-              <div class="row-between">
-                <div>
-                  <strong>Colabora con el proyecto (Opcional y 100% anónimo)</strong>
-                  <p class="muted-text" style="margin:4px 0 0;">
-                    Si quieres ayudar a hacer GuarIdA más rápido y universal, puedes compartir métricas anónimas de tu hardware, modelos y configuraciones óptimas. Sin datos personales, chats ni rutas; puedes revisar exactamente qué se envía y auditar <code>src/guarida_manager/contribucion_comunitaria.py</code>.
-                  </p>
-                </div>
-                <button class="btn btn-ghost btn-sm" id="btn-community-preview" type="button">Ver datos y colaborar</button>
-              </div>
-              <div id="community-share-panel" class="hidden" style="margin-top:10px;">
-                <pre id="community-preview-json" class="code-preview" style="max-height:200px;overflow:auto;font-size:11px;"></pre>
-                <div class="row-between" style="margin-top:8px;">
-                  <span class="muted-text">Tu privacidad primero: nunca se envía nada sin pulsar confirmar.</span>
-                  <div style="display:flex;gap:8px;">
-                    <button class="btn btn-primary btn-xs" id="btn-community-confirm" type="button">Confirmar y generar reporte</button>
-                    <a class="btn btn-ghost btn-xs hidden" id="link-community-github" target="_blank" rel="noopener">Abrir en GitHub Issues</a>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="4" type="button">&larr; Volver a Fase 4</button>
-            <span class="phase-footer-note">Cuando hayas revisado los resultados, avanza para limpiar los modelos que no quieras conservar.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="5" type="button">
-              Completar Fase 5 y pasar a Descartes &rarr;
-            </button>
-          </div>
-        </section>
-
-        <!-- FASE 6: DESCARTES Y LIMPIEZA -->
-        <section class="phase-page" id="phase-6" data-phase="6">
-          <div class="phase-header">
-            <div>
-              <span class="phase-kicker">PÁGINA 6 DE 10</span>
-              <h1>Descartes y Limpieza de Disco</h1>
-              <p class="muted-text">Compara calidad, velocidad, latencia, desglose por tarea y recomendación automática antes de descartar: <strong>sus métricas y configuración óptima se conservan en SQLite</strong> y el archivo pesado se borra del disco.</p>
-            </div>
-            <div class="toolbar-actions">
-              <select id="phase6-sort-select" class="btn btn-outline btn-sm" title="Ordenar modelos para decidir descartes">
-                <option value="discard_first">Ordenar: Candidatos a descartar primero</option>
-                <option value="score_desc">Ordenar: Mejor Score General</option>
-                <option value="speed_desc">Ordenar: Más rápidos (tok/s)</option>
-                <option value="size_desc">Ordenar: Mayor tamaño (GB)</option>
-              </select>
-            </div>
-          </div>
-          <div class="phase-body">
-            <div id="phase6-disk-summary" class="alert-banner" style="margin-bottom:12px;">Calculando uso de disco de modelos...</div>
-            <div class="card downloads-section">
-              <div class="table-wrap">
-                <table class="catalog-table">
-                  <thead>
-                    <tr>
-                      <th>Modelo y Uso</th>
-                      <th>Calidad y Desglose</th>
-                      <th>Velocidad y Latencia</th>
-                      <th>Config. Ganadora y Tamaño</th>
-                      <th>Recomendación</th>
-                      <th>Estado y Acción</th>
-                    </tr>
-                  </thead>
-                  <tbody id="phase6-models-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-            <div class="card downloads-section" id="phase6-temp-cleanup-card" style="margin-top:14px;">
-              <div class="card-header row-between">
-                <div>
-                  <h3>Limpieza Segura de Temporales</h3>
-                  <p class="muted-text">Escanea y elimina únicamente archivos <code>.part</code>/<code>.tmp</code> huérfanos, carpetas temporales y logs antiguos (&gt;7 días) sin tocar bases de datos ni modelos válidos.</p>
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
-                    <input type="checkbox" id="chk-temp-incluir-logs" /> Incluir logs antiguos
-                  </label>
-                  <button id="btn-scan-temporales" class="btn btn-secondary btn-sm" type="button">Escanear temporales</button>
-                  <button id="btn-clean-temporales" class="btn btn-primary btn-sm" type="button">Limpiar seguros</button>
-                </div>
-              </div>
-              <div id="phase6-temp-summary" class="muted-text" style="font-size:12.5px;">Pulsa «Escanear temporales» para previsualizar el espacio recuperable.</div>
-            </div>
-          </div>
-          <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="5" type="button">&larr; Volver a Fase 5</button>
-            <span id="phase6-req-note" class="phase-footer-note">Requisito para avanzar: conserva al menos 1 modelo en disco para poder chatear.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="6" type="button">
-              Completar Fase 6 y pasar a Bunkerizado &rarr;
-            </button>
-          </div>
-        </section>
-
-        <!-- FASE 7: BUNKERIZADO Y PRIVACIDAD -->
-        <section class="phase-page" id="phase-7" data-phase="7">
-          <div class="phase-header">
-            <div>
-              <span class="phase-kicker">PÁGINA 7 DE 10</span>
+              <span class="phase-kicker">PÁGINA 3 DE 5</span>
               <h1>Bunkerizado y Privacidad</h1>
               <p class="muted-text">Verifica que tu entorno está aislado, sin salida a internet, y configura la protección automática de datos personales (RGPD) y el acceso remoto opcional.</p>
             </div>
@@ -901,17 +610,24 @@
             </div>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="6" type="button">&larr; Volver a Fase 6</button>
-            <span class="phase-footer-note">Todo listo para abrir tu sala de chat con documentos y repositorios.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="7" type="button">
-              Completar Fase 7 y abrir el Chat &rarr;
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="2" type="button">&larr; Volver a Afinamiento</button>
+            <span class="phase-footer-note">Todo listo para abrir tu sala de chat con documentos, repositorios y grafo AST.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="3" type="button">
+              Completar Fase 3 y abrir Chat e IDE &rarr;
             </button>
           </div>
         </section>
 
-        <!-- FASE 8: LIENZO LIMPIO ESTILO CUADERNO (VISTA PRINCIPAL POR DEFECTO) -->
-        <section class="phase-page active" id="phase-8" data-phase="8">
-          <div class="phase8-layout">
+        <!-- FASE 4: CHAT Y ENTORNO IDE (VISTA PRINCIPAL POR DEFECTO) -->
+        <section class="phase-page active" id="phase-4" data-phase="4">
+          <div class="subview-toolbar" style="padding:8px 16px;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button type="button" id="btn-phase4-tab-chat" class="btn btn-primary btn-sm">💬 Chat con Repositorio</button>
+              <button type="button" id="btn-phase4-tab-ide" class="btn btn-outline btn-sm">🌳 Entorno IDE (Grafo AST)</button>
+            </div>
+            <span class="muted-text" style="font-size:12px;">Espacio unificado: conversa con tus archivos o explora dependencias AST.</span>
+          </div>
+          <div id="phase4-panel-chat" class="phase8-layout">
             <button id="btn-expand-sources" class="sources-reopen-btn hidden" type="button" title="Mostrar panel de Fuentes">
               &#9776; Fuentes
             </button>
@@ -1091,175 +807,7 @@
               </div>
             </div>
           </div>
-          <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="7" type="button">&larr; Volver a Fase 7</button>
-            <span class="phase-footer-note">¿Quieres gestionar memoria permanente, roles o explorar el grafo AST?</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="8" type="button">
-              Completar Fase 8 y pasar a Agentes &rarr;
-            </button>
-          </div>
-        </section>
-
-        <!-- FASE 9: AGENTES, MEMORIA Y UTILIDADES -->
-        <section class="phase-page" id="phase-9" data-phase="9">
-          <div class="phase-header">
-            <div>
-              <span class="phase-kicker">PÁGINA 9 DE 10</span>
-              <h1>Agentes, Memoria y Utilidades</h1>
-              <p class="muted-text">Gestiona hechos inmutables de tu proyecto (Memoria Declarativa) y los roles con permisos aplicados fuera del modelo.</p>
-            </div>
-          </div>
-          <div class="phase-body">
-            <div class="analytics-two-col">
-              <div class="card analytics-card">
-                <div class="card-header row-between">
-                  <h3>Memoria Declarativa Inmutable</h3>
-                  <label class="checkbox-inline"><input type="checkbox" id="chk-show-superseded" /> Histórico</label>
-                </div>
-                <form id="form-new-fact" class="inline-form">
-                  <input id="fact-subject" type="text" placeholder="Sujeto (ej. puerto_api)" required />
-                  <input id="fact-predicate" type="text" placeholder="Predicado (ej. es)" required />
-                  <input id="fact-object" type="text" placeholder="Objeto (ej. 8083)" required />
-                  <button type="submit" class="btn btn-primary btn-xs full-width">Guardar Hecho Inmutable</button>
-                </form>
-                <div id="sidebar-memory-list" class="item-list"></div>
-              </div>
-
-              <div class="card analytics-card">
-                <h3>Roles y Permisos del Arnés</h3>
-                <p class="muted-text">La seguridad no depende del prompt: GuarIdA aplica permisos de solo lectura, escritura controlada y comandos por rol fuera del modelo.</p>
-                <div class="glossary-grid">
-                  <div class="glossary-item"><strong>Lectura / Análisis</strong><span>Indexado AST, búsqueda híbrida BM25 + embeddings y citas exactas.</span></div>
-                  <div class="glossary-item"><strong>Edición controlada</strong><span>Parches en worktrees aislados de Git con validación sintáctica previa.</span></div>
-                  <div class="glossary-item"><strong>Privacidad RGPD</strong><span>Sanitización determinista antes de construir el contexto del turno.</span></div>
-                </div>
-                <h3 style="margin-top:14px;">Arquitectura Multi-Modelo (Coordinador + Especialistas)</h3>
-                <p class="muted-text">Un modelo ultraligero mantiene la conversación fluida mientras enruta cada tarea pesada al especialista activo:</p>
-                <div class="arch-roles-grid">
-                  <div class="glossary-item"><strong>Coordinador Ligero</strong><span>Chat rápido y enrutado (0.5B).</span></div>
-                  <div class="glossary-item"><strong>Especialista Chat</strong><span>Síntesis y documentos.</span></div>
-                  <div class="glossary-item"><strong>Especialista Código</strong><span>Parches, AST y tests.</span></div>
-                  <div class="glossary-item"><strong>Embeddings / Visión OCR</strong><span>Búsqueda semántica y diagramas.</span></div>
-                  <div class="glossary-item"><strong>Futuro: Audio / Imagen</strong><span>Voz offline y generación visual.</span></div>
-                </div>
-                <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16);">
-                  <div class="row-between">
-                    <strong>Coordinador CPU Ultraligero (ADR-017)</strong>
-                    <span id="coord-cpu-badge" class="badge badge-cyan">Comprobando...</span>
-                  </div>
-                  <div id="coord-cpu-info" class="muted-text" style="font-size:12px;margin-top:4px;"></div>
-                  <div class="toolbar-actions" style="margin-top:8px;gap:8px;">
-                    <input id="coord-test-input" type="text" placeholder="Probar enrutamiento (ej. Refactoriza este bug Python)" style="flex:1;" />
-                    <button id="btn-coord-test" class="btn btn-outline btn-xs" type="button">Probar enrutado</button>
-                  </div>
-                  <div id="coord-test-result" class="muted-text" style="font-size:12px;margin-top:6px;"></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="card analytics-card" style="margin-top:16px;">
-              <div class="card-header row-between">
-                <div>
-                  <h3>Integración Automatizada con OpenCode</h3>
-                  <p class="muted-text">Configura automáticamente OpenCode para usar el modelo local servido por GuarIdA en <code>127.0.0.1</code> sin editar JSON a mano (con respaldo previo).</p>
-                </div>
-                <span id="opencode-status-badge" class="badge badge-indigo">Comprobando...</span>
-              </div>
-              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
-                <select id="opencode-target" class="compact-select" aria-label="Destino de configuración OpenCode">
-                  <option value="global">Global (~/.config/opencode/opencode.json)</option>
-                  <option value="proyecto">Proyecto activo (opencode.json local)</option>
-                </select>
-                <select id="opencode-schema" class="compact-select" aria-label="Esquema OpenCode">
-                  <option value="auto">Esquema: Auto</option>
-                  <option value="v1">OpenCode v1 (provider)</option>
-                  <option value="v2">OpenCode v2 (providers)</option>
-                </select>
-                <button id="btn-sync-opencode" class="btn btn-primary btn-sm" type="button">Sincronizar OpenCode con modelo actual</button>
-              </div>
-              <div id="opencode-result-box" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
-            </div>
-
-            <div class="card analytics-card" style="margin-top:16px;">
-              <div class="card-header row-between">
-                <div>
-                  <h3>Orquestador Multi-Agente (Coder / Tester / Reviewer)</h3>
-                  <p class="muted-text">Ejecuta tareas de código sobre un <code>git worktree</code> aislado validando sintaxis AST, tests unitarios y revisión de seguridad antes de tocar tu rama principal.</p>
-                </div>
-                <span id="agent-orchestrator-badge" class="badge badge-indigo">Comprobando Git...</span>
-              </div>
-              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
-                <input id="agent-task-input" type="text" placeholder="Describe la tarea para el bucle Coder -> Tester -> Reviewer..." style="flex:1;min-width:260px;" />
-                <button id="btn-run-multiagent" class="btn btn-primary btn-sm" type="button">Ejecutar en Worktree Aislado</button>
-              </div>
-              <div id="agent-orchestrator-result" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
-            </div>
-
-            <div class="card analytics-card" id="phase9-worker-card" style="margin-top:16px;">
-              <div class="card-header row-between">
-                <div>
-                  <h3>Nodo Local Worker (SLM, Caché y Tareas Proactivas)</h3>
-                  <p class="muted-text">Supervisa la cola de tareas locales, capacidades deterministas/SLM y ahorro de tokens sin salir de la Web UI.</p>
-                </div>
-                <div style="display:flex;gap:8px;align-items:center;">
-                  <span id="worker-health-badge" class="badge badge-indigo">Comprobando Worker...</span>
-                  <button id="btn-worker-refresh" class="btn btn-secondary btn-sm" type="button">Actualizar</button>
-                </div>
-              </div>
-              <div id="worker-status-summary" class="muted-text" style="font-size:12.5px;margin-bottom:10px;"></div>
-              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
-                <select id="worker-capability-select" class="input-sm" style="min-width:190px;">
-                  <option value="check_git_changes">check_git_changes</option>
-                  <option value="project_context">project_context</option>
-                  <option value="run_selective_tests">run_selective_tests</option>
-                  <option value="slm_clasificar">slm_clasificar</option>
-                  <option value="slm_resumir">slm_resumir</option>
-                </select>
-                <input id="worker-task-input" type="text" placeholder="Parámetros JSON opcionales (ej. {&quot;texto&quot;:&quot;...&quot;}) o ruta..." style="flex:1;min-width:220px;" />
-                <button id="btn-worker-enqueue" class="btn btn-primary btn-sm" type="button">Encolar en Worker</button>
-              </div>
-              <div id="worker-tasks-list" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
-            </div>
-
-            <div class="card analytics-card" id="phase9-oauth-card" style="margin-top:16px;">
-              <div class="card-header row-between">
-                <div>
-                  <h3>Cuentas Cloud y OAuth2 (Google Workspace / Microsoft 365)</h3>
-                  <p class="muted-text">Conecta Gmail, Calendar, Drive/Docs, Outlook y OneDrive mediante OAuth2 PKCE con renovación automática de tokens.</p>
-                </div>
-                <span id="oauth-status-badge" class="badge badge-indigo">Comprobando...</span>
-              </div>
-              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
-                <select id="oauth-provider-select" class="input-sm">
-                  <option value="google">Google Workspace</option>
-                  <option value="microsoft">Microsoft 365</option>
-                </select>
-                <input id="oauth-client-id-input" type="text" placeholder="Client ID de tu app OAuth2..." style="flex:1;min-width:220px;" />
-                <button id="btn-oauth-connect" class="btn btn-primary btn-sm" type="button">Conectar OAuth2</button>
-                <button id="btn-oauth-refresh" class="btn btn-secondary btn-sm" type="button">Refrescar token</button>
-              </div>
-              <div id="oauth-status-summary" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
-            </div>
-          </div>
-          <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="8" type="button">&larr; Volver al Chat</button>
-            <span class="phase-footer-note">Última página: explorador de código AST y dependencias.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="9" type="button">
-              Completar Fase 9 y pasar al Entorno IDE &rarr;
-            </button>
-          </div>
-        </section>
-
-        <!-- FASE 10: ENTORNO DE DESARROLLO INTEGRADO (AST & CÓDIGO) -->
-        <section class="phase-page" id="phase-10" data-phase="10">
-          <div class="phase-header">
-            <div>
-              <span class="phase-kicker">PÁGINA 10 DE 10</span>
-              <h1>Entorno de Desarrollo (Grafo AST)</h1>
-              <p class="muted-text">Explora los símbolos, clases y funciones de tu repositorio y expande dependencias recursivas en 2 saltos.</p>
-            </div>
-          </div>
-          <div class="phase-body phase-body-flush">
+          <div id="phase4-panel-ide" class="phase-body phase-body-flush hidden">
             <section class="workspace-view active" id="view-ast">
               <div class="subview-toolbar">
                 <div>
@@ -1309,10 +857,235 @@
             </div>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="9" type="button">&larr; Volver a Fase 9</button>
-            <span class="phase-footer-note">Has recorrido todas las páginas de GuarIdA. Puedes volver a cualquier fase cuando quieras.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="10" type="button">
-              Completar Fase 10 (Libro completado) &#10003;
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="3" type="button">&larr; Volver a Bunkerizado</button>
+            <span class="phase-footer-note">¿Quieres gestionar memoria, agentes, utilidades o liberar espacio en disco?</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="4" type="button">
+              Completar Fase 4 y pasar a Agentes y Descartes &rarr;
+            </button>
+          </div>
+        </section>
+
+        <!-- FASE 5: AGENTES, MEMORIA, UTILIDADES Y DESCARTES -->
+        <section class="phase-page" id="phase-5" data-phase="5">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">PÁGINA 5 DE 5</span>
+              <h1>Agentes, Memoria, Utilidades y Descartes</h1>
+              <p class="muted-text">Configura reglas permanentes de tu proyecto, roles aislados, integraciones externas (OpenCode, Worker, OAuth2) y libera espacio archivando modelos o temporales.</p>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div class="alert-banner" style="margin-bottom:14px;">
+              <strong>Guía rápida de esta fase:</strong> cada tarjeta es independiente y opcional. Usa <strong>Memoria Declarativa</strong> para fijar datos que la IA nunca debe olvidar, <strong>Coordinador/Multi-Agente</strong> para tareas de código seguras en Git, <strong>OpenCode / Worker / OAuth2</strong> para conectar herramientas externas, y <strong>Descartes y Limpieza</strong> al final para borrar modelos pesados o archivos temporales sin perder sus métricas.
+            </div>
+            <div class="analytics-two-col">
+              <div class="card analytics-card">
+                <div class="card-header row-between">
+                  <h3>Memoria Declarativa Inmutable</h3>
+                  <label class="checkbox-inline" title="Muestra también hechos antiguos que fueron reemplazados por una versión nueva"><input type="checkbox" id="chk-show-superseded" /> Ver histórico</label>
+                </div>
+                <p class="muted-text" style="font-size:12.5px;margin-bottom:10px;">
+                  <strong>Qué es:</strong> hechos clave en formato <em>Sujeto → Predicado → Objeto</em> (ej. <code>puerto_api · es · 8083</code>) guardados en SQLite fuera del historial del chat.<br/>
+                  <strong>Para qué sirve:</strong> se inyectan de forma determinista en cada conversación para que el modelo respete convenciones, rutas o puertos sin alucinar. Nunca se borran; si actualizas uno, el anterior pasa a «Histórico».
+                </p>
+                <form id="form-new-fact" class="inline-form">
+                  <input id="fact-subject" type="text" placeholder="Sujeto (ej. puerto_api)" required />
+                  <input id="fact-predicate" type="text" placeholder="Predicado (ej. es)" required />
+                  <input id="fact-object" type="text" placeholder="Objeto (ej. 8083)" required />
+                  <button type="submit" class="btn btn-primary btn-xs full-width">Guardar Hecho Inmutable</button>
+                </form>
+                <div id="sidebar-memory-list" class="item-list"></div>
+              </div>
+
+              <div class="card analytics-card">
+                <h3>Roles y Permisos del Arnés</h3>
+                <p class="muted-text">La seguridad no depende del prompt: GuarIdA aplica permisos de solo lectura, escritura controlada y comandos por rol fuera del modelo.</p>
+                <div class="glossary-grid">
+                  <div class="glossary-item"><strong>Lectura / Análisis</strong><span>Indexado AST, búsqueda híbrida BM25 + embeddings y citas exactas.</span></div>
+                  <div class="glossary-item"><strong>Edición controlada</strong><span>Parches en worktrees aislados de Git con validación sintáctica previa.</span></div>
+                  <div class="glossary-item"><strong>Privacidad RGPD</strong><span>Sanitización determinista antes de construir el contexto del turno.</span></div>
+                </div>
+                <h3 style="margin-top:14px;">Arquitectura Multi-Modelo (Coordinador + Especialistas)</h3>
+                <p class="muted-text">Un modelo ultraligero mantiene la conversación fluida mientras enruta cada tarea pesada al especialista activo:</p>
+                <div class="arch-roles-grid">
+                  <div class="glossary-item"><strong>Coordinador Ligero</strong><span>Chat rápido y enrutado (0.5B).</span></div>
+                  <div class="glossary-item"><strong>Especialista Chat</strong><span>Síntesis y documentos.</span></div>
+                  <div class="glossary-item"><strong>Especialista Código</strong><span>Parches, AST y tests.</span></div>
+                  <div class="glossary-item"><strong>Embeddings / Visión OCR</strong><span>Búsqueda semántica y diagramas.</span></div>
+                  <div class="glossary-item"><strong>Futuro: Audio / Imagen</strong><span>Voz offline y generación visual.</span></div>
+                </div>
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16);">
+                  <div class="row-between">
+                    <strong>Coordinador CPU Ultraligero (ADR-017)</strong>
+                    <span id="coord-cpu-badge" class="badge badge-cyan">Comprobando...</span>
+                  </div>
+                  <div id="coord-cpu-info" class="muted-text" style="font-size:12px;margin-top:4px;"></div>
+                  <p class="muted-text" style="font-size:12px;margin-top:6px;">
+                    <strong>Cómo probarlo:</strong> escribe una petición de ejemplo (como refactorizar código, resumir un PDF o consultar un dato) y pulsa <em>Probar enrutado</em> para ver qué especialista elegiría GuarIdA antes de gastar VRAM.
+                  </p>
+                  <div class="toolbar-actions" style="margin-top:8px;gap:8px;">
+                    <input id="coord-test-input" type="text" placeholder="Probar enrutamiento (ej. Refactoriza este bug Python)" style="flex:1;" />
+                    <button id="btn-coord-test" class="btn btn-outline btn-xs" type="button">Probar enrutado</button>
+                  </div>
+                  <div id="coord-test-result" class="muted-text" style="font-size:12px;margin-top:6px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card analytics-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Integración Automatizada con OpenCode</h3>
+                  <p class="muted-text">Configura automáticamente OpenCode para usar el modelo local servido por GuarIdA en <code>127.0.0.1</code> sin editar JSON a mano (crea copia de seguridad previa).</p>
+                </div>
+                <span id="opencode-status-badge" class="badge badge-indigo">Comprobando...</span>
+              </div>
+              <p class="muted-text" style="font-size:12px;margin-top:4px;">
+                <strong>Opciones:</strong> elige <em>Global</em> para que cualquier carpeta en OpenCode use GuarIdA por defecto, o <em>Proyecto activo</em> para escribir solo el <code>opencode.json</code> del repositorio abierto. Deja <em>Esquema: Auto</em> salvo que tu versión de OpenCode exija formato v1 o v2.
+              </p>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="opencode-target" class="compact-select" aria-label="Destino de configuración OpenCode">
+                  <option value="global">Global (~/.config/opencode/opencode.json)</option>
+                  <option value="proyecto">Proyecto activo (opencode.json local)</option>
+                </select>
+                <select id="opencode-schema" class="compact-select" aria-label="Esquema OpenCode">
+                  <option value="auto">Esquema: Auto</option>
+                  <option value="v1">OpenCode v1 (provider)</option>
+                  <option value="v2">OpenCode v2 (providers)</option>
+                </select>
+                <button id="btn-sync-opencode" class="btn btn-primary btn-sm" type="button">Sincronizar OpenCode con modelo actual</button>
+              </div>
+              <div id="opencode-result-box" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
+
+            <div class="card analytics-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Orquestador Multi-Agente (Coder / Tester / Reviewer)</h3>
+                  <p class="muted-text">Ejecuta tareas de código sobre un <code>git worktree</code> aislado validando sintaxis AST, tests unitarios y revisión de seguridad antes de tocar tu rama principal.</p>
+                </div>
+                <span id="agent-orchestrator-badge" class="badge badge-indigo">Comprobando Git...</span>
+              </div>
+              <p class="muted-text" style="font-size:12px;margin-top:4px;">
+                <strong>Flujo seguro en 3 pasos:</strong> 1) <em>Coder</em> propone cambios en una copia temporal Git sin riesgo; 2) <em>Tester</em> ejecuta la suite de pruebas; 3) <em>Reviewer</em> audita regresiones antes de que decidas aplicar el parche. Requiere tener un proyecto Git seleccionado en Chat.
+              </p>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <input id="agent-task-input" type="text" placeholder="Describe la tarea para el bucle Coder -> Tester -> Reviewer..." style="flex:1;min-width:260px;" />
+                <button id="btn-run-multiagent" class="btn btn-primary btn-sm" type="button">Ejecutar en Worktree Aislado</button>
+              </div>
+              <div id="agent-orchestrator-result" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
+
+            <div class="card analytics-card" id="phase9-worker-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Nodo Local Worker (SLM, Caché y Tareas Proactivas)</h3>
+                  <p class="muted-text">Supervisa la cola de tareas locales, capacidades deterministas/SLM y ahorro de tokens sin salir de la Web UI.</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <span id="worker-health-badge" class="badge badge-indigo">Comprobando Worker...</span>
+                  <button id="btn-worker-refresh" class="btn btn-secondary btn-sm" type="button">Actualizar</button>
+                </div>
+              </div>
+              <p class="muted-text" style="font-size:12px;margin-bottom:8px;">
+                <strong>Qué hace cada capacidad:</strong> <code>check_git_changes</code> inspecciona archivos modificados; <code>project_context</code> resume la estructura del repositorio; <code>run_selective_tests</code> lanza solo los tests afectados; <code>slm_clasificar</code> y <code>slm_resumir</code> usan el modelo ligero para clasificar o resumir texto sin ocupar el modelo grande.
+              </p>
+              <div id="worker-status-summary" class="muted-text" style="font-size:12.5px;margin-bottom:10px;"></div>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="worker-capability-select" class="input-sm" style="min-width:190px;">
+                  <option value="check_git_changes">check_git_changes (Cambios Git)</option>
+                  <option value="project_context">project_context (Contexto repo)</option>
+                  <option value="run_selective_tests">run_selective_tests (Tests selectivos)</option>
+                  <option value="slm_clasificar">slm_clasificar (Clasificar texto)</option>
+                  <option value="slm_resumir">slm_resumir (Resumir texto)</option>
+                </select>
+                <input id="worker-task-input" type="text" placeholder="Parámetros JSON opcionales (ej. {&quot;texto&quot;:&quot;...&quot;}) o ruta..." style="flex:1;min-width:220px;" />
+                <button id="btn-worker-enqueue" class="btn btn-primary btn-sm" type="button">Encolar en Worker</button>
+              </div>
+              <div id="worker-tasks-list" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
+
+            <div class="card analytics-card" id="phase9-oauth-card" style="margin-top:16px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Cuentas Cloud y OAuth2 (Google Workspace / Microsoft 365)</h3>
+                  <p class="muted-text">Conecta Gmail, Calendar, Drive/Docs, Outlook y OneDrive mediante OAuth2 PKCE con renovación automática de tokens.</p>
+                </div>
+                <span id="oauth-status-badge" class="badge badge-indigo">Comprobando...</span>
+              </div>
+              <p class="muted-text" style="font-size:12px;margin-top:4px;">
+                <strong>Uso opcional (requiere Búnker abierto):</strong> introduce el <em>Client ID</em> de tu aplicación OAuth2 (Google Cloud o Azure AD) y pulsa <em>Conectar OAuth2</em> para autorizar lectura local segura. Los tokens se guardan cifrados en tu equipo y puedes renovarlos con <em>Refrescar token</em>.
+              </p>
+              <div class="toolbar-actions" style="flex-wrap:wrap;gap:10px;margin-top:8px;">
+                <select id="oauth-provider-select" class="input-sm">
+                  <option value="google">Google Workspace</option>
+                  <option value="microsoft">Microsoft 365</option>
+                </select>
+                <input id="oauth-client-id-input" type="text" placeholder="Client ID de tu app OAuth2..." style="flex:1;min-width:220px;" />
+                <button id="btn-oauth-connect" class="btn btn-primary btn-sm" type="button">Conectar OAuth2</button>
+                <button id="btn-oauth-refresh" class="btn btn-secondary btn-sm" type="button">Refrescar token</button>
+              </div>
+              <div id="oauth-status-summary" class="muted-text" style="margin-top:10px;font-size:12px;"></div>
+            </div>
+
+            <hr style="border:0;border-top:1px solid var(--border-subtle);margin:20px 0;" />
+
+            <div class="card downloads-section" id="phase5-discard-section">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Descartes y Limpieza de Disco</h3>
+                  <p class="muted-text">Compara calidad, velocidad, latencia y recomendación automática antes de descartar: <strong>sus métricas y configuración óptima se conservan en SQLite</strong> y el archivo pesado se borra del disco.</p>
+                </div>
+                <div class="toolbar-actions">
+                  <select id="phase6-sort-select" class="btn btn-outline btn-sm" title="Ordenar modelos para decidir descartes">
+                    <option value="discard_first">Ordenar: Candidatos a descartar primero</option>
+                    <option value="score_desc">Ordenar: Mejor Score General</option>
+                    <option value="speed_desc">Ordenar: Más rápidos (tok/s)</option>
+                    <option value="size_desc">Ordenar: Mayor tamaño (GB)</option>
+                  </select>
+                  <button id="btn-phase6-reset-cols" class="btn btn-ghost btn-sm" type="button" title="Restablecer orden y filtros de columnas">Restablecer columnas</button>
+                </div>
+              </div>
+              <div id="phase6-disk-summary" class="alert-banner" style="margin:10px 0 12px 0;">Calculando uso de disco de modelos...</div>
+              <div class="table-wrap">
+                <table class="catalog-table">
+                  <thead id="phase6-models-thead">
+                    <tr>
+                      <th>Modelo y Uso</th>
+                      <th>Calidad y Desglose</th>
+                      <th>Velocidad y Latencia</th>
+                      <th>Config. Ganadora y Tamaño</th>
+                      <th>Recomendación</th>
+                      <th>Estado y Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody id="phase6-models-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card downloads-section" id="phase6-temp-cleanup-card" style="margin-top:14px;">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Limpieza Segura de Temporales</h3>
+                  <p class="muted-text">Escanea y elimina únicamente archivos <code>.part</code>/<code>.tmp</code> huérfanos, carpetas temporales y logs antiguos (&gt;7 días) sin tocar bases de datos ni modelos válidos.</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+                    <input type="checkbox" id="chk-temp-incluir-logs" /> Incluir logs antiguos
+                  </label>
+                  <button id="btn-scan-temporales" class="btn btn-secondary btn-sm" type="button">Escanear temporales</button>
+                  <button id="btn-clean-temporales" class="btn btn-primary btn-sm" type="button">Limpiar seguros</button>
+                </div>
+              </div>
+              <div id="phase6-temp-summary" class="muted-text" style="font-size:12.5px;">Pulsa «Escanear temporales» para previsualizar el espacio recuperable.</div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="4" type="button">&larr; Volver a Chat e IDE</button>
+            <span id="phase6-req-note" class="phase-footer-note">Has recorrido todas las páginas de GuarIdA. Conserva al menos 1 modelo en disco para poder chatear.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="5" type="button">
+              Completar Fase 5 (Libro completado) &#10003;
             </button>
           </div>
         </section>
