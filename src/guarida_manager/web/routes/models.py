@@ -250,6 +250,17 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         mod = ctrl.registrar_modelo_remoto(body)
         handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": mod})
         return True
+    if ruta == "/api/models/move-storage":
+        try:
+            res = ctrl.mover_carpeta_modelos(
+                alcance=str(body.get("alcance") or "todos"),
+                destino_dir=str(body.get("destino_dir") or ""),
+                mover_archivos=bool(body.get("mover_archivos", True)),
+            )
+            handler._enviar_json(HTTPStatus.OK, res)
+        except ValueError as exc:
+            handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+        return True
     if ruta == "/api/models/import-local":
         mod = ctrl.importar_modelo_gguf_local(
             ruta_origen=str(body.get("ruta") or ""),

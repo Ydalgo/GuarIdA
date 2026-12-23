@@ -24,7 +24,7 @@ from guarida_manager.downloader.core import (
     extraer_tar_seguro,
     extraer_zip_seguro,
 )
-from guarida_manager.hardware import detectar_soporte_vulkan
+from guarida_manager.hardware import detectar_soporte_cuda, detectar_soporte_vulkan
 from guarida_manager.logger import obtener_logger
 
 _logger = obtener_logger("binarios")
@@ -39,6 +39,10 @@ class PerfilBinarioLlama:
     es_vulkan: bool
     sistema_operativo: str
     sha256_esperado: Optional[str] = None
+    es_cuda: bool = False
+    nombre_archivo_extra: Optional[str] = None
+    url_descarga_extra: Optional[str] = None
+    sha256_extra: Optional[str] = None
 
 
 class GestorBinariosLlama:
@@ -76,20 +80,44 @@ class GestorBinariosLlama:
         "llama-b12017-bin-macos-arm64.tar.gz": "4cfa51501cc3c602b404f43682e713405b4b946847876c5081d0a3f93ff26914",
     }
 
+    CUDA_VERSION_PREDETERMINADA = "12.4"
+
+    @classmethod
+    def _preferencia_cuda_habilitada(cls, forzar_cpu: bool = False, forzar_vulkan: bool = False) -> bool:
+        if forzar_cpu or forzar_vulkan:
+            return False
+        pref = os.environ.get("GUARIDA_BACKEND_PREFERIDO", "").strip().lower()
+        if pref in ("vulkan", "cpu"):
+            return False
+        return platform.system() == "Windows" and bool(detectar_soporte_cuda())
+
     @classmethod
     def resolver_perfil_sistema(
         cls,
         forzar_cpu: bool = False,
         build_tag: Optional[str] = None,
+        forzar_vulkan: bool = False,
+        cuda_version: Optional[str] = None,
     ) -> PerfilBinarioLlama:
         sistema = platform.system()
         tag = build_tag or cls.BUILD_PREDETERMINADO
 
-        soporta_vulkan = detectar_soporte_vulkan() and not forzar_cpu
-        directorio = DIRECTORIO_BINARIOS_GPU if soporta_vulkan else DIRECTORIO_BINARIOS_CPU
+        usar_cuda = cls._preferencia_cuda_habilitada(forzar_cpu=forzar_cpu, forzar_vulkan=forzar_vulkan)
+        soporta_vulkan = (detectar_soporte_vulkan() and not forzar_cpu and not usar_cuda)
+        directorio = DIRECTORIO_BINARIOS_GPU if (usar_cuda or soporta_vulkan) else DIRECTORIO_BINARIOS_CPU
+
+        nombre_extra: Optional[str] = None
+        url_extra: Optional[str] = None
+        sha_extra: Optional[str] = None
 
         if sistema == "Windows":
-            if soporta_vulkan:
+            if usar_cuda:
+                cu_ver = (cuda_version or cls.CUDA_VERSION_PREDETERMINADA).strip()
+                nombre_archivo = f"llama-{tag}-bin-win-cuda-{cu_ver}-x64.zip"
+                nombre_extra = f"cudart-llama-bin-win-cuda-{cu_ver}-x64.zip"
+                url_extra = f"https://github.com/{cls.REPO_GITHUB}/releases/download/{tag}/{nombre_extra}"
+                sha_extra = cls.CHECKSUMS_CONOCIDOS.get(nombre_extra)
+            elif soporta_vulkan:
                 nombre_archivo = f"llama-{tag}-bin-win-vulkan-x64.zip"
             else:
                 nombre_archivo = f"llama-{tag}-bin-win-cpu-x64.zip"
@@ -114,6 +142,10 @@ class GestorBinariosLlama:
             es_vulkan=soporta_vulkan,
             sistema_operativo=sistema,
             sha256_esperado=sha256_esperado,
+            es_cuda=usar_cuda,
+            nombre_archivo_extra=nombre_extra,
+            url_descarga_extra=url_extra,
+            sha256_extra=sha_extra,
         )
 
     @classmethod
@@ -145,6 +177,11 @@ class GestorBinariosLlama:
 
         # Descarga a un archivo temporal dentro del directorio destino
         ruta_temporal = perfil.directorio_destino / perfil.nombre_archivo
+        ruta_temporal_extra = (
+            perfil.directorio_destino / perfil.nombre_archivo_extra
+            if perfil.nombre_archivo_extra and perfil.url_descarga_extra
+            else None
+        )
 
         try:
             DescargadorSeguro.descargar_archivo(
@@ -155,7 +192,17 @@ class GestorBinariosLlama:
                 user_agent="GuarIdA-Bunker-Installer/1.0",
             )
 
-            log("Descomprimiendo binarios de forma segura...", 99.5)
+            if ruta_temporal_extra and perfil.url_descarga_extra:
+                log(f"Descargando runtime CUDA portable ({perfil.nombre_archivo_extra})...", 60.0)
+                DescargadorSeguro.descargar_archivo(
+                    url=perfil.url_descarga_extra,
+                    ruta_destino=ruta_temporal_extra,
+                    sha256_esperado=perfil.sha256_extra,
+                    callback_progreso=callback_progreso,
+                    user_agent="GuarIdA-Bunker-Installer/1.0",
+                )
+
+            log("Descomprimiendo binarios de forma segura...", 99.0)
             ruta_ejecutable_final = cls._desplegar_paquete_comprimido(
                 archivo_comprimido=ruta_temporal,
                 directorio_destino=perfil.directorio_destino,
@@ -164,20 +211,52 @@ class GestorBinariosLlama:
                 limpiar_previos=False,
             )
 
+            if ruta_temporal_extra and ruta_temporal_extra.exists():
+                log("Descomprimiendo DLLs de cudart en el mismo directorio...", 99.5)
+                cls._desplegar_paquete_extra(
+                    archivo_comprimido=ruta_temporal_extra,
+                    directorio_destino=perfil.directorio_destino,
+                )
+
             # Registrar en la caché de SQLite con inyección de dependencias
-            nombre_modulo = "llama-server-vulkan" if perfil.es_vulkan else "llama-server-cpu"
+            if perfil.es_cuda:
+                nombre_modulo = "llama-server-cuda"
+            elif perfil.es_vulkan:
+                nombre_modulo = "llama-server-vulkan"
+            else:
+                nombre_modulo = "llama-server-cpu"
             cache = gestor_cache or GestorCache()
             cache.registrar_modulo_instalado(nombre_modulo)
 
             log(f"Binario {nombre_ejecutable} instalado con éxito en: {ruta_ejecutable_final}", 100.0)
             return ruta_ejecutable_final
 
+        except Exception as exc:
+            if perfil.es_cuda and detectar_soporte_vulkan():
+                _logger.warning(
+                    "Fallo al descargar/desplegar llama-server CUDA (%s). Reintentando automaticamente con Vulkan...",
+                    exc,
+                )
+                log("CUDA no disponible en este release; usando Vulkan como respaldo automático...", 10.0)
+                perfil_vulkan = cls.resolver_perfil_sistema(
+                    forzar_cpu=False,
+                    build_tag=perfil.build_tag,
+                    forzar_vulkan=True,
+                )
+                return cls.descargar_y_desplegar(
+                    perfil=perfil_vulkan,
+                    callback_progreso=callback_progreso,
+                    gestor_cache=gestor_cache,
+                )
+            raise
+
         finally:
-            if ruta_temporal.exists():
-                try:
-                    ruta_temporal.unlink()
-                except OSError:
-                    pass
+            for tmp_f in (ruta_temporal, ruta_temporal_extra):
+                if tmp_f and tmp_f.exists():
+                    try:
+                        tmp_f.unlink()
+                    except OSError:
+                        pass
 
     @classmethod
     def _extraer_numero_build(cls, texto_version: Optional[str]) -> Optional[int]:
@@ -226,22 +305,55 @@ class GestorBinariosLlama:
                 "version_actual": version_instalada or cls.BUILD_PREDETERMINADO,
             }
 
-        def _buscar_asset_release(rel: dict[str, Any]) -> tuple[str, Any, Optional[str], Optional[str]]:
+        def _buscar_asset_release(rel: dict[str, Any]) -> tuple[str, Any, Optional[str], Optional[str], Optional[str], Optional[str]]:
             tag_r = str(rel.get("tag_name") or "").strip()
             perfil_r = cls.resolver_perfil_sistema(forzar_cpu=forzar_cpu, build_tag=tag_r or None)
-            sha_r: Optional[str] = None
-            url_r: Optional[str] = None
-            for asset in rel.get("assets") or []:
-                nombre_a = str(asset.get("name") or "")
-                if nombre_a == perfil_r.nombre_archivo:
-                    url_r = str(asset.get("browser_download_url") or "") or None
-                    digest = str(asset.get("digest") or "")
-                    if digest.startswith("sha256:"):
-                        sha_r = digest.split("sha256:", 1)[1].strip()
-                    break
-            return tag_r, perfil_r, url_r, sha_r
+            assets = [a for a in (rel.get("assets") or []) if isinstance(a, dict)]
 
-        tag_remoto, perfil_base, url_asset, sha_remoto = _buscar_asset_release(datos)
+            def _buscar_exacto(nombre_obj: str) -> tuple[Optional[str], Optional[str]]:
+                for asset in assets:
+                    if str(asset.get("name") or "") == nombre_obj:
+                        u = str(asset.get("browser_download_url") or "") or None
+                        dig = str(asset.get("digest") or "")
+                        sh = dig.split("sha256:", 1)[1].strip() if dig.startswith("sha256:") else None
+                        return u, sh
+                return None, None
+
+            url_r, sha_r = _buscar_exacto(perfil_r.nombre_archivo)
+            url_extra_r: Optional[str] = None
+            sha_extra_r: Optional[str] = None
+            if perfil_r.es_cuda:
+                if url_r is None and tag_r:
+                    # Buscar otra rama CUDA compatible publicada en esa release (p. ej. 12.x o 13.x)
+                    patron_cu = re.compile(rf"^llama-{re.escape(tag_r)}-bin-win-cuda-(\d+\.\d+)-x64\.zip$")
+                    for asset in assets:
+                        m_cu = patron_cu.match(str(asset.get("name") or ""))
+                        if m_cu:
+                            cu_found = m_cu.group(1)
+                            perfil_r = cls.resolver_perfil_sistema(
+                                forzar_cpu=forzar_cpu,
+                                build_tag=tag_r or None,
+                                cuda_version=cu_found,
+                            )
+                            url_r = str(asset.get("browser_download_url") or "") or None
+                            dig = str(asset.get("digest") or "")
+                            sha_r = dig.split("sha256:", 1)[1].strip() if dig.startswith("sha256:") else None
+                            break
+                if url_r and perfil_r.nombre_archivo_extra:
+                    url_extra_r, sha_extra_r = _buscar_exacto(perfil_r.nombre_archivo_extra)
+                elif url_r is None:
+                    # Fallback a Vulkan si la release no trae paquete CUDA
+                    perfil_vk = cls.resolver_perfil_sistema(
+                        forzar_cpu=forzar_cpu,
+                        build_tag=tag_r or None,
+                        forzar_vulkan=True,
+                    )
+                    url_vk, sha_vk = _buscar_exacto(perfil_vk.nombre_archivo)
+                    if url_vk:
+                        perfil_r, url_r, sha_r = perfil_vk, url_vk, sha_vk
+            return tag_r, perfil_r, url_r, sha_r, url_extra_r, sha_extra_r
+
+        tag_remoto, perfil_base, url_asset, sha_remoto, url_extra, sha_extra = _buscar_asset_release(datos)
         if url_asset is None:
             url_lista = f"https://api.github.com/repos/{cls.REPO_GITHUB}/releases?per_page=10"
             try:
@@ -250,10 +362,12 @@ class GestorBinariosLlama:
                     for rel in lista_rel:
                         if not isinstance(rel, dict) or rel.get("draft"):
                             continue
-                        t_cand, p_cand, u_cand, s_cand = _buscar_asset_release(rel)
+                        t_cand, p_cand, u_cand, s_cand, ue_cand, se_cand = _buscar_asset_release(rel)
                         if u_cand:
                             datos = rel
-                            tag_remoto, perfil_base, url_asset, sha_remoto = t_cand, p_cand, u_cand, s_cand
+                            tag_remoto, perfil_base, url_asset, sha_remoto, url_extra, sha_extra = (
+                                t_cand, p_cand, u_cand, s_cand, ue_cand, se_cand
+                            )
                             break
             except Exception:
                 pass
@@ -275,9 +389,13 @@ class GestorBinariosLlama:
             "hay_actualizacion": hay_act,
             "version_actual": ver_actual_str,
             "version_remota": tag_remoto or None,
+            "backend": "cuda" if perfil_base.es_cuda else ("vulkan" if perfil_base.es_vulkan else "cpu"),
             "nombre_archivo": perfil_base.nombre_archivo,
             "url_descarga": url_asset or perfil_base.url_descarga,
             "sha256_remoto": sha_remoto,
+            "nombre_cudart": perfil_base.nombre_archivo_extra if perfil_base.es_cuda else None,
+            "url_cudart": url_extra,
+            "sha256_cudart": sha_extra,
             "url_release": str(datos.get("html_url") or ""),
         }
 
@@ -298,6 +416,11 @@ class GestorBinariosLlama:
         dir_dest = Path(directorio_destino) if directorio_destino else perfil.directorio_destino
         dir_dest.mkdir(parents=True, exist_ok=True)
         ruta_temporal = dir_dest / perfil.nombre_archivo
+        ruta_temporal_extra = (
+            dir_dest / perfil.nombre_archivo_extra
+            if perfil.nombre_archivo_extra and perfil.url_descarga_extra
+            else None
+        )
 
         if callback_progreso:
             callback_progreso(f"Actualizando llama-server a {build_tag}...", 0.0)
@@ -309,6 +432,14 @@ class GestorBinariosLlama:
                 callback_progreso=callback_progreso,
                 user_agent="GuarIdA-Bunker-Updater/1.0",
             )
+            if ruta_temporal_extra and perfil.url_descarga_extra:
+                DescargadorSeguro.descargar_archivo(
+                    url=perfil.url_descarga_extra,
+                    ruta_destino=ruta_temporal_extra,
+                    sha256_esperado=perfil.sha256_extra,
+                    callback_progreso=callback_progreso,
+                    user_agent="GuarIdA-Bunker-Updater/1.0",
+                )
             ruta_ejecutable_final = cls._desplegar_paquete_comprimido(
                 archivo_comprimido=ruta_temporal,
                 directorio_destino=dir_dest,
@@ -316,17 +447,68 @@ class GestorBinariosLlama:
                 sistema_operativo=perfil.sistema_operativo,
                 limpiar_previos=True,
             )
+            if ruta_temporal_extra and ruta_temporal_extra.exists():
+                cls._desplegar_paquete_extra(
+                    archivo_comprimido=ruta_temporal_extra,
+                    directorio_destino=dir_dest,
+                )
             cache = gestor_cache or GestorCache()
-            cache.registrar_modulo_instalado("llama-server-vulkan" if perfil.es_vulkan else "llama-server-cpu")
+            if perfil.es_cuda:
+                modulo = "llama-server-cuda"
+            elif perfil.es_vulkan:
+                modulo = "llama-server-vulkan"
+            else:
+                modulo = "llama-server-cpu"
+            cache.registrar_modulo_instalado(modulo)
             if callback_progreso:
                 callback_progreso(f"llama-server actualizado a {build_tag}", 100.0)
             return ruta_ejecutable_final
-        finally:
-            if ruta_temporal.exists():
+        except Exception as exc:
+            if perfil.es_cuda and detectar_soporte_vulkan():
+                _logger.warning(
+                    "Fallo al actualizar llama-server CUDA (%s). Reintentando con Vulkan...",
+                    exc,
+                )
+                perfil_vk = cls.resolver_perfil_sistema(
+                    forzar_cpu=forzar_cpu,
+                    build_tag=build_tag,
+                    forzar_vulkan=True,
+                )
+                ruta_vk = dir_dest / perfil_vk.nombre_archivo
                 try:
-                    ruta_temporal.unlink()
-                except OSError:
-                    pass
+                    DescargadorSeguro.descargar_archivo(
+                        url=perfil_vk.url_descarga,
+                        ruta_destino=ruta_vk,
+                        sha256_esperado=perfil_vk.sha256_esperado,
+                        callback_progreso=callback_progreso,
+                        user_agent="GuarIdA-Bunker-Updater/1.0",
+                    )
+                    ruta_final = cls._desplegar_paquete_comprimido(
+                        archivo_comprimido=ruta_vk,
+                        directorio_destino=dir_dest,
+                        nombre_ejecutable=nombre_ejecutable,
+                        sistema_operativo=perfil_vk.sistema_operativo,
+                        limpiar_previos=True,
+                    )
+                    cache = gestor_cache or GestorCache()
+                    cache.registrar_modulo_instalado("llama-server-vulkan")
+                    if callback_progreso:
+                        callback_progreso(f"llama-server (Vulkan respaldo) actualizado a {build_tag}", 100.0)
+                    return ruta_final
+                finally:
+                    if ruta_vk.exists():
+                        try:
+                            ruta_vk.unlink()
+                        except OSError:
+                            pass
+            raise
+        finally:
+            for tmp_f in (ruta_temporal, ruta_temporal_extra):
+                if tmp_f and tmp_f.exists():
+                    try:
+                        tmp_f.unlink()
+                    except OSError:
+                        pass
 
     @staticmethod
     def _verificar_archivos_desbloqueados(directorio: Path, reintentos: int = 5, espera_s: float = 0.3) -> None:
@@ -365,6 +547,21 @@ class GestorBinariosLlama:
                     f"El archivo '{bloqueado}' está siendo utilizado por otro proceso. "
                     "Cierra cualquier instancia activa de llama-server antes de actualizar."
                 )
+
+    @classmethod
+    def _desplegar_paquete_extra(
+        cls,
+        archivo_comprimido: Path,
+        directorio_destino: Path,
+    ) -> None:
+        """Extrae un paquete complementario (p. ej. cudart DLLs) sobre el directorio destino."""
+        directorio_destino.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=directorio_destino.parent, prefix=".staging_llama_extra_") as tmp_dir:
+            dir_staging = Path(tmp_dir)
+            DescargadorSeguro.extraer_archivo_seguro(archivo_comprimido, dir_staging)
+            for item in dir_staging.rglob("*"):
+                if item.is_file():
+                    shutil.copy2(item, directorio_destino / item.name)
 
     @classmethod
     def _desplegar_paquete_comprimido(

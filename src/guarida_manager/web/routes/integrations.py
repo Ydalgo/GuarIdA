@@ -189,6 +189,7 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         res = ctrl.configurar_rutas_sistema(
             datos_dir=body.get("datos_dir"),
             modelos_dir=body.get("modelos_dir"),
+            embeddings_dir=body.get("embeddings_dir"),
             binarios_dir=body.get("binarios_dir"),
             restaurar_defecto=bool(body.get("restaurar_defecto", False)),
         )

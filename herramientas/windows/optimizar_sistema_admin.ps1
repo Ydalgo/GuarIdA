@@ -16,8 +16,15 @@ $DirBinarios = Join-Path $RaizRepo "binarios"
 $DirModelos = Join-Path $RaizRepo "datos\models"
 $DirDatos = Join-Path $RaizRepo "datos"
 $RutaBackup = Join-Path $DirDatos "backup_os_admin.json"
+$RutaPlanes = Join-Path $DirDatos "planes_energia.json"
 $RegGraphics = "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
 $GuidHighPerf = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+$GuidBalanced = "381b4222-f694-41f0-9685-ff5bb260df2e"
+$SubProcessor = "54533251-82be-4824-96c1-47b60b740d00"
+$SettingMin = "893dee8e-2bef-41e0-89c6-b55d0929964c"
+$SettingMax = "bc5038f7-23e0-4960-96da-33abaf5935ec"
+$NombrePlanTurbo = "GuarIdA Turbo"
+$NombrePlanEnfriamiento = "GuarIdA Enfriamiento"
 
 function Test-EsAdministrador {
     $identidad = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -41,8 +48,10 @@ function Mostrar-AvisoYBeneficios {
     Write-Host "     prompts largos."
     Write-Host "  2. Exclusion en Windows Defender para 'binarios\' y 'datos\models\':"
     Write-Host "     acelera la carga y el cambio de modelos GGUF de varios GB."
-    Write-Host "  3. Esquema de energia Alto rendimiento disponible: permite que GuarIdA"
-    Write-Host "     y el Worker lo activen temporalmente despues sin pedir admin."
+    Write-Host "  3. Esquemas de energia gestionados por GuarIdA (sin volver a pedir admin):"
+    Write-Host "     - 'GuarIdA Turbo' (min 5%, max 100%) para inferencia y afinamiento."
+    Write-Host "     - 'GuarIdA Enfriamiento' (min 5%, max 65% AC / 55% DC) para pausas termicas."
+    Write-Host "     Se guardan sus GUID en 'datos\planes_energia.json'."
     Write-Host ""
     Write-Host "[RIESGOS Y REVERSIBILIDAD]" -ForegroundColor Magenta
     Write-Host "  - Si un kernel GPU se bloquea de verdad, Windows tardara hasta 30s"
@@ -104,6 +113,25 @@ if ($Revertir) {
     try {
         Remove-MpPreference -ExclusionPath $DirBinarios, $DirModelos -ErrorAction SilentlyContinue
     } catch {}
+    if (Test-Path $RutaPlanes) {
+        try {
+            $planesCfg = Get-Content -Path $RutaPlanes -Raw -Encoding UTF8 | ConvertFrom-Json
+            $activoTxt = (& powercfg /getactivescheme) -join " "
+            foreach ($k in @("turbo_guid", "enfriamiento_guid")) {
+                $guidPlan = $planesCfg.$k
+                if ($guidPlan) {
+                    if ($activoTxt -match [regex]::Escape($guidPlan)) {
+                        & powercfg /setactive $GuidBalanced | Out-Null
+                    }
+                    & powercfg /delete $guidPlan | Out-Null
+                }
+            }
+            Remove-Item -Path $RutaPlanes -Force -ErrorAction SilentlyContinue
+            Write-Host "      Planes 'GuarIdA Turbo' y 'GuarIdA Enfriamiento' eliminados." -ForegroundColor Green
+        } catch {
+            Write-Host "      [AVISO] No se pudieron eliminar todos los planes GuarIdA: $($_.Exception.Message)" -ForegroundColor DarkYellow
+        }
+    }
     Write-Host "[OK] Configuracion revertida. Reinicia Windows para aplicar el TDR original." -ForegroundColor Green
     exit 0
 }
@@ -140,12 +168,68 @@ try {
     Write-Host "      [AVISO] No se pudo registrar exclusion en Defender: $($_.Exception.Message)" -ForegroundColor DarkYellow
 }
 
-Write-Host "[3/3] Verificando esquema de energia Alto rendimiento..." -ForegroundColor Yellow
+function Obtener-GuidPorNombre {
+    param([string]$NombrePlan)
+    $salida = & powercfg /list
+    foreach ($linea in $salida) {
+        if ($linea -match "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}).*\((.+)\)") {
+            $g = $matches[1]
+            $n = $matches[2].Trim()
+            if ($n -eq $NombrePlan) {
+                return $g
+            }
+        }
+    }
+    return $null
+}
+
+function Asegurar-PlanEnergia {
+    param(
+        [string]$Nombre,
+        [string]$GuidBase,
+        [string]$Descripcion,
+        [int]$MinAc,
+        [int]$MaxAc,
+        [int]$MinDc,
+        [int]$MaxDc
+    )
+    $guid = Obtener-GuidPorNombre -NombrePlan $Nombre
+    if (-not $guid) {
+        $dup = (& powercfg -duplicatescheme $GuidBase) -join " "
+        if ($dup -match "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})") {
+            $guid = $matches[1]
+        } else {
+            throw "No se pudo duplicar el esquema base $GuidBase para '$Nombre'."
+        }
+        & powercfg -changename $guid $Nombre $Descripcion | Out-Null
+    }
+    & powercfg /setacvalueindex $guid $SubProcessor $SettingMin $MinAc | Out-Null
+    & powercfg /setdcvalueindex $guid $SubProcessor $SettingMin $MinDc | Out-Null
+    & powercfg /setacvalueindex $guid $SubProcessor $SettingMax $MaxAc | Out-Null
+    & powercfg /setdcvalueindex $guid $SubProcessor $SettingMax $MaxDc | Out-Null
+    return $guid
+}
+
+Write-Host "[3/3] Configurando planes de energia 'GuarIdA Turbo' y 'GuarIdA Enfriamiento'..." -ForegroundColor Yellow
 $planes = (& powercfg /list) -join "`n"
 if ($planes -notmatch $GuidHighPerf) {
     & powercfg -duplicatescheme $GuidHighPerf | Out-Null
 }
+$guidTurbo = Asegurar-PlanEnergia -Nombre $NombrePlanTurbo -GuidBase $GuidHighPerf -Descripcion "Perfil GuarIdA de alto rendimiento para inferencia y afinamiento (min 5%, max 100%)." -MinAc 5 -MaxAc 100 -MinDc 5 -MaxDc 100
+$guidEnfriamiento = Asegurar-PlanEnergia -Nombre $NombrePlanEnfriamiento -GuidBase $GuidBalanced -Descripcion "Perfil GuarIdA de enfriamiento activo sin Turbo Boost (min 5%, max 65% AC / 55% DC)." -MinAc 5 -MaxAc 65 -MinDc 5 -MaxDc 55
+$infoPlanes = @{
+    fecha_iso         = (Get-Date).ToUniversalTime().ToString("o")
+    turbo_nombre      = $NombrePlanTurbo
+    turbo_guid        = $guidTurbo
+    enfriamiento_nombre = $NombrePlanEnfriamiento
+    enfriamiento_guid = $guidEnfriamiento
+}
+$infoPlanes | ConvertTo-Json | Set-Content -Path $RutaPlanes -Encoding UTF8
+Write-Host "      GuarIdA Turbo:        $guidTurbo (min 5%, max 100%)" -ForegroundColor Green
+Write-Host "      GuarIdA Enfriamiento: $guidEnfriamiento (min 5%, max 65% AC / 55% DC)" -ForegroundColor Green
+Write-Host "      Guardado en:          $RutaPlanes" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "[OK] Optimizacion del sistema aplicada para todos los usuarios." -ForegroundColor Green
+Write-Host "     A partir de ahora GuarIdA puede alternar entre Turbo y Enfriamiento sin admin." -ForegroundColor Cyan
 Write-Host "     IMPORTANTE: Reinicia Windows una vez para que TdrDelay=30s quede activo." -ForegroundColor Cyan

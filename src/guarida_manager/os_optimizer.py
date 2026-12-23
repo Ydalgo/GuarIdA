@@ -24,6 +24,7 @@ _PROCESS_POWER_THROTTLING_CURRENT_VERSION = 1
 _PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1
 
 _GUID_HIGH_PERFORMANCE = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+_GUID_BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
 
 _TIMER_1MS_ACTIVO = False
 _PLAN_ENERGIA_PREVIO: Optional[str] = None
@@ -49,8 +50,8 @@ class _ProcessPowerThrottlingState(ctypes.Structure):
     ]
 
 
-def _desactivar_ecoqos_handle(handle: Any) -> bool:
-    """Desactiva Power Throttling (EcoQoS) en Windows 10/11 sobre un handle de proceso."""
+def _aplicar_ecoqos_handle(handle: Any, activar_ahorro: bool) -> bool:
+    """Activa o desactiva Power Throttling (EcoQoS) en Windows 10/11 sobre un handle de proceso."""
     if platform.system() != "Windows" or not handle:
         return False
     try:
@@ -63,7 +64,7 @@ def _desactivar_ecoqos_handle(handle: Any) -> bool:
         state = _ProcessPowerThrottlingState(
             Version=_PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             ControlMask=_PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            StateMask=0,
+            StateMask=_PROCESS_POWER_THROTTLING_EXECUTION_SPEED if activar_ahorro else 0,
         )
         ok = fn(
             handle,
@@ -74,6 +75,42 @@ def _desactivar_ecoqos_handle(handle: Any) -> bool:
         return bool(ok)
     except Exception:
         return False
+
+
+def _desactivar_ecoqos_handle(handle: Any) -> bool:
+    """Desactiva Power Throttling (EcoQoS) en Windows 10/11 sobre un handle de proceso."""
+    return _aplicar_ecoqos_handle(handle, activar_ahorro=False)
+
+
+def establecer_ecoqos_proceso(pid: Optional[int] = None, activar: bool = True) -> bool:
+    """Activa o desactiva EcoQoS en el proceso actual (pid=None) o en un proceso hijo (sin admin)."""
+    if platform.system() != "Windows":
+        return False
+    handle = None
+    es_actual = pid is None or int(pid) == os.getpid()
+    try:
+        kernel32 = ctypes.windll.kernel32
+        if es_actual:
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            handle = kernel32.GetCurrentProcess()
+            if not handle:
+                return False
+            return _aplicar_ecoqos_handle(handle, activar_ahorro=activar)
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.OpenProcess(_PROCESS_SET_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        return _aplicar_ecoqos_handle(handle, activar_ahorro=activar)
+    except Exception:
+        return False
+    finally:
+        if handle and not es_actual:
+            try:
+                ctypes.windll.kernel32.CloseHandle(handle)
+            except Exception:
+                pass
 
 
 def activar_temporizador_1ms() -> bool:
@@ -101,12 +138,13 @@ def _obtener_plan_energia_activo() -> str:
         p = subprocess.run(
             ["powercfg", "/getactivescheme"],
             capture_output=True,
-            text=True,
+            text=False,
             timeout=4,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
         )
         if p.returncode == 0 and p.stdout:
-            m = re.search(r"([0-9a-fA-F-]{36})", p.stdout)
+            salida = p.stdout.decode("oem", errors="replace")
+            m = re.search(r"([0-9a-fA-F-]{36})", salida)
             if m:
                 return m.group(1)
     except Exception:
@@ -134,30 +172,102 @@ def restaurar_plan_energia() -> bool:
         return False
 
 
-def activar_plan_alto_rendimiento_temporal() -> bool:
-    """Activa el plan Alto rendimiento en Windows (sin admin si existe) y lo restaura al salir."""
-    global _PLAN_ENERGIA_PREVIO
-    if platform.system() != "Windows":
+def cargar_planes_energia_guarida(raiz_repo: Optional[Any] = None) -> dict[str, str]:
+    """Lee los GUID de 'GuarIdA Turbo' y 'GuarIdA Enfriamiento' desde datos/planes_energia.json."""
+    import json
+    from pathlib import Path
+
+    raiz = Path(raiz_repo).resolve() if raiz_repo else Path(__file__).resolve().parent.parent.parent
+    ruta = raiz / "datos" / "planes_energia.json"
+    if not ruta.exists():
+        return {}
+    try:
+        data = json.loads(ruta.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict):
+            return {}
+        return {
+            "turbo_guid": str(data.get("turbo_guid") or "").strip(),
+            "enfriamiento_guid": str(data.get("enfriamiento_guid") or "").strip(),
+        }
+    except Exception:
+        return {}
+
+
+def establecer_plan_energia(guid: str) -> bool:
+    """Activa un plan de energia existente en Windows por GUID (sin privilegios de admin)."""
+    if platform.system() != "Windows" or not guid:
         return False
-    actual = _obtener_plan_energia_activo()
-    if not actual or actual.lower() == _GUID_HIGH_PERFORMANCE:
-        return actual.lower() == _GUID_HIGH_PERFORMANCE
     try:
         p = subprocess.run(
-            ["powercfg", "/setactive", _GUID_HIGH_PERFORMANCE],
+            ["powercfg", "/setactive", str(guid).strip()],
             capture_output=True,
             text=True,
             timeout=4,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
         )
-        if p.returncode == 0:
-            if _PLAN_ENERGIA_PREVIO is None:
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def _activar_plan_temporal_con_respaldo(guids_candidatos: list[str]) -> bool:
+    """Activa el primer GUID disponible guardando el plan previo para restaurarlo al salir."""
+    global _PLAN_ENERGIA_PREVIO
+    if platform.system() != "Windows":
+        return False
+    actual = _obtener_plan_energia_activo()
+    candidatos_limpios = [g.strip() for g in guids_candidatos if g and g.strip()]
+    if not candidatos_limpios:
+        return False
+    if actual and any(actual.lower() == g.lower() for g in candidatos_limpios):
+        return True
+    for guid in candidatos_limpios:
+        if establecer_plan_energia(guid):
+            if _PLAN_ENERGIA_PREVIO is None and actual:
                 _PLAN_ENERGIA_PREVIO = actual
                 atexit.register(restaurar_plan_energia)
             return True
-    except Exception:
-        pass
     return False
+
+
+def activar_plan_turbo_temporal(raiz_repo: Optional[Any] = None) -> bool:
+    """Activa 'GuarIdA Turbo' (o Alto rendimiento como respaldo) y restaura al salir."""
+    planes = cargar_planes_energia_guarida(raiz_repo=raiz_repo)
+    candidatos = []
+    if planes.get("turbo_guid"):
+        candidatos.append(planes["turbo_guid"])
+    candidatos.append(_GUID_HIGH_PERFORMANCE)
+    return _activar_plan_temporal_con_respaldo(candidatos)
+
+
+def activar_plan_enfriamiento_temporal(raiz_repo: Optional[Any] = None) -> bool:
+    """Activa 'GuarIdA Enfriamiento' (o Equilibrado como respaldo) y restaura al salir."""
+    planes = cargar_planes_energia_guarida(raiz_repo=raiz_repo)
+    candidatos = []
+    if planes.get("enfriamiento_guid"):
+        candidatos.append(planes["enfriamiento_guid"])
+    candidatos.append(_GUID_BALANCED)
+    return _activar_plan_temporal_con_respaldo(candidatos)
+
+
+def verificar_planes_energia_configurados(raiz_repo: Optional[Any] = None) -> dict[str, Any]:
+    """Diagnostica si los planes GuarIdA Turbo y Enfriamiento estan creados (solo lectura)."""
+    if platform.system() != "Windows":
+        return {"soportado": False, "turbo_configurado": False, "enfriamiento_configurado": False}
+    planes = cargar_planes_energia_guarida(raiz_repo=raiz_repo)
+    return {
+        "soportado": True,
+        "plan_activo_guid": _obtener_plan_energia_activo(),
+        "turbo_guid": planes.get("turbo_guid") or None,
+        "enfriamiento_guid": planes.get("enfriamiento_guid") or None,
+        "turbo_configurado": bool(planes.get("turbo_guid")),
+        "enfriamiento_configurado": bool(planes.get("enfriamiento_guid")),
+    }
+
+
+def activar_plan_alto_rendimiento_temporal() -> bool:
+    """Activa el plan GuarIdA Turbo / Alto rendimiento en Windows (sin admin) y lo restaura al salir."""
+    return activar_plan_turbo_temporal()
 
 
 def optimizar_proceso_actual(
@@ -331,12 +441,20 @@ def diagnosticar_gpu_y_tdr() -> dict[str, Any]:
     tdr_ddi = _leer_dword("TdrDdiDelay")
     hags = _leer_dword("HwSchMode")
     tdr_efectivo = tdr_delay if tdr_delay is not None else 2
+    tdr_bajo = tdr_efectivo < 10
+    planes_info = verificar_planes_energia_configurados()
+    planes_ok = bool(
+        planes_info.get("turbo_configurado") and planes_info.get("enfriamiento_configurado")
+    )
     return {
         "soportado": True,
         "tdr_delay_s": tdr_efectivo,
         "tdr_ddi_delay_s": tdr_ddi if tdr_ddi is not None else 5,
         "hags_mode": hags,
-        "tdr_bajo_para_ia": tdr_efectivo < 10,
+        "tdr_bajo_para_ia": tdr_bajo,
+        "planes_energia": planes_info,
+        "planes_energia_configurados": planes_ok,
+        "requiere_optimizacion": bool(tdr_bajo or not planes_ok),
     }
 
 

@@ -59,6 +59,8 @@ class MonitorTelemetriaHardware:
     _pausa_termica_inicio_ts: Optional[float] = None
     _pausa_termica_acumulada_s: float = 0.0
     _pausa_termica_temp_c: Optional[float] = None
+    _ultima_temp_c: Optional[float] = None
+    _ultima_temp_ts: float = 0.0
 
     @classmethod
     def obtener_segundos_pausa_termica(cls) -> float:
@@ -84,8 +86,19 @@ class MonitorTelemetriaHardware:
             }
 
     @classmethod
-    def obtener_temperatura_actual(cls) -> Optional[float]:
+    def _registrar_temp_cache(cls, temp_c: float) -> float:
+        valor = round(float(temp_c), 1)
+        cls._ultima_temp_c = valor
+        cls._ultima_temp_ts = time.monotonic()
+        return valor
+
+    @classmethod
+    def obtener_temperatura_actual(cls, usar_cache_s: float = 2.0, tolerancia_fallback_s: float = 20.0) -> Optional[float]:
         """Intenta leer la temperatura de CPU/GPU a través de psutil, nvidia-smi o WMI en Windows/Linux."""
+        ahora = time.monotonic()
+        if cls._ultima_temp_c is not None and usar_cache_s > 0 and (ahora - cls._ultima_temp_ts) < usar_cache_s:
+            return cls._ultima_temp_c
+
         # 1. psutil sensors (Linux / macOS / algunos sistemas Windows con soporte)
         try:
             if hasattr(psutil, "sensors_temperatures"):
@@ -94,7 +107,7 @@ class MonitorTelemetriaHardware:
                     for nombre, entradas in temps.items():
                         for entrada in entradas:
                             if entrada.current and entrada.current > 0:
-                                return float(entrada.current)
+                                return cls._registrar_temp_cache(entrada.current)
         except Exception:
             pass
 
@@ -104,12 +117,13 @@ class MonitorTelemetriaHardware:
                 ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
                 capture_output=True,
                 text=True,
-                timeout=1,
+                timeout=2,
                 check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if platform.system() == "Windows" else 0,
             )
             salida = p.stdout.strip()
             if salida and salida.isdigit():
-                return float(salida)
+                return cls._registrar_temp_cache(float(salida))
         except Exception:
             pass
 
@@ -125,7 +139,14 @@ class MonitorTelemetriaHardware:
             )
             try:
                 cmd = ["powershell", "-NoProfile", "-Command", ps_script]
-                p = subprocess.run(cmd, capture_output=True, text=True, timeout=3, check=False)
+                p = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=8,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                )
                 for linea in (p.stdout or "").splitlines():
                     txt = linea.strip().replace(",", ".")
                     if not txt:
@@ -133,12 +154,15 @@ class MonitorTelemetriaHardware:
                     try:
                         celsius = float(txt)
                         if 0 < celsius < 120:
-                            return round(celsius, 1)
+                            return cls._registrar_temp_cache(celsius)
                     except ValueError:
                         continue
             except Exception:
                 pass
 
+        # Si el sensor tardó demasiado bajo carga CPU alta, conservar brevemente la última lectura válida
+        if cls._ultima_temp_c is not None and (time.monotonic() - cls._ultima_temp_ts) <= tolerancia_fallback_s:
+            return cls._ultima_temp_c
         return None
 
     @classmethod
@@ -206,8 +230,10 @@ class MonitorTelemetriaHardware:
         umbral_recuperacion_c: float = 70.0,
         callback_aviso: Optional[Callable[[str], None]] = None,
         max_espera_s: int = 120,
+        gestionar_energia: bool = True,
+        pids_carga: Optional[list[int]] = None,
     ) -> bool:
-        """Si la temperatura excede el umbral crítico, pausa la ejecución hasta enfriarse."""
+        """Si la temperatura excede el umbral crítico, pausa la ejecución y activa enfriamiento activo."""
         temp = cls.obtener_temperatura_actual()
         if temp is None or temp < umbral_critico_c:
             return False
@@ -229,6 +255,26 @@ class MonitorTelemetriaHardware:
             cls._pausa_termica_inicio_ts = inicio_pausa
             cls._pausa_termica_temp_c = float(temp)
 
+        plan_previo_pausa: Optional[str] = None
+        ecoqos_pids_activados: list[Optional[int]] = []
+        if gestionar_energia:
+            try:
+                from guarida_manager.os_optimizer import (
+                    activar_plan_enfriamiento_temporal,
+                    establecer_ecoqos_proceso,
+                    _obtener_plan_energia_activo,
+                )
+
+                plan_previo_pausa = _obtener_plan_energia_activo() or None
+                activar_plan_enfriamiento_temporal()
+                if establecer_ecoqos_proceso(pid=None, activar=True):
+                    ecoqos_pids_activados.append(None)
+                for pid_hijo in (pids_carga or []):
+                    if pid_hijo and establecer_ecoqos_proceso(pid=int(pid_hijo), activar=True):
+                        ecoqos_pids_activados.append(int(pid_hijo))
+            except Exception as exc:
+                logger.debug("No se pudo activar enfriamiento de energía: %s", exc)
+
         try:
             segundos_espera = 0
             while True:
@@ -246,6 +292,20 @@ class MonitorTelemetriaHardware:
                         print(msg_ok)
                     break
         finally:
+            if gestionar_energia:
+                try:
+                    from guarida_manager.os_optimizer import (
+                        establecer_ecoqos_proceso,
+                        establecer_plan_energia,
+                    )
+
+                    for pid_mod in ecoqos_pids_activados:
+                        establecer_ecoqos_proceso(pid=pid_mod, activar=False)
+                    if plan_previo_pausa:
+                        establecer_plan_energia(plan_previo_pausa)
+                except Exception as exc:
+                    logger.debug("No se pudo restaurar energía tras enfriamiento: %s", exc)
+
             dur_pausa = max(0.0, time.monotonic() - inicio_pausa)
             with cls._lock_pausa_termica:
                 cls._pausa_termica_acumulada_s += dur_pausa

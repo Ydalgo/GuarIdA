@@ -7,7 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from guarida_manager import DIRECTORIO_MODELOS, RUTA_DB_CONFIG_PREDETERMINADA
+from guarida_manager import (
+    DIRECTORIO_MODELOS,
+    RUTA_DB_CONFIG_PREDETERMINADA,
+    resolver_directorio_embeddings_guarida,
+    resolver_directorio_modelos_guarida,
+)
 from guarida_manager.cache import ConfiguracionOptimaRegistro, GestorCache, ModeloRegistro
 from guarida_manager.downloader.compliance import RegionNormativa
 from guarida_manager.downloader.models import (
@@ -71,8 +76,13 @@ def obtener_modelos_locales(
         directorio_modelos is not None
         or getattr(gestor_cache, "ruta_db_config", None) == RUTA_DB_CONFIG_PREDETERMINADA
     ):
-        dir_mod = directorio_modelos or DIRECTORIO_MODELOS
-        if dir_mod.exists() and dir_mod.is_dir():
+        dir_mod = directorio_modelos or resolver_directorio_modelos_guarida()
+        dir_emb = resolver_directorio_embeddings_guarida(dir_modelos=dir_mod)
+        directorios_escanear: list[Path] = []
+        for d in (dir_mod, dir_emb):
+            if d.exists() and d.is_dir() and d.resolve() not in {x.resolve() for x in directorios_escanear}:
+                directorios_escanear.append(d)
+        if directorios_escanear:
             with gestor_cache.sesion() as conn:
                 regs = conn.execute("SELECT id, ruta_local FROM modelos;").fetchall()
             rutas_actuales = {r["id"]: str(r["ruta_local"] or "") for r in regs}
@@ -80,16 +90,22 @@ def obtener_modelos_locales(
                 ruta_reg = rutas_actuales.get(m_def.id, "")
                 if ruta_reg and Path(ruta_reg).exists() and Path(ruta_reg).is_file():
                     continue
-                candidato = dir_mod / m_def.filename
-                if not candidato.exists() or not candidato.is_file():
-                    carpeta_pesos = dir_mod / m_def.id
-                    candidato_dir = carpeta_pesos / m_def.filename
-                    if candidato_dir.exists() and candidato_dir.is_file():
-                        candidato = candidato_dir
-                    elif carpeta_pesos.is_dir() and any(carpeta_pesos.glob("*.safetensors")):
+                candidato: Optional[Path] = None
+                for dir_busqueda in directorios_escanear:
+                    cand = dir_busqueda / m_def.filename
+                    if cand.exists() and cand.is_file():
+                        candidato = cand
+                        break
+                    carpeta_pesos = dir_busqueda / m_def.id
+                    cand_dir = carpeta_pesos / m_def.filename
+                    if cand_dir.exists() and cand_dir.is_file():
+                        candidato = cand_dir
+                        break
+                    if carpeta_pesos.is_dir() and any(carpeta_pesos.glob("*.safetensors")):
                         candidato = carpeta_pesos
-                    else:
-                        continue
+                        break
+                if candidato is None:
+                    continue
                 try:
                     if candidato.is_file() and candidato.stat().st_size <= 4:
                         continue

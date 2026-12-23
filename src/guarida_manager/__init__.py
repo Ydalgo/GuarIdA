@@ -153,15 +153,32 @@ def resolver_directorio_modelos_guarida(raiz_datos: Path | None = None) -> Path:
     return raiz / "models"
 
 
+def resolver_directorio_embeddings_guarida(
+    raiz_datos: Path | None = None,
+    dir_modelos: Path | None = None,
+) -> Path:
+    """Resuelve la carpeta de modelos de embeddings (env GUARIDA_EMBEDDINGS_DIR > rutas.json > modelos_dir)."""
+    env_emb = os.environ.get("GUARIDA_EMBEDDINGS_DIR", "").strip()
+    if env_emb:
+        return Path(env_emb).expanduser().resolve()
+    guardadas = _leer_rutas_guardadas()
+    if str(guardadas.get("embeddings_dir") or "").strip():
+        return Path(str(guardadas["embeddings_dir"])).expanduser().resolve()
+    return dir_modelos or resolver_directorio_modelos_guarida(raiz_datos)
+
+
 def obtener_rutas_configuradas() -> dict[str, Any]:
-    """Devuelve las rutas activas de datos, modelos y binarios junto con la configuracion guardada."""
+    """Devuelve las rutas activas de datos, modelos, embeddings y binarios junto con la configuracion guardada."""
     raiz = resolver_directorio_raiz_guarida()
     modelos = resolver_directorio_modelos_guarida(raiz)
+    embeddings = resolver_directorio_embeddings_guarida(raiz, modelos)
     binarios = resolver_directorio_binarios_guarida(raiz, migrar_legado=False)
     arch = _ruta_archivo_rutas_usuario()
     return {
         "datos_dir": str(raiz),
         "modelos_dir": str(modelos),
+        "embeddings_dir": str(embeddings),
+        "embeddings_separado": embeddings.resolve() != modelos.resolve(),
         "binarios_dir": str(binarios),
         "archivo_rutas": str(arch),
         "personalizadas": _leer_rutas_guardadas(),
@@ -169,46 +186,67 @@ def obtener_rutas_configuradas() -> dict[str, Any]:
     }
 
 
+def _sincronizar_constantes_rutas_en_caliente() -> None:
+    """Actualiza las constantes de modulo de rutas en memoria tras cambios en caliente."""
+    global DIRECTORIO_MODELOS, DIRECTORIO_EMBEDDINGS, DIRECTORIO_BINARIOS
+    raiz = resolver_directorio_raiz_guarida()
+    DIRECTORIO_MODELOS = resolver_directorio_modelos_guarida(raiz)
+    DIRECTORIO_EMBEDDINGS = resolver_directorio_embeddings_guarida(raiz, DIRECTORIO_MODELOS)
+    DIRECTORIO_BINARIOS = resolver_directorio_binarios_guarida(raiz, migrar_legado=False)
+
+
 def guardar_rutas_personalizadas(
     datos_dir: Optional[str] = None,
     modelos_dir: Optional[str] = None,
+    embeddings_dir: Optional[str] = None,
     binarios_dir: Optional[str] = None,
     restaurar_defecto: bool = False,
 ) -> dict[str, Any]:
     """Guarda rutas personalizadas en rutas.json y sincroniza variables de entorno."""
     arch = _ruta_archivo_rutas_usuario()
     if restaurar_defecto:
-        for var in ("GUARIDA_HOME", "GUARIDA_MODELS_DIR", "GUARIDA_BINARIOS_DIR"):
+        for var in ("GUARIDA_HOME", "GUARIDA_MODELS_DIR", "GUARIDA_EMBEDDINGS_DIR", "GUARIDA_BINARIOS_DIR"):
             os.environ.pop(var, None)
         if arch.exists():
             arch.unlink()
+        _sincronizar_constantes_rutas_en_caliente()
         return {**obtener_rutas_configuradas(), "requiere_reinicio": True}
 
     actual = _leer_rutas_guardadas()
-    cambios = {
-        "datos_dir": (datos_dir or "").strip(),
-        "modelos_dir": (modelos_dir or "").strip(),
-        "binarios_dir": (binarios_dir or "").strip(),
+    cambios: dict[str, Optional[str]] = {
+        "datos_dir": datos_dir,
+        "modelos_dir": modelos_dir,
+        "embeddings_dir": embeddings_dir,
+        "binarios_dir": binarios_dir,
     }
-    for clave, val in cambios.items():
+    env_map = {
+        "datos_dir": "GUARIDA_HOME",
+        "modelos_dir": "GUARIDA_MODELS_DIR",
+        "embeddings_dir": "GUARIDA_EMBEDDINGS_DIR",
+        "binarios_dir": "GUARIDA_BINARIOS_DIR",
+    }
+    for clave, raw_val in cambios.items():
+        if raw_val is None:
+            continue
+        val = str(raw_val).strip()
         if val:
             p = Path(val).expanduser().resolve()
             p.mkdir(parents=True, exist_ok=True)
             actual[clave] = str(p)
-        elif clave in actual and val == "":
+        else:
             actual.pop(clave, None)
+            os.environ.pop(env_map[clave], None)
 
     arch.parent.mkdir(parents=True, exist_ok=True)
     arch.write_text(json.dumps(actual, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    if actual.get("datos_dir"):
-        os.environ["GUARIDA_HOME"] = actual["datos_dir"]
-    if actual.get("modelos_dir"):
-        os.environ["GUARIDA_MODELS_DIR"] = actual["modelos_dir"]
-    if actual.get("binarios_dir"):
-        os.environ["GUARIDA_BINARIOS_DIR"] = actual["binarios_dir"]
+    for clave, env_name in env_map.items():
+        if actual.get(clave):
+            os.environ[env_name] = actual[clave]
 
-    return {**obtener_rutas_configuradas(), "requiere_reinicio": True}
+    _sincronizar_constantes_rutas_en_caliente()
+    requiere_reinicio = datos_dir is not None and bool(str(datos_dir).strip()) or binarios_dir is not None and bool(str(binarios_dir).strip())
+    return {**obtener_rutas_configuradas(), "requiere_reinicio": requiere_reinicio}
 
 
 DIRECTORIO_RAIZ_GUARIDA = resolver_directorio_raiz_guarida()
@@ -217,6 +255,7 @@ DIRECTORIO_BINARIOS_CPU = DIRECTORIO_BINARIOS / "cpu"
 DIRECTORIO_BINARIOS_GPU = DIRECTORIO_BINARIOS / "gpu"
 DIRECTORIO_HERRAMIENTAS = DIRECTORIO_BINARIOS / "tools"
 DIRECTORIO_MODELOS = resolver_directorio_modelos_guarida(DIRECTORIO_RAIZ_GUARIDA)
+DIRECTORIO_EMBEDDINGS = resolver_directorio_embeddings_guarida(DIRECTORIO_RAIZ_GUARIDA, DIRECTORIO_MODELOS)
 DIRECTORIO_LOGS = DIRECTORIO_RAIZ_GUARIDA / "logs"
 DIRECTORIO_TELEMETRIA_LOGS = DIRECTORIO_LOGS / "telemetria"
 DIRECTORIO_CACHE_PROYECTOS = DIRECTORIO_RAIZ_GUARIDA / "cache_proyectos"

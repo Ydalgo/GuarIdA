@@ -40,9 +40,12 @@ Garantizar validación rápida, determinista y 100 % offline de todos los módul
 
 **Suites principales en `tests/`:**
 
-- `test_downloader.py`: integridad GGUF estricta, truncamientos, mantenimiento automático, descargas y catálogo.
+- `test_downloader.py`: integridad GGUF estricta, truncamientos, mantenimiento automático, descargas y catálogo (verificado `18/18 OK`, `10.799s` el 2026-12-23).
+- `test_binaries_cuda.py`: resolucion CUDA portable (`llama-*-bin-win-cuda-*` + `cudart`), preferencia `forzar_vulkan` / `GUARIDA_BACKEND_PREFERIDO`, extraccion de DLLs `cudart`, respaldo automatico a Vulkan ante fallo y deteccion de ramas CUDA en actualizaciones online (verificado `5/5 OK`, `0.371s` el 2026-12-23).
+- `test_model_storage.py`: clasificacion de embeddings, rutas personalizadas independientes (`embeddings_dir`) y reubicacion en cascada de modelos (verificado `4/4 OK`, `1.963s` el 2026-12-23).
 - `test_tuning.py`: descubrimiento de capacidades, búsqueda por etapas, scoring generativo y benchmark RAG de embeddings.
 - `test_web.py`: libro de 5 fases (Hardware y Descargas, Afinamiento, Bunkerizado, Chat e IDE, Agentes y Descartes), logs categorizados, banner global de descargas, calibración, embeddings, RAG, memoria, chat SSE y túnel (verificado `35/35 OK` el 2026-12-23).
+- `test_planes_energia_termico.py`: carga de `datos/planes_energia.json`, cambio temporal a `GuarIdA Enfriamiento` / `GuarIdA Turbo` con fallback a `Equilibrado` / `Alto rendimiento`, restauracion de plan previo y enfriamiento activo + EcoQoS en `comprobar_y_aplicar_proteccion_termica` (verificado `6/6 OK`, `0.071s` el 2026-12-23).
 - `test_cache.py` / `test_core.py`: segregación SQLite, migraciones, telemetría rotativa y memoria inmutable `superseded`.
 - `test_proyectos.py` / `test_arbol_nodos.py` / `test_bateria_arbol.py` / `test_indice_hibrido.py`: AST, BPE, seguridad de escaneo, RAG híbrido, VLM y servidor MCP.
 - `test_chat.py` / `test_comparator.py` / `test_engine.py` / `test_hardware.py` / `test_security.py` / `test_roles.py`.
@@ -237,6 +240,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.40 | 2026-12-22 | Suites `test_tools.py` (`4/4 OK`, `2.442s`), `test_security_critical.py` (`17/17 OK`, `6.398s`) + descarga real SHA-256 de `github-token-manager` | Pinning de commit inmutable `ffc8389b` + SHA-256 en `MANIFIESTO_HERRAMIENTAS` y `tools.py` para `github-token-manager` | Permite descarga segura y verificada de `GitHub Token Manager` en Windows y Linux |
 | 1.41 | 2026-12-22 | Suites `test_bloque1_ui_y_temporales.py` (`7/7 OK`, `0.559s`), `test_web.py` (`34/34 OK`, `113.604s`) y `test_downloader.py` (`15/17 OK`, `test_filtro_shards_y_auxiliares_gguf_en_buscador_hf` `OK`; 2 errores por disco `D:` con `4.85 GB` libres) | Filtro de auxiliares `dflash` / `/mtp/` y rehidratacion de modelos remotos (`hf-*`, `ollama-*`) en `listar_catalogo_modelos` | Evita descargar borradores DFlash y recupera en la web todos los modelos remotos descargados tras reiniciar |
 | 1.42 | 2026-12-22 | Suites `test_web.py` (`35/35 OK`, `74.985s`) y `test_security_critical.py` (`17/17 OK`, `6.743s`) | Importacion manual de `.gguf` locales (`POST /api/models/import-local`, `modo="gguf"` en `/api/fs/pick`) y normas en Fase 3 | Permite abrir/registrar modelos `.gguf` descargados manualmente validando cabecera GGUF y rechazando auxiliares |
+| 1.43 | 2026-12-23 | Suites `test_model_storage.py` (`4/4 OK`, `0.744s`), `test_downloader.py` (`18/18 OK`, `3.324s`) y `test_web.py -k rutas` (`1/1 OK`, `1.578s`) | Carpeta separada `embeddings_dir`, servicio `mover_almacenamiento_modelos`, endpoint `POST /api/models/move-storage` y tarjeta en Fase 1 | Verifica movimiento selectivo (solo embeddings / solo generativos / todos) y actualizacion en cascada de SQLite, `rutas.json` y entorno |
 
 ## 10. Referencias y trazabilidad
 

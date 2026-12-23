@@ -11,7 +11,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from guarida_manager import DIRECTORIO_MODELOS
+from guarida_manager import (
+    DIRECTORIO_MODELOS,
+    resolver_directorio_embeddings_guarida,
+    resolver_directorio_modelos_guarida,
+)
 from guarida_manager.cache import (
     ConfiguracionOptimaRegistro,
     GestorCache,
@@ -1518,9 +1522,16 @@ class DescargadorModelos:
         self,
         directorio_modelos: Optional[Path] = None,
         gestor_cache: Optional[GestorCache] = None,
+        directorio_embeddings: Optional[Path] = None,
     ) -> None:
-        self.directorio_modelos = directorio_modelos or DIRECTORIO_MODELOS
+        self.directorio_modelos = directorio_modelos or resolver_directorio_modelos_guarida()
+        self.directorio_embeddings = directorio_embeddings or (
+            directorio_modelos
+            if directorio_modelos is not None
+            else resolver_directorio_embeddings_guarida(dir_modelos=self.directorio_modelos)
+        )
         self.directorio_modelos.mkdir(parents=True, exist_ok=True)
+        self.directorio_embeddings.mkdir(parents=True, exist_ok=True)
         self.cache = gestor_cache or GestorCache()
 
     def descargar_modelo(
@@ -1536,13 +1547,16 @@ class DescargadorModelos:
             if not def_mod:
                 raise ValueError(f"Modelo '{modelo}' no encontrado en el catálogo.")
             modelo = def_mod
+        es_emb = str(getattr(modelo, "categoria", "") or "").strip().lower() == "embedding"
+        dir_destino_base = self.directorio_embeddings if es_emb else self.directorio_modelos
+        dir_destino_base.mkdir(parents=True, exist_ok=True)
         es_pesos_nativos = getattr(modelo, "formato", "gguf") in ("safetensors", "pytorch")
         if es_pesos_nativos:
-            dir_destino_pesos = self.directorio_modelos / modelo.id
+            dir_destino_pesos = dir_destino_base / modelo.id
             dir_destino_pesos.mkdir(parents=True, exist_ok=True)
             ruta_archivo_final = dir_destino_pesos / modelo.filename
         else:
-            ruta_archivo_final = self.directorio_modelos / modelo.filename
+            ruta_archivo_final = dir_destino_base / modelo.filename
 
         # Limpiar posibles restos de versiones antiguas (.partial)
         ruta_antigua_partial = ruta_archivo_final.with_name(f"{modelo.filename}.partial")

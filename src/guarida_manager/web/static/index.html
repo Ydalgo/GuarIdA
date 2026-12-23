@@ -153,29 +153,17 @@
             <div class="toolbar-actions">
               <button id="btn-refresh-hw" class="btn btn-outline btn-sm" type="button" data-i18n="btn_redetect">Redetectar hardware</button>
               <button id="btn-refresh-tools" class="btn btn-outline btn-sm" type="button">Actualizar descargas</button>
+              <button id="btn-open-os-tuning-modal" class="btn btn-outline btn-sm hidden" type="button">Optimización SO</button>
               <button id="btn-download-all-tools" class="btn btn-primary btn-sm" type="button">Descargar herramientas faltantes</button>
             </div>
           </div>
           <div class="phase-body">
-            <div id="phase1-hw-cards" class="phase1-grid"></div>
-            <div id="phase1-tier-box" class="card analytics-card"></div>
-            <div class="card analytics-card hidden" id="phase1-os-tuning-card" style="margin-bottom:12px;">
+            <div class="card analytics-card" id="phase1-hw-section" style="margin-bottom:12px;">
               <div class="card-header row-between">
-                <div>
-                  <h3>Optimización única del equipo para GPU y Worker autónomo (Windows)</h3>
-                  <p class="muted-text">Opcional · Se aplica 1 sola vez para todos los usuarios y evita cuelgues <code>ErrorDeviceLost</code> en Vulkan y carga lenta de modelos por Windows Defender.</p>
-                </div>
-                <span id="phase1-os-tuning-badge" class="badge badge-amber">TdrDelay=2s</span>
+                <h3>Detección real de tu hardware</h3>
               </div>
-              <div id="phase1-os-tuning-details" class="muted-text" style="font-size:12.5px;line-height:1.45;margin:6px 0 10px 0;">
-                <strong>Beneficios:</strong> fija <code>TdrDelay=30s</code> y <code>TdrDdiDelay=30s</code> en <code>HKLM</code>, excluye <code>binarios\</code> y <code>datos\models\</code> en Defender y habilita el esquema <em>Alto rendimiento</em>.<br/>
-                <strong>Riesgos y por qué pide UAC (1 sola vez):</strong> modificar <code>HKLM</code> y Defender requiere privilegios elevados esta única vez (luego GuarIdA y el Worker corren como usuario normal). Si un kernel GPU se bloquea de verdad, Windows tardará hasta 30s en recuperar pantalla. Requiere reiniciar Windows y es 100% reversible (<code>backup_os_admin.json</code>).
-              </div>
-              <div class="toolbar-actions" style="justify-content:flex-start;">
-                <button id="btn-phase1-os-tuning-apply" class="btn btn-primary btn-sm" type="button">Optimizar Windows (1 sola vez)</button>
-                <button id="btn-phase1-os-tuning-revert" class="btn btn-ghost btn-sm hidden" type="button">Revertir optimización</button>
-                <span id="phase1-os-tuning-msg" class="muted-text"></span>
-              </div>
+              <div id="phase1-hw-cards" class="phase1-grid"></div>
+              <div id="phase1-tier-box" class="card analytics-card" style="margin-top:10px;margin-bottom:0;"></div>
             </div>
             <div class="card analytics-card">
               <div class="card-header row-between">
@@ -215,17 +203,62 @@
             <div class="downloads-section card">
               <div class="card-header row-between">
                 <div>
-                  <h3>1. Herramientas del Búnker</h3>
+                  <h3>Herramientas del Búnker</h3>
                   <p class="muted-text">Binarios locales necesarios para ejecutar modelos (<code>llama-server</code>), búsqueda rápida y túnel.</p>
                 </div>
               </div>
               <div id="phase3-tools-grid" class="phase3-tools-grid"></div>
             </div>
 
+            <div class="downloads-section card" id="phase1-model-storage-card">
+              <div class="card-header row-between">
+                <div>
+                  <h3>Carpetas de Almacenamiento de Modelos</h3>
+                  <p class="muted-text">Mueve todos los modelos, solo los de <strong>embeddings</strong> o solo los generativos a otra ruta o disco. Actualiza en cascada los archivos, la base de datos SQLite y la configuración activa.</p>
+                </div>
+                <span id="storage-embeddings-badge" class="badge badge-muted">Carpeta compartida</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:8px 0 12px 0;font-size:12px;">
+                <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
+                  <span class="meta-label">Modelos generativos / principal</span>
+                  <div style="margin-top:4px;word-break:break-all;"><code id="storage-modelos-dir-label">--</code></div>
+                </div>
+                <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-elevated);">
+                  <span class="meta-label">Modelos de Embeddings</span>
+                  <div style="margin-top:4px;word-break:break-all;"><code id="storage-embeddings-dir-label">--</code></div>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:minmax(180px,220px) 1fr auto;gap:8px;align-items:end;">
+                <label style="font-size:12px;">
+                  <span class="meta-label">¿Qué modelos mover?</span>
+                  <select id="storage-move-scope" style="width:100%;margin-top:4px;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;">
+                    <option value="todos">Todos los modelos (juntos)</option>
+                    <option value="embeddings">Solo Embeddings</option>
+                    <option value="generativos">Solo Generativos (LLM/Coder/Chat)</option>
+                  </select>
+                </label>
+                <label style="font-size:12px;">
+                  <span class="meta-label">Nueva carpeta destino</span>
+                  <div style="display:flex;gap:4px;margin-top:4px;">
+                    <input id="storage-destino-dir" type="text" placeholder="Ej. D:\Modelos_IA\embeddings" style="flex:1;min-width:0;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
+                    <button id="btn-pick-storage-dest" class="btn btn-ghost btn-xs" type="button">Elegir</button>
+                  </div>
+                </label>
+                <button id="btn-apply-storage-move" class="btn btn-primary btn-sm" type="button">Mover y actualizar</button>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:8px;font-size:12px;">
+                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input id="storage-move-files-chk" type="checkbox" checked />
+                  <span>Mover archivos físicos y actualizar rutas en cascada (SQLite, <code>rutas.json</code> y motor)</span>
+                </label>
+              </div>
+              <div id="storage-move-result" class="muted-text hidden" style="margin-top:8px;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid var(--border-subtle);"></div>
+            </div>
+
             <div class="downloads-section card">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
-                  <h3>2. Motores de Embeddings (RAG y AST)</h3>
+                  <h3>Motores de Embeddings (RAG y AST)</h3>
                   <p class="muted-text" id="phase3-emb-note">Si cumplen con la normativa de tu zona, puedes descargarlos todos de una vez para probarlos en Fase 4.</p>
                 </div>
                 <button id="btn-download-all-embeddings" class="btn btn-primary btn-sm" type="button">
@@ -238,7 +271,7 @@
             <div class="downloads-section card">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
-                  <h3>3. Modelos de IA Local</h3>
+                  <h3>Modelos de IA Local</h3>
                   <p class="muted-text">Los recomendados para tu hardware llevan etiqueta e icono (<strong>★ Recomendado</strong> / <strong>⚡ Ligero</strong> / <strong>⛰ Exigente</strong>).</p>
                 </div>
                 <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px;">
@@ -301,7 +334,7 @@
             <div class="downloads-section card">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
-                  <h3>4. Buscador de Modelos Nuevos (Multi-Repositorio)</h3>
+                  <h3>Buscador de Modelos Nuevos (Multi-Repositorio)</h3>
                   <p class="muted-text">Busca modelos nuevos en Hugging Face, Ollama y ModelScope aplicando filtros de cuantización, tamaño, tarea y compatibilidad con tu hardware (requiere Modo Búnker abierto).</p>
                 </div>
               </div>
@@ -348,7 +381,7 @@
             <div class="downloads-section card">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
-                  <h3>5. Importar Modelo <code>.gguf</code> Manualmente (Ya descargado en tu PC)</h3>
+                  <h3>Importar Modelo .gguf Manualmente (Ya descargado en tu PC)</h3>
                   <p class="muted-text">Registra un archivo <code>.gguf</code> que ya hayas descargado por tu cuenta (funciona 100% offline, incluso con el Modo Búnker cerrado).</p>
                 </div>
               </div>
@@ -461,14 +494,23 @@
                 </div>
               </div>
             </details>
-            <div id="phase4-calibration-banner" class="download-live-banner hidden" style="margin:0 0 12px 0;" aria-live="polite"></div>
-            <h3 style="margin:4px 0 8px;">1. Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
-            <div id="phase4-models-grid" class="phase4-grid"></div>
+            <div class="card analytics-card" id="phase2-active-job-section" style="margin-bottom:12px;">
+              <div class="card-header row-between">
+                <h3>Consulta / calibración activa (Consola en vivo)</h3>
+              </div>
+              <div id="phase4-calibration-banner" class="download-live-banner hidden" style="margin:8px 0 0 0;" aria-live="polite"></div>
+            </div>
+            <div class="downloads-section card" id="phase2-gen-models-section" style="margin-top:8px;">
+              <div class="card-header row-between">
+                <h3>Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
+              </div>
+              <div id="phase4-models-grid" class="phase4-grid"></div>
+            </div>
 
             <div class="downloads-section card" style="margin-top:12px;">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
-                  <h3>2. Motores de Embeddings (Búsqueda Semántica RAG)</h3>
+                  <h3>Motores de Embeddings (Búsqueda Semántica RAG)</h3>
                   <p class="muted-text">Mide Top-1, Recall@3, MRR (Idioma y Código AST) y velocidad; GuarIdA selecciona automáticamente el ganador para tus proyectos.</p>
                 </div>
                 <button id="btn-calibrate-embeddings-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta en todos los embeddings en disco: 1) Barrido llama.cpp -> 2) Tests de Embedding (RAG)">
@@ -524,7 +566,7 @@
           <div class="phase-body">
             <div class="phase7-grid">
               <div class="card analytics-card">
-                <h3>1. Modo Búnker (Aislamiento Local)</h3>
+                <h3>Modo Búnker (Aislamiento Local)</h3>
                 <p class="muted-text">Por defecto el búnker está <strong>cerrado</strong> (100% offline en <code>127.0.0.1</code>). Puedes abrirlo temporalmente para desarrollo, actualizaciones o túnel remoto y volverlo a cerrar cuando quieras.</p>
                 <div class="toolbar-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span id="phase7-bunker-badge" class="badge badge-emerald">Búnker cerrado · 100% Offline</span>
@@ -541,7 +583,7 @@
                 </div>
               </div>
               <div class="card analytics-card">
-                <h3>2. Protección de Datos (RGPD / PII)</h3>
+                <h3>Protección de Datos (RGPD / PII)</h3>
                 <p class="muted-text">Sanitiza automáticamente DNI, correos, teléfonos o claves antes de procesarlos y registra eventos HMAC.</p>
                 <div class="toolbar-actions">
                   <button id="btn-privacy-toggle" class="btn btn-outline btn-sm" type="button">
@@ -550,7 +592,7 @@
                 </div>
               </div>
               <div class="card analytics-card">
-                <h3>3. Acceso Remoto Cifrado (Opcional)</h3>
+                <h3>Acceso Remoto Cifrado (Opcional)</h3>
                 <p class="muted-text">Abre o cierra un túnel HTTPS puntual con código de acceso si necesitas entrar desde otro dispositivo.</p>
                 <div class="toolbar-actions">
                   <button id="btn-tunnel-toggle" class="btn btn-outline btn-sm" type="button">
@@ -564,7 +606,7 @@
                 </div>
               </div>
               <div class="card analytics-card" style="grid-column:1 / -1;">
-                <h3>4. Rutas Personalizadas (Datos, Modelos y Binarios)</h3>
+                <h3>Rutas Personalizadas (Datos, Modelos y Binarios)</h3>
                 <p class="muted-text">Elige dónde guardar tus datos privados (SQLite, RAGs, logs), los modelos GGUF (p. ej. en otro disco o carpeta protegida) y los binarios. Se aplican al reiniciar GuarIdA.</p>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px;">
                   <label style="font-size:12px;">
@@ -579,6 +621,13 @@
                     <div style="display:flex;gap:4px;margin-top:4px;">
                       <input id="path-modelos-dir" type="text" style="flex:1;min-width:0;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
                       <button id="btn-pick-modelos-dir" class="btn btn-ghost btn-xs" type="button">Elegir</button>
+                    </div>
+                  </label>
+                  <label style="font-size:12px;">
+                    <span class="meta-label">Carpeta de Embeddings (opcional)</span>
+                    <div style="display:flex;gap:4px;margin-top:4px;">
+                      <input id="path-embeddings-dir" type="text" placeholder="Igual que Modelos si se deja vacío" style="flex:1;min-width:0;padding:6px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:var(--bg-elevated);color:var(--text-primary);font-size:12px;" />
+                      <button id="btn-pick-embeddings-dir" class="btn btn-ghost btn-xs" type="button">Elegir</button>
                     </div>
                   </label>
                   <label style="font-size:12px;">
@@ -875,9 +924,15 @@
             </div>
           </div>
           <div class="phase-body">
-            <div class="alert-banner" style="margin-bottom:14px;">
-              <strong>Guía rápida de esta fase:</strong> cada tarjeta es independiente y opcional. Usa <strong>Memoria Declarativa</strong> para fijar datos que la IA nunca debe olvidar, <strong>Coordinador/Multi-Agente</strong> para tareas de código seguras en Git, <strong>OpenCode / Worker / OAuth2</strong> para conectar herramientas externas, y <strong>Descartes y Limpieza</strong> al final para borrar modelos pesados o archivos temporales sin perder sus métricas.
-            </div>
+            <details class="card analytics-card" id="phase5-quick-guide" open style="margin-bottom:14px;">
+              <summary class="finetune-summary">
+                <strong>Guía rápida de esta fase</strong>
+                <span class="muted-text">Pulsa para expandir o contraer</span>
+              </summary>
+              <div class="alert-banner" style="margin:8px 0 0 0;">
+                Cada tarjeta es independiente y opcional. Usa <strong>Memoria Declarativa</strong> para fijar datos que la IA nunca debe olvidar, <strong>Coordinador/Multi-Agente</strong> para tareas de código seguras en Git, <strong>OpenCode / Worker / OAuth2</strong> para conectar herramientas externas, y <strong>Descartes y Limpieza</strong> al final para borrar modelos pesados o archivos temporales sin perder sus métricas.
+              </div>
+            </details>
             <div class="analytics-two-col">
               <div class="card analytics-card">
                 <div class="card-header row-between">
@@ -1229,6 +1284,46 @@
       <div class="fb-history-section">
         <div class="section-label">Reportes guardados localmente</div>
         <div id="fb-history-list" class="fb-history-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="os-tuning-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="os-tuning-modal-title">
+    <div class="modal-card" style="max-width:560px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="os-tuning-modal-title">Optimización del sistema (opcional)</h2>
+          <p class="muted-text">Se configura una sola vez para que GuarIdA vaya más fluido y controle mejor el calor en tu PC.</p>
+        </div>
+        <button id="btn-close-os-tuning-modal" class="icon-btn icon-btn-plain" type="button" aria-label="Cerrar">&#10005;</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;margin:10px 0 14px 0;font-size:13.5px;line-height:1.5;">
+        <div class="row-between">
+          <strong>Estado actual:</strong>
+          <span id="phase1-os-tuning-badge" class="badge badge-amber">Pendiente</span>
+        </div>
+        <div class="card" style="padding:10px 12px;">
+          <strong>¿Qué beneficios vas a tener?</strong>
+          <ul style="margin:6px 0 0 18px;padding:0;">
+            <li><strong>Menos cortes en tareas largas:</strong> evita que Windows reinicie la gráfica cuando la IA procesa textos largos.</li>
+            <li><strong>Modelos más rápidos al abrir:</strong> el antivirus no reescanea cada vez los archivos grandes de modelos.</li>
+            <li><strong>Control automático de temperatura:</strong> crea los perfiles <em>GuarIdA Turbo</em> y <em>GuarIdA Enfriamiento</em> para bajar el calor cuando hace falta y rendir cuando trabajas.</li>
+          </ul>
+        </div>
+        <div class="card" style="padding:10px 12px;">
+          <strong>¿Por qué pide permiso de administrador?</strong>
+          <p class="muted-text" style="margin:4px 0 0 0;">Windows solo pide permiso de administrador <strong>esta única vez</strong> para crear esos ajustes y perfiles. Después, GuarIdA y el nodo Worker los usan siempre como usuario normal.</p>
+        </div>
+        <div class="card" style="padding:10px 12px;">
+          <strong>¿Afecta a mi PC cuando cierre GuarIdA?</strong>
+          <p class="muted-text" style="margin:4px 0 0 0;"><strong>No.</strong> Cuando cierras GuarIdA, tu PC vuelve automáticamente a tu plan de energía normal y no queda nada funcionando en segundo plano. Además, puedes revertirlo al 100 % en cualquier momento desde aquí.</p>
+        </div>
+        <p id="phase1-os-tuning-msg" class="muted-text" style="margin:0;"></p>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-end;gap:8px;">
+        <button id="btn-cancel-os-tuning-modal" class="btn btn-ghost btn-sm" type="button">Ahora no</button>
+        <button id="btn-phase1-os-tuning-revert" class="btn btn-outline btn-sm hidden" type="button">Revertir optimización</button>
+        <button id="btn-phase1-os-tuning-apply" class="btn btn-primary btn-sm" type="button">Aplicar optimización (1 sola vez)</button>
       </div>
     </div>
   </div>

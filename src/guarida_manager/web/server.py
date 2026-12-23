@@ -539,7 +539,10 @@ class ControladorWebGuarida:
         import re
         import shutil
         from guarida_manager.downloader.models import validar_integridad_gguf_estricta
-        from guarida_manager import DIRECTORIO_MODELOS
+        from guarida_manager import (
+            resolver_directorio_embeddings_guarida,
+            resolver_directorio_modelos_guarida,
+        )
 
         raw_ruta = str(ruta_origen or "").strip().strip('"').strip("'")
         if not raw_ruta:
@@ -565,9 +568,14 @@ class ControladorWebGuarida:
         if cat_norm not in ("chat", "coder", "reasoning", "redaccion", "uncensored", "embedding", "clinico", "vision"):
             cat_norm = "chat"
 
-        DIRECTORIO_MODELOS.mkdir(parents=True, exist_ok=True)
+        dir_destino_mod = (
+            resolver_directorio_embeddings_guarida()
+            if cat_norm == "embedding"
+            else resolver_directorio_modelos_guarida()
+        )
+        dir_destino_mod.mkdir(parents=True, exist_ok=True)
         src_res = src.resolve()
-        dir_mods_res = DIRECTORIO_MODELOS.resolve()
+        dir_mods_res = dir_destino_mod.resolve()
         ya_en_bunker = src_res.parent == dir_mods_res
 
         if copiar and not ya_en_bunker:
@@ -5219,17 +5227,59 @@ class ControladorWebGuarida:
         self,
         datos_dir: Optional[str] = None,
         modelos_dir: Optional[str] = None,
+        embeddings_dir: Optional[str] = None,
         binarios_dir: Optional[str] = None,
         restaurar_defecto: bool = False,
     ) -> dict[str, Any]:
         res = guardar_rutas_personalizadas(
             datos_dir=datos_dir,
             modelos_dir=modelos_dir,
+            embeddings_dir=embeddings_dir,
             binarios_dir=binarios_dir,
             restaurar_defecto=restaurar_defecto,
         )
         self._consola(
-            f"Rutas personalizadas actualizadas (datos={res.get('datos_dir')}, modelos={res.get('modelos_dir')}).",
+            f"Rutas personalizadas actualizadas (datos={res.get('datos_dir')}, modelos={res.get('modelos_dir')}, embeddings={res.get('embeddings_dir')}).",
+            "CONFIG",
+        )
+        return res
+
+    def mover_carpeta_modelos(
+        self,
+        alcance: str = "todos",
+        destino_dir: str = "",
+        mover_archivos: bool = True,
+    ) -> dict[str, Any]:
+        from guarida_manager.services.model_storage import mover_almacenamiento_modelos
+
+        ids_en_uso: set[str] = set()
+        srv_actual = getattr(self, "servidor", None)
+        if srv_actual is not None:
+            for attr in ("modelo_id", "motor_emb_id"):
+                val = getattr(srv_actual, attr, None)
+                if val:
+                    ids_en_uso.add(str(val))
+        mod_activo = getattr(self, "modelo_activo_id", None)
+        if mod_activo:
+            ids_en_uso.add(str(mod_activo))
+
+        def _detener_si_corresponde() -> bool:
+            try:
+                estado = self.detener_motor()
+                return bool(estado is not None)
+            except Exception:
+                return False
+
+        res = mover_almacenamiento_modelos(
+            gestor_cache=self.cache,
+            alcance=alcance,
+            destino_dir=destino_dir,
+            mover_archivos=mover_archivos,
+            detener_motor_callback=_detener_si_corresponde if ids_en_uso else None,
+            ids_en_uso=ids_en_uso,
+        )
+        self._consola(
+            f"Almacenamiento de modelos actualizado (alcance={res.get('alcance')}, destino={res.get('destino_dir')}, movidos={len(res.get('movidos') or [])}, db={res.get('cascada', {}).get('db_modelos_actualizados', 0)}).",
             "CONFIG",
         )
         return res
@@ -7598,11 +7648,16 @@ def iniciar_servidor_web(
     try:
         from guarida_manager.os_optimizer import diagnosticar_gpu_y_tdr, optimizar_proceso_actual
 
-        optimizar_proceso_actual(activar_timer_1ms=True, plan_alto_rendimiento=True)
+        optimizar_proceso_actual(activar_timer_1ms=True, plan_alto_rendimiento=False)
         tdr_info = diagnosticar_gpu_y_tdr()
         if tdr_info.get("tdr_bajo_para_ia"):
             print(
                 f"  [AVISO GPU] TdrDelay={tdr_info.get('tdr_delay_s')}s en Windows (<10s puede causar ErrorDeviceLost en Vulkan con prompts largos).",
+                flush=True,
+            )
+        if tdr_info.get("soportado") and not tdr_info.get("planes_energia_configurados"):
+            print(
+                "  [AVISO ENERGIA] Planes 'GuarIdA Turbo' / 'GuarIdA Enfriamiento' no creados aun (opcional en Fase 1 -> Optimizar Windows).",
                 flush=True,
             )
     except Exception:

@@ -147,15 +147,23 @@
       const btnApply = $("btn-easy-os-tuning-apply");
       const btnRev = $("btn-easy-os-tuning-revert");
       const bodyOs = $("easy-os-tuning-body");
-      if (ost.tdr_bajo_para_ia) {
+      const necesitaOpt = Boolean(
+        ost.requiere_optimizacion !== undefined ? ost.requiere_optimizacion : ost.tdr_bajo_para_ia
+      );
+      const planesOk = Boolean(ost.planes_energia_configurados);
+      if (necesitaOpt) {
         badgeOs.className = "status-badge status-pending";
-        badgeOs.textContent = `TdrDelay=${ost.tdr_delay_s}s`;
+        badgeOs.textContent = ost.tdr_bajo_para_ia
+          ? `TdrDelay=${ost.tdr_delay_s}s`
+          : "Faltan planes térmicos";
         btnApply.classList.remove("hidden");
         btnRev.classList.add("hidden");
         bodyOs.classList.remove("hidden");
       } else {
         badgeOs.className = "status-badge status-ready";
-        badgeOs.textContent = `Optimizado (${ost.tdr_delay_s}s)`;
+        badgeOs.textContent = planesOk
+          ? `Optimizado (${ost.tdr_delay_s}s · Turbo/Frío)`
+          : `Optimizado (${ost.tdr_delay_s}s)`;
         btnApply.classList.add("hidden");
         btnRev.classList.remove("hidden");
         bodyOs.classList.add("hidden");

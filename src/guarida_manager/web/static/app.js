@@ -947,6 +947,54 @@
     return st;
   }
 
+  async function loadOsTuningStatus() {
+    const openBtn = $("btn-open-os-tuning-modal");
+    try {
+      const ost = await api("/api/system/os-tuning");
+      if (!ost || !ost.soportado) {
+        openBtn?.classList.add("hidden");
+        return;
+      }
+      openBtn?.classList.remove("hidden");
+      const badge = $("phase1-os-tuning-badge");
+      const btnApply = $("btn-phase1-os-tuning-apply");
+      const btnRev = $("btn-phase1-os-tuning-revert");
+      const necesitaOpt = Boolean(
+        ost.requiere_optimizacion !== undefined ? ost.requiere_optimizacion : ost.tdr_bajo_para_ia
+      );
+      const planesOk = Boolean(ost.planes_energia_configurados);
+      if (necesitaOpt) {
+        if (openBtn) {
+          openBtn.className = "btn btn-primary btn-sm";
+          openBtn.textContent = "Optimización SO";
+          openBtn.title = "Opcional: optimiza Windows una sola vez (gráfica, antivirus y temperatura)";
+        }
+        if (badge) {
+          badge.className = "badge badge-amber";
+          badge.textContent = ost.tdr_bajo_para_ia
+            ? "Pendiente"
+            : "Faltan perfiles térmicos";
+        }
+        btnApply?.classList.remove("hidden");
+        btnRev?.classList.add("hidden");
+      } else {
+        if (openBtn) {
+          openBtn.className = "btn btn-outline btn-sm";
+          openBtn.textContent = "Optimización SO ✓";
+          openBtn.title = "Windows optimizado (puedes ver detalles o revertir cuando quieras)";
+        }
+        if (badge) {
+          badge.className = "badge badge-emerald";
+          badge.textContent = planesOk
+            ? "Aplicada (Turbo/Frío activos)"
+            : "Aplicada";
+        }
+        btnApply?.classList.add("hidden");
+        btnRev?.classList.remove("hidden");
+      }
+    } catch (_) {}
+  }
+
   async function loadLocaleConfig() {
     const cfg = await api("/api/settings/locale");
     state.locale = cfg;
@@ -1163,6 +1211,25 @@
         refreshBtn.title = bunkerCerrado
           ? "Abre el Modo Búnker arriba para comprobar actualizaciones en GitHub"
           : "Comprobar si hay nuevas versiones de llama-server y herramientas";
+      }
+    }
+
+    const dlAllBtn = $("btn-download-all-tools");
+    if (dlAllBtn) {
+      const faltantes = state.tools.filter((t) => !t.instalada).length;
+      if (state.tools.length > 0 && faltantes === 0) {
+        dlAllBtn.className = "btn btn-outline btn-sm";
+        dlAllBtn.textContent = "Herramientas al día";
+        dlAllBtn.disabled = true;
+        dlAllBtn.title = "Todas las herramientas disponibles ya están instaladas";
+      } else {
+        dlAllBtn.className = "btn btn-primary btn-sm";
+        dlAllBtn.textContent =
+          faltantes > 0
+            ? `Descargar herramientas faltantes (${faltantes})`
+            : "Descargar herramientas faltantes";
+        dlAllBtn.disabled = false;
+        dlAllBtn.title = "Descargar las herramientas que aún no están instaladas";
       }
     }
 
@@ -2282,6 +2349,19 @@
     return chunks.join(" ");
   }
 
+  function formatTuningDateTime(isoStr) {
+    if (!isoStr) return "";
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return String(isoStr).slice(0, 16).replace("T", " ");
+    return d.toLocaleString("es-ES", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
   function openModelDetailInspector(modelId) {
     const m = (state.models || []).find((x) => x.id === modelId);
     const box = $("right-model-detail");
@@ -2550,6 +2630,7 @@
         <div>
           <strong>${esc(m.nombre_legible)}</strong>
           <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")}</div>
+          <div class="muted-text" style="font-size:11px;">Último afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
         </div>
         <button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button>
       </div>
@@ -2684,6 +2765,7 @@
               <div>
                 <strong>${esc(m.nombre_legible)}</strong>
                 <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(1)} GB</div>
+                <div class="muted-text" style="font-size:10.5px;">Último afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
               </div>
               ${precBadge}
             </div>
@@ -2987,6 +3069,7 @@
               <div>
                 <strong>${esc(m.nombre_legible)}</strong>
                 <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB</div>
+                <div class="muted-text" style="font-size:10.5px;">Último afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
               </div>
               ${statusBadge}
             </div>
@@ -3517,6 +3600,7 @@
         const cfgHtml = `
           <div><strong>${Number(m.tamano_gb || 0).toFixed(2)} GB</strong></div>
           ${cfgParts.length ? `<div class="muted-text" style="font-size:11px;">${esc(cfgParts.join(" · "))}</div>` : ""}
+          <div class="muted-text" style="font-size:10.5px;">Afinado: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
         `;
 
         const rec = evaluarRecomendacion(m);
@@ -5198,39 +5282,17 @@
       }
     }
 
-    async function loadOsTuningStatus() {
-    const card = $("phase1-os-tuning-card");
-    if (!card) return;
-    try {
-      const ost = await api("/api/system/os-tuning");
-      if (!ost || !ost.soportado) {
-        card.classList.add("hidden");
-        return;
-      }
-      card.classList.remove("hidden");
-      const badge = $("phase1-os-tuning-badge");
-      const details = $("phase1-os-tuning-details");
-      const btnApply = $("btn-phase1-os-tuning-apply");
-      const btnRev = $("btn-phase1-os-tuning-revert");
-      if (ost.tdr_bajo_para_ia) {
-        if (badge) {
-          badge.className = "badge badge-amber";
-          badge.textContent = `TdrDelay=${ost.tdr_delay_s}s`;
-        }
-        details?.classList.remove("hidden");
-        btnApply?.classList.remove("hidden");
-        btnRev?.classList.add("hidden");
-      } else {
-        if (badge) {
-          badge.className = "badge badge-emerald";
-          badge.textContent = `Optimizado (${ost.tdr_delay_s}s)`;
-        }
-        details?.classList.add("hidden");
-        btnApply?.classList.add("hidden");
-        btnRev?.classList.remove("hidden");
-      }
-    } catch (_) {}
-  }
+  const osTuningModal = $("os-tuning-modal");
+  const cerrarOsTuningModal = () => osTuningModal?.classList.add("hidden");
+  $("btn-open-os-tuning-modal")?.addEventListener("click", () => {
+    loadOsTuningStatus();
+    osTuningModal?.classList.remove("hidden");
+  });
+  $("btn-close-os-tuning-modal")?.addEventListener("click", cerrarOsTuningModal);
+  $("btn-cancel-os-tuning-modal")?.addEventListener("click", cerrarOsTuningModal);
+  osTuningModal?.addEventListener("click", (ev) => {
+    if (ev.target === osTuningModal) cerrarOsTuningModal();
+  });
 
   $("btn-phase1-os-tuning-apply")?.addEventListener("click", async () => {
     const btn = $("btn-phase1-os-tuning-apply");
@@ -6410,12 +6472,27 @@
       showToast("Enlace y código copiados al portapapeles.", "ok");
     });
 
+    function syncPathsUI(p) {
+      if (!p) return;
+      if ($("path-datos-dir")) $("path-datos-dir").value = p.datos_dir || "";
+      if ($("path-modelos-dir")) $("path-modelos-dir").value = p.modelos_dir || "";
+      if ($("path-embeddings-dir")) {
+        $("path-embeddings-dir").value = p.embeddings_separado ? (p.embeddings_dir || "") : "";
+      }
+      if ($("path-binarios-dir")) $("path-binarios-dir").value = p.binarios_dir || "";
+      if ($("storage-modelos-dir-label")) $("storage-modelos-dir-label").textContent = p.modelos_dir || "--";
+      if ($("storage-embeddings-dir-label")) $("storage-embeddings-dir-label").textContent = p.embeddings_dir || p.modelos_dir || "--";
+      if ($("storage-embeddings-badge")) {
+        const sep = Boolean(p.embeddings_separado);
+        $("storage-embeddings-badge").textContent = sep ? "Embeddings en carpeta separada" : "Carpeta compartida";
+        $("storage-embeddings-badge").className = sep ? "badge badge-cyan" : "badge badge-muted";
+      }
+    }
+
     async function loadCustomPaths() {
       try {
         const p = await api("/api/paths");
-        if ($("path-datos-dir")) $("path-datos-dir").value = p.datos_dir || "";
-        if ($("path-modelos-dir")) $("path-modelos-dir").value = p.modelos_dir || "";
-        if ($("path-binarios-dir")) $("path-binarios-dir").value = p.binarios_dir || "";
+        syncPathsUI(p);
       } catch (_) {}
     }
 
@@ -6435,7 +6512,53 @@
 
     $("btn-pick-datos-dir")?.addEventListener("click", () => pickCustomPathFor("path-datos-dir"));
     $("btn-pick-modelos-dir")?.addEventListener("click", () => pickCustomPathFor("path-modelos-dir"));
+    $("btn-pick-embeddings-dir")?.addEventListener("click", () => pickCustomPathFor("path-embeddings-dir"));
     $("btn-pick-binarios-dir")?.addEventListener("click", () => pickCustomPathFor("path-binarios-dir"));
+    $("btn-pick-storage-dest")?.addEventListener("click", () => pickCustomPathFor("storage-destino-dir"));
+
+    $("btn-apply-storage-move")?.addEventListener("click", async () => {
+      const alcance = $("storage-move-scope")?.value || "todos";
+      const destino = $("storage-destino-dir")?.value?.trim() || "";
+      const moverArchivos = Boolean($("storage-move-files-chk")?.checked);
+      const box = $("storage-move-result");
+      const btn = $("btn-apply-storage-move");
+      if (!destino) {
+        showToast("Selecciona o escribe una carpeta destino.", "err");
+        return;
+      }
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api("/api/models/move-storage", {
+          method: "POST",
+          body: JSON.stringify({
+            alcance,
+            destino_dir: destino,
+            mover_archivos: moverArchivos,
+          }),
+        });
+        syncPathsUI(res.rutas);
+        const nMov = (res.movidos || []).length;
+        const nDb = res.cascada?.db_modelos_actualizados ?? 0;
+        const nErr = (res.errores || []).length;
+        const nOmit = (res.omitidos || []).length;
+        const libre = res.espacio_libre_destino_gb != null ? `${res.espacio_libre_destino_gb} GB libres` : "";
+        const msg = `Listo (${res.alcance}): ${nMov} movido(s), ${nDb} ruta(s) actualizada(s) en SQLite, ${nOmit} omitido(s), ${nErr} error(es). ${libre}`.trim();
+        if (box) {
+          box.classList.remove("hidden");
+          box.textContent = msg + (nErr ? " Revisa los conflictos en los registros." : "");
+        }
+        showToast(msg, nErr ? "info" : "ok");
+        if (typeof loadCatalog === "function") await loadCatalog();
+      } catch (err) {
+        if (box) {
+          box.classList.remove("hidden");
+          box.textContent = `Error: ${err.message}`;
+        }
+        showToast(err.message, "err");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
 
     $("btn-save-paths")?.addEventListener("click", async () => {
       try {
@@ -6444,13 +6567,17 @@
           body: JSON.stringify({
             datos_dir: $("path-datos-dir")?.value?.trim() || "",
             modelos_dir: $("path-modelos-dir")?.value?.trim() || "",
+            embeddings_dir: $("path-embeddings-dir")?.value?.trim() || "",
             binarios_dir: $("path-binarios-dir")?.value?.trim() || "",
           }),
         });
-        showToast("Rutas guardadas en rutas.json. Reinicia GuarIdA para aplicar los cambios.", "ok");
-        if ($("path-datos-dir")) $("path-datos-dir").value = res.datos_dir || "";
-        if ($("path-modelos-dir")) $("path-modelos-dir").value = res.modelos_dir || "";
-        if ($("path-binarios-dir")) $("path-binarios-dir").value = res.binarios_dir || "";
+        syncPathsUI(res);
+        showToast(
+          res.requiere_reinicio
+            ? "Rutas guardadas en rutas.json. Reinicia GuarIdA para aplicar datos/binarios."
+            : "Rutas de modelos y embeddings actualizadas.",
+          "ok"
+        );
       } catch (err) {
         showToast(err.message, "err");
       }
@@ -6462,10 +6589,8 @@
           method: "POST",
           body: JSON.stringify({ restaurar_defecto: true }),
         });
+        syncPathsUI(res);
         showToast("Rutas restauradas a los valores predeterminados. Reinicia GuarIdA.", "info");
-        if ($("path-datos-dir")) $("path-datos-dir").value = res.datos_dir || "";
-        if ($("path-modelos-dir")) $("path-modelos-dir").value = res.modelos_dir || "";
-        if ($("path-binarios-dir")) $("path-binarios-dir").value = res.binarios_dir || "";
       } catch (err) {
         showToast(err.message, "err");
       }
@@ -6707,6 +6832,99 @@
     renderWizardStep();
   }
 
+  function initCollapsibleSections() {
+    const STORAGE_KEY = "guarida_collapsed_sections_v1";
+    let savedMap = {};
+    try {
+      savedMap = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+    } catch (_) {
+      savedMap = {};
+    }
+    const saveState = () => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedMap));
+      } catch (_) {}
+    };
+
+    const selectorCards = [
+      "#phase-1 .phase-body > .card",
+      "#phase-1 .downloads-section",
+      "#phase-2 .phase-body > .card",
+      "#phase-2 .downloads-section",
+      "#phase-3 .phase-body .card",
+      "#phase-5 .phase-body .card",
+    ].join(", ");
+
+    const cards = document.querySelectorAll(selectorCards);
+    cards.forEach((card, idx) => {
+      if (card.tagName === "DETAILS") return;
+      if (card.dataset.collapsibleReady === "1") return;
+      const header =
+        card.querySelector(":scope > .card-header") ||
+        card.querySelector(":scope > .subview-toolbar") ||
+        card.querySelector(":scope > .row-between") ||
+        card.querySelector(":scope > h2, :scope > h3, :scope > h4");
+      if (!header) return;
+      const heading = header.matches("h2, h3, h4")
+        ? header
+        : header.querySelector("h2, h3, h4");
+      if (!heading) return;
+
+      const phaseEl = card.closest(".phase-page");
+      const phaseId = phaseEl?.id || "global";
+      const titleSlug = (heading.textContent || `sec_${idx}`)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .slice(0, 48);
+      const secKey = card.id || `${phaseId}:${titleSlug}`;
+
+      card.dataset.collapsibleReady = "1";
+      card.classList.add("collapsible-card");
+      header.classList.add("collapsible-header");
+      heading.classList.add("collapsible-heading");
+      header.setAttribute("role", "button");
+      header.setAttribute("tabindex", "0");
+
+      const applyCollapsed = (collapsed) => {
+        card.classList.toggle("collapsible-collapsed", collapsed);
+        header.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      };
+
+      applyCollapsed(Boolean(savedMap[secKey]));
+
+      const toggle = () => {
+        const next = !card.classList.contains("collapsible-collapsed");
+        applyCollapsed(next);
+        savedMap[secKey] = next;
+        saveState();
+      };
+
+      header.addEventListener("click", (ev) => {
+        if (ev.target.closest("button, a, input, select, textarea, label, summary")) return;
+        toggle();
+      });
+      header.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          if (ev.target.closest("button, a, input, select, textarea, label, summary")) return;
+          ev.preventDefault();
+          toggle();
+        }
+      });
+    });
+
+    // Fase 4: hacer clic en el titulo "Fuentes" para contraer/expandir el panel lateral
+    const sourcesTitle = document.querySelector("#chat-sidebar .sources-card-title");
+    const btnCollapseSources = $("btn-collapse-sources");
+    if (sourcesTitle && btnCollapseSources && !sourcesTitle.dataset.collapsibleReady) {
+      sourcesTitle.dataset.collapsibleReady = "1";
+      sourcesTitle.style.cursor = "pointer";
+      sourcesTitle.title = "Pulsa para contraer/expandir Fuentes";
+      sourcesTitle.addEventListener("click", () => btnCollapseSources.click());
+    }
+  }
+
   init();
   initSimpleVsAdvancedAndWizard();
+  initCollapsibleSections();
 })();
