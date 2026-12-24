@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from typing import Any
 
 from guarida_manager import menu_actions
@@ -189,3 +190,216 @@ def calcular_ganadores_embedding(cache: Any, hash_hardware: str) -> dict[str, An
     }
     cache.guardar_preferencia("emb_ganadores", res)
     return res
+
+
+def ejecutar_calibracion_embedding(ctrl: Any, modelo_id: str, nivel: str = "quick") -> dict[str, Any]:
+    """Evalúa un motor de embeddings (Recall@1/3/5, MRR, nDCG@5, robustez y velocidad) y actualiza ganadores."""
+    target_id = str(modelo_id or "").strip()
+    if not target_id:
+        raise ValueError("Se requiere 'modelo_id' del embedding.")
+    nivel_norm = str(nivel or "quick").strip().lower()
+
+    mod_def = CatalogoModelos.obtener_modelo(target_id)
+    nombre_mod = mod_def.nombre_legible if mod_def else target_id
+    ctrl._consola(f"Iniciando tests RAG de embedding para '{target_id}'...", "TESTS")
+    ctrl._actualizar_progreso_calibracion(
+        modelo_id=target_id,
+        nombre=nombre_mod,
+        estado="probando",
+        paso=1,
+        total_pasos=3,
+        paso_texto="Arrancando llama-server --embedding...",
+        reiniciar_si_inactivo=True,
+    )
+
+    try:
+        if ctrl.modelo_activo_id != target_id or not ctrl.cliente.esta_disponible():
+            ctrl.iniciar_motor(target_id)
+
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+
+        loc_cfg = ctrl.obtener_config_idioma_normativa()
+        ctrl._actualizar_progreso_calibracion(
+            target_id, nombre_mod, "probando", 2, 3, "Vectorizando corpus (Idioma + Código AST)..."
+        )
+        bateria = BateriaEstresLlama(cliente=ctrl.cliente)
+        tam_emb = float(mod_def.tamano_gb) if mod_def else 0.0
+        res_emb = bateria.ejecutar_escenario_embedding_rag(
+            idioma=loc_cfg["idioma"],
+            nivel=nivel_norm,
+            tamano_modelo_gb=tam_emb,
+        )
+        ctrl._actualizar_progreso_calibracion(
+            target_id, nombre_mod, "probando", 3, 3, "Calculando Top-1, Recall@3, MRR y ganador..."
+        )
+    except Exception as exc:
+        msg_err = ctrl._traducir_error_modelo(exc)
+        ctrl._actualizar_progreso_calibracion(
+            target_id, nombre_mod, "error", 0, 3, msg_err, error=msg_err
+        )
+        raise
+
+    precision_pct = float(res_emb["precision_pct"])
+    score_general = float(res_emb["score_general"])
+    emb_por_s = float(res_emb["emb_por_s"])
+    desglose = {
+        "tipo": "embedding",
+        "top1_pct": res_emb["top1_pct"],
+        "recall1_pct": res_emb.get("recall1_pct", res_emb["top1_pct"]),
+        "recall3_pct": res_emb["recall3_pct"],
+        "recall5_pct": res_emb.get("recall5_pct", res_emb["recall3_pct"]),
+        "mrr_pct": res_emb["mrr_pct"],
+        "ndcg5_pct": res_emb.get("ndcg5_pct", res_emb["mrr_pct"]),
+        "robustez_pct": res_emb.get("robustez_pct", res_emb["mrr_pct"]),
+        "idioma_pct": res_emb["idioma_pct"],
+        "codigo_pct": res_emb["codigo_pct"],
+        "idioma_lat_ms": res_emb.get("idioma_lat_ms"),
+        "idioma_frag_s": res_emb.get("idioma_frag_s"),
+        "idioma_tok_s": res_emb.get("idioma_tok_s"),
+        "codigo_lat_ms": res_emb.get("codigo_lat_ms"),
+        "codigo_frag_s": res_emb.get("codigo_frag_s"),
+        "codigo_tok_s": res_emb.get("codigo_tok_s"),
+        "robustez_lat_ms": res_emb.get("robustez_lat_ms"),
+        "robustez_frag_s": res_emb.get("robustez_frag_s"),
+        "robustez_tok_s": res_emb.get("robustez_tok_s"),
+        "tok_s_medio": res_emb.get("tok_s_medio"),
+        "calidad_pct": res_emb.get("calidad_pct", precision_pct),
+        "rendimiento_pct": res_emb.get("rendimiento_pct", 0.0),
+        "eficiencia_pct": res_emb.get("eficiencia_pct", 85.0),
+        "margen_coseno": res_emb["margen_coseno"],
+        "emb_por_s": emb_por_s,
+        "latencia_ms": res_emb["latencia_ms"],
+        "latencia_p50_ms": res_emb.get("latencia_p50_ms", res_emb["latencia_ms"]),
+        "latencia_p95_ms": res_emb.get("latencia_p95_ms", res_emb["latencia_ms"]),
+        "dimensiones": res_emb["dimensiones"],
+        "muestras": res_emb["muestras"],
+        "docs_evaluados": res_emb.get("docs_evaluados", 0),
+        "nivel_benchmark": res_emb.get("nivel_benchmark", nivel_norm),
+        "version_benchmark": "2.0",
+    }
+    desglose_json = json.dumps(desglose, ensure_ascii=False)
+
+    hw = ctrl._obtener_hw()
+    necesita_afinado = False
+    with ctrl.cache.sesion() as conn:
+        cur = conn.execute(
+            """
+            UPDATE configuraciones_optimas
+            SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+            WHERE modelo_id = ? AND hash_hardware = ?;
+            """,
+            (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id, hw.hash_hardware),
+        )
+        necesita_afinado = cur.rowcount == 0
+
+    if necesita_afinado:
+        try:
+            menu_actions.afinar_modelo_automatico(ctrl.cache, target_id, forzar=False)
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en web/servicios/embeddings.py: %s", _exc_ign)
+
+    with ctrl.cache.sesion() as conn:
+        if necesita_afinado:
+            conn.execute(
+                """
+                UPDATE configuraciones_optimas
+                SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                    tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                WHERE modelo_id = ? AND hash_hardware = ?;
+                """,
+                (precision_pct, desglose_json, score_general, emb_por_s, emb_por_s, target_id, hw.hash_hardware),
+            )
+
+        try:
+            from datetime import datetime, timezone
+
+            ahora_iso = datetime.now(timezone.utc).isoformat()
+            ses_id = f"emb_{uuid.uuid4().hex[:8]}"
+            cfg_id = f"{ses_id}_cfg"
+            conn.execute(
+                "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                (target_id, "local", f"{target_id}.gguf", "", "descargado"),
+            )
+            conn.execute(
+                """
+                INSERT INTO bench_sesiones (
+                    id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                    version_build, hash_perfil_barrido, hash_perfil_bateria,
+                    objetivo, estado, inicio, fin
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    ses_id, target_id, "embedding_rag_web", hw.hash_hardware, "llama-server",
+                    "b12823", "web_embedding", "web_embedding",
+                    "embedding", "completada", ahora_iso, ahora_iso,
+                ),
+            )
+            args_cfg = json.dumps({"embedding": True, "ctx_size": 2048, "batch_size": 512})
+            conn.execute(
+                """
+                INSERT INTO bench_configs (
+                    id, sesion_id, hash_config, args_json, etapa, estado,
+                    ram_pico_mb, vram_pico_mb, score, precision_pct
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (cfg_id, ses_id, uuid.uuid4().hex[:12], args_cfg, "fase4_embedding", "ok", 0.0, 0.0, score_general, precision_pct),
+            )
+            conn.execute(
+                """
+                INSERT INTO bench_ejecuciones (
+                    config_id, escenario, rep, es_calentamiento,
+                    prompt_n, predicted_n, pp_tok_s, tg_tok_s,
+                    ttft_ms, latencia_total_ms, exito, calidad_pct
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    cfg_id, "embedding", 1, 0,
+                    int(res_emb["muestras"]), int(res_emb["dimensiones"]),
+                    emb_por_s, emb_por_s,
+                    float(res_emb["latencia_ms"]), float(res_emb["latencia_ms"]),
+                    1, precision_pct,
+                ),
+            )
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en web/servicios/embeddings.py: %s", _exc_ign)
+
+    ctrl._precision_desglose_cache[target_id] = desglose
+    ctrl._catalogo_cache = None
+    ctrl._registrar_metrica_global_modelo(
+        target_id,
+        precision={
+            "precision_pct": precision_pct,
+            "score_general": score_general,
+            "tg_mediana": round(emb_por_s, 2),
+            "desglose": desglose,
+        },
+    )
+    ganadores = ctrl._actualizar_ganadores_embedding()
+
+    ctrl._actualizar_progreso_calibracion(
+        modelo_id=target_id,
+        nombre=nombre_mod,
+        estado="ok",
+        paso=3,
+        total_pasos=3,
+        paso_texto="Completado",
+        precision_pct=precision_pct,
+        score_general=score_general,
+        tg_mediana=emb_por_s,
+    )
+    ctrl._consola(
+        f"Embedding '{target_id}' listo: Top-1 {res_emb['top1_pct']:.0f}% · "
+        f"Recall@3 {res_emb['recall3_pct']:.0f}% · MRR {res_emb['mrr_pct']:.0f}% · "
+        f"Score {score_general:.1f}/100 · {emb_por_s:.1f} frag/s",
+        "TESTS",
+    )
+    return {
+        "ok": True,
+        "modelo_id": target_id,
+        "precision_pct": precision_pct,
+        "score_general": score_general,
+        "desglose": desglose,
+        "emb_por_s": emb_por_s,
+        "ganadores": ganadores,
+    }

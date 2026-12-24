@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `calibrar_embedding()` a `web/servicios/embeddings.py` (Tanda 38):**
+  - Movido `calibrar_embedding()` (**211 lineas**) a [`web/servicios/embeddings.py`](../../src/guarida_manager/web/servicios/embeddings.py) como `ejecutar_calibracion_embedding(...)` (ahora **405 lineas**).
+  - `web/server.py` baja de `6,603` a **`6,397` lineas** (`-1,658` lineas desde `8,055`, **`-20.6%`**).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.287s`) y `test_comun_librerias.py` (`4/4 OK`, `0.085s`).
 - **Extraccion de `calibrar_precision_modelo_activo()` a `web/servicios/calibracion.py` (Tanda 37):**
   - Movido `calibrar_precision_modelo_activo()` (**308 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) como `ejecutar_calibracion_precision_modelo(...)` (el modulo suma **540 lineas**).
   - `web/server.py` baja de `6,896` a **`6,603` lineas** (`-1,452` lineas desde `8,055`, **`-18.0%`**).
