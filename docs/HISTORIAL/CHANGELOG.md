@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `css/afinamiento.css`, `web/servicios/{calibracion,descargas}.py` y logging en `except` silenciosos (Tanda 10):**
+  - Extraidos **141 lineas** de tarjetas/chips Fase 2 a [`css/afinamiento.css`](../../src/guarida_manager/web/static/css/afinamiento.css), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L11).
+  - Creados [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (`resolver_plan_especialidades`, `obtener_config_hw_optima`) y [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`calcular_porcentaje_progreso`, `resumir_cola_descargas`).
+  - Delegado `evaluar_especialidades_modelo()` en `web.servicios.calibracion` y anadido `logger.debug` en excepciones antes silenciosas de [`server.py`](../../src/guarida_manager/web/server.py).
+  - Verificado con `py_compile`, `node --check`, `test_comun_librerias.py` (`4/4 OK`, `0.079s`) y `test_especialidades_metricas.py` (`3/3 OK`, `3.100s`).
 - **Extraccion de `css/tokens.css` y `comun/procesos.py` (Tanda 9 de modularizacion):**
   - Creado [`css/tokens.css`](../../src/guarida_manager/web/static/css/tokens.css) (temas claro/oscuro) enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L9), eliminando **68 lineas** de [`styles.css`](../../src/guarida_manager/web/static/styles.css).
   - Creado [`comun/procesos.py`](../../src/guarida_manager/comun/procesos.py) (`ejecutar_comando_seguro` con `shell=False`, UTF-8 y timeout) y migrado [`self_updater.py`](../../src/guarida_manager/downloader/self_updater.py#L110).

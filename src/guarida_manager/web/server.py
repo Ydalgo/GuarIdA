@@ -317,7 +317,8 @@ class ControladorWebGuarida:
             self._calibracion_historial: list[dict[str, Any]] = (
                 list(hist_raw)[-30:] if isinstance(hist_raw, list) else []
             )
-        except Exception:
+        except Exception as exc_hist:
+            logger.debug(f"No se pudo cargar historial de calibracion: {exc_hist}")
             self._calibracion_historial = []
         self._tel_progreso_cache_ts: float = 0.0
         self._tel_progreso_cache: Optional[dict[str, Any]] = None
@@ -330,7 +331,8 @@ class ControladorWebGuarida:
             self._ultimas_actualizaciones: Optional[dict[str, Any]] = (
                 dict(upd_raw) if isinstance(upd_raw, dict) else None
             )
-        except Exception:
+        except Exception as exc_upd:
+            logger.debug(f"No se pudo cargar cache de actualizaciones: {exc_upd}")
             self._ultimas_actualizaciones = None
         self.coordinador_cpu = CoordinadorCPU()
         self.orquestador_agentes = OrquestadorMultiAgente(coordinador=self.coordinador_cpu)
@@ -2517,13 +2519,12 @@ class ControladorWebGuarida:
         target_id = str(modelo_id or self.modelo_activo_id or "").strip()
         if not target_id:
             raise ValueError("No hay ningún modelo activo para evaluar especialidades.")
-        capa_norm = "profunda" if str(capa or "rapida").strip().lower() == "profunda" else "rapida"
-        if temperaturas:
-            lista_temps = [round(float(t), 2) for t in temperaturas]
-        elif capa_norm == "profunda":
-            lista_temps = [0.0, 0.1, 0.25, 0.4]
-        else:
-            lista_temps = [0.1]
+        from guarida_manager.web.servicios.calibracion import (
+            obtener_config_hw_optima,
+            resolver_plan_especialidades,
+        )
+
+        capa_norm, lista_temps = resolver_plan_especialidades(capa=capa, temperaturas=temperaturas)
 
         mod_def = CatalogoModelos.obtener_modelo(target_id)
         nombre_mod = f"16 Especialidades · {mod_def.nombre_legible if mod_def else target_id}"
@@ -2554,26 +2555,7 @@ class ControladorWebGuarida:
                     self.iniciar_motor(target_id)
 
                 hw = self._obtener_hw()
-                opt_row = None
-                try:
-                    with self.cache.sesion() as conn:
-                        r = conn.execute(
-                            "SELECT n_gpu_layers, ctx_size, batch_size, kv_cache_tipo, tok_s_medido "
-                            "FROM configuraciones_optimas WHERE modelo_id = ? AND hash_hardware = ? LIMIT 1;",
-                            (target_id, hw.hash_hardware),
-                        ).fetchone()
-                        if r:
-                            opt_row = dict(r)
-                except Exception:
-                    opt_row = None
-                config_hw = {
-                    "hash_hardware": hw.hash_hardware,
-                    "ngl": (opt_row or {}).get("n_gpu_layers"),
-                    "ctx_size": (opt_row or {}).get("ctx_size"),
-                    "batch_size": (opt_row or {}).get("batch_size"),
-                    "kv_cache_tipo": (opt_row or {}).get("kv_cache_tipo"),
-                    "tok_s_barrido": (opt_row or {}).get("tok_s_medido"),
-                }
+                config_hw = obtener_config_hw_optima(self.cache, target_id, hw.hash_hardware)
 
                 def _crear_invocar(temp_val: float):
                     from guarida_manager.comun.invocacion_llm import invocar_modelo_texto
