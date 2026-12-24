@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `css/chat.css`, cableado de `web/servicios/descargas.py` y logging en `downloader/models.py` (Tanda 12):**
+  - Extraidas **272 lineas** (lienzo central NotebookLM, compositor flotante y ajustes de legibilidad de modo claro) a [`css/chat.css`](../../src/guarida_manager/web/static/css/chat.css), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L11). `styles.css` pasa de `3,840` a **`3,574` lineas**.
+  - Cableados `calcular_porcentaje_progreso` y `resumir_cola_descargas` de [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) en `obtener_progreso_descargas()` de [`server.py`](../../src/guarida_manager/web/server.py).
+  - Anadido `logger = logging.getLogger(__name__)` y convertidos los **6** bloques `except Exception: pass` silenciosos en [`downloader/models.py`](../../src/guarida_manager/downloader/models.py) a `logger.debug(...)` descriptivos.
+  - Verificado con `py_compile`, `test_downloader.py` (`19/19 OK`, `3.397s`), `test_especialidades_metricas.py` (`3/3 OK`, `3.178s`) y `test_comun_librerias.py` (`4/4 OK`, `0.088s`).
 - **Extraccion real de `static/js/afinamiento.js` y eliminacion de `except Exception: pass` silenciosos en `server.py` (Tanda 11):**
   - Extraidas **1,046 lineas** (`openModelDetailInspector`, `renderPhase4TestsGrid`, `renderPhase4EmbeddingsGrid`) a [`static/js/afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js) con inyeccion de dependencias explicita (`GuarIdAAfinamiento.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1348). `app.js` pasa de `7,123` a **`6,113` lineas**.
   - Convertidos **44** bloques `except Exception: pass` silenciosos en [`server.py`](../../src/guarida_manager/web/server.py) a `logger.debug("Excepcion controlada en server.py: %s", _exc_ign)`.

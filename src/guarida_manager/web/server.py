@@ -4793,20 +4793,26 @@ class ControladorWebGuarida:
             }
             for t in crudos
         ]
-        activas = any(t["estado"] in ("descargando", "en_cola") for t in trabajos)
+        from guarida_manager.web.servicios.descargas import (
+            calcular_porcentaje_progreso,
+            resumir_cola_descargas,
+        )
+
+        resumen_cola = resumir_cola_descargas({str(t["modelo_id"]): t for t in trabajos})
+        activas = bool(resumen_cola["activa"])
         actual = next((t for t in trabajos if t["estado"] == "descargando"), None)
         if actual is None:
             actual = next((t for t in trabajos if t["estado"] == "en_cola"), None)
 
         en_cola = sum(1 for t in trabajos if t["estado"] == "en_cola")
-        pendientes = sum(1 for t in trabajos if t["estado"] in ("descargando", "en_cola"))
-        completadas = sum(1 for t in trabajos if t["estado"] == "ok")
-        errores = sum(1 for t in trabajos if t["estado"] == "error")
+        pendientes = int(resumen_cola["activos"])
+        completadas = int(resumen_cola["completados"])
+        errores = int(resumen_cola["errores"])
         descargado_total_mb = round(sum(t["descargado_mb"] for t in trabajos), 1)
         total_mb = round(sum(t["tamano_total_mb"] for t in trabajos), 1)
 
         if total_mb > 0:
-            pct_global = round(min(100.0, (descargado_total_mb / total_mb) * 100.0), 1)
+            pct_global = calcular_porcentaje_progreso(descargado_total_mb, total_mb)
         elif trabajos:
             pct_global = round(sum(t["pct"] for t in trabajos) / len(trabajos), 1)
         else:

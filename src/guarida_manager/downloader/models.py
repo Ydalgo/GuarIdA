@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
 import hmac
+import logging
 import os
 import re
 import shutil
@@ -27,6 +28,8 @@ from guarida_manager.downloader.compliance import (
     RegionNormativa,
 )
 from guarida_manager.downloader.core import DescargaCanceladaError, DescargadorSeguro, calcular_sha256_archivo
+
+logger = logging.getLogger(__name__)
 
 
 def validar_repo_hf(repo: str) -> str:
@@ -1605,8 +1608,8 @@ def limpiar_archivos_modelos_danados(
                     ).fetchone()
                     if fila:
                         modelo_id = str(fila["id"])
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("No se pudo consultar modelo en BD para '%s': %s", ruta_gguf.name, _exc_ign)
 
         try:
             ruta_gguf.unlink()
@@ -1625,8 +1628,8 @@ def limpiar_archivos_modelos_danados(
                         "UPDATE configuraciones_optimas SET precision_pct = NULL, score_general = NULL, precision_desglose_json = NULL WHERE modelo_id = ?;",
                         (modelo_id,),
                     )
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("No se pudo limpiar estado en BD para modelo '%s': %s", modelo_id, _exc_ign)
 
         eliminados.append(
             {
@@ -1782,8 +1785,8 @@ class DescargadorModelos:
                 if verif_bd and verif_bd.get("url_verificada") and verif_bd.get("sha256_verificado"):
                     url_hf = str(verif_bd["url_verificada"])
                     sha_esperado = str(verif_bd["sha256_verificado"])
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("No se pudo leer verificacion de catalogo para '%s': %s", modelo.id, _exc_ign)
         if not es_ollama and not sha_esperado and not permitir_inseguro:
             log(f"Consultando hash SHA-256 LFS en Hugging Face para {modelo.filename}...", 1.0)
             sha_esperado = self._resolver_sha256_remoto_hf(
@@ -1995,8 +1998,8 @@ class DescargadorModelos:
                             oid = str(lfs.get("oid") or "").strip().lower()
                             if re.fullmatch(r"[0-9a-f]{64}", oid):
                                 return oid
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Fallo consulta tree API LFS HF para '%s/%s': %s", repo_limpio, filename, _exc_ign)
 
         # 2. Respaldo: puntero Git LFS en /raw/{revision}/{filename}
         try:
@@ -2007,8 +2010,8 @@ class DescargadorModelos:
                 m_oid = re.search(r"(?m)^oid\s+sha256:([0-9a-fA-F]{64})\s*$", texto_ptr)
                 if m_oid:
                     return m_oid.group(1).lower()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Fallo lectura puntero raw LFS HF para '%s/%s': %s", repo_limpio, filename, _exc_ign)
 
         return None
 
@@ -2326,8 +2329,8 @@ class DescargadorModelos:
         if ruta_local and Path(ruta_local).exists():
             try:
                 os.remove(Path(ruta_local))
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("No se pudo eliminar archivo '%s' al archivar '%s': %s", ruta_local, modelo_id, _exc_ign)
 
         # Preservar automáticamente el mejor benchmark en la tabla de configuraciones óptimas si no existe
         benchmarks = self.cache.listar_benchmarks_por_modelo(modelo_id)
