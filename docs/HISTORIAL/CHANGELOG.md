@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `calibrar_precision_modelo_activo()` a `web/servicios/calibracion.py` (Tanda 37):**
+  - Movido `calibrar_precision_modelo_activo()` (**308 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) como `ejecutar_calibracion_precision_modelo(...)` (el modulo suma **540 lineas**).
+  - `web/server.py` baja de `6,896` a **`6,603` lineas** (`-1,452` lineas desde `8,055`, **`-18.0%`**).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.103s`) y `test_comun_librerias.py` (`4/4 OK`, `0.082s`).
 - **Extraccion de `_preparar_turno_chat()` a `web/servicios/turno_chat.py` — `web/server.py` baja de 7.000 lineas (Tanda 36):**
   - Movido `_preparar_turno_chat()` (**424 lineas**) a [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (`preparar_turno_chat`, ahora **591 lineas** junto con `finalizar_turno_chat`).
   - `web/server.py` baja de `7,292` a **`6,896` lineas** (`-1,159` lineas desde `8,055`, **`-14.4%`**).

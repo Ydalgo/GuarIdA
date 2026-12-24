@@ -5,8 +5,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
+import uuid
+from guarida_manager import menu_actions
+from guarida_manager.engine.server import es_error_vulkan_device_lost
 from typing import Any, Callable, Optional
 
 from guarida_manager.comun.metricas import TEMPERATURAS_BARRIDO_DEFECTO
@@ -224,3 +228,313 @@ def construir_resumen_progreso_calibracion(
         },
     }
     return activa, payload
+
+
+def ejecutar_calibracion_precision_modelo(
+    ctrl: Any,
+    modelo_id: Optional[str] = None,
+    nivel: str = "quick",
+    modo_evaluacion: str = "auto",
+) -> dict[str, Any]:
+    """Ejecuta una calibración de precisión (JSON, código AST/clínico y factual) con niveles y dimensiones."""
+    target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
+    if not target_id:
+        raise ValueError("No hay ningún modelo activo para calibrar.")
+
+    from guarida_manager.comun.metricas import resolver_nivel_evaluacion
+
+    cfg_nivel = resolver_nivel_evaluacion(nivel)
+    nivel_norm = cfg_nivel["nivel"]
+    reps = cfg_nivel["reps"]
+
+    mod_def = CatalogoModelos.obtener_modelo(target_id)
+    nombre_mod = mod_def.nombre_legible if mod_def else target_id
+    ctrl._consola(f"Iniciando tests de precisión para '{target_id}'...", "TESTS")
+    ctrl._actualizar_progreso_calibracion(
+        modelo_id=target_id,
+        nombre=nombre_mod,
+        estado="probando",
+        paso=1,
+        total_pasos=4,
+        paso_texto="1/4 Carga: Arrancando motor llama-server...",
+        reiniciar_si_inactivo=True,
+    )
+
+    try:
+        if ctrl.modelo_activo_id != target_id or not ctrl.cliente.esta_disponible():
+            ctrl.iniciar_motor(target_id)
+
+        from guarida_manager.tuning.bateria import BateriaEstresLlama
+        from guarida_manager.tuning.perfiles import PerfilBateria
+        from guarida_manager.tuning.scoring import EvaluadorScoring
+
+        perfil = PerfilBateria(
+            nombre=f"calibracion_{nivel_norm}_web",
+            descripcion="Calibración multidimensional de precisión (JSON, código AST/clínico y fidelidad factual)",
+            repeticiones_min=reps,
+            repeticiones_max=reps,
+            calentamientos_descartados=0,
+            enfriamiento_segundos=0.0,
+            timeout_por_peticion_s=45.0,
+        )
+        bateria = BateriaEstresLlama(cliente=ctrl.cliente, perfil=perfil)
+        modo_norm = str(modo_evaluacion or "auto").strip().lower()
+        es_clinico = (modo_norm == "clinico") or (
+            modo_norm == "auto" and mod_def is not None and mod_def.categoria == "clinico"
+        )
+
+        def _ejecutar_bateria_precision() -> list[dict[str, Any]]:
+            res_ejec: list[dict[str, Any]] = []
+            ctrl._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 2, 4, "2/4 JSON: Formato JSON estructurado..."
+            )
+            ctrl._consola(f"[{target_id}] Escenario 1/3: Formato JSON estructurado...", "TESTS")
+            res_ejec.extend(bateria.ejecutar_escenario_calidad())
+            if es_clinico:
+                ctrl._actualizar_progreso_calibracion(
+                    target_id, nombre_mod, "probando", 3, 4, "3/4 Clínico: Razonamiento clínico y enfoque conductual..."
+                )
+                ctrl._consola(f"[{target_id}] Escenario 2/3: Razonamiento clinico diferencial...", "TESTS")
+                res_ejec.extend(bateria.ejecutar_escenario_razonamiento_clinico())
+            else:
+                ctrl._actualizar_progreso_calibracion(
+                    target_id, nombre_mod, "probando", 3, 4, "3/4 Código AST: Edición y ejecución..."
+                )
+                ctrl._consola(f"[{target_id}] Escenario 2/3: Edición de código AST...", "TESTS")
+                res_ejec.extend(bateria.ejecutar_escenario_edicion_codigo())
+            ctrl._actualizar_progreso_calibracion(
+                target_id, nombre_mod, "probando", 4, 4, "4/4 Factual: Fidelidad factual, instrucciones y herramientas..."
+            )
+            ctrl._consola(f"[{target_id}] Escenario 3/3: Fidelidad factual...", "TESTS")
+            res_ejec.extend(bateria.ejecutar_escenario_precision_factual())
+
+            if hasattr(bateria, "ejecutar_escenario_instrucciones_razonamiento"):
+                res_inst = bateria.ejecutar_escenario_instrucciones_razonamiento()
+                if isinstance(res_inst, list):
+                    res_ejec.extend(res_inst)
+            if hasattr(bateria, "ejecutar_escenario_herramientas"):
+                res_tools = bateria.ejecutar_escenario_herramientas()
+                if isinstance(res_tools, list):
+                    res_ejec.extend(res_tools)
+            return res_ejec
+
+        ejecuciones: list[dict[str, Any]] = []
+        for intento in range(2):
+            try:
+                ejecuciones = _ejecutar_bateria_precision()
+            except Exception as exc_bat:
+                if (
+                    intento == 0
+                    and es_error_vulkan_device_lost(exc_bat)
+                    and ctrl._reiniciar_motor_modo_seguro_cpu(
+                        target_id,
+                        motivo=f"ErrorDeviceLost en Vulkan para '{target_id}' durante calibración",
+                        persistir_cache=True,
+                    )
+                ):
+                    continue
+                raise
+            if (
+                intento == 0
+                and any(es_error_vulkan_device_lost(e.get("error", "")) for e in ejecuciones)
+                and ctrl._reiniciar_motor_modo_seguro_cpu(
+                    target_id,
+                    motivo=f"ErrorDeviceLost en Vulkan para '{target_id}' durante calibración",
+                    persistir_cache=True,
+                )
+            ):
+                continue
+            break
+
+        resumen = EvaluadorScoring.extraer_metricas_resumen(ejecuciones)
+        precision_pct = round(float(resumen.get("precision_pct", 0.0)), 1)
+        desglose = dict(resumen.get("precision_desglose") or {})
+
+        tg_stats = resumen.get("tg_stats") or {}
+        ttft_stats = resumen.get("ttft_stats") or {}
+        tg_mediana = float(
+            tg_stats.get("mediana")
+            or resumen.get("tg_mediana")
+            or 0.0
+        )
+        tg_p95 = float(tg_stats.get("p95") or tg_mediana)
+        ttft_ms = float(
+            ttft_stats.get("mediana")
+            or resumen.get("ttft_ms")
+            or 1000.0
+        )
+        ttft_p95 = float(ttft_stats.get("p95") or ttft_ms)
+        tam_mod = float(mod_def.tamano_gb) if mod_def else 0.0
+        dims = EvaluadorScoring.calcular_dimensiones_generativas(
+            precision_pct=precision_pct,
+            tg_mediana=tg_mediana,
+            ttft_ms=ttft_ms,
+            tamano_gb=tam_mod,
+            ttft_p95_ms=ttft_p95,
+        )
+        score_general = float(dims["score_general"])
+        desglose.update({
+            "calidad_pct": dims["calidad_pct"],
+            "rendimiento_pct": dims["rendimiento_pct"],
+            "eficiencia_pct": dims["eficiencia_pct"],
+            "umbral_calidad_ok": dims["umbral_calidad_ok"],
+            "tg_p50": round(tg_mediana, 2),
+            "tg_p95": round(tg_p95, 2),
+            "ttft_p50_ms": round(ttft_ms, 1),
+            "ttft_p95_ms": round(ttft_p95, 1),
+            "nivel_benchmark": nivel_norm,
+            "version_benchmark": "2.0",
+        })
+        desglose_json = json.dumps(desglose, ensure_ascii=False)
+    except Exception as exc:
+        msg_err = ctrl._traducir_error_modelo(exc)
+        ctrl._actualizar_progreso_calibracion(
+            target_id,
+            nombre_mod,
+            "error",
+            0,
+            4,
+            msg_err,
+            error=msg_err,
+        )
+        raise
+
+    hw = ctrl._obtener_hw()
+    tg_val = round(tg_mediana, 2)
+    necesita_afinado = False
+    with ctrl.cache.sesion() as conn:
+        cur = conn.execute(
+            """
+            UPDATE configuraciones_optimas
+            SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+            WHERE modelo_id = ? AND hash_hardware = ?;
+            """,
+            (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id, hw.hash_hardware),
+        )
+        necesita_afinado = cur.rowcount == 0
+
+    if necesita_afinado:
+        try:
+            menu_actions.afinar_modelo_automatico(ctrl.cache, target_id, forzar=False)
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en web/servicios/calibracion.py: %s", _exc_ign)
+
+    with ctrl.cache.sesion() as conn:
+        if necesita_afinado:
+            conn.execute(
+                """
+                UPDATE configuraciones_optimas
+                SET precision_pct = ?, precision_desglose_json = ?, score_general = ?,
+                    tok_s_medido = CASE WHEN ? > 0 THEN ? ELSE tok_s_medido END
+                WHERE modelo_id = ? AND hash_hardware = ?;
+                """,
+                (precision_pct, desglose_json, score_general, tg_val, tg_val, target_id, hw.hash_hardware),
+            )
+
+        # Registrar también en bench_sesiones / bench_configs para que Fase 5 (Informes) tenga datos reales
+        try:
+            from datetime import datetime, timezone
+
+            ahora_iso = datetime.now(timezone.utc).isoformat()
+            ses_id = f"cal_{uuid.uuid4().hex[:8]}"
+            cfg_id = f"{ses_id}_cfg"
+            conn.execute(
+                "INSERT OR IGNORE INTO modelos (id, repo_hf, filename, ruta_local, estado) VALUES (?, ?, ?, ?, ?);",
+                (target_id, "local", f"{target_id}.gguf", "", "descargado"),
+            )
+            conn.execute(
+                """
+                INSERT INTO bench_sesiones (
+                    id, modelo_id, sha256_modelo, hash_hardware, sha256_binario,
+                    version_build, hash_perfil_barrido, hash_perfil_bateria,
+                    objetivo, estado, inicio, fin
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    ses_id, target_id, "calibracion_web", hw.hash_hardware, "llama-server",
+                    "b12823", "web_rapida", "web_rapida",
+                    "precision", "completada", ahora_iso, ahora_iso,
+                ),
+            )
+            args_cfg = json.dumps({"n_gpu_layers": 33, "ctx_size": 8192, "kv_cache_tipo": "f16", "spec_type": "ngram-simple"})
+            conn.execute(
+                """
+                INSERT INTO bench_configs (
+                    id, sesion_id, hash_config, args_json, etapa, estado,
+                    ram_pico_mb, vram_pico_mb, score, precision_pct
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (cfg_id, ses_id, uuid.uuid4().hex[:12], args_cfg, "fase4_precision", "ok", 0.0, 0.0, score_general, precision_pct),
+            )
+            for ej in ejecuciones:
+                conn.execute(
+                    """
+                    INSERT INTO bench_ejecuciones (
+                        config_id, escenario, rep, es_calentamiento,
+                        prompt_n, predicted_n, pp_tok_s, tg_tok_s,
+                        ttft_ms, latencia_total_ms, exito, calidad_pct,
+                        temperatura_c, pausa_termica_s
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        cfg_id,
+                        str(ej.get("escenario") or "calidad"),
+                        int(ej.get("rep") or 1),
+                        int(ej.get("es_calentamiento") or 0),
+                        int(ej.get("prompt_n") or 0),
+                        int(ej.get("predicted_n") or 0),
+                        float(ej.get("pp_tok_s") or 0.0),
+                        float(ej.get("tg_tok_s") or 0.0),
+                        float(ej.get("ttft_ms") or 0.0),
+                        float(ej.get("latencia_total_ms") or 0.0),
+                        int(ej.get("exito", 1)),
+                        float(ej.get("calidad_pct") or precision_pct),
+                        ej.get("temperatura_c"),
+                        float(ej.get("pausa_termica_s") or 0.0),
+                    ),
+                )
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en web/servicios/calibracion.py: %s", _exc_ign)
+
+    ctrl._precision_desglose_cache[target_id] = desglose
+    ctrl._catalogo_cache = None
+    ctrl._registrar_metrica_global_modelo(
+        target_id,
+        precision={
+            "precision_pct": precision_pct,
+            "score_general": score_general,
+            "tg_mediana": tg_val,
+            "desglose": desglose,
+        },
+    )
+    if hasattr(ctrl.cliente, "borrar_slot"):
+        try:
+            ctrl.cliente.borrar_slot(0)
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en web/servicios/calibracion.py: %s", _exc_ign)
+
+    ctrl._actualizar_progreso_calibracion(
+        modelo_id=target_id,
+        nombre=nombre_mod,
+        estado="ok",
+        paso=4,
+        total_pasos=4,
+        paso_texto=f"Tests de precisión completados ({precision_pct:.1f}%)",
+        precision_pct=precision_pct,
+        score_general=score_general,
+        tg_mediana=round(tg_mediana, 2),
+    )
+    ctrl._consola(
+        f"Calibración '{target_id}' lista: Precisión {precision_pct:.1f}% · "
+        f"Score {score_general:.1f}/100 · Velocidad {tg_mediana:.1f} tok/s",
+        "TESTS",
+    )
+    return {
+        "ok": True,
+        "modelo_id": target_id,
+        "precision_pct": precision_pct,
+        "score_general": score_general,
+        "desglose": desglose,
+        "tg_mediana": round(tg_mediana, 2),
+    }
