@@ -1,0 +1,73 @@
+/* SPDX-FileCopyrightText: GuarIdA Contributors */
+/* SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only */
+
+/* Tokens de diseno y temas claro/oscuro compartidos de GuarIdA. */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f6f8fc;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f0f3f8;
+  --bg-rail: #eef2f7;
+  --bg-hover: rgba(15, 23, 42, 0.05);
+  --bg-glass: rgba(246, 248, 252, 0.92);
+  --bg-code: #f8fafc;
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.15);
+  --border-glow: rgba(79, 70, 229, 0.4);
+
+  --text-primary: #111827;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --accent-indigo: #4f46e5;
+  --accent-cyan: #0284c7;
+  --accent-violet: #7c3aed;
+  --accent-emerald: #059669;
+  --accent-amber: #d97706;
+  --accent-rose: #e11d48;
+
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.03);
+  --shadow-composer: 0 4px 24px rgba(15, 23, 42, 0.08);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
+
+  --font-sans: "Inter", "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #090b10;
+  --bg-panel: #0f131c;
+  --bg-elevated: #161b28;
+  --bg-rail: #0b0e16;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-glass: rgba(13, 17, 26, 0.88);
+  --bg-code: #07090e;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-glow: rgba(99, 102, 241, 0.45);
+
+  --text-primary: #eef2ff;
+  --text-secondary: #9aa5be;
+  --text-muted: #68738c;
+
+  --accent-indigo: #6366f1;
+  --accent-cyan: #38bdf8;
+  --accent-violet: #a855f7;
+  --accent-emerald: #10b981;
+  --accent-amber: #f59e0b;
+  --accent-rose: #f43f5e;
+
+  --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.28);
+  --shadow-composer: 0 12px 36px rgba(0, 0, 0, 0.42);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+}

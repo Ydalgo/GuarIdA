@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `css/tokens.css` y `comun/procesos.py` (Tanda 9 de modularizacion):**
+  - Creado [`css/tokens.css`](../../src/guarida_manager/web/static/css/tokens.css) (temas claro/oscuro) enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L9), eliminando **68 lineas** de [`styles.css`](../../src/guarida_manager/web/static/styles.css).
+  - Creado [`comun/procesos.py`](../../src/guarida_manager/comun/procesos.py) (`ejecutar_comando_seguro` con `shell=False`, UTF-8 y timeout) y migrado [`self_updater.py`](../../src/guarida_manager/downloader/self_updater.py#L110).
+  - Verificado con `py_compile`, `test_comun_librerias.py` (`4/4 OK`, `0.082s`) y `test_self_updater.py` (`6/6 OK`, `1.842s`).
 - **Deduplicacion de helpers JS y `_conexion` SQLite (Tanda 8 de modularizacion):**
   - Eliminada copia duplicada de `esc` en [`analytics.js`](../../src/guarida_manager/web/static/analytics.js#L344) y copias duplicadas de `apiGet`, `apiPost` y `escapeHtml` en [`facil.js`](../../src/guarida_manager/web/static/facil.js#L10) (enlazando `/js/lib/{formato,api_ui}.js` en [`facil.html`](../../src/guarida_manager/web/static/facil.html#L165)).
   - Anadido `credentials: "same-origin"` en [`api_ui.js`](../../src/guarida_manager/web/static/js/lib/api_ui.js#L8).

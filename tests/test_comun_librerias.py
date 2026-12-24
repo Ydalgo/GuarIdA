@@ -16,6 +16,7 @@ from guarida_manager.comun import (
     calcular_viabilidad_operativa,
     cargar_json_seguro,
     conexion_sqlite_wal,
+    ejecutar_comando_seguro,
     escribir_json_atomico,
     extraer_json_llm,
     invocar_modelo_texto,
@@ -106,6 +107,11 @@ class TestComunLibrerias(unittest.TestCase):
             validar_url_https_permitida("http://api.github.com/a", ["api.github.com"])
         with self.assertRaises(ValueError):
             validar_url_https_permitida("https://evil.example/a", ["api.github.com"])
+
+        import sys
+        res_cmd = ejecutar_comando_seguro([sys.executable, "-c", "print('ok_cmd')"])
+        self.assertEqual(res_cmd.returncode, 0)
+        self.assertEqual(res_cmd.stdout.strip(), "ok_cmd")
 
 
 if __name__ == "__main__":

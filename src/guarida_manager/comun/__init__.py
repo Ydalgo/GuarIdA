@@ -18,6 +18,7 @@ from guarida_manager.comun.metricas import (
     promedio_disponible,
     resolver_nivel_evaluacion,
 )
+from guarida_manager.comun.procesos import ejecutar_comando_seguro
 from guarida_manager.comun.red_http import (
     enviar_json_http,
     obtener_json_http,
@@ -43,6 +44,7 @@ __all__ = [
     "calcular_viabilidad_operativa",
     "cargar_json_seguro",
     "conexion_sqlite_wal",
+    "ejecutar_comando_seguro",
     "enviar_json_http",
     "escribir_json_atomico",
     "escribir_texto_atomico",

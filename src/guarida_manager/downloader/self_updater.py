@@ -109,16 +109,9 @@ class GestorActualizacionGuarida:
 
     @classmethod
     def _ejecutar_git(cls, git_bin: str, args: list[str], cwd: Path, timeout_s: float = 25.0) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [git_bin, *args],
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
-            shell=False,
-        )
+        from guarida_manager.comun.procesos import ejecutar_comando_seguro
+
+        return ejecutar_comando_seguro([git_bin, *args], cwd=cwd, timeout_s=timeout_s)
 
     @classmethod
     def _extraer_repo_desde_remote(cls, url_remote: str) -> Optional[str]:
