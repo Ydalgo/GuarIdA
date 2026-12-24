@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del servicio `web/servicios/embeddings.py` desde `web/server.py` (Tanda 17):**
+  - Creado [`web/servicios/embeddings.py`](../../src/guarida_manager/web/servicios/embeddings.py) (`METRICAS_EMBEDDING_GANADORES` y `calcular_ganadores_embedding`) y delegado desde `_actualizar_ganadores_embedding()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L3580), con `logger.debug` en el parseo de `precision_desglose_json`.
+  - `web/server.py` baja de `8,042` a **`7,886` lineas** (`-156` lineas).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.087s`), `test_comun_librerias.py` (`4/4 OK`, `0.089s`) y smoke test aislado de `calcular_ganadores_embedding` (`SMOKE_EMB_OK`).
 - **Extraccion de `static/js/calibracion_ui.js` (Tanda 16):**
   - Extraidos `renderCalibrationBanner`, `cancelarDescargaModelo` y `startCalibrationPolling` a [`static/js/calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js) (**320 lineas**, `GuarIdACalibracionUI.crear` con lazy callbacks para evitar TDZ), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1353).
   - Detectada y evitada colision por duplicado preexistente de `cancelarDescargaModelo` en `app.js`.
