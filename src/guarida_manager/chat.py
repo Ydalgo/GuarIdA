@@ -142,8 +142,8 @@ class ClienteTensoresChat:
         if self.motor._tokenizador:
             try:
                 return self.motor._tokenizador.encode(texto)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
         return [1] * max(1, len(texto) // 4)
 
     def completar_chat(
@@ -172,8 +172,8 @@ class ClienteTensoresChat:
         if tok and hasattr(tok, "apply_chat_template") and getattr(tok, "chat_template", None):
             try:
                 return tok.apply_chat_template(mensajes, tokenize=False, add_generation_prompt=True)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
         partes = []
         for m in mensajes:
             rol = m.get("role", "user")
@@ -248,8 +248,8 @@ def iniciar_servidor_embeddings(
         logger.error(f"Fallo al iniciar servidor de embeddings '{motor_emb_id}': {e_emb}", exc_info=True)
     try:
         gestor.detener_servidor()
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
     print_func(f"[!] No se pudo iniciar el servidor de embeddings '{motor_emb_id}': búsqueda solo léxica.")
     return None, None
 
@@ -298,8 +298,8 @@ def estimar_tok_s_modelo(
             p = Path(ruta_local)
             if p.exists() and p.is_file():
                 tam_gb = round(p.stat().st_size / (1024 ** 3), 2)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
 
     ev = ComparadorModelosHardware.evaluar_modelo_completo(modelo_id, tam_gb, hw, cache)
     return ev.tok_s_estimado, ev.clasificacion_chat, False
@@ -978,8 +978,8 @@ def ejecutar_chat_terminal(
         if ruta_slot.is_file():
             try:
                 cli.restaurar_slot(0, ruta_slot.name)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
 
     # Indexación incremental del proyecto (embeddings reutilizados desde SQLite)
     gestor_emb: Optional[GestorLlamaServer] = None
@@ -1197,8 +1197,8 @@ def ejecutar_chat_terminal(
                         est_srv = gestor_server.obtener_estado()
                         if est_srv.get("ctx_size"):
                             ctx_srv = int(est_srv["ctx_size"])
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
                     decision_rag = controlador_contexto.evaluar_presupuesto(
                         consulta_rag,
                         ctx_disponible_tokens=ctx_srv,
@@ -1409,8 +1409,8 @@ def ejecutar_chat_terminal(
         if sesion_id_activa and total_turnos > 0 and hasattr(cli, "guardar_slot"):
             try:
                 cli.guardar_slot(0, f"slot_{sesion_id_activa}.bin")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
         try:
             gestor_proy.destilador_l1.esperar_pendientes(timeout=1.0)
             gestor_proy.consolidar_ficha_l1(
@@ -1419,18 +1419,18 @@ def ejecutar_chat_terminal(
                 motivo="cierre_sesion",
                 asincrono=False,
             )
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
         if gestor_emb is not None:
             try:
                 gestor_emb.detener_servidor()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
         if hasattr(cli, "liberar_memoria"):
             try:
                 cli.liberar_memoria()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en chat.py: %s", _exc_ign)
 
         if total_turnos > 0:
             vel_media = (total_tokens_generados / tiempo_total_inferencia) if tiempo_total_inferencia > 0 else 0.0

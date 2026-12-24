@@ -19,6 +19,8 @@ from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.hardware import obtener_informacion_hardware
 from guarida_manager.logger import obtener_logger
 
+_logger_srv = obtener_logger("engine.server")
+
 FLAGS_PERMITIDOS_EXTRA_ARGS = {
     "--threads", "-t", "--threads-http",
     "-tb", "--threads-batch",
@@ -120,8 +122,8 @@ def ejecutar_binario_sin_popups(
         if kernel32 is not None and modo_previo is not None:
             try:
                 kernel32.SetErrorMode(modo_previo)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
 
     if proc.returncode in (-1073741515, 0xC0000135):
         _logger_bin = obtener_logger("binarios")
@@ -166,8 +168,8 @@ def _limpiar_servidores_activos() -> None:
     for srv in list(_SERVIDORES_ACTIVOS):
         try:
             srv.detener_servidor(timeout=2.0)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
 
 
 atexit.register(_limpiar_servidores_activos)
@@ -654,8 +656,8 @@ class LlamaServerConfig:
                         reasoning_opt = parsed_extra.get("reasoning_mode")
                         if isinstance(parsed_extra.get("extra_args"), list):
                             extra = parsed_extra["extra_args"]
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
             return cls(
                 modelo_path=modelo_path,
                 binario_path=binario_path,
@@ -818,8 +820,8 @@ class GestorLlamaServer:
             if self._archivo_log:
                 try:
                     self._archivo_log.close()
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
                 self._archivo_log = None
             raise
 
@@ -831,8 +833,8 @@ class GestorLlamaServer:
             from guarida_manager.os_optimizer import optimizar_proceso_hijo
 
             optimizar_proceso_hijo(proceso.pid, prioridad_alta=True)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
 
         return {
             "pid": proceso.pid,
@@ -867,8 +869,8 @@ class GestorLlamaServer:
                     proc.kill()
                     proc.wait(timeout=2.0)
                     terminados += 1
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
         return terminados
 
     def detener_servidor(self, timeout: float = 5.0) -> bool:
@@ -883,15 +885,15 @@ class GestorLlamaServer:
                 except subprocess.TimeoutExpired:
                     proc.kill()
                     proc.wait(timeout=2.0)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
         self.terminar_procesos_huerfanos("llama-server")
 
         if self._archivo_log:
             try:
                 self._archivo_log.close()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
             self._archivo_log = None
         self._proceso = None
         self._config_activa = None

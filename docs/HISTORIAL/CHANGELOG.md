@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `css/modales.css`, `css/fases.css` y logging en `chat.py` y `engine/server.py` (Tanda 13):**
+  - Extraidos [`css/modales.css`](../../src/guarida_manager/web/static/css/modales.css) (**135 lineas**) y [`css/fases.css`](../../src/guarida_manager/web/static/css/fases.css) (**339 lineas**), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L13-L14). `styles.css` baja de `3,574` a **`3,110` lineas** (acumulado `-940` lineas desde `4,050`).
+  - Convertidos **10** bloques `except Exception: pass` silenciosos en [`chat.py`](../../src/guarida_manager/chat.py) y **8** en [`engine/server.py`](../../src/guarida_manager/engine/server.py) a trazas `logger.debug(...)`.
+  - Verificado con `py_compile`, `test_chat.py` (`18/18 OK`, `6.937s`), `test_engine.py` (`32/32 OK`, `1.633s`) y `test_comun_librerias.py` (`4/4 OK`, `0.094s`).
 - **Extraccion de `css/chat.css`, cableado de `web/servicios/descargas.py` y logging en `downloader/models.py` (Tanda 12):**
   - Extraidas **272 lineas** (lienzo central NotebookLM, compositor flotante y ajustes de legibilidad de modo claro) a [`css/chat.css`](../../src/guarida_manager/web/static/css/chat.css), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L11). `styles.css` pasa de `3,840` a **`3,574` lineas**.
   - Cableados `calcular_porcentaje_progreso` y `resumir_cola_descargas` de [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) en `obtener_progreso_descargas()` de [`server.py`](../../src/guarida_manager/web/server.py).
