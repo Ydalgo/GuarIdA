@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `estado_ui.js` y `herramientas_ui.js` desde `app.js` (Tanda 34):**
+  - Extraidos `updateStatusUI`, `renderPhase1Hardware`, `refreshStatus`, `loadOsTuningStatus` y `loadLocaleConfig` a [`static/js/estado_ui.js`](../../src/guarida_manager/web/static/js/estado_ui.js) (**289 lineas**, `GuarIdAEstadoUI.crear`) y `loadTools` / `renderPhase3Tools` a [`static/js/herramientas_ui.js`](../../src/guarida_manager/web/static/js/herramientas_ui.js) (**128 lineas**, `GuarIdAHerramientasUI.crear`), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L1359-L1360).
+  - `app.js` baja de `4,012` a **`3,681` lineas** (`-3,532` lineas desde `7,213`, **`-49.0%`**).
+  - Verificado con `node --check` en los tres ficheros y smoke tests en Node (`OK`).
 - **Extraccion de `static/js/chat_ui.js` desde `app.js` (Tanda 33):**
   - Extraidos `appendChatMessage`, `updateRagInspector`, `scrollChatBottom`, `loadMemory`, `startEngine`, `renderChatQueue`, `stopCurrentChat` y `sendChatMessage` a [`static/js/chat_ui.js`](../../src/guarida_manager/web/static/js/chat_ui.js) (**449 lineas**, `GuarIdAChatUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1365).
   - `app.js` baja de `4,401` a **`4,012` lineas** (`-3,201` lineas desde `7,213`, **`-44.4%`**).
