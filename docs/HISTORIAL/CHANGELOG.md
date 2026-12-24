@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `_preparar_turno_chat()` a `web/servicios/turno_chat.py` — `web/server.py` baja de 7.000 lineas (Tanda 36):**
+  - Movido `_preparar_turno_chat()` (**424 lineas**) a [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (`preparar_turno_chat`, ahora **591 lineas** junto con `finalizar_turno_chat`).
+  - `web/server.py` baja de `7,292` a **`6,896` lineas** (`-1,159` lineas desde `8,055`, **`-14.4%`**).
+  - Verificado con `py_compile`, `test_apoyo_clinico.py` (`10/10 OK`, `6.980s`, flujo completo de chat/RAG/tool-calling) y `test_comun_librerias.py` (`4/4 OK`, `0.084s`).
 - **Extraccion de libreria pura `js/lib/markdown.js` — `app.js` baja del 50% (Tanda 35):**
   - Extraidos `renderMarkdown`, `formatInlineMarkdown`, `isMarkdownTableRow`, `isMarkdownTableSep`, `parseTableCells` y `formatProse` a [`static/js/lib/markdown.js`](../../src/guarida_manager/web/static/js/lib/markdown.js) (**168 lineas**, sin estado ni DOM), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1354).
   - `app.js` baja de `3,681` a **`3,534` lineas** (`-3,679` lineas desde `7,213`, **`-51.0%`**).
