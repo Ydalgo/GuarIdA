@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/archivo.js` y correccion de `DISCARD_COLS_*` (Tanda 15):**
+  - Extraidos `DISCARD_COLS_DEFAULT`, `DISCARD_COLS_META`, `loadDiscardColsOrder`, `saveDiscardColsOrder`, `renderPhase6ArchiveThead` y `renderPhase6ArchiveTable` a [`static/js/archivo.js`](../../src/guarida_manager/web/static/js/archivo.js) (**513 lineas**, `GuarIdAArchivo.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1354).
+  - Corregido error latente de alcance detectado durante la auditoria: `DISCARD_COLS_DEFAULT` y `DISCARD_COLS_META` habian quedado atrapados dentro de `afinamiento.js` tras la Tanda 11.
+  - `app.js` pasa de `6,113` a **`5,680` lineas** (`-1,533` lineas acumuladas desde `7,213`); `afinamiento.js` pasa de `1,096` a **`1,068` lineas**.
+  - Verificado con `node --check` en los tres ficheros y smoke test de ejecucion de `GuarIdAArchivo.crear(...)` en Node (`OK`).
 - **Eliminacion de 28 `except Exception: pass` silenciosos en nucleo de SO, hardware, tuning y procesos (Tanda 14):**
   - Convertidos a trazas `logger.debug(...)` descriptivas: **9** en [`os_optimizer.py`](../../src/guarida_manager/os_optimizer.py), **7** en [`tuning/ejecutor.py`](../../src/guarida_manager/tuning/ejecutor.py), **6** en [`hardware.py`](../../src/guarida_manager/hardware.py) y **6** en [`execution/process_manager.py`](../../src/guarida_manager/execution/process_manager.py).
   - Verificado con `py_compile`, `test_hardware.py` (`13/13 OK`, `0.566s`) y `test_tuning.py` (`30/30 OK`, `17.391s`).

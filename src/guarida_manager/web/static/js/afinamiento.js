@@ -1056,34 +1056,6 @@
     });
   }
 
-  const DISCARD_COLS_DEFAULT = ["modelo", "calidad", "velocidad", "config", "recomendacion", "estado"];
-  const DISCARD_COLS_META = {
-    modelo: { label: "Modelo y Uso", filterType: "text", placeholder: "Filtrar nombre/tipo..." },
-    calidad: { label: "Calidad y Desglose", filterType: "text", placeholder: "Score mín. o texto..." },
-    velocidad: { label: "Velocidad y Latencia", filterType: "text", placeholder: "Filtrar tok/s o texto..." },
-    config: { label: "Config. Ganadora y Tamaño", filterType: "text", placeholder: "Filtrar GB/ngl/ctx..." },
-    recomendacion: {
-      label: "Recomendación",
-      filterType: "select",
-      options: [
-        { value: "", label: "Todas" },
-        { value: "conservar", label: "Conservar" },
-        { value: "descartar", label: "Candidato a descartar" },
-        { value: "sin_evaluar", label: "Sin evaluar" },
-        { value: "archivado", label: "Ya archivado" },
-      ],
-    },
-    estado: {
-      label: "Estado y Acción",
-      filterType: "select",
-      options: [
-        { value: "", label: "Todos" },
-        { value: "disco", label: "En disco" },
-        { value: "archivado", label: "Archivado en SQLite" },
-      ],
-    },
-  };
-
 
     return {
       openModelDetailInspector,
