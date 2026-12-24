@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `css/libro_fases.css` y `css/escala_colores.css` desde `styles.css` (Tanda 28):**
+  - Extraidos [`css/libro_fases.css`](../../src/guarida_manager/web/static/css/libro_fases.css) (**269 lineas**) y [`css/escala_colores.css`](../../src/guarida_manager/web/static/css/escala_colores.css) (**261 lineas**), enlazados en orden de cascada en [`index.html`](../../src/guarida_manager/web/static/index.html#L12-L13).
+  - `styles.css` baja de `2,254` a **`1,737` lineas** (`-2,313` lineas desde `4,050`, **`-57.1%`**).
+  - Verificado balance exacto de llaves `{}` en los **10** ficheros CSS.
 - **Extraccion de `css/laboratorio.css` y `css/chat_limpio.css` desde `styles.css` (Tanda 27):**
   - Extraidos [`css/laboratorio.css`](../../src/guarida_manager/web/static/css/laboratorio.css) (**239 lineas**) y [`css/chat_limpio.css`](../../src/guarida_manager/web/static/css/chat_limpio.css) (**629 lineas**), enlazados en orden de cascada en [`index.html`](../../src/guarida_manager/web/static/index.html#L10-L12).
   - `styles.css` baja de `3,110` a **`2,254` lineas** (`-1,796` lineas desde `4,050`, **`-44.3%`**).
