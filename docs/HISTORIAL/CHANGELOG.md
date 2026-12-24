@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de libreria pura `js/lib/markdown.js` — `app.js` baja del 50% (Tanda 35):**
+  - Extraidos `renderMarkdown`, `formatInlineMarkdown`, `isMarkdownTableRow`, `isMarkdownTableSep`, `parseTableCells` y `formatProse` a [`static/js/lib/markdown.js`](../../src/guarida_manager/web/static/js/lib/markdown.js) (**168 lineas**, sin estado ni DOM), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1354).
+  - `app.js` baja de `3,681` a **`3,534` lineas** (`-3,679` lineas desde `7,213`, **`-51.0%`**).
+  - Verificado con `node --check` en ambos ficheros y smoke test de renderizado seguro en Node (`MD_OK true`).
 - **Extraccion de `estado_ui.js` y `herramientas_ui.js` desde `app.js` (Tanda 34):**
   - Extraidos `updateStatusUI`, `renderPhase1Hardware`, `refreshStatus`, `loadOsTuningStatus` y `loadLocaleConfig` a [`static/js/estado_ui.js`](../../src/guarida_manager/web/static/js/estado_ui.js) (**289 lineas**, `GuarIdAEstadoUI.crear`) y `loadTools` / `renderPhase3Tools` a [`static/js/herramientas_ui.js`](../../src/guarida_manager/web/static/js/herramientas_ui.js) (**128 lineas**, `GuarIdAHerramientasUI.crear`), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L1359-L1360).
   - `app.js` baja de `4,012` a **`3,681` lineas** (`-3,532` lineas desde `7,213`, **`-49.0%`**).
