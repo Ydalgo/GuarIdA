@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/chat_ui.js` desde `app.js` (Tanda 33):**
+  - Extraidos `appendChatMessage`, `updateRagInspector`, `scrollChatBottom`, `loadMemory`, `startEngine`, `renderChatQueue`, `stopCurrentChat` y `sendChatMessage` a [`static/js/chat_ui.js`](../../src/guarida_manager/web/static/js/chat_ui.js) (**449 lineas**, `GuarIdAChatUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1365).
+  - `app.js` baja de `4,401` a **`4,012` lineas** (`-3,201` lineas desde `7,213`, **`-44.4%`**).
+  - Verificado con `node --check` en ambos ficheros y smoke test en Node (`OK`).
 - **Extraccion de `static/js/descargas_ui.js` desde `app.js` (Tanda 32):**
   - Extraidos `formatEta`, `renderDownloadBanner`, `cancelarDescargaModelo`, `renderDownloadCard`, `wireDownloadCardButtons`, `renderPhase3Embeddings`, `renderPhase3Models` y `startDownloadPolling` a [`static/js/descargas_ui.js`](../../src/guarida_manager/web/static/js/descargas_ui.js) (**391 lineas**, `GuarIdADescargasUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1359).
   - `app.js` baja de `4,724` a **`4,401` lineas** (`-2,812` lineas desde `7,213`, **`-39.0%`**).
