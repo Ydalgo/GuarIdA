@@ -35,6 +35,52 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
         )
         handler._enviar_json(HTTPStatus.OK, datos_up)
         return True
+    if ruta.startswith("/api/metrics/specialties/"):
+        from dataclasses import asdict
+        from guarida_manager.evaluacion.especialidades import (
+            ESPECIALIDADES_MODELO,
+            AlmacenMetricasEspecialidades,
+        )
+
+        almacen = getattr(ctrl, "_almacen_especialidades", None)
+        if almacen is None:
+            almacen = AlmacenMetricasEspecialidades()
+            ctrl._almacen_especialidades = almacen
+        if ruta == "/api/metrics/specialties/catalog":
+            handler._enviar_json(
+                HTTPStatus.OK,
+                {"especialidades": [asdict(e) for e in ESPECIALIDADES_MODELO.values()]},
+            )
+            return True
+        if ruta == "/api/metrics/specialties/profile":
+            modelo_id = (qs.get("modelo_id") or [""])[0].strip()
+            if not modelo_id:
+                handler._enviar_json(HTTPStatus.OK, {"modelos": almacen.listar_modelos_evaluados()})
+                return True
+            handler._enviar_json(HTTPStatus.OK, almacen.obtener_perfil_modelo(modelo_id))
+            return True
+        if ruta == "/api/metrics/specialties/ranking":
+            esp = (qs.get("especialidad") or ["orquestador"])[0].strip()
+            orden = (qs.get("ordenar_por") or ["score"])[0].strip()
+            handler._enviar_json(
+                HTTPStatus.OK,
+                {"especialidad": esp, "ranking": almacen.ranking_por_especialidad(esp, ordenar_por=orden)},
+            )
+            return True
+        if ruta == "/api/metrics/specialties/recommendations":
+            handler._enviar_json(
+                HTTPStatus.OK,
+                {"recomendaciones": almacen.recomendar_roles_optimos()},
+            )
+            return True
+        if ruta == "/api/metrics/specialties/history":
+            modelo_id = (qs.get("modelo_id") or [""])[0].strip()
+            esp = (qs.get("especialidad") or [""])[0].strip() or None
+            handler._enviar_json(
+                HTTPStatus.OK,
+                {"historial": almacen.obtener_historial_modelo(modelo_id, especialidad=esp)},
+            )
+            return True
     if ruta == "/api/community/preview":
         handler._enviar_json(HTTPStatus.OK, ctrl.previsualizar_contribucion_comunitaria())
         return True
@@ -278,6 +324,11 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         return True
     if ruta == "/api/updates/guarida":
         res = ctrl.actualizar_guarida()
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
+    if ruta == "/api/app/restart":
+        tipo = str(body.get("tipo") or "completo").strip().lower()
+        res = ctrl.solicitar_reinicio_aplicacion(tipo=tipo)
         handler._enviar_json(HTTPStatus.OK, res)
         return True
     if ruta == "/api/community/share":

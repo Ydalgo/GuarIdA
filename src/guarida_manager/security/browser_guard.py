@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from guarida_manager.ingesta_web import limpiar_html_a_markdown
+from guarida_manager.security.prefiltro_inyeccion import PrefiltroInyeccion
 from guarida_manager.security.security_core import InspectorDLPSalida
 
 
@@ -20,9 +21,11 @@ class BrowserGuard:
         self,
         *,
         dlp: Optional[InspectorDLPSalida] = None,
+        prefiltro: Optional[PrefiltroInyeccion] = None,
         bunker_cerrado: bool = True,
     ) -> None:
         self.dlp = dlp or InspectorDLPSalida()
+        self.prefiltro = prefiltro or PrefiltroInyeccion()
         self.bunker_cerrado = bunker_cerrado
         self._perfil_temporal: Optional[tempfile.TemporaryDirectory[str]] = None
 
@@ -34,9 +37,34 @@ class BrowserGuard:
             self._perfil_temporal = tempfile.TemporaryDirectory(prefix="guarida_pw_")
         return Path(self._perfil_temporal.name)
 
-    def sanitizar_dom_extraido(self, html_dom: str) -> dict[str, Any]:
-        md, enlaces = limpiar_html_a_markdown(html_dom)
-        return {"contenido_md": md, "enlaces": enlaces}
+    def sanitizar_dom_extraido(self, html_dom: str, *, origen: str = "browser_dom") -> dict[str, Any]:
+        # Prefiltro sobre el HTML crudo para detectar inyecciones ocultas en comentarios/CSS/ARIA
+        res_html = self.prefiltro.analizar(html_dom, origen=origen)
+        md, enlaces = limpiar_html_a_markdown(res_html.texto_limpio)
+        res_md = self.prefiltro.analizar(md, origen=origen)
+        riesgo = max(res_html.riesgo, res_md.riesgo)
+        senales = sorted(set(res_html.senales + res_md.senales))
+        accion = (
+            "bloquear"
+            if (res_html.accion == "bloquear" or res_md.accion == "bloquear")
+            else "cuarentena"
+            if (res_html.accion == "cuarentena" or res_md.accion == "cuarentena")
+            else "permitir"
+        )
+        contenido_final = (
+            res_md.texto_cuarentena
+            if accion != "bloquear"
+            else f"[DOM BLOQUEADO POR PREFILTRO ANTI-INYECCION | origen={origen} | riesgo={riesgo}]"
+        )
+        return {
+            "contenido_md": md if accion == "permitir" else contenido_final,
+            "contenido_cuarentena": contenido_final,
+            "enlaces": [] if accion == "bloquear" else enlaces,
+            "riesgo_inyeccion": riesgo,
+            "es_inyeccion": accion != "permitir",
+            "accion": accion,
+            "senales": senales,
+        }
 
     def cerrar_sesion(self) -> None:
         if self._perfil_temporal is not None:

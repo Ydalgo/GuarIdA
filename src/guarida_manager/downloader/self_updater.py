@@ -42,6 +42,42 @@ class GestorActualizacionGuarida:
         "github.com",
         "raw.githubusercontent.com",
     })
+    PREFIJOS_SOLO_DOCS = (
+        "docs/",
+        ".github/",
+        "tests/",
+    )
+    ARCHIVOS_SOLO_DOCS = frozenset({
+        "README.md",
+        "LICENSE",
+        ".gitignore",
+        "CHANGELOG.md",
+        "AGENTS.md",
+    })
+    PREFIJO_SOLO_INTERFAZ = "src/guarida_manager/web/static/"
+
+    @classmethod
+    def clasificar_tipo_reinicio(cls, archivos: list[str]) -> str:
+        """Determina si una actualizacion requiere reinicio 'ninguno', 'interfaz' o 'completo'."""
+        if not archivos:
+            return "ninguno"
+        hay_interfaz = False
+        for rel in archivos:
+            norm = str(rel or "").replace("\\", "/").strip().lstrip("./")
+            if not norm:
+                continue
+            nombre = norm.rsplit("/", 1)[-1]
+            if (
+                norm in cls.ARCHIVOS_SOLO_DOCS
+                or nombre.lower().endswith(".md")
+                or any(norm.startswith(p) for p in cls.PREFIJOS_SOLO_DOCS)
+            ):
+                continue
+            if norm.startswith(cls.PREFIJO_SOLO_INTERFAZ):
+                hay_interfaz = True
+                continue
+            return "completo"
+        return "interfaz" if hay_interfaz else "ninguno"
 
     @classmethod
     def ruta_estado_version(cls, dir_datos: Optional[Path] = None) -> Path:
@@ -204,6 +240,7 @@ class GestorActualizacionGuarida:
                     if res_diff.returncode == 0:
                         archivos_cambiados = [l.strip() for l in res_diff.stdout.splitlines() if l.strip()]
 
+                tipo_reinicio = cls.clasificar_tipo_reinicio(archivos_cambiados)
                 return {
                     "componente": "guarida",
                     "comprobado": True,
@@ -217,6 +254,8 @@ class GestorActualizacionGuarida:
                     "commits_nuevos": commits_nuevos,
                     "archivos_cambiados": archivos_cambiados,
                     "hay_actualizacion": commits_nuevos > 0,
+                    "tipo_reinicio": tipo_reinicio,
+                    "requiere_reinicio": commits_nuevos > 0 and tipo_reinicio != "ninguno",
                     "url_release": f"https://github.com/{repo_objetivo}/commits/{rama_objetivo}",
                 }
             except Exception as exc:
@@ -276,6 +315,7 @@ class GestorActualizacionGuarida:
                 commits_nuevos = 1 if archivos_cambiados else 0
 
             hay_act = bool((sha_local and sha_local != sha_remoto) or (not sha_local and archivos_cambiados))
+            tipo_reinicio = cls.clasificar_tipo_reinicio(archivos_cambiados)
             return {
                 "componente": "guarida",
                 "comprobado": True,
@@ -289,6 +329,8 @@ class GestorActualizacionGuarida:
                 "commits_nuevos": commits_nuevos,
                 "archivos_cambiados": archivos_cambiados,
                 "hay_actualizacion": hay_act,
+                "tipo_reinicio": tipo_reinicio,
+                "requiere_reinicio": hay_act and tipo_reinicio != "ninguno",
                 "url_release": f"https://github.com/{repo_objetivo}/commits/{rama_objetivo}",
             }
         except Exception as exc:
@@ -346,6 +388,7 @@ class GestorActualizacionGuarida:
                 "version_nueva": comp.get("version_remota"),
                 "archivos_actualizados": [],
                 "archivos_eliminados": [],
+                "tipo_reinicio": "ninguno",
                 "requiere_reinicio": False,
                 "mensaje": "GuarIdA ya esta en la ultima version de GitHub.",
             }
@@ -365,15 +408,18 @@ class GestorActualizacionGuarida:
             res_merge = ejecutar_git(git_bin, ["merge", "--ff-only", f"origin/{rama_obj}"], raiz, max(timeout_s, 30.0))
             if res_merge.returncode != 0:
                 raise RuntimeError(res_merge.stderr.strip() or "No se pudo aplicar git merge --ff-only")
+            archivos_git = comp.get("archivos_cambiados") or []
+            tipo_reinicio = cls.clasificar_tipo_reinicio(archivos_git)
             return {
                 "actualizado": True,
                 "modo": "git",
                 "version_anterior": comp.get("version_actual"),
                 "version_nueva": comp.get("version_remota"),
-                "archivos_actualizados": comp.get("archivos_cambiados") or [],
+                "archivos_actualizados": archivos_git,
                 "archivos_eliminados": [],
-                "requiere_reinicio": True,
-                "mensaje": f"GuarIdA actualizado a {comp.get('version_remota')} ({len(comp.get('archivos_cambiados') or [])} archivo(s) nuevos/modificados).",
+                "tipo_reinicio": tipo_reinicio,
+                "requiere_reinicio": tipo_reinicio != "ninguno",
+                "mensaje": f"GuarIdA actualizado a {comp.get('version_remota')} ({len(archivos_git)} archivo(s) nuevos/modificados).",
             }
 
         # Modo github_delta: descarga atómica únicamente de los archivos modificados/añadidos
@@ -443,6 +489,7 @@ class GestorActualizacionGuarida:
             dir_datos=dir_datos,
         )
 
+        tipo_reinicio = cls.clasificar_tipo_reinicio(actualizados + eliminados)
         return {
             "actualizado": True,
             "modo": "github_delta",
@@ -450,6 +497,7 @@ class GestorActualizacionGuarida:
             "version_nueva": comp.get("version_remota"),
             "archivos_actualizados": actualizados,
             "archivos_eliminados": eliminados,
-            "requiere_reinicio": True,
+            "tipo_reinicio": tipo_reinicio,
+            "requiere_reinicio": tipo_reinicio != "ninguno",
             "mensaje": f"GuarIdA actualizado a {comp.get('version_remota')} ({len(actualizados)} archivo(s) descargados, {len(eliminados)} eliminado(s)).",
         }

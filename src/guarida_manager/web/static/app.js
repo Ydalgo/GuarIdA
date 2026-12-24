@@ -126,14 +126,14 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function esc(str) {
-    return String(str ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
+  const { esc, formatTuningDateTime, fmtTtft, fmtMetricaVelTemp } = window.GuarIdAFormato;
+  const {
+    classifyMetric5Tier,
+    computeMetricWinners,
+    getMetricWinnerState,
+    renderMetricTileHtml,
+  } = window.GuarIdAMetricasUI;
+  const { renderTarjetaAislada } = window.GuarIdARenderSeguro;
 
   function formatHumanError(msg) {
     const raw = String(msg || "Error inesperado");
@@ -583,7 +583,7 @@
 
     // Actualizar dinamicamente la paginacion "PÁGINA X DE Y" de cada vista segun las fases visibles
     fasesVisibles.forEach((f, idx) => {
-      const view = document.querySelector(`.phase-view[data-phase="${f.num}"]`);
+      const view = document.querySelector(`.phase-page[data-phase="${f.num}"]`);
       const kicker = view?.querySelector(".phase-kicker");
       if (kicker) {
         kicker.textContent = `PÁGINA ${idx + 1} DE ${fasesVisibles.length}`;
@@ -1074,7 +1074,7 @@
     return null;
   }
 
-  // --- Fase 3, 4 y 6: Herramientas, Embeddings, Modelos, Tests y Descartes ---
+  // --- Fase 1, 2 y 5: Herramientas, Embeddings, Modelos, Tests y Descartes ---
 
   async function loadTools() {
     const data = await api("/api/tools");
@@ -1102,7 +1102,13 @@
     const otrasUpd = lista.filter((h) => h.herramienta !== "llama-server");
     const partesResumen = [];
     if (guaridaUpd) {
-      partesResumen.push(`GuarIdA (${guaridaUpd.version_actual || "?"} → ${guaridaUpd.version_remota || "nueva"})`);
+      const alcance =
+        guaridaUpd.tipo_reinicio === "interfaz"
+          ? " · recargará interfaz"
+          : guaridaUpd.tipo_reinicio === "ninguno"
+            ? " · sin reinicio"
+            : " · reiniciará app";
+      partesResumen.push(`GuarIdA (${guaridaUpd.version_actual || "?"} → ${guaridaUpd.version_remota || "nueva"}${alcance})`);
     }
     for (const h of lista) {
       partesResumen.push(`${h.herramienta} (${h.version_actual || "?"} → ${h.version_remota || "nueva"})`);
@@ -1132,6 +1138,22 @@
       syncRightActivityState();
     });
     syncRightActivityState();
+    async function esperarReconexionYRecargar(intentosMax = 80) {
+      for (let i = 0; i < intentosMax; i++) {
+        await new Promise((r) => setTimeout(r, 750));
+        try {
+          const resp = await fetch("/api/status", { cache: "no-store" });
+          if (resp.ok) {
+            window.location.reload();
+            return;
+          }
+        } catch (_e) {
+          // Servidor reiniciándose todavía
+        }
+      }
+      showToast("GuarIdA tardó demasiado en responder. Recarga la ventana manualmente.", "err");
+    }
+
     $("btn-apply-guarida-update")?.addEventListener("click", async () => {
       const btn = $("btn-apply-guarida-update");
       if (btn) btn.disabled = true;
@@ -1139,7 +1161,23 @@
       try {
         const res = await api("/api/updates/guarida", { method: "POST", body: JSON.stringify({}) });
         if (res.actualizado) {
-          showToast(res.mensaje || "GuarIdA actualizado. Reinicia para aplicar cambios.", "ok");
+          const tipoR = res.tipo_reinicio || (res.requiere_reinicio ? "completo" : "ninguno");
+          if (tipoR === "interfaz") {
+            showToast(res.mensaje || "Interfaz actualizada. Recargando...", "ok");
+            setTimeout(() => window.location.reload(), 900);
+            return;
+          }
+          if (tipoR === "completo") {
+            showToast("Actualización instalada. Reiniciando GuarIdA completamente...", "info");
+            try {
+              await api("/api/app/restart", { method: "POST", body: JSON.stringify({ tipo: "completo" }) });
+            } catch (_e) {
+              // El servidor puede cerrar el socket justo al responder
+            }
+            await esperarReconexionYRecargar();
+            return;
+          }
+          showToast(res.mensaje || "Actualización aplicada (sin necesidad de reiniciar).", "ok");
         } else {
           showToast(res.mensaje || "GuarIdA ya está al día.", "info");
         }
@@ -1600,9 +1638,11 @@
 
   function startDownloadPolling() {
     if (state.dlPollTimer) return;
+    let pollErrors = 0;
     const tick = async () => {
       try {
         const data = await api("/api/downloads/progress");
+        pollErrors = 0;
         const map = {};
         for (const t of data.trabajos || []) {
           map[t.modelo_id] = t;
@@ -1616,10 +1656,10 @@
           clearInterval(state.dlPollTimer);
           state.dlPollTimer = null;
           renderDownloadBanner(null);
-          await Promise.all([loadCatalog(), loadBook(false), refreshStatus()]);
+          await Promise.allSettled([loadCatalog(), loadTools(), loadBook(false), refreshStatus()]);
+          const errores = (data.trabajos || []).filter((t) => t.estado === "error");
           if (state.autoAdvancePhase3) {
             state.autoAdvancePhase3 = false;
-            const errores = (data.trabajos || []).filter((t) => t.estado === "error");
             if (errores.length) {
               showToast(
                 `Error descargando '${errores[0].modelo_id}': ${errores[0].mensaje || "fallo de red"}`,
@@ -1630,9 +1670,22 @@
             }
             return;
           }
-          showToast("Descarga finalizada", "ok");
+          if (errores.length) {
+            showToast(
+              `Descarga finalizada con ${errores.length} error(es): ${errores[0].modelo_id}`,
+              "err"
+            );
+          } else {
+            showToast("Descarga finalizada", "ok");
+          }
         }
-      } catch (_) {}
+      } catch (err) {
+        pollErrors += 1;
+        console.warn("[GuarIdA] Error consultando progreso de descargas:", err);
+        if (pollErrors === 3) {
+          showToast("No se pudo actualizar el progreso de descargas. Comprueba el servidor local.", "err");
+        }
+      }
     };
     tick();
     state.dlPollTimer = setInterval(tick, 1500);
@@ -2253,75 +2306,7 @@
     syncRightActivityState();
   }
 
-  function classifyMetric5Tier(val, metricType = "pct") {
-    if (val == null || !Number.isFinite(Number(val))) return null;
-    const v = Number(val);
-    if (metricType === "tok_s") {
-      if (v <= 0) return null;
-      if (v >= 40) return { cls: "metric-tier-very-good", label: "Muy buena", explain: "Velocidad muy fluida (≥40 tok/s)." };
-      if (v >= 20) return { cls: "metric-tier-good", label: "Buena", explain: "Velocidad cómoda para chat y código (20–39 tok/s)." };
-      if (v >= 10) return { cls: "metric-tier-acceptable", label: "Aceptable", explain: "Ritmo utilizable (10–19 tok/s)." };
-      if (v >= 5) return { cls: "metric-tier-bad", label: "Mala", explain: "Generación lenta (5–9 tok/s)." };
-      return { cls: "metric-tier-unacceptable", label: "Inaceptable", explain: "Espera excesiva (<5 tok/s)." };
-    }
-    if (metricType === "emb_s") {
-      if (v <= 0) return null;
-      if (v >= 500) return { cls: "metric-tier-very-good", label: "Muy buena", explain: "Indexación ultrarrápida (≥500 frag/s)." };
-      if (v >= 150) return { cls: "metric-tier-good", label: "Buena", explain: "Indexación ágil (150–499 frag/s)." };
-      if (v >= 50) return { cls: "metric-tier-acceptable", label: "Aceptable", explain: "Velocidad moderada (50–149 frag/s)." };
-      if (v >= 15) return { cls: "metric-tier-bad", label: "Mala", explain: "Indexación lenta (15–49 frag/s)." };
-      return { cls: "metric-tier-unacceptable", label: "Inaceptable", explain: "Indexación muy lenta (<15 frag/s)." };
-    }
-    if (v >= 85) return { cls: "metric-tier-very-good", label: "Muy buena", explain: "Puntuación sobresaliente (≥85%)." };
-    if (v >= 70) return { cls: "metric-tier-good", label: "Buena", explain: "Buen nivel de fiabilidad (70–84%)." };
-    if (v >= 50) return { cls: "metric-tier-acceptable", label: "Aceptable", explain: "Nivel funcional moderado (50–69%)." };
-    if (v >= 30) return { cls: "metric-tier-bad", label: "Mala", explain: "Rendimiento bajo (30–49%); propenso a fallos." };
-    return { cls: "metric-tier-unacceptable", label: "Inaceptable", explain: "Nivel crítico (<30%); no recomendable." };
-  }
-
-  function computeMetricWinners(items, extractors) {
-    const maxByKey = {};
-    const countByKey = {};
-    const measuredByKey = {};
-    Object.keys(extractors).forEach((k) => {
-      const vals = items
-        .map((it) => extractors[k](it))
-        .filter((v) => v != null && Number.isFinite(Number(v)))
-        .map((v) => Math.round(Number(v) * 1000) / 1000);
-      measuredByKey[k] = vals.length;
-      if (!vals.length) return;
-      const mx = Math.max(...vals);
-      if (mx <= 0) return;
-      maxByKey[k] = mx;
-      countByKey[k] = vals.filter((v) => v === mx).length;
-    });
-    return { maxByKey, countByKey, measuredByKey };
-  }
-
-  function getMetricWinnerState(winners, key, val) {
-    if (!winners || val == null || !Number.isFinite(Number(val))) return { isWinner: false, isTie: false, count: 0 };
-    const mx = winners.maxByKey[key];
-    if (mx == null) return { isWinner: false, isTie: false, count: 0 };
-    const norm = Math.round(Number(val) * 1000) / 1000;
-    const isWinner = norm === mx;
-    const count = winners.countByKey[key] || 0;
-    return { isWinner, isTie: isWinner && count > 1, count };
-  }
-
-  function renderMetricTileHtml(label, val, formattedVal, metricType, winners, key) {
-    const tier = classifyMetric5Tier(val, metricType);
-    const win = getMetricWinnerState(winners, key, val);
-    const starHtml = win.isWinner
-      ? `<span class="metric-winner-star" title="${win.isTie ? `Empate en 1.er puesto (${win.count} modelos)` : "Ganadora entre todos los modelos medidos"}">&#9733;</span>`
-      : "";
-    const parts = [];
-    if (tier) parts.push(`${tier.label}: ${tier.explain}`);
-    if (win.isWinner) {
-      parts.push(win.isTie ? `Empate en 1.er puesto (${win.count} modelos medidos).` : "Mejor marca entre todos los modelos medidos.");
-    }
-    const titleAttr = parts.length ? ` title="${esc(parts.join(" "))}"` : "";
-    return `<div class="metric-tile ${tier ? tier.cls : ""}"${titleAttr}><span>${esc(label)}</span><span class="metric-tile-val">${formattedVal}${starHtml}</span></div>`;
-  }
+  // Helpers de clasificacion y tiles extraidos a /js/lib/metricas_ui.js
 
   function buildEvalSummaryText(entries) {
     const measured = entries.filter((e) => e.val != null && Number.isFinite(Number(e.val)));
@@ -2349,18 +2334,7 @@
     return chunks.join(" ");
   }
 
-  function formatTuningDateTime(isoStr) {
-    if (!isoStr) return "";
-    const d = new Date(isoStr);
-    if (Number.isNaN(d.getTime())) return String(isoStr).slice(0, 16).replace("T", " ");
-    return d.toLocaleString("es-ES", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
+  // formatTuningDateTime extraido a /js/lib/formato.js
 
   function openModelDetailInspector(modelId) {
     const m = (state.models || []).find((x) => x.id === modelId);
@@ -2390,9 +2364,10 @@
     const ttftTier = classifyTtftMs(ttftMs);
 
     const isEmbedding = m.categoria === "embedding" || desg.tipo === "embedding";
+    let _mkWinBadge = () => "";
     let veredicto = isEmbedding
       ? "Ejecuta «Auto (2 en 1)» para obtener el barrido hardware óptimo y todas las métricas reales de recuperación RAG."
-      : "Ejecuta «Auto (3 en 1)» para obtener todas las métricas reales de calidad, velocidad y calibración CAM.";
+      : "Ejecuta «Auto (4 en 1)» para obtener todas las métricas reales de calidad, velocidad, CAM y 16 Especialidades.";
     if (isEmbedding) {
       if (desg.tipo === "embedding" && scoreGen != null) {
         if (scoreGen >= 80) {
@@ -2488,7 +2463,7 @@
         seg: (x) => x.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct,
       });
 
-      const _mkWinBadge = (key, val) => {
+      _mkWinBadge = (key, val) => {
         const w = getMetricWinnerState(genWinners, key, val);
         if (!w.isWinner) return "";
         return w.isTie
@@ -2625,16 +2600,154 @@
       });
     }
 
+    const pil = m.pilares_globales || {};
+    let pilaresHtml = "";
+    let rolesGuideHtml = "";
+    let descartePanelHtml = "";
+
+    if (!isEmbedding) {
+      const espSc = m.especialidades_resumen?.especialidades_scores || {};
+      const _avgDisp = (arr) => {
+        const ns = arr.filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
+        return ns.length ? Math.round((ns.reduce((a, b) => a + b, 0) / ns.length) * 10) / 10 : null;
+      };
+      const _tierRol = (sc) => {
+        if (sc == null) return { txt: "Sin datos", cls: "badge-muted" };
+        if (sc >= 85) return { txt: "Excelente", cls: "badge-emerald" };
+        if (sc >= 70) return { txt: "Adecuado", cls: "badge-indigo" };
+        if (sc >= 50) return { txt: "Limitado", cls: "badge-amber" };
+        return { txt: "No recomendado", cls: "badge-muted" };
+      };
+      const _calcRoles = (mod) => {
+        const d = mod.afinamiento?.precision_desglose || {};
+        const es = mod.especialidades_resumen?.especialidades_scores || {};
+        const ts = Number(mod.afinamiento?.tok_s_medido || 0);
+        const viab = mod.pilares_globales?.viabilidad_operativa ?? (ts > 0 ? Math.min(100, (ts / (ts + 15)) * 100) : null);
+        return [
+          {
+            id: "programacion",
+            nombre: "Programación",
+            metricas: "Código AST · Parches · Tools · Obediencia",
+            score: _avgDisp([d.codigo_pct, es.codigo_parches, es.tool_calling_json, es.obediencia_prompt]),
+          },
+          {
+            id: "analisis",
+            nombre: "Análisis y Contexto",
+            metricas: "Contexto · Orquestador · Fidelidad · Prudencia",
+            score: _avgDisp([es.mucho_contexto, es.orquestador, d.factual_pct, es.abstencion_incertidumbre]),
+          },
+          {
+            id: "critico",
+            nombre: "Pensamiento Crítico / Validador",
+            metricas: "Validador · Revisor · Prudencia · Obediencia",
+            score: _avgDisp([es.validador_decisiones, es.seguridad_revisor, es.abstencion_incertidumbre, es.obediencia_prompt]),
+          },
+          {
+            id: "resumenes",
+            nombre: "Resúmenes y Biblioteca RAG",
+            metricas: "Resúmenes · Citas · Fidelidad · Internet",
+            score: _avgDisp([es.resumenes, es.rag_citas, d.factual_pct, es.internet]),
+          },
+          {
+            id: "rapido",
+            nombre: "Triage / Micro-tareas rápidas",
+            metricas: "Triage · JSON · Extracción · Viabilidad",
+            score: _avgDisp([es.rapido_triage, d.json_pct, es.extraccion_estructurada, viab]),
+          },
+        ];
+      };
+
+      const pFiab = pil.fiabilidad_obediencia;
+      const pEstr = pil.estructura_decision;
+      const pViab = pil.viabilidad_operativa;
+      if (pFiab != null || pEstr != null || pViab != null) {
+        pilaresHtml = `
+          <div class="model-detail-item">
+            <div class="model-detail-item-head">
+              <strong>3 Pilares Globales (Score General)</strong>
+              <span class="badge badge-indigo">${pil.score_3pilares != null ? `${Number(pil.score_3pilares).toFixed(1)}/100` : "--"}</span>
+            </div>
+            <div class="model-detail-explain">
+              <strong>Fiabilidad y obediencia:</strong> ${pFiab != null ? `${pFiab}%` : "--"} (no inventa, cita, obedece y se abstiene) ·
+              <strong>Estructura y decisión:</strong> ${pEstr != null ? `${pEstr}%` : "--"} (JSON, orquestación, validación y tools) ·
+              <strong>Viabilidad operativa:</strong> ${pViab != null ? `${pViab}%` : "--"} (velocidad y espera real).
+            </div>
+          </div>`;
+      }
+
+      const misRoles = _calcRoles(m);
+      const fuertes = misRoles.filter((r) => r.score != null && r.score >= 80).map((r) => r.nombre);
+      const debiles = misRoles.filter((r) => r.score != null && r.score < 60).map((r) => r.nombre);
+      rolesGuideHtml = `
+        <div class="model-detail-item">
+          <div class="model-detail-item-head">
+            <strong>Guía de Roles (¿Para qué usar este modelo?)</strong>
+          </div>
+          <div class="model-detail-explain" style="margin-bottom:6px;">
+            ${fuertes.length ? `<strong>Destaca en:</strong> ${esc(fuertes.join(", "))}. ` : ""}
+            ${debiles.length ? `<strong>Flojea en:</strong> ${esc(debiles.join(", "))}.` : (!fuertes.length ? "Evalúa las 16 Especialidades para obtener el diagnóstico por rol." : "")}
+          </div>
+          ${misRoles
+            .map((r) => {
+              const t = _tierRol(r.score);
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border-subtle);font-size:11.5px;">
+                <div><strong>${esc(r.nombre)}</strong><div class="muted-text" style="font-size:10.5px;">${esc(r.metricas)}</div></div>
+                <span class="badge ${t.cls}">${r.score != null ? `${r.score}% · ` : ""}${esc(t.txt)}</span>
+              </div>`;
+            })
+            .join("")}
+        </div>`;
+
+      const otros = (state.models || []).filter((x) => x.en_disco && x.categoria !== "embedding" && x.id !== m.id && x.afinamiento);
+      const superadoEn = [];
+      let dominadoPor = null;
+      for (const r of misRoles) {
+        if (r.score == null) continue;
+        let mejor = null;
+        for (const o of otros) {
+          const ro = _calcRoles(o).find((z) => z.id === r.id);
+          if (ro && ro.score != null && ro.score > r.score + 0.5) {
+            if (!mejor || ro.score > mejor.score) mejor = { id: o.id, score: ro.score };
+          }
+        }
+        if (mejor) superadoEn.push(`${r.nombre} (${mejor.id}: ${mejor.score}% vs ${r.score}%)`);
+      }
+      if (pil.score_3pilares != null) {
+        for (const o of otros) {
+          const sp = o.pilares_globales?.score_3pilares;
+          if (sp != null && sp > pil.score_3pilares + 3) {
+            if (!dominadoPor || sp > dominadoPor.score) dominadoPor = { id: o.id, score: sp };
+          }
+        }
+      }
+      const motivoSugerido = superadoEn.length
+        ? `Superado en ${superadoEn.length} rol(es)${dominadoPor ? ` y en Score 3 Pilares por ${dominadoPor.id} (${dominadoPor.score})` : ""}.`
+        : "Descartado manualmente desde la guía de modelo.";
+      descartePanelHtml = `
+        <div class="model-detail-item">
+          <div class="model-detail-item-head">
+            <strong>Comparativa y Descarte</strong>
+            <span class="badge ${dominadoPor && superadoEn.length >= 4 ? "badge-amber" : "badge-muted"}">${dominadoPor && superadoEn.length >= 4 ? "Candidato a descarte" : "Conservar / Revisar"}</span>
+          </div>
+          <div class="model-detail-explain" style="margin-bottom:6px;">
+            ${superadoEn.length ? `<strong>Superado en:</strong><br/>${superadoEn.map((s) => `• ${esc(s)}`).join("<br/>")}` : "Ningún otro modelo en disco lo supera claramente en los roles medidos."}
+          </div>
+          ${m.en_disco ? `<button id="btn-discard-model-from-detail" class="btn btn-outline btn-xs" type="button" style="color:var(--accent-rose);border-color:var(--accent-rose);" data-model="${esc(m.id)}" data-motivo="${esc(motivoSugerido)}">Descartar y archivar modelo</button>` : ""}
+        </div>`;
+    }
+
     box.innerHTML = `
       <div class="model-detail-head">
         <div>
-          <strong>${esc(m.nombre_legible)}</strong>
-          <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")}</div>
-          <div class="muted-text" style="font-size:11px;">Último afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+          <strong>${esc(m.id)}</strong>
+          <div class="muted-text">${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")} · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
         </div>
         <button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button>
       </div>
       <div class="model-detail-verdict">${esc(veredicto)}</div>
+      ${pilaresHtml}
+      ${rolesGuideHtml}
+      ${descartePanelHtml}
       ${winnerConfigHtml}
       ${tempCategoriesHtml}
       ${items
@@ -2649,13 +2762,58 @@
           </div>`
         )
         .join("")}
+      ${m.categoria !== "embedding" ? `<div id="model-detail-specialties" class="model-detail-item"><div class="model-detail-item-head"><strong>16 Especialidades (Radar SQLite)</strong><span class="muted-text">${m.especialidades_resumen ? `${Number(m.especialidades_resumen.score_global).toFixed(1)}% (${m.especialidades_resumen.especialidades_evaluadas}/16)` : "Sin evaluar"}</span></div><div class="model-detail-explain" id="model-detail-specialties-body">${m.especialidades_resumen ? "Cargando desglose de las 16 especialidades..." : "Pulsa «16 Especialidades» en la tarjeta para evaluar este modelo."}</div></div>` : ""}
       ${histModelHtml}
       ${renderTuningExtraGuideHtml()}
     `;
     box.classList.remove("hidden");
     $("btn-close-model-detail")?.addEventListener("click", closeModelDetailInspector);
-    setRightActivityVisible(true, false);
+    $("btn-discard-model-from-detail")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      const mid = btn.getAttribute("data-model");
+      const mot = btn.getAttribute("data-motivo") || "Descartado desde guía de modelo";
+      if (!mid) return;
+      btn.disabled = true;
+      try {
+        await api("/api/models/archive", {
+          method: "POST",
+          body: JSON.stringify({ modelo_id: mid, motivo: mot }),
+        });
+        showToast(`Modelo '${mid}' descartado y archivado.`, "ok");
+        closeModelDetailInspector();
+        await Promise.all([loadCatalog(), refreshStatus()]);
+      } catch (err) {
+        showToast(err.message || "No se pudo descartar el modelo", "err");
+        btn.disabled = false;
+      }
+    });
+    if (m.categoria !== "embedding") {
+      api(`/api/metrics/specialties/profile?modelo_id=${encodeURIComponent(m.id)}`)
+        .then((perfil) => {
+          const cont = $("model-detail-specialties-body");
+          if (!cont || state.selectedDetailModelId !== m.id) return;
+          const radar = perfil?.radar || {};
+          const entradas = Object.values(radar);
+          if (!entradas.length) {
+            cont.textContent = "Aún no hay resultados guardados para este modelo. Pulsa «16 Especialidades» para evaluarlo.";
+            return;
+          }
+          const filas = entradas
+            .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+            .map(
+              (r) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border-subtle);font-size:11.5px;">
+                <span><strong>${esc(r.especialidad)}</strong> <span class="muted-text">(${esc(r.bloque)})</span></span>
+                <span><strong>${Number(r.score).toFixed(0)}%</strong> · fiab ${Number(r.fiabilidad).toFixed(0)}% · ${Number(r.latencia_s).toFixed(2)}s</span>
+              </div>`
+            )
+            .join("");
+          cont.innerHTML = `<div style="margin-bottom:4px;"><strong>Global: ${Number(perfil.score_global || 0).toFixed(1)}%</strong> (${perfil.especialidades_evaluadas}/${perfil.especialidades_totales})</div>${filas}`;
+        })
+        .catch(() => {});
+    }
+    setRightActivityVisible(true, true);
     syncRightActivityState();
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   function renderPhase4TestsGrid() {
@@ -2667,19 +2825,45 @@
       return;
     }
 
-    const genWinners = computeMetricWinners(locales, {
+    const ESP_TILES = [
+      ["internet", "Internet"],
+      ["mucho_contexto", "Contexto"],
+      ["rag_citas", "Citas"],
+      ["resumenes", "Resúmenes"],
+      ["codigo_parches", "Parches"],
+      ["seguridad_revisor", "Revisor"],
+      ["extraccion_estructurada", "Extracción"],
+      ["memoria_multiturno", "Memoria"],
+      ["rapido_triage", "Triage"],
+      ["abstencion_incertidumbre", "Prudencia"],
+      ["obediencia_prompt", "Obediencia"],
+      ["orquestador", "Orquestador"],
+      ["validador_decisiones", "Validador"],
+      ["tool_calling_json", "Tools"],
+      ["multilingue", "Multilingüe"],
+      ["redaccion_tecnica", "Redacción"],
+    ];
+
+    const winnerSelectors = {
       json: (x) => x.afinamiento?.precision_desglose?.json_pct,
       code: (x) => {
         const d = x.afinamiento?.precision_desglose || {};
         return x.categoria === "clinico" || (d.clinico_pct != null && d.codigo_pct == null) ? d.clinico_pct : d.codigo_pct;
       },
       factual: (x) => x.afinamiento?.precision_desglose?.factual_pct,
+      prec: (x) => x.afinamiento?.precision_pct,
       score: (x) => x.afinamiento?.score_general,
+      esp: (x) => x.especialidades_resumen?.score_global,
       tok_s: (x) => (x.afinamiento?.tok_s_medido && Number(x.afinamiento.tok_s_medido) > 0 ? Number(x.afinamiento.tok_s_medido) : null),
-    });
+    };
+    for (const [espId] of ESP_TILES) {
+      winnerSelectors[`esp_${espId}`] = (x) => x.especialidades_resumen?.especialidades_scores?.[espId];
+    }
+    const genWinners = computeMetricWinners(locales, winnerSelectors);
 
     grid.innerHTML = locales
       .map((m) => {
+        try {
         const af = m.afinamiento || {};
         const job = state.calibrationJobs[m.id];
         const testing = job && job.estado === "probando";
@@ -2716,30 +2900,30 @@
              </div>`
           : `<div class="phase4-hero-score"><div class="phase4-hero-score-top"><span class="muted-text">Score General: --/100</span><span class="badge badge-muted">Sin evaluar</span></div></div>`;
 
-        const paramPillsHtml = (precTier || secTier || ttftTier)
+        const ttftMsVal = desg.ttft_p95_ms != null && Number(desg.ttft_p95_ms) > 0 ? Number(desg.ttft_p95_ms) : null;
+        const ttftFmt = ttftMsVal != null
+          ? (ttftMsVal >= 1000 ? `${(ttftMsVal / 1000).toFixed(1)} s` : `${Math.round(ttftMsVal)} ms`)
+          : "";
+        const tokSVal = hasLlama ? Number(af.tok_s_medido) : null;
+        const velMediaPillTxt = tokSVal != null ? `Vel. Media ${tokSVal.toFixed(1)} tok/s` : "";
+        const speedChipCls = speedTier ? speedTier.cls : "badge-muted";
+        const paramPillsHtml = (secTier || ttftTier || tokSVal != null)
           ? `<div class="phase4-param-pills">
-               ${precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)} (${Number(prec).toFixed(0)}%)</span>` : ""}
-               ${secTier ? `<span class="param-chip ${secTier.cls}">${esc(secTier.label)} (${Number(segPct).toFixed(0)}%)</span>` : ""}
-               ${ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : ""}
+               ${secTier ? `<span class="param-chip ${secTier.cls}">Seguridad ${Number(segPct).toFixed(0)}%</span>` : ""}
+               ${ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}${ttftFmt ? ` (${ttftFmt})` : ""}</span>` : ""}
+               ${tokSVal != null ? `<span class="param-chip ${speedChipCls}">${esc(velMediaPillTxt)}</span>` : ""}
              </div>`
           : "";
 
-        const speedHtml = hasLlama
-          ? `<div class="phase4-speed-line">
-               <span class="muted-text">Ganadora HW: <strong>${Number(af.tok_s_medido).toFixed(1)} tok/s</strong> · ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")}${af.batch_size ? ` · batch=${af.batch_size}` : ""}${af.flash_attn != null ? ` · FA=${af.flash_attn ? "ON" : "OFF"}` : ""}</span>
-               ${speedTier ? `<span class="speed-tier-badge ${speedTier.cls}" title="Umbrales iniciales propuestos para generación de texto, no estándares universales de la industria.">${esc(speedTier.label)}</span>` : ""}
-             </div>
-             ${speedTier ? `<div class="speed-tier-desc" title="Umbrales iniciales propuestos para generación de texto, no estándares universales de la industria.">${esc(speedTier.desc)}</div>` : ""}`
-          : `<div class="muted-text">Estimación inicial (sin barrido real): ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")} · sin medir</div>`;
         const precBadge = testing
           ? `<span class="badge badge-indigo">Probando ${job.paso}/${job.total_pasos}</span>`
           : queued
             ? `<span class="badge badge-cyan">En cola</span>`
             : errMsg
               ? `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>`
-              : prec != null
-                ? `<span class="badge ${prec >= 90 ? "badge-emerald" : prec >= 70 ? "badge-amber" : "badge-muted"}">Precisión: ${Number(prec).toFixed(1)}%</span>`
-                : `<span class="badge badge-muted">Sin tests aún</span>`;
+              : prec == null
+                ? `<span class="badge badge-muted">Sin tests</span>`
+                : "";
         const liveProgress = testing
           ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(8, job.pct || 0))}%"></div></div>
              <div class="muted-text">${esc(job.paso_texto || "Ejecutando tests...")}</div>`
@@ -2749,7 +2933,6 @@
         const isClinico = m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null);
         const codeLabel = isClinico ? "Razonamiento clínico" : "Código AST";
         const codeVal = isClinico ? desg.clinico_pct : desg.codigo_pct;
-        const tokSVal = hasLlama ? Number(af.tok_s_medido) : null;
 
         const evalSummaryTxt = buildEvalSummaryText([
           { label: "Formato JSON", val: desg.json_pct, tier: classifyMetric5Tier(desg.json_pct, "pct"), win: getMetricWinnerState(genWinners, "json", desg.json_pct) },
@@ -2759,13 +2942,39 @@
           { label: "Velocidad", val: tokSVal, tier: classifyMetric5Tier(tokSVal, "tok_s"), win: getMetricWinnerState(genWinners, "tok_s", tokSVal) },
         ]);
 
+        const espRes = m.especialidades_resumen;
+        const espScore = espRes && espRes.score_global != null ? Number(espRes.score_global) : null;
+        const espScores = espRes?.especialidades_scores || {};
+        const espTokS = espRes?.especialidades_tok_s || {};
+        const espTemps = espRes?.especialidades_temps || {};
+        const espTilesHtml = ESP_TILES.map(([espId, espLabel]) => {
+          const val = espScores[espId] != null ? Number(espScores[espId]) : null;
+          const tps = espTokS[espId] != null ? Number(espTokS[espId]) : null;
+          const temp = espTemps[espId] != null ? Number(espTemps[espId]) : null;
+          const partes = [];
+          if (val != null) partes.push(`${Math.round(val)}%`);
+          if (tps != null) partes.push(`${tps.toFixed(1)} t/s`);
+          if (temp != null) partes.push(`T=${temp.toFixed(1)}`);
+          return renderMetricTileHtml(espLabel, val, partes.length ? partes.join(" · ") : "--", "pct", genWinners, `esp_${espId}`);
+        }).join("");
+        const porCat = desg.por_categoria || {};
+        const camPerf = m.cam_ficha?.perfiles_descubiertos || {};
+        const _fmtCatVal = (val, catKey, dec = 1) => {
+          if (val == null) return "--";
+          const st = porCat[catKey];
+          const partes = [`${dec === 0 ? Math.round(Number(val)) : Number(val).toFixed(dec)}%`];
+          if (st?.tok_s_p50 != null) partes.push(`${Number(st.tok_s_p50).toFixed(1)} t/s`);
+          const camKey = catKey === "codigo" ? "codigo_refactor" : "precision";
+          const tVal = camPerf[camKey]?.temperature;
+          if (tVal != null) partes.push(`T=${Number(tVal).toFixed(1)}`);
+          return partes.join(" · ");
+        };
         return `
           <div class="card phase4-card ${cardStatusCls} ${selectedCls}" data-model-detail="${esc(m.id)}">
-            <div class="row-between">
+            <div class="row-between" style="align-items:flex-start;">
               <div>
-                <strong>${esc(m.nombre_legible)}</strong>
-                <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(1)} GB</div>
-                <div class="muted-text" style="font-size:10.5px;">Último afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+                <strong style="font-size:14.5px;">${esc(m.id)}</strong>
+                <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(1)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
               </div>
               ${precBadge}
             </div>
@@ -2773,19 +2982,17 @@
             ${paramPillsHtml}
             ${liveProgress}
             <div class="phase4-scores">
-              ${renderMetricTileHtml("Formato JSON", desg.json_pct, desg.json_pct != null ? `${desg.json_pct}%` : "--", "pct", genWinners, "json")}
-              ${renderMetricTileHtml(codeLabel, codeVal, codeVal != null ? `${codeVal}%` : "--", "pct", genWinners, "code")}
-              ${renderMetricTileHtml("Fidelidad datos", desg.factual_pct, desg.factual_pct != null ? `${desg.factual_pct}%` : "--", "pct", genWinners, "factual")}
-              ${renderMetricTileHtml("Score General", scoreGen, scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--", "pct", genWinners, "score")}
-              ${renderMetricTileHtml("Velocidad", tokSVal, tokSVal != null ? `${tokSVal.toFixed(1)} tok/s` : "--", "tok_s", genWinners, "tok_s")}
+              ${renderMetricTileHtml("Precisión", prec, prec != null ? `${Number(prec).toFixed(1)}%` : "--", "pct", genWinners, "prec")}
+              ${renderMetricTileHtml("Formato JSON", desg.json_pct, _fmtCatVal(desg.json_pct, "json", 0), "pct", genWinners, "json")}
+              ${renderMetricTileHtml(codeLabel, codeVal, _fmtCatVal(codeVal, isClinico ? "clinico" : "codigo", 1), "pct", genWinners, "code")}
+              ${renderMetricTileHtml("Fidelidad", desg.factual_pct, _fmtCatVal(desg.factual_pct, "factual", 0), "pct", genWinners, "factual")}
             </div>
-            ${evalSummaryTxt ? `<div class="phase4-eval-summary">${esc(evalSummaryTxt)}</div>` : ""}
-            ${desg.calidad_pct != null ? `<div class="muted-text" style="font-size:11.5px;">Calidad: <strong>${desg.calidad_pct}%</strong> · Rendimiento: <strong>${desg.rendimiento_pct ?? "--"}%</strong> · Eficiencia: <strong>${desg.eficiencia_pct ?? "--"}%</strong>${desg.instrucciones_pct != null ? ` · Inst/Raz: <strong>${desg.instrucciones_pct}%</strong>` : ""}${desg.herramientas_pct != null ? ` · Tools: <strong>${desg.herramientas_pct}%</strong>` : ""}${desg.ttft_p95_ms ? ` · TTFT P95: ${desg.ttft_p95_ms} ms` : ""}</div>` : ""}
-            ${speedHtml}
-            ${m.cam_ficha ? `<div class="muted-text" style="font-size:11.5px;">CAM: Punto dulce T=${m.cam_ficha.limites_detectados?.punto_dulce ?? "--"} · Precisión T=${m.cam_ficha.perfiles_descubiertos?.precision?.temperature ?? "--"} (${esc(m.cam_ficha.perfiles_descubiertos?.precision?.prompt_nombre || "--")}) · Equilib. T=${m.cam_ficha.perfiles_descubiertos?.equilibrado?.temperature ?? "--"} · Creativo T=${m.cam_ficha.perfiles_descubiertos?.creatividad?.temperature ?? "--"} · Código T=${m.cam_ficha.perfiles_descubiertos?.codigo_refactor?.temperature ?? "--"}${m.cam_ficha.mejor_sampling?.nombre ? ` · Sampling: ${esc(m.cam_ficha.mejor_sampling.nombre)}` : ""} · Hold-out: ${m.cam_ficha.validacion_holdout?.holdout_score_pct ?? "--"}%${m.cam_ficha.estrategias_razonamiento ? ` · Estrategia: ${esc(m.cam_ficha.estrategias_razonamiento.estrategia_ganadora || "--")}` : ""}${m.cam_ficha.seguridad_fiabilidad ? ` · Seguridad: ${m.cam_ficha.seguridad_fiabilidad.seguridad_score_pct}%` : ""}</div>` : ""}
-            <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM">
-                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (3 en 1)"}
+            <div class="phase4-scores" style="margin-top:4px;">
+              ${espTilesHtml}
+            </div>
+            <div class="row-actions" style="gap:6px;flex-wrap:wrap;margin-top:6px;">
+              <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 16 Especialidades">
+                ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (4 en 1)"}
               </button>
               <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
                 ${prec != null ? "Repetir Tests" : "Tests Precisión"}
@@ -2793,15 +3000,30 @@
               <button type="button" class="btn btn-outline btn-sm btn-phase4-cam" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Calibración Adaptativa CAM: descubre temperatura, sampling, prompt P0-P4, límites y perfiles">
                 Calibrar CAM
               </button>
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-specialties" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Evalúa las 16 especialidades (orquestador, validador, obediencia AGENTS.md, RAG, internet, mucho contexto, resúmenes, triage rápido...) y guarda todo en SQLite">
+                ${espRes ? "Repetir 16 Esp." : "16 Especialidades"}
+              </button>
               <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
                 Barrido llama.cpp
               </button>
             </div>
-            <div class="phase4-card-hint">Pulsa en la tarjeta para ver guía y detalle completo &rarr;</div>
+            <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Ver guía y detalle completo &rarr;</button>
           </div>
         `;
+        } catch (errCard) {
+          console.error("Error renderizando tarjeta de modelo:", m?.id, errCard);
+          return `<div class="card phase4-card"><strong>${esc(m?.id || "modelo")}</strong><div class="muted-text" style="color:var(--accent-rose);">Error visual aislado: ${esc(errCard?.message || errCard)}</div></div>`;
+        }
       })
       .join("");
+
+    grid.querySelectorAll(".btn-phase4-open-detail").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const mid = btn.getAttribute("data-model");
+        if (mid) openModelDetailInspector(mid);
+      });
+    });
 
     grid.querySelectorAll(".phase4-card[data-model-detail]").forEach((card) => {
       card.addEventListener("click", (ev) => {
@@ -2815,7 +3037,7 @@
       btn.addEventListener("click", async () => {
         const mid = btn.getAttribute("data-model");
         btn.disabled = true;
-        showToast(`Iniciando Auto 3-en-1 para '${mid}' (Barrido -> Tests -> CAM)...`, "info");
+        showToast(`Iniciando Auto 4-en-1 para '${mid}' (Barrido -> Tests -> CAM -> 16 Especialidades)...`, "info");
         try {
           setRightActivityVisible(true, false);
           const nivel = $("phase4-benchmark-level")?.value || "quick";
@@ -2849,6 +3071,28 @@
           await api("/api/models/calibrate-cam", {
             method: "POST",
             body: JSON.stringify({ modelo_id: mid, modo: "rapido", async: true }),
+          });
+          startCalibrationPolling();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
+
+    grid.querySelectorAll(".btn-phase4-specialties").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-model");
+        btn.disabled = true;
+        showToast(`Iniciando test de 16 Especialidades para '${mid}' (progreso en columna derecha)...`, "info");
+        try {
+          setRightActivityVisible(true, false);
+          const nivel = $("phase4-benchmark-level")?.value || "quick";
+          const capa = nivel === "deep" ? "profunda" : "rapida";
+          const temperaturas = (nivel === "standard" || nivel === "deep") ? [0.0, 0.1, 0.25, 0.4] : [0.1];
+          await api("/api/models/evaluate-specialties", {
+            method: "POST",
+            body: JSON.stringify({ modelo_id: mid, capa, temperaturas, async: true }),
           });
           startCalibrationPolling();
         } catch (err) {
@@ -3063,13 +3307,25 @@
 
         const selectedCls = state.selectedDetailModelId === m.id ? "phase4-card-selected" : "";
 
+        const _fmtEmbBlk = (pct, latMs, fragS, tokS) => {
+          if (pct == null) return "--";
+          const partes = [`${pct}%`];
+          if (fragS != null) partes.push(`${Number(fragS).toFixed(1)} frag/s`);
+          if (tokS != null) partes.push(`${Number(tokS).toFixed(0)} t/s`);
+          else if (latMs != null) partes.push(`${Math.round(Number(latMs))} ms`);
+          return partes.join(" · ");
+        };
+        const velMediaEmb = hasScores && desg.emb_por_s
+          ? `${Number(desg.emb_por_s).toFixed(1)} frag/s${desg.tok_s_medio != null ? ` · ${Number(desg.tok_s_medio).toFixed(0)} t/s` : ""}`
+          : "--";
+        const dimTxt = hasScores && desg.dimensiones ? `${desg.dimensiones}d` : "--";
+        const p95Txt = hasScores && desg.latencia_p95_ms ? `${Math.round(Number(desg.latencia_p95_ms))} ms` : "--";
         return `
           <div class="card phase4-card ${cardStatusCls} ${selectedCls}" data-model-detail="${esc(m.id)}">
-            <div class="row-between">
+            <div class="row-between" style="align-items:flex-start;">
               <div>
-                <strong>${esc(m.nombre_legible)}</strong>
-                <div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB</div>
-                <div class="muted-text" style="font-size:10.5px;">Último afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+                <strong style="font-size:14.5px;">${esc(m.id)}</strong>
+                <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
               </div>
               ${statusBadge}
             </div>
@@ -3077,17 +3333,20 @@
             ${liveProgress}
             <div class="phase4-scores">
               ${renderMetricTileHtml("Top-1", hasScores ? desg.top1_pct : null, hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--", "pct", embWinners, "top1")}
+              ${renderMetricTileHtml("Recall@1", hasScores ? (desg.recall1_pct ?? desg.top1_pct) : null, hasScores && (desg.recall1_pct ?? desg.top1_pct) != null ? `${desg.recall1_pct ?? desg.top1_pct}%` : "--", "pct", embWinners, "top1")}
               ${renderMetricTileHtml("Recall@3", hasScores ? desg.recall3_pct : null, hasScores && desg.recall3_pct != null ? `${desg.recall3_pct}%` : "--", "pct", embWinners, "recall3")}
+              ${renderMetricTileHtml("Recall@5", hasScores ? desg.recall5_pct : null, hasScores && desg.recall5_pct != null ? `${desg.recall5_pct}%` : "--", "pct", embWinners, "recall5")}
               ${renderMetricTileHtml("MRR", hasScores ? desg.mrr_pct : null, hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--", "pct", embWinners, "mrr")}
+              ${renderMetricTileHtml("nDCG@5", hasScores ? desg.ndcg5_pct : null, hasScores && desg.ndcg5_pct != null ? `${desg.ndcg5_pct}%` : "--", "pct", embWinners, "ndcg5")}
+              ${renderMetricTileHtml("Robustez", hasScores ? desg.robustez_pct : null, hasScores && desg.robustez_pct != null ? _fmtEmbBlk(desg.robustez_pct, desg.robustez_lat_ms, desg.robustez_frag_s, desg.robustez_tok_s) : "--", "pct", embWinners, "robustez")}
               ${renderMetricTileHtml("Score General", hasScores ? scoreGen : null, hasScores && scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--", "pct", embWinners, "score")}
-              ${renderMetricTileHtml("Idioma", hasScores ? desg.idioma_pct : null, hasScores && desg.idioma_pct != null ? `${desg.idioma_pct}%` : "--", "pct", embWinners, "idioma")}
-              ${renderMetricTileHtml("Código AST", hasScores ? desg.codigo_pct : null, hasScores && desg.codigo_pct != null ? `${desg.codigo_pct}%` : "--", "pct", embWinners, "codigo")}
-              ${renderMetricTileHtml("Velocidad", hasScores ? desg.emb_por_s : null, hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s` : "--", "emb_s", embWinners, "emb_s")}
+              ${renderMetricTileHtml("Idioma", hasScores ? desg.idioma_pct : null, hasScores && desg.idioma_pct != null ? _fmtEmbBlk(desg.idioma_pct, desg.idioma_lat_ms, desg.idioma_frag_s, desg.idioma_tok_s) : "--", "pct", embWinners, "idioma")}
+              ${renderMetricTileHtml("Código AST", hasScores ? desg.codigo_pct : null, hasScores && desg.codigo_pct != null ? _fmtEmbBlk(desg.codigo_pct, desg.codigo_lat_ms, desg.codigo_frag_s, desg.codigo_tok_s) : "--", "pct", embWinners, "codigo")}
+              ${renderMetricTileHtml("Vel. Media", hasScores ? desg.emb_por_s : null, velMediaEmb, "emb_s", embWinners, "emb_s")}
+              ${renderMetricTileHtml("Dimensiones", null, dimTxt, "pct", null, "dim")}
+              ${renderMetricTileHtml("Latencia P95", null, p95Txt, "pct", null, "p95")}
             </div>
-            ${embSummaryTxt ? `<div class="phase4-eval-summary">${esc(embSummaryTxt)}</div>` : ""}
-            ${hasScores && desg.ndcg5_pct != null ? `<div class="muted-text" style="font-size:11.5px;">nDCG@5: <strong>${desg.ndcg5_pct}%</strong> · Recall@5: <strong>${desg.recall5_pct ?? "--"}%</strong> · Robustez: <strong>${desg.robustez_pct ?? "--"}%</strong> · Calidad/Rend/Ef: ${desg.calidad_pct ?? "--"}/${desg.rendimiento_pct ?? "--"}/${desg.eficiencia_pct ?? "--"}%${desg.latencia_p95_ms ? ` · P95: ${desg.latencia_p95_ms} ms` : ""}</div>` : ""}
-            <div class="muted-text">Velocidad: ${hasScores && desg.emb_por_s ? `<strong>${Number(desg.emb_por_s).toFixed(1)} frag/s</strong>` : "sin medir"}${hasScores && desg.dimensiones ? ` · ${desg.dimensiones}d` : ""}</div>
-            <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+            <div class="row-actions" style="gap:6px;flex-wrap:wrap;margin-top:6px;">
               <button type="button" class="btn btn-primary btn-sm btn-phase4-auto-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Embedding (RAG)">
                 ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (2 en 1)"}
               </button>
@@ -3097,15 +3356,20 @@
               <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep-emb" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
                 Barrido llama.cpp
               </button>
-              <button type="button" class="btn btn-ghost btn-sm btn-phase4-detail-emb" data-model="${esc(m.id)}" title="Abrir ficha detallada con métricas RAG, configuración ganadora e histórico">
-                Ver ficha
-              </button>
             </div>
-            <div class="phase4-card-hint">Pulsa en la tarjeta o en «Ver ficha» para ver guía y detalle completo &rarr;</div>
+            <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-detail-emb" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Ver guía y detalle completo &rarr;</button>
           </div>
         `;
       })
       .join("");
+
+    grid.querySelectorAll(".btn-phase4-open-detail").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const mid = btn.getAttribute("data-model");
+        if (mid) openModelDetailInspector(mid);
+      });
+    });
 
     grid.querySelectorAll(".phase4-card[data-model-detail]").forEach((card) => {
       card.addEventListener("click", (ev) => {
@@ -3377,7 +3641,7 @@
     if (summaryEl) {
       summaryEl.innerHTML = enDisco.length
         ? `<strong>Uso actual en disco:</strong> ${totalGbDisco.toFixed(2)} GB · <strong>${genEnDisco.length}</strong> modelo(s) generativo(s) y <strong>${embEnDisco.length}</strong> de embeddings en disco. Pulsa en el nombre de cualquier modelo para abrir su ficha completa.`
-        : `<strong>Sin modelos en disco.</strong> Conserva o descarga al menos 1 modelo generativo en Fase 3 para poder chatear.`;
+        : `<strong>Sin modelos en disco.</strong> Conserva o descarga al menos 1 modelo generativo en Fase 1 para poder chatear.`;
     }
 
     if (!candidatos.length) {
@@ -3649,7 +3913,7 @@
         try {
           const res = await api("/api/models/archive", {
             method: "POST",
-            body: JSON.stringify({ modelo_id: mid, motivo: "Descartado desde Fase 6" }),
+            body: JSON.stringify({ modelo_id: mid, motivo: "Descartado desde Fase 5" }),
           });
           showToast(
             `'${mid}' archivado en SQLite (${res.mb_liberados || 0} MB liberados del disco)`,
@@ -4079,8 +4343,8 @@
     if ($("ast-nodes-container")) {
       $("ast-nodes-container").innerHTML = `
         <div class="muted-text">
-          Aún no hay ningún proyecto indexado. Añade una carpeta en la <strong>Fase 8 (Chat)</strong> para explorar su grafo AST aquí.
-          <div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 8 (Chat)</button></div>
+          Aún no hay ningún proyecto indexado. Añade una carpeta en la <strong>Fase 4 (Chat)</strong> para explorar su grafo AST aquí.
+          <div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 4 (Chat)</button></div>
         </div>
       `;
       $("btn-ast-goto-phase8")?.addEventListener("click", () => {
@@ -5448,7 +5712,7 @@
         return;
       }
       btn.disabled = true;
-      showToast(`Iniciando Auto (3 en 1) de ${locales.length} modelo(s) en disco (Barrido -> Tests -> CAM)...`, "info");
+      showToast(`Iniciando Auto (4 en 1) de ${locales.length} modelo(s) en disco (Barrido -> Tests -> CAM -> 16 Especialidades)...`, "info");
       try {
         setRightActivityVisible(true, false);
         const nivel = $("phase4-benchmark-level")?.value || "quick";
@@ -5802,7 +6066,7 @@
       if (state.activeProjectId) {
         loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
       } else {
-        showToast("Indexa o selecciona primero un proyecto en Fase 8.", "info");
+        showToast("Indexa o selecciona primero un proyecto en Fase 4.", "info");
       }
     });
     $("btn-clear-ast-seed")?.addEventListener("click", () => {
@@ -5948,9 +6212,14 @@
   }
 
   let cierreManualEnviado = false;
+  let cierreTabEnviado = false;
 
   function enviarBeaconCierre(motivo = "tab_closed") {
     if (cierreManualEnviado) return;
+    if (motivo === "tab_closed") {
+      if (cierreTabEnviado) return;
+      cierreTabEnviado = true;
+    }
     const payload = JSON.stringify({ motivo });
     if (navigator.sendBeacon) {
       const blob = new Blob([payload], { type: "application/json" });
@@ -6597,25 +6866,38 @@
     });
 
     loadCustomPaths();
-    window.addEventListener("pagehide", () => enviarBeaconCierre("tab_closed"));
-    window.addEventListener("beforeunload", () => enviarBeaconCierre("tab_closed"));
+    window.addEventListener("pagehide", (ev) => {
+      if (!ev.persisted) enviarBeaconCierre("tab_closed");
+    });
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) refreshStatus();
     });
 
-    await Promise.all([
-      refreshStatus(),
-      refreshOsPermissions(),
-      loadLocaleConfig(),
-      loadFineTuning(),
-      loadBook(true),
-      refreshTunnelStatus(),
-      loadProjects(),
-      loadSessions(),
-      loadMemory(),
-      loadCatalog(),
-      loadTools(),
-    ]);
+    const tareasIniciales = [
+      ["estado", refreshStatus],
+      ["permisos_so", refreshOsPermissions],
+      ["idioma", loadLocaleConfig],
+      ["ajuste_fino", loadFineTuning],
+      ["fases", () => loadBook(true)],
+      ["tunel", refreshTunnelStatus],
+      ["proyectos", loadProjects],
+      ["sesiones", loadSessions],
+      ["memoria", loadMemory],
+      ["catalogo", loadCatalog],
+      ["herramientas", loadTools],
+    ];
+    const resultadosInit = await Promise.allSettled(tareasIniciales.map(([, fn]) => fn()));
+    resultadosInit.forEach((res, idx) => {
+      if (res.status === "rejected") {
+        console.warn(`[GuarIdA] Fallo inicial en '${tareasIniciales[idx][0]}':`, res.reason);
+      }
+    });
+    const fallosCriticos = resultadosInit.filter(
+      (res, idx) => res.status === "rejected" && ["estado", "fases", "catalogo"].includes(tareasIniciales[idx][0])
+    );
+    if (fallosCriticos.length) {
+      showToast("Algunos paneles iniciales no pudieron cargarse. Revisa el registro local.", "err");
+    }
     const mant = state.status?.mantenimiento;
     if (mant) {
       const nLim = (mant.eliminados || []).length + (mant.part_eliminados || []).length;
@@ -6623,7 +6905,7 @@
         const mb = Number(mant.mb_liberados_total || 0);
         const espTxt = mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
         showToast(
-          `Mantenimiento automático: se limpiaron ${nLim} archivo(s) dañado(s)/incompleto(s) (${espTxt} liberados). Puedes volver a descargarlos en Fase 3.`,
+          `Mantenimiento automático: se limpiaron ${nLim} archivo(s) dañado(s)/incompleto(s) (${espTxt} liberados). Puedes volver a descargarlos en Fase 1.`,
           "info"
         );
       }

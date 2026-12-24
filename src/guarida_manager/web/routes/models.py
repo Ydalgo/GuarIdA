@@ -111,6 +111,15 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
         )
         handler._enviar_json(HTTPStatus.OK, res)
         return True
+    if ruta == "/api/models/evaluate-specialties":
+        res = ctrl.evaluar_especialidades_modelo(
+            modelo_id=body.get("modelo_id"),
+            capa=str(body.get("capa") or "rapida"),
+            en_segundo_plano=bool(body.get("async", False)),
+            temperaturas=body.get("temperaturas"),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+        return True
     if ruta == "/api/models/auto-calibrate":
         res = ctrl.ejecutar_auto_completo_modelo(
             modelo_id=str(body.get("modelo_id") or ""),

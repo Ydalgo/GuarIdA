@@ -19,6 +19,18 @@ from guarida_manager.security.origin_policy import (
     es_proxy_local_confiable,
     validar_origen_csrf,
 )
+from guarida_manager.security.guardia_ejecucion import (
+    DecisionEjecucion,
+    GuardiaEjecucionSegura,
+)
+from guarida_manager.security.prefiltro_inyeccion import (
+    MODOS_SEGURIDAD,
+    POLITICAS_SEGURIDAD,
+    PoliticaModoSeguridad,
+    PrefiltroInyeccion,
+    ResultadoPrefiltro,
+    obtener_politica_seguridad,
+)
 from guarida_manager.security.sanitizer import (
     MODOS_PRIVACIDAD,
     RegistroAuditoriaPrivacidad,
@@ -27,13 +39,20 @@ from guarida_manager.security.sanitizer import (
 )
 
 __all__ = [
+    "DecisionEjecucion",
     "GestorAutenticacionWeb",
+    "GuardiaEjecucionSegura",
     "MODOS_PRIVACIDAD",
+    "MODOS_SEGURIDAD",
+    "POLITICAS_SEGURIDAD",
+    "PoliticaModoSeguridad",
+    "PrefiltroInyeccion",
     "ROL_ADMIN",
     "ROL_LECTURA",
     "ROL_OPERADOR",
     "ROLES_VALIDOS",
     "RegistroAuditoriaPrivacidad",
+    "ResultadoPrefiltro",
     "ResultadoSanitizacion",
     "SanitizadorPrivacidad",
     "autorizar_ruta",
@@ -41,6 +60,7 @@ __all__ = [
     "es_peticion_externa",
     "es_peticion_https",
     "es_proxy_local_confiable",
+    "obtener_politica_seguridad",
     "rol_requerido_para_ruta",
     "validar_origen_csrf",
 ]

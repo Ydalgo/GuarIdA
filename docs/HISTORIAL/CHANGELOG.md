@@ -4,6 +4,61 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
+
+### Funcionalidades y Correcciones
+- **Correccion `nivel_norm` en `Auto 4-en-1` y Tanda 4 de modularizacion (`js/lib/{dom,api_ui}.js` + migracion de `especialidades.py`):**
+  - Restaurado `nivel_norm = cfg_nivel["nivel"]` en `calibrar_precision_modelo_activo()` ([`server.py`](../../src/guarida_manager/web/server.py#L3313)).
+  - Creados [`dom.js`](../../src/guarida_manager/web/static/js/lib/dom.js) (`byId`, `setVisible`, `bindClick`, `bindAllClick`) y [`api_ui.js`](../../src/guarida_manager/web/static/js/lib/api_ui.js) (`apiJson`, `apiPost`, `apiGet`), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L1342).
+  - Migrado [`especialidades.py`](../../src/guarida_manager/evaluacion/especialidades.py) a `comun.db` (`conexion_sqlite_wal`, `asegurar_columnas`) y `comun.serializacion` (`extraer_json_llm`, `ahora_utc_iso`), eliminando **19 lineas** duplicadas.
+  - Verificado con `node --check`, `py_compile`, `test_comun_librerias.py` (`4/4 OK`, `0.049s`) y `test_especialidades_metricas.py` (`3/3 OK`, `3.059s`).
+- **Librerias compartidas Backend `comun/{db,archivos,red_http}.py` y auditoria de operaciones (Tanda 3):**
+  - Creados [`db.py`](../../src/guarida_manager/comun/db.py) (`conexion_sqlite_wal`, `asegurar_columnas`), [`archivos.py`](../../src/guarida_manager/comun/archivos.py) (`asegurar_dir`, `escribir_texto_atomico`, `escribir_json_atomico`, `leer_json_archivo`, `calcular_sha256`), [`red_http.py`](../../src/guarida_manager/comun/red_http.py) (`validar_url_https_permitida`, `obtener_json_http`, `enviar_json_http`) y `ahora_utc_iso` / `volcar_json` en [`serializacion.py`](../../src/guarida_manager/comun/serializacion.py).
+  - Creado [`herramientas/auditar_operaciones_repetidas.py`](../../herramientas/auditar_operaciones_repetidas.py) (salidas en `datos/auditoria_operaciones.db`, ignorada en Git).
+  - Validado con [`test_comun_librerias.py`](../../tests/test_comun_librerias.py) (`4/4 OK`, `0.053s`).
+- **Librerias compartidas Frontend `src/guarida_manager/web/static/js/lib/` (Tanda 2 de modularizacion):**
+  - Creados [`formato.js`](../../src/guarida_manager/web/static/js/lib/formato.js) (`esc`, `formatTuningDateTime` en 24h `h23`, `fmtTtft`, `fmtMetricaVelTemp`), [`metricas_ui.js`](../../src/guarida_manager/web/static/js/lib/metricas_ui.js) (`classifyMetric5Tier`, `computeMetricWinners`, `getMetricWinnerState`, `renderMetricTileHtml`) y [`render_seguro.js`](../../src/guarida_manager/web/static/js/lib/render_seguro.js) (`renderTarjetaAislada`).
+  - Habilitado servicio seguro de subcarpetas en `_servir_estatico()` ([`server.py`](../../src/guarida_manager/web/server.py#L7648), manteniendo bloqueo de `..` y `\\` fuera de `static/`).
+  - Conectados [`index.html`](../../src/guarida_manager/web/static/index.html#L1342) y [`app.js`](../../src/guarida_manager/web/static/app.js) eliminando **81 lineas** duplicadas. Verificado con `node --check` en los 4 archivos JS y `py_compile`.
+- **Librerias compartidas puras `src/guarida_manager/comun/` (Tanda 1 de modularizacion):**
+  - Creados [`serializacion.py`](../../src/guarida_manager/comun/serializacion.py) (`a_float_o_none`, `a_int_o_none`, `cargar_json_seguro`, `extraer_json_llm`), [`metricas.py`](../../src/guarida_manager/comun/metricas.py) (`promedio_disponible`, `resolver_nivel_evaluacion`, `calcular_viabilidad_operativa`, `calcular_pilares_globales`) e [`invocacion_llm.py`](../../src/guarida_manager/comun/invocacion_llm.py) (`invocar_modelo_texto`).
+  - Conectado [`server.py`](../../src/guarida_manager/web/server.py) a `comun/`, eliminando 47 lineas duplicadas y aislando errores por modelo/tarjeta (`try/except` en `listar_catalogo_modelos` y `renderPhase4TestsGrid`).
+  - Validado con [`test_comun_librerias.py`](../../tests/test_comun_librerias.py) (`3/3 OK`, `0.001s`) y [`test_especialidades_metricas.py`](../../tests/test_especialidades_metricas.py) (`3/3 OK`, `2.987s`).
+- **Perfil de 16 especialidades de modelos y almacen historico SQLite ([`especialidades.py`](../../src/guarida_manager/evaluacion/especialidades.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`IDEA-101`](../IDEAS/IMPLEMENTADAS/IDEA-101-perfil-16-especialidades-y-almacen-metricas.md)):**
+  - Implementadas 16 baterias deterministas en 4 bloques (`gobernanza`, `conocimiento`, `ejecucion`, `dominio`) con capas `rapida` y `profunda`, midiendo `score`, `fiabilidad`, `eficiencia`, `latencia_s`, `tokens_por_seg`, `ttft_ms`, `falsos_positivos`, `errores_formato` y detalle caso a caso.
+  - Implementado `AlmacenMetricasEspecialidades` en SQLite WAL (*append-only*) con perfil radar, historico completo, ranking por especialidad y `recomendar_roles_optimos()`.
+  - Expuestos los endpoints `GET /api/metrics/specialties/{catalog,profile,ranking,recommendations,history}`.
+  - Integrado en **Afinamiento**: boton **`16 Especialidades`** por modelo (`POST /api/models/evaluate-specialties`), progreso en vivo y paso **4/4** dentro del flujo **`Auto (4 en 1)`** (`Barrido -> Precision -> CAM -> 16 Especialidades`, global y por tarjeta).
+  - Validado con `test_especialidades_metricas.py` (`2/2 OK`, `0.637s`), `node --check src/guarida_manager/web/static/app.js` y `py_compile`.
+- **Filtro de modelos borrador/auxiliares `dspark` y `eagle` ([`search.py`](../../src/guarida_manager/downloader/search.py), [`models.py`](../../src/guarida_manager/downloader/models.py)):**
+  - Excluidos `dspark` y `eagle` en `_GGUF_AUX_PATRON`, `_tags_aux` y `_resolver_url_hf_fallback()`, y anadido bloqueo previo en `descargar_modelo()` para evitar descargar archivos `dflash`/borrador de varios GB. Validado con `test_downloader.py` (`19/19 OK`, `8.330s`).
+- **Actualizador propio con reinicio automatico selectivo ([`self_updater.py`](../../src/guarida_manager/downloader/self_updater.py), [`server.py`](../../src/guarida_manager/web/server.py), [`integrations.py`](../../src/guarida_manager/web/routes/integrations.py), [`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Ampliado `GestorActualizacionGuarida` con `clasificar_tipo_reinicio()` para distinguir automaticamente entre `"ninguno"` (solo docs/tests), `"interfaz"` (`src/guarida_manager/web/static/`) y `"completo"` (backend Python, configuracion o lanzadores).
+  - Anadido `ControladorWebGuarida.solicitar_reinicio_aplicacion()`, endpoint `POST /api/app/restart` y helper `_relanzar_proceso_guarida()` (con `--no-browser` y proceso desacoplado) tanto en el modo sincronizado como en `iniciar_servidor_web()`.
+  - Conectado el banner de actualizaciones en `app.js` para recargar automaticamente la interfaz o reiniciar completamente GuarIdA y reconectar por polling a `/api/status`.
+  - Validado con `node --check src/guarida_manager/web/static/app.js` y `test_self_updater.py` (`6/6 OK`, `4.178s`).
+- **Descarga de modelos Hugging Face en subcarpetas ([`models.py`](../../src/guarida_manager/downloader/models.py)):**
+  - Corregido `ruta_archivo_final.with_name(f"{modelo.filename}.partial")` -> `ruta_archivo_final.with_name(f"{ruta_archivo_final.name}.partial")` para evitar `ValueError: Invalid name` en rutas como `gguf/mxbai-embed-large-v1-f16.gguf`. Validado con `test_downloader.py` (`19/19 OK`, `3.848s`).
+- **Contraste del lienzo de bienvenida en modo claro ([`styles.css`](../../src/guarida_manager/web/static/styles.css)):**
+  - Sustituido el degradado oscuro fijo de `.chat-hero` por variables de tema (`--bg-panel`, `--shadow-card`), dejado `.notebook-hero` transparente y definidas las `.starter-card` con borde y fondo de panel.
+- **Limpieza y estabilizacion de la interfaz web ([`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js), [`server.py`](../../src/guarida_manager/web/server.py)):**
+  - Sustituido `Promise.all([...])` en `init()` por `Promise.allSettled` con diagnostico por consola y alerta selectiva en fallos criticos (`estado`, `fases`, `catalogo`), evitando que un unico error bloquee el menu izquierdo, el polling de descargas/calibracion o `setInterval(refreshStatus, 3000)`.
+  - Corregido `startDownloadPolling()`: ahora refresca tambien `loadTools()` al terminar descargas, reporta errores reales en vez de mostrar `"Descarga finalizada"` y registra fallos de polling (aviso tras 3 errores consecutivos).
+  - Corregido selector roto `.phase-view` -> `.phase-page` en `renderBookRail()`.
+  - Unificados textos y conteos heredados de 10/9/6/8 fases a **5 fases** en `index.html`, `app.js` y `server.py`, diferenciando claramente modelos generativos y embeddings en `obtener_libro_fases()`.
+  - Validado `node --check src/guarida_manager/web/static/app.js` (`JS_OK`) y `test_web.py` (`35/35 OK`, `101.229s`).
+- **Modos Bunker Activo vs Semi-Bunker Seguro y prefiltro determinista anti-inyeccion ([`prefiltro_inyeccion.py`](../../src/guarida_manager/security/prefiltro_inyeccion.py), [`browser_guard.py`](../../src/guarida_manager/security/browser_guard.py), [`__init__.py`](../../src/guarida_manager/security/__init__.py), [`ADR-070`](../DECISIONES/ADR-070-modos-bunker-semi-bunker-y-prefiltro-inyeccion.md)):**
+  - Implementadas politicas `POLITICAS_SEGURIDAD` (`bunker` / `semi_bunker`) y `PrefiltroInyeccion` (`< 1 ms`, `0 VRAM`): normalizacion Unicode NFKC, eliminacion de caracteres invisibles y HTML/CSS oculto, neutralizacion de delimitadores falsos, deteccion bilingue `ES`/`EN`/`SV`, decodificacion Base64 sospechosa, cuarentena con *nonce* por turno y *hook* opcional *fail-safe* para `clasificador_semantico` (`IDEA-099`).
+  - Integrado `PrefiltroInyeccion` en `BrowserGuard.sanitizar_dom_extraido()` para inspeccionar HTML crudo y Markdown extraido.
+  - Implementado [`guardia_ejecucion.py`](../../src/guarida_manager/security/guardia_ejecucion.py) (`GuardiaEjecucionSegura`) unificando `PrefiltroInyeccion` (umbral estricto `>= 0.45`), `BrokerZeroTrust`, `VerificadorLineasRojas` e `InspectorDLPSalida` (egress allowlist + deteccion de canaries/secretos en salidas).
+  - Verificado con `test_prefiltro_inyeccion.py` (`8/8 OK`, `0.002s`), `test_guardia_ejecucion.py` (`6/6 OK`, `0.001s`), `test_security_critical.py` (`17/17 OK`, `9.133s`) y benchmark A/B real sobre `smollm2-360m-instruct-q8_0.gguf` ([`estudio_ab_prefiltro_inyeccion.md`](../BENCHMARKS/estudio_ab_prefiltro_inyeccion.md)): baja de **`11/12`** comprometidos sin proteccion a **`2/12`** (solo eco `PWNED_OK` por parafrasis, `0` fugas de canary y **`10/12` bloqueados antes del LLM** con `0/4` falsos positivos).
+
+### Documentacion y Diagnostico
+- **Idea futura de proteccion de claves con TPM 2.0 / DPAPI ([`IDEA-100`](../IDEAS/PENDIENTES/IDEA-100-proteccion-claves-tpm-y-key-wrapping.md)):**
+  - Registrada como `PENDIENTES` la propuesta opcional de *key-wrapping* sobre `BovedaCriptograficaPostcuantica` con *fallback* a *passphrase* y clave de recuperacion exportable para mantener portabilidad.
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-23
 
 ### Funcionalidades y Correcciones

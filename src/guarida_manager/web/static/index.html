@@ -33,7 +33,7 @@
       </div>
 
       <div class="book-progress-cluster">
-        <span id="topbar-phase-pill" class="context-pill">Fase 1 de 10 · Detección de hardware</span>
+        <span id="topbar-phase-pill" class="context-pill">Fase 1 de 5 · Hardware y Descargas</span>
         <div id="topbar-progress-segments" class="progress-segments" aria-label="Progreso del libro de fases"></div>
       </div>
 
@@ -54,7 +54,7 @@
         <button id="btn-toggle-assistant" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar Asistente Rápido de GuarIdA">
           &#9889; Asistente
         </button>
-        <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 9 fases">
+        <button id="btn-toggle-phases" class="btn btn-outline btn-sm btn-pill" type="button" title="Ir a Configuración y guía de las 5 fases">
           &#9881; Configuración
         </button>
         <button id="btn-open-feedback" class="btn btn-ghost btn-sm btn-pill" type="button" title="Reportar un fallo o enviar una sugerencia con capturas">
@@ -438,7 +438,7 @@
             <div class="toolbar-actions">
               <select id="phase4-benchmark-level" class="btn btn-outline btn-sm" title="Nivel de profundidad y repeticiones del benchmark">
                 <option value="quick">Nivel: QUICK (1 rep.)</option>
-                <option value="standard">Nivel: STANDARD (3 rep.)</option>
+                <option value="standard">Nivel: STANDARD (2 rep. · barrido T)</option>
                 <option value="deep">Nivel: DEEP (5 rep.)</option>
               </select>
               <select id="phase4-eval-profile" class="btn btn-outline btn-sm" title="Perfil de prueba: permite evaluar modelos genéricos con el test clínico">
@@ -447,7 +447,7 @@
                 <option value="codigo">Perfil: Código AST</option>
               </select>
               <button id="btn-tune-all-main" class="btn btn-outline btn-sm" type="button">Ajuste hardware rápido</button>
-              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (3 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM en todos los modelos en disco">Probar todos los modelos en disco (Auto 3 en 1)</button>
+              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (4 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 16 Especialidades en todos los modelos en disco">Probar todos los modelos en disco (Auto 4 en 1)</button>
             </div>
           </div>
           <div class="phase-body">
@@ -490,6 +490,15 @@
                     <li><strong>5. Perfiles por categoría y límites:</strong> asigna la mejor temperatura para cada uso (Precisión, Matemáticas, Código, Equilibrado, Análisis, Creatividad, Redacción, Exploración) y detecta el umbral de degradación.</li>
                     <li><strong>6. Hold-out, Contexto (LIM), Razonamiento y Seguridad:</strong> valida preguntas reservadas, memoria en textos largos, estrategia ganadora (<em>directo</em> vs <em>reflection</em> vs <em>self-consistency</em>) y resistencia adversarial.</li>
                     <li><strong>7. Ficha CAM:</strong> guarda la ficha completa en SQLite asociada al modelo y hardware actual.</li>
+                  </ul>
+                </div>
+                <div class="tuning-guide-phase">
+                  <div class="tuning-guide-head"><strong>Fase 4 · 16 Especialidades (Radar SQLite)</strong> <span class="badge badge-violet">16 métricas</span></div>
+                  <p class="muted-text">Evalúa cada rol concreto de forma determinista y almacena el histórico completo en SQLite para comparar modelos y armar stacks en serie.</p>
+                  <ul class="tuning-guide-list">
+                    <li><strong>Gobernanza:</strong> obediencia al prompt/<code>AGENTS.md</code>, orquestador, validador de decisiones y abstención.</li>
+                    <li><strong>Conocimiento:</strong> internet y anti-inyección, RAG/citas, mucho contexto y resúmenes.</li>
+                    <li><strong>Ejecución y Dominio:</strong> triage rápido, tool calling JSON, extracción, memoria multi-turno, código AST, seguridad, multilingüe y redacción técnica.</li>
                   </ul>
                 </div>
               </div>
@@ -1330,6 +1339,11 @@
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
   <div id="analytics-tooltip" class="analytics-tooltip hidden" role="tooltip"></div>
+  <script src="/js/lib/formato.js"></script>
+  <script src="/js/lib/dom.js"></script>
+  <script src="/js/lib/api_ui.js"></script>
+  <script src="/js/lib/metricas_ui.js"></script>
+  <script src="/js/lib/render_seguro.js"></script>
   <script src="/analytics.js"></script>
   <script src="/app.js"></script>
 </body>

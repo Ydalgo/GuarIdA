@@ -647,6 +647,8 @@ class TestDownloader(unittest.TestCase):
                         {"rfilename": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf", "size": 10_400_000},
                         {"rfilename": "Qwen4-35B-A3B-abliterated-P3-LoRA-r2-Q4_K_M.gguf", "size": 69_000_000},
                         {"rfilename": "Qwen4-35B-A3B-DFlash-Q4_K_M.gguf", "size": 240_000_000},
+                        {"rfilename": "dspark-NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4.gguf", "size": 1_356_000_000},
+                        {"rfilename": "eagle-Qwen4-35B-A3B-Q4_0.gguf", "size": 600_000_000},
                         {"rfilename": "Qwen4-35B-A3B-Q4_K_M.gguf", "size": 21_500_000_000},
                     ],
                 },
@@ -765,6 +767,67 @@ class TestDownloader(unittest.TestCase):
 
             self.assertEqual(errores, [])
             self.assertEqual(dest.read_bytes(), contenido)
+
+    def test_descargar_modelo_subcarpeta_hf_no_falla_con_partial(self) -> None:
+        from unittest.mock import patch
+        from guarida_manager.downloader.models import DefinicionModeloCatalogo
+
+        modelo_sub = DefinicionModeloCatalogo(
+            id="hf-mixedbread-ai-mxbai-embed-xsmall-v1-q8_0",
+            nombre_legible="mxbai-embed-xsmall-v1 Q8_0",
+            categoria="embedding",
+            cuantizacion="Q8_0",
+            idiomas_destacados="en",
+            repo_hf="mixedbread-ai/mxbai-embed-xsmall-v1",
+            filename="gguf/mxbai-embed-xsmall-v1-q8_0.gguf",
+            tamano_gb=0.02,
+            ram_minima_gb=0.5,
+            ram_recomendada_gb=1.0,
+            licencia="Apache-2.0",
+            training_summary_url=None,
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Test de ruta con subcarpeta en Hugging Face.",
+            sha256_esperado="a" * 64,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache = GestorCache(
+                ruta_base_datos=tmp_path / "cfg.db",
+                ruta_db_proyectos=tmp_path / "proy.db",
+                ruta_db_sesiones=tmp_path / "ses.db",
+            )
+            desc = DescargadorModelos(directorio_modelos=tmp_path / "modelos", gestor_cache=cache)
+            ruta_esperada = tmp_path / "modelos" / "gguf" / "mxbai-embed-xsmall-v1-q8_0.gguf"
+            ruta_esperada.parent.mkdir(parents=True, exist_ok=True)
+            partial_antiguo = ruta_esperada.with_name(f"{ruta_esperada.name}.partial")
+            partial_antiguo.write_bytes(b"resto antiguo")
+
+            def _fake_descargar(**kwargs):
+                destino = kwargs["ruta_destino"]
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                destino.write_bytes(b"GGUF\x03\x00\x00\x00" + b"\x00" * 64)
+                return destino
+
+            with (
+                patch(
+                    "guarida_manager.downloader.core.DescargadorSeguro.descargar_archivo",
+                    side_effect=_fake_descargar,
+                ),
+                patch(
+                    "guarida_manager.downloader.models.validar_archivo_gguf",
+                    return_value=(True, "OK"),
+                ),
+                patch(
+                    "guarida_manager.downloader.models.calcular_sha256_archivo",
+                    return_value="a" * 64,
+                ),
+            ):
+                resultado = desc.descargar_modelo(modelo_sub)
+
+            self.assertEqual(resultado, ruta_esperada)
+            self.assertFalse(partial_antiguo.exists())
 
 
 if __name__ == "__main__":

@@ -203,7 +203,12 @@ class TestSelfUpdater(unittest.TestCase):
             with patch.object(
                 GestorActualizacionGuarida,
                 "aplicar_actualizacion",
-                return_value={"actualizado": True, "version_nueva": "abc1234", "archivos_actualizados": ["README.md"]},
+                return_value={
+                    "actualizado": True,
+                    "version_nueva": "abc1234",
+                    "archivos_actualizados": ["README.md"],
+                    "tipo_reinicio": "ninguno",
+                },
             ), patch.object(
                 ctrl,
                 "comprobar_actualizaciones_sistema",
@@ -211,6 +216,47 @@ class TestSelfUpdater(unittest.TestCase):
             ):
                 res = ctrl.actualizar_guarida()
                 self.assertTrue(res["actualizado"])
+
+    def test_clasificacion_tipo_reinicio_y_solicitud_reinicio(self) -> None:
+        self.assertEqual(GestorActualizacionGuarida.clasificar_tipo_reinicio([]), "ninguno")
+        self.assertEqual(
+            GestorActualizacionGuarida.clasificar_tipo_reinicio(["README.md", "docs/ARQUITECTURA.md", "tests/test_web.py"]),
+            "ninguno",
+        )
+        self.assertEqual(
+            GestorActualizacionGuarida.clasificar_tipo_reinicio([
+                "src/guarida_manager/web/static/styles.css",
+                "src/guarida_manager/web/static/app.js",
+                "README.md",
+            ]),
+            "interfaz",
+        )
+        self.assertEqual(
+            GestorActualizacionGuarida.clasificar_tipo_reinicio([
+                "src/guarida_manager/web/static/styles.css",
+                "src/guarida_manager/web/server.py",
+            ]),
+            "completo",
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            raiz = Path(tmpdir)
+            cache = GestorCache(raiz / "cfg.db", raiz / "proy.db", raiz / "ses.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache)
+
+            r_ui = ctrl.solicitar_reinicio_aplicacion("interfaz")
+            self.assertTrue(r_ui["ok"])
+            self.assertEqual(r_ui["accion"], "recargar_ui")
+            self.assertFalse(ctrl.pendiente_reinicio_completo)
+
+            r_full = ctrl.solicitar_reinicio_aplicacion("completo")
+            self.assertTrue(r_full["ok"])
+            self.assertEqual(r_full["accion"], "reiniciar_app")
+            self.assertTrue(ctrl.pendiente_reinicio_completo)
+            self.assertTrue(ctrl.evento_cierre_web.is_set())
+
+            with self.assertRaises(ValueError):
+                ctrl.solicitar_reinicio_aplicacion("invalido")
 
 
 if __name__ == "__main__":

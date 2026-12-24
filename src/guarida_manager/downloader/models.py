@@ -1691,12 +1691,20 @@ class DescargadorModelos:
             ruta_archivo_final = dir_destino_base / modelo.filename
 
         # Limpiar posibles restos de versiones antiguas (.partial)
-        ruta_antigua_partial = ruta_archivo_final.with_name(f"{modelo.filename}.partial")
+        ruta_antigua_partial = ruta_archivo_final.with_name(f"{ruta_archivo_final.name}.partial")
         if ruta_antigua_partial.exists():
             try:
                 ruta_antigua_partial.unlink()
             except OSError:
                 pass
+
+        if not es_pesos_nativos:
+            nombre_base_low = ruta_archivo_final.name.lower()
+            if re.match(r"^(dspark|dflash|imatrix|mtp|draft|eagle\d?)[-_]", nombre_base_low):
+                raise ValueError(
+                    f"Archivo auxiliar/borrador no ejecutable de forma independiente: '{ruta_archivo_final.name}'. "
+                    "No se descargara para evitar consumo innecesario de ancho de banda y disco."
+                )
 
         def log(msg: str, pct: float = 0.0) -> None:
             if callback_progreso:
@@ -2079,7 +2087,7 @@ class DescargadorModelos:
                 ]
                 ggufs = [
                     g for g in ggufs_raw
-                    if not Path(g).name.lower().startswith(("mmproj", "imatrix", "mtp-", "dflash"))
+                    if not Path(g).name.lower().startswith(("mmproj", "imatrix", "mtp-", "dflash", "dspark", "draft-", "eagle-"))
                     and "/mtp/" not in f"/{g.lower()}"
                     and not re.search(r"-\d{5}-of-\d{5}\.gguf$", g.lower())
                 ]
@@ -2387,7 +2395,7 @@ if __name__ == "__main__":
 
     if args.listar:
         print("\nModelos disponibles en catálogo:")
-        for m in CatalogoModelos.MODELOS.values():
+        for m in list(CatalogoModelos.MODELOS.values()):
             if not args.categoria or m.categoria.lower() == args.categoria.lower():
                 print(f"  * {m.id:<25} [{m.categoria:<10}] {m.tamano_gb:.2f} GB - {m.nombre_legible}")
     elif args.descargar:

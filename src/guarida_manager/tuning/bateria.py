@@ -1192,6 +1192,12 @@ class BateriaEstresLlama:
         rr_idioma: list[float] = []
         rr_codigo: list[float] = []
         rr_robustez: list[float] = []
+        lat_idioma: list[float] = []
+        lat_codigo: list[float] = []
+        lat_robustez: list[float] = []
+        toks_idioma: list[float] = []
+        toks_codigo: list[float] = []
+        toks_robustez: list[float] = []
         margenes: list[float] = []
 
         for q_text, gold_id, bloque in queries:
@@ -1201,6 +1207,8 @@ class BateriaEstresLlama:
             if not q_vec:
                 raise RuntimeError("Fallo vectorizando consulta de prueba de embeddings.")
             latencias_ms.append(dt_ms)
+            est_tok = max(1.0, len(q_text or "") / 4.0)
+            q_tok_s = est_tok / max(dt_ms / 1000.0, 1e-4)
 
             scores = [
                 (similitud_coseno(q_vec, d_vec), d_id)
@@ -1220,10 +1228,16 @@ class BateriaEstresLlama:
             rr_total += rr
             if bloque == "idioma":
                 rr_idioma.append(rr)
+                lat_idioma.append(dt_ms)
+                toks_idioma.append(q_tok_s)
             elif bloque == "robustez":
                 rr_robustez.append(rr)
+                lat_robustez.append(dt_ms)
+                toks_robustez.append(q_tok_s)
             else:
                 rr_codigo.append(rr)
+                lat_codigo.append(dt_ms)
+                toks_codigo.append(q_tok_s)
 
             gold_score = next((sc for sc, d_id in scores if d_id == gold_id), 0.0)
             best_distractor = max((sc for sc, d_id in scores if d_id != gold_id), default=0.0)
@@ -1245,6 +1259,20 @@ class BateriaEstresLlama:
         lat_p50_ms = round(lat_stats["mediana"], 2)
         lat_p95_ms = round(lat_stats["p95"], 2)
         emb_por_s = round((1000.0 / lat_media_ms) if lat_media_ms > 0 else 0.0, 2)
+
+        def _blk_stats(lats: list[float], tpss: list[float]) -> tuple[Optional[float], Optional[float], Optional[float]]:
+            if not lats:
+                return None, None, None
+            lm = round(sum(lats) / len(lats), 1)
+            fs = round((1000.0 / lm) if lm > 0 else 0.0, 1)
+            ts = round(sum(tpss) / len(tpss), 1) if tpss else None
+            return lm, fs, ts
+
+        idioma_lat_ms, idioma_frag_s, idioma_tok_s = _blk_stats(lat_idioma, toks_idioma)
+        codigo_lat_ms, codigo_frag_s, codigo_tok_s = _blk_stats(lat_codigo, toks_codigo)
+        robustez_lat_ms, robustez_frag_s, robustez_tok_s = _blk_stats(lat_robustez, toks_robustez)
+        todos_toks = toks_idioma + toks_codigo + toks_robustez
+        tok_s_medio = round(sum(todos_toks) / len(todos_toks), 1) if todos_toks else None
 
         # Separacion Calidad / Rendimiento / Eficiencia (margen_coseno queda solo como diagnostico)
         calidad_pct = round(
@@ -1283,6 +1311,16 @@ class BateriaEstresLlama:
             "robustez_pct": robustez_pct,
             "idioma_pct": idioma_pct,
             "codigo_pct": codigo_pct,
+            "idioma_lat_ms": idioma_lat_ms,
+            "idioma_frag_s": idioma_frag_s,
+            "idioma_tok_s": idioma_tok_s,
+            "codigo_lat_ms": codigo_lat_ms,
+            "codigo_frag_s": codigo_frag_s,
+            "codigo_tok_s": codigo_tok_s,
+            "robustez_lat_ms": robustez_lat_ms,
+            "robustez_frag_s": robustez_frag_s,
+            "robustez_tok_s": robustez_tok_s,
+            "tok_s_medio": tok_s_medio,
             "margen_coseno": margen_coseno,
             "emb_por_s": emb_por_s,
             "latencia_ms": lat_media_ms,

@@ -20,5 +20,6 @@
 | **Arnes de Modelos y JSON Estandar** | Reparacion JSON v2, `ast-grep` externo, poda por frases, calculadora y verificador | `arnes_modelo.py`, `json_estandar.py`, `downloader/tools.py` | [`arnes_modelo_y_json_estandar.md`](arnes_modelo_y_json_estandar.md) |
 | **GuarIdA Local Worker (Etapa 1)** | Cola persistente SQLite, selector selectivo de pruebas, ejecutor determinista y adaptadores Web/MCP/CLI | `worker/*.py`, `web/routes/worker.py`, `mcp/server.py`, `cli.py` | [`local_worker.md`](local_worker.md) |
 | **Motor MSDA (`MSDA-1`)** | Nucleo dinamico SQLite + Plantillas anti-SSTI, DAG de dependencias y sincronizacion/automatizacion | `msda/*.py` | [`msda.md`](msda.md) |
+| **Especialidades y Metricas (`IDEA-101`)** | 16 baterias deterministas, triple metrica (`score`, `fiabilidad`, `eficiencia`), historico SQLite y recomendaciones de rol | `evaluacion/especialidades.py`, `web/routes/integrations.py` | [`especialidades_metricas.md`](especialidades_metricas.md) |
 
 [Volver al indice principal de documentacion](../README.md)

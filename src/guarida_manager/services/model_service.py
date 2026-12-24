@@ -29,7 +29,7 @@ class ModelService:
     def listar_catalogo(self, categoria: Optional[str] = None) -> list[dict[str, Any]]:
         cat_norm = str(categoria or "").strip().lower()
         salida: list[dict[str, Any]] = []
-        for m in CatalogoModelos.MODELOS.values():
+        for m in list(CatalogoModelos.MODELOS.values()):
             if cat_norm and m.categoria.lower() != cat_norm:
                 continue
             d = asdict(m)

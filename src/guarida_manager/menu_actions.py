@@ -86,7 +86,7 @@ def obtener_modelos_locales(
             with gestor_cache.sesion() as conn:
                 regs = conn.execute("SELECT id, ruta_local FROM modelos;").fetchall()
             rutas_actuales = {r["id"]: str(r["ruta_local"] or "") for r in regs}
-            for m_def in CatalogoModelos.MODELOS.values():
+            for m_def in list(CatalogoModelos.MODELOS.values()):
                 ruta_reg = rutas_actuales.get(m_def.id, "")
                 if ruta_reg and Path(ruta_reg).exists() and Path(ruta_reg).is_file():
                     continue

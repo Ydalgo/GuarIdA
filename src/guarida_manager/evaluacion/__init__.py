@@ -26,19 +26,34 @@ from guarida_manager.evaluacion.datasets.ground_truth import (
     cargar_banco_ground_truth,
     evaluar_respuesta_ground_truth,
 )
+from guarida_manager.evaluacion.especialidades import (
+    AlmacenMetricasEspecialidades,
+    CasoEspecialidad,
+    DefinicionEspecialidad,
+    ESPECIALIDADES_MODELO,
+    EvaluadorEspecialidades,
+    ResultadoEspecialidad,
+    obtener_bateria_casos,
+)
 from guarida_manager.evaluacion.integration.ablation import ejecutar_prueba_ablacion
 from guarida_manager.evaluacion.integration.embedding_matrix import evaluar_matriz_combinaciones
 
 __all__ = [
+    "AlmacenMetricasEspecialidades",
     "CATEGORIAS_NORMA_SOPORTADAS",
     "COMPETENCIAS_BCA",
     "COMPETENCIAS_BCA_S",
+    "CasoEspecialidad",
     "CasoGroundTruth",
+    "DefinicionEspecialidad",
     "ESCENARIOS_BCA",
     "ESCENARIOS_BCA_S",
+    "ESPECIALIDADES_MODELO",
+    "EvaluadorEspecialidades",
     "EvaluadorIntegralGuarIdA",
     "PROYECTOS_FUNCIONALES_B4",
     "ProyectoFuncionalB4",
+    "ResultadoEspecialidad",
     "cargar_banco_ground_truth",
     "cargar_escenarios_bca",
     "ejecutar_prueba_ablacion",
@@ -47,4 +62,5 @@ __all__ = [
     "evaluar_matriz_combinaciones",
     "evaluar_proyectos_funcionales_b4",
     "evaluar_respuesta_ground_truth",
+    "obtener_bateria_casos",
 ]

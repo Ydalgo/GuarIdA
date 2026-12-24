@@ -174,7 +174,7 @@ def _inferir_categoria(texto: str, tags: Optional[list[str]] = None) -> str:
 
 
 _GGUF_AUX_PATRON = re.compile(
-    r"(^|[/_.-])(mmproj|imatrix|mtp|dflash|lora|adapter|draft|speculative|projector)([/_.-]|$)",
+    r"(^|[/_.-])(mmproj|imatrix|mtp|dflash|dspark|eagle|lora|adapter|draft|speculative|projector)([/_.-]|$)",
     re.IGNORECASE,
 )
 
@@ -279,7 +279,7 @@ class BuscadorModelosRemotos:
             if _GGUF_AUX_PATRON.search(repo_id):
                 continue
             tags = [str(t) for t in (item.get("tags") or []) if t]
-            _tags_aux = ("lora", "peft", "adapter", "dflash", "draft", "speculative", "mmproj", "imatrix", "projector")
+            _tags_aux = ("lora", "peft", "adapter", "dflash", "dspark", "eagle", "draft", "speculative", "mmproj", "imatrix", "projector")
             if any(str(t).lower() in _tags_aux for t in tags):
                 continue
             cuant = _inferir_cuantizacion(repo_id)

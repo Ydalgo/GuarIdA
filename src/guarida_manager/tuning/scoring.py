@@ -50,8 +50,60 @@ class EvaluadorScoring:
             vals = [float(e.get("calidad_pct", 0.0)) for e in ejecs_prec if e.get("escenario") == nombre]
             return round(sum(vals) / len(vals), 2) if vals else None
 
+        def _telemetria_esc(nombre: str) -> Optional[dict[str, Any]]:
+            subset = [e for e in ejecs_prec if e.get("escenario") == nombre]
+            if not subset:
+                return None
+            cals = [float(e.get("calidad_pct", 0.0)) for e in subset]
+            tgs = [float(e.get("tg_tok_s") or 0.0) for e in subset if float(e.get("tg_tok_s") or 0.0) > 0]
+            pps = [float(e.get("pp_tok_s") or 0.0) for e in subset if float(e.get("pp_tok_s") or 0.0) > 0]
+            ttfts = [float(e.get("ttft_ms") or 0.0) for e in subset if float(e.get("ttft_ms") or 0.0) > 0]
+            lats_s = [
+                float(e.get("latencia_total_ms") or 0.0) / 1000.0
+                for e in subset
+                if float(e.get("latencia_total_ms") or 0.0) > 0
+            ]
+            p_ns = [int(e.get("prompt_n") or 0) for e in subset]
+            g_ns = [int(e.get("predicted_n") or 0) for e in subset]
+            thinks = [float(e["ratio_think"]) for e in subset if e.get("ratio_think") is not None]
+            errores = sum(1 for e in subset if e.get("exito", 0) == 0 or e.get("puerta_calidad_ok") is False)
+            tg_st = calcular_estadisticas_serie(tgs)
+            pp_st = calcular_estadisticas_serie(pps)
+            ttft_st = calcular_estadisticas_serie(ttfts)
+            lat_st = calcular_estadisticas_serie(lats_s)
+            return {
+                "score_pct": round(sum(cals) / len(cals), 2),
+                "muestras": len(subset),
+                "errores": errores,
+                "tok_s_p50": round(float(tg_st["mediana"]), 2) if tgs else None,
+                "tok_s_p95": round(float(tg_st["p95"]), 2) if tgs else None,
+                "pp_tok_s_p50": round(float(pp_st["mediana"]), 2) if pps else None,
+                "ttft_ms_p50": round(float(ttft_st["mediana"]), 1) if ttfts else None,
+                "ttft_ms_p95": round(float(ttft_st["p95"]), 1) if ttfts else None,
+                "latencia_s_p50": round(float(lat_st["mediana"]), 2) if lats_s else None,
+                "latencia_s_p95": round(float(lat_st["p95"]), 2) if lats_s else None,
+                "prompt_tokens_medio": round(sum(p_ns) / len(p_ns)) if p_ns else 0,
+                "completion_tokens_medio": round(sum(g_ns) / len(g_ns)) if g_ns else 0,
+                "tokens_totales": sum(p_ns) + sum(g_ns),
+                "ratio_think_medio": round(sum(thinks) / len(thinks), 4) if thinks else 0.0,
+            }
+
         vals_tot = [float(e.get("calidad_pct", 0.0)) for e in ejecs_prec]
         precision_pct = round(sum(vals_tot) / len(vals_tot), 2) if vals_tot else 0.0
+        mapa_categorias = {
+            "json": "calidad_json",
+            "codigo": "edicion_codigo",
+            "clinico": "razonamiento_clinico",
+            "factual": "precision_factual",
+            "instrucciones": "instrucciones_razonamiento",
+            "herramientas": "uso_herramientas",
+            "ast": "arbol_nodos_comparativa",
+        }
+        por_categoria = {
+            clave: stats
+            for clave, esc_nom in mapa_categorias.items()
+            if (stats := _telemetria_esc(esc_nom)) is not None
+        }
         desglose = {
             "json_pct": _media_esc("calidad_json"),
             "codigo_pct": _media_esc("edicion_codigo"),
@@ -61,6 +113,7 @@ class EvaluadorScoring:
             "herramientas_pct": _media_esc("uso_herramientas"),
             "ast_pct": _media_esc("arbol_nodos_comparativa"),
             "muestras": len(ejecs_prec),
+            "por_categoria": por_categoria,
         }
         return precision_pct, desglose
 

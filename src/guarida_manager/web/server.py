@@ -285,6 +285,8 @@ class ControladorWebGuarida:
         self.ultimo_latido_web: float = 0.0
         self.cierre_pendiente_ts: Optional[float] = None
         self.evento_cierre_web = threading.Event()
+        self.pendiente_reinicio_completo: bool = False
+        self._callback_shutdown: Optional[Callable[[], None]] = None
         self.peticiones_activas: int = 0
         self.gestor_tunel = GestorTunelRemoto()
         self._auth = GestorAutenticacionWeb(lock=self._lock_web)
@@ -880,14 +882,51 @@ class ControladorWebGuarida:
             self.cierre_pendiente_ts = None
 
     def solicitar_cierre_web(self, motivo: str = "tab_closed") -> dict[str, Any]:
-        """Procesa una señal de cierre manual o de cierre de pestaña del navegador."""
-        self._consola(f"Cierre solicitado desde el navegador (motivo: {motivo})", "SISTEMA")
+        """Procesa una señal de cierre manual o de cierre/recarga de pestaña del navegador."""
+        if motivo == "manual":
+            self._consola("Cierre manual solicitado desde el navegador.", "SISTEMA")
+        else:
+            logger.debug(f"Señal '{motivo}' recibida; esperando gracia de reconexión antes de cerrar.")
         with self._lock_web:
             if motivo == "manual":
                 self.evento_cierre_web.set()
             else:
                 self.cierre_pendiente_ts = time.monotonic()
         return {"ok": True, "motivo": motivo}
+
+    def solicitar_reinicio_aplicacion(self, tipo: str = "completo") -> dict[str, Any]:
+        """Solicita recarga de interfaz web o reinicio completo del proceso GuarIdA."""
+        tipo_norm = str(tipo or "completo").strip().lower()
+        if tipo_norm not in ("interfaz", "completo", "ninguno"):
+            raise ValueError(f"Tipo de reinicio invalido: '{tipo}'. Use 'interfaz', 'completo' o 'ninguno'.")
+        if tipo_norm == "ninguno":
+            return {
+                "ok": True,
+                "tipo_reinicio": "ninguno",
+                "accion": "ninguna",
+                "mensaje": "No se requiere reinicio.",
+            }
+        if tipo_norm == "interfaz":
+            self._consola("Recarga de interfaz web solicitada tras actualizacion.", "SISTEMA")
+            return {
+                "ok": True,
+                "tipo_reinicio": "interfaz",
+                "accion": "recargar_ui",
+                "mensaje": "Recargando la interfaz web de GuarIdA...",
+            }
+        self._consola("Reinicio completo de GuarIdA solicitado. Relanzando aplicacion...", "SISTEMA")
+        with self._lock_web:
+            self.pendiente_reinicio_completo = True
+            self.evento_cierre_web.set()
+            cb = self._callback_shutdown
+        if cb is not None:
+            threading.Timer(0.35, cb).start()
+        return {
+            "ok": True,
+            "tipo_reinicio": "completo",
+            "accion": "reiniciar_app",
+            "mensaje": "Reiniciando GuarIdA completamente para aplicar la actualizacion...",
+        }
 
     def obtener_cierre_inactividad_activo(self) -> bool:
         """Indica si GuarIdA debe cerrarse automáticamente tras un periodo prolongado de inactividad."""
@@ -1247,10 +1286,16 @@ class ControladorWebGuarida:
             )
         res = GestorActualizacionGuarida.aplicar_actualizacion()
         if res.get("actualizado"):
+            tipo_r = str(res.get("tipo_reinicio") or "completo")
+            if tipo_r == "interfaz":
+                aviso_r = "Solo cambio la interfaz: recarga automatica de la ventana."
+            elif tipo_r == "ninguno":
+                aviso_r = "Solo documentacion/metadatos: no requiere reinicio."
+            else:
+                aviso_r = "Requiere reinicio completo de GuarIdA."
             self._consola(
                 f"GuarIdA actualizado a '{res.get('version_nueva')}' "
-                f"({len(res.get('archivos_actualizados') or [])} archivo(s) nuevos/modificados). "
-                "Reinicia GuarIdA para cargar la nueva version.",
+                f"({len(res.get('archivos_actualizados') or [])} archivo(s) nuevos/modificados). {aviso_r}",
                 "SISTEMA",
             )
         else:
@@ -1479,6 +1524,29 @@ class ControladorWebGuarida:
                     for h in reversed(self._calibracion_historial)
                     if h.get("modelo_id") == mod.id
                 ][:10]
+            esp_res = self._obtener_resumen_especialidades_modelo(mod.id)
+            score_gen_opt = opt.get("score_general") if opt else None
+            score_gen_base = score_gen_opt
+            pilares_globales = None
+            if opt and mod.categoria != "embedding":
+                try:
+                    from guarida_manager.comun.metricas import calcular_pilares_globales
+
+                    pilares_globales = calcular_pilares_globales(
+                        desglose_precision=desglose_opt,
+                        especialidades_scores=(esp_res or {}).get("especialidades_scores"),
+                        tok_s_medido=opt.get("tok_s_medido"),
+                    )
+                    n_pil = sum(
+                        1
+                        for k in ("fiabilidad_obediencia", "estructura_decision", "viabilidad_operativa")
+                        if pilares_globales.get(k) is not None
+                    )
+                    if n_pil >= 2 and pilares_globales.get("score_3pilares") is not None:
+                        score_gen_opt = pilares_globales["score_3pilares"]
+                except Exception as exc_pil:
+                    logger.debug(f"No se pudieron calcular pilares globales para '{mod.id}': {exc_pil}")
+                    pilares_globales = None
             catalogo.append(
                 {
                     "id": mod.id,
@@ -1508,6 +1576,8 @@ class ControladorWebGuarida:
                     "cam_ficha": self.cache.obtener_preferencia(
                         f"cam_ficha_{mod.id}_{hw.hash_hardware}", None
                     ),
+                    "especialidades_resumen": esp_res,
+                    "pilares_globales": pilares_globales,
                     "afinamiento_historial": hist_mod,
                     "afinamiento": (
                         {
@@ -1524,7 +1594,8 @@ class ControladorWebGuarida:
                             "fecha_afinamiento": opt.get("fecha_afinamiento"),
                             "nota": opt.get("motivo_descarte_o_nota"),
                             "precision_pct": opt.get("precision_pct"),
-                            "score_general": opt.get("score_general"),
+                            "score_general": score_gen_opt,
+                            "score_general_base": score_gen_base,
                             "precision_desglose": desglose_opt,
                         }
                         if opt
@@ -2365,6 +2436,10 @@ class ControladorWebGuarida:
         nombre_mod = f"CAM · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar() -> dict[str, Any]:
+            with self._lock_ejecucion_calibracion:
+                return _ejecutar_interno()
+
+        def _ejecutar_interno() -> dict[str, Any]:
             t_inicio_cam = time.monotonic()
             try:
                 self._actualizar_progreso_calibracion(
@@ -2461,6 +2536,259 @@ class ControladorWebGuarida:
 
         return _ejecutar()
 
+    def evaluar_especialidades_modelo(
+        self,
+        modelo_id: Optional[str] = None,
+        capa: str = "rapida",
+        en_segundo_plano: bool = False,
+        temperaturas: Optional[list[float]] = None,
+    ) -> dict[str, Any]:
+        """Evalua las 16 especialidades (IDEA-101) y persiste el historico en SQLite con temperatura y config_hw."""
+        target_id = str(modelo_id or self.modelo_activo_id or "").strip()
+        if not target_id:
+            raise ValueError("No hay ningún modelo activo para evaluar especialidades.")
+        capa_norm = "profunda" if str(capa or "rapida").strip().lower() == "profunda" else "rapida"
+        if temperaturas:
+            lista_temps = [round(float(t), 2) for t in temperaturas]
+        elif capa_norm == "profunda":
+            lista_temps = [0.0, 0.1, 0.25, 0.4]
+        else:
+            lista_temps = [0.1]
+
+        mod_def = CatalogoModelos.obtener_modelo(target_id)
+        nombre_mod = f"16 Especialidades · {mod_def.nombre_legible if mod_def else target_id}"
+
+        def _ejecutar() -> dict[str, Any]:
+            with self._lock_ejecucion_calibracion:
+                return _ejecutar_interno()
+
+        def _ejecutar_interno() -> dict[str, Any]:
+            t_inicio = time.monotonic()
+            try:
+                from guarida_manager.evaluacion.especialidades import (
+                    ESPECIALIDADES_MODELO,
+                    AlmacenMetricasEspecialidades,
+                    EvaluadorEspecialidades,
+                )
+
+                total_pasos = len(ESPECIALIDADES_MODELO) * len(lista_temps)
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=0,
+                    total_pasos=total_pasos,
+                    paso_texto="Iniciando motor para test de 16 Especialidades...",
+                )
+                if self.modelo_activo_id != target_id or not self.cliente.esta_disponible():
+                    self.iniciar_motor(target_id)
+
+                hw = self._obtener_hw()
+                opt_row = None
+                try:
+                    with self.cache.sesion() as conn:
+                        r = conn.execute(
+                            "SELECT n_gpu_layers, ctx_size, batch_size, kv_cache_tipo, tok_s_medido "
+                            "FROM configuraciones_optimas WHERE modelo_id = ? AND hash_hardware = ? LIMIT 1;",
+                            (target_id, hw.hash_hardware),
+                        ).fetchone()
+                        if r:
+                            opt_row = dict(r)
+                except Exception:
+                    opt_row = None
+                config_hw = {
+                    "hash_hardware": hw.hash_hardware,
+                    "ngl": (opt_row or {}).get("n_gpu_layers"),
+                    "ctx_size": (opt_row or {}).get("ctx_size"),
+                    "batch_size": (opt_row or {}).get("batch_size"),
+                    "kv_cache_tipo": (opt_row or {}).get("kv_cache_tipo"),
+                    "tok_s_barrido": (opt_row or {}).get("tok_s_medido"),
+                }
+
+                def _crear_invocar(temp_val: float):
+                    from guarida_manager.comun.invocacion_llm import invocar_modelo_texto
+
+                    return lambda ps, pu, mt: invocar_modelo_texto(
+                        self.cliente, ps, pu, temperatura=temp_val, max_tokens=mt
+                    )
+
+                almacen = getattr(self, "_almacen_especialidades", None)
+                if almacen is None:
+                    almacen = AlmacenMetricasEspecialidades()
+                    self._almacen_especialidades = almacen
+                evaluador = EvaluadorEspecialidades(almacen=almacen)
+
+                resultados: dict[str, dict[str, Any]] = {}
+                paso_idx = 0
+                for temp_val in lista_temps:
+                    inv_fn = _crear_invocar(temp_val)
+                    for esp_id, def_esp in ESPECIALIDADES_MODELO.items():
+                        paso_idx += 1
+                        self._actualizar_progreso_calibracion(
+                            modelo_id=target_id,
+                            nombre=nombre_mod,
+                            estado="probando",
+                            paso=paso_idx,
+                            total_pasos=total_pasos,
+                            paso_texto=f"T={temp_val:.2f} · {def_esp.nombre} ({paso_idx}/{total_pasos})...",
+                        )
+                        res_esp = evaluador.evaluar_especialidad(
+                            modelo_id=target_id,
+                            especialidad=esp_id,
+                            invocar_fn=inv_fn,
+                            capa=capa_norm,
+                            persistir=True,
+                            temperatura=temp_val,
+                            config_hw=config_hw,
+                        )
+                        prev = resultados.get(esp_id)
+                        if prev is None or (res_esp.score, res_esp.fiabilidad, res_esp.eficiencia) > (
+                            prev["score"], prev["fiabilidad"], prev["eficiencia"]
+                        ):
+                            resultados[esp_id] = res_esp.to_dict()
+
+                scores = [r["score"] for r in resultados.values()]
+                score_global = round(sum(scores) / max(len(scores), 1), 1)
+                perfil = almacen.obtener_perfil_modelo(target_id)
+                self.cache.guardar_preferencia(f"especialidades_resumen_{target_id}", {
+                    "modelo_id": target_id,
+                    "capa": capa_norm,
+                    "score_global": score_global,
+                    "especialidades_evaluadas": perfil["especialidades_evaluadas"],
+                    "especialidades_totales": perfil["especialidades_totales"],
+                    "mejores_especialidades": perfil["mejores_especialidades"],
+                    "especialidades_scores": {
+                        k: float(v["score"])
+                        for k, v in (perfil.get("radar") or {}).items()
+                        if isinstance(v, dict) and v.get("score") is not None
+                    },
+                    "especialidades_latencias": {
+                        k: float(v["latencia_s"])
+                        for k, v in (perfil.get("radar") or {}).items()
+                        if isinstance(v, dict) and v.get("latencia_s") is not None
+                    },
+                    "especialidades_tok_s": {
+                        k: float(v["tokens_por_seg"])
+                        for k, v in (perfil.get("radar") or {}).items()
+                        if isinstance(v, dict) and v.get("tokens_por_seg") is not None
+                    },
+                    "especialidades_temps": {
+                        k: float(v["temperatura"])
+                        for k, v in (perfil.get("radar") or {}).items()
+                        if isinstance(v, dict) and v.get("temperatura") is not None
+                    },
+                })
+                self._catalogo_cache = None
+                self._consola(
+                    f"[{target_id}] 16 Especialidades ({capa_norm}) completadas: "
+                    f"Score global={score_global}% | Top={', '.join(perfil['mejores_especialidades'])}.",
+                    "TESTS",
+                )
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="ok",
+                    paso=total_esp,
+                    total_pasos=total_esp,
+                    paso_texto=f"16 Especialidades listas (Score global {score_global}%)",
+                    precision_pct=score_global,
+                )
+                self._registrar_tiempo_proceso(target_id, "especialidades_16", t_inicio, exito=True)
+                return {
+                    "ok": True,
+                    "modelo_id": target_id,
+                    "capa": capa_norm,
+                    "score_global": score_global,
+                    "perfil": perfil,
+                    "resultados": resultados,
+                }
+            except Exception as exc:
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="error",
+                    paso=0,
+                    total_pasos=16,
+                    paso_texto="Error en 16 Especialidades",
+                    error=str(exc),
+                )
+                self._consola(f"[{target_id}] Error en 16 Especialidades: {exc}", "ERROR")
+                if not en_segundo_plano:
+                    raise
+                return {"ok": False, "error": str(exc)}
+
+        if en_segundo_plano:
+            self._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="en_cola",
+                paso=0,
+                total_pasos=16,
+                paso_texto="En cola para test de 16 Especialidades...",
+            )
+            threading.Thread(target=_ejecutar, daemon=True).start()
+            return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+        return _ejecutar()
+
+    def _obtener_resumen_especialidades_modelo(self, modelo_id: str) -> Optional[dict[str, Any]]:
+        """Devuelve el resumen cacheado o desde SQLite de las 16 especialidades de un modelo."""
+        res = self.cache.obtener_preferencia(f"especialidades_resumen_{modelo_id}", None)
+        if (
+            isinstance(res, dict)
+            and res.get("especialidades_evaluadas")
+            and isinstance(res.get("especialidades_scores"), dict)
+            and isinstance(res.get("especialidades_latencias"), dict)
+            and isinstance(res.get("especialidades_tok_s"), dict)
+            and isinstance(res.get("especialidades_temps"), dict)
+        ):
+            return res
+        try:
+            from guarida_manager.evaluacion.especialidades import AlmacenMetricasEspecialidades
+
+            almacen = getattr(self, "_almacen_especialidades", None)
+            if almacen is None:
+                almacen = AlmacenMetricasEspecialidades()
+                self._almacen_especialidades = almacen
+            perfil = almacen.obtener_perfil_modelo(modelo_id)
+            if perfil.get("especialidades_evaluadas", 0) > 0:
+                scores_map = {
+                    k: float(v["score"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("score") is not None
+                }
+                lat_map = {
+                    k: float(v["latencia_s"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("latencia_s") is not None
+                }
+                tok_map = {
+                    k: float(v["tokens_por_seg"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("tokens_por_seg") is not None
+                }
+                temp_map = {
+                    k: float(v["temperatura"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("temperatura") is not None
+                }
+                resumen = {
+                    "modelo_id": modelo_id,
+                    "score_global": perfil["score_global"],
+                    "especialidades_evaluadas": perfil["especialidades_evaluadas"],
+                    "especialidades_totales": perfil["especialidades_totales"],
+                    "mejores_especialidades": perfil["mejores_especialidades"],
+                    "especialidades_scores": scores_map,
+                    "especialidades_latencias": lat_map,
+                    "especialidades_tok_s": tok_map,
+                    "especialidades_temps": temp_map,
+                }
+                self.cache.guardar_preferencia(f"especialidades_resumen_{modelo_id}", resumen)
+                return resumen
+        except Exception:
+            pass
+        return None
+
     def _es_modelo_embedding(self, modelo_id: str) -> bool:
         """Determina si un modelo pertenece a la categoria de embeddings."""
         mod_def = CatalogoModelos.obtener_modelo(modelo_id)
@@ -2485,7 +2813,7 @@ class ControladorWebGuarida:
 
         es_embedding = self._es_modelo_embedding(target_id)
         mod_def = CatalogoModelos.obtener_modelo(target_id)
-        etiqueta_auto = "Auto 2-en-1" if es_embedding else "Auto 3-en-1"
+        etiqueta_auto = "Auto 2-en-1" if es_embedding else "Auto 4-en-1"
         nombre_mod = f"{etiqueta_auto} · {mod_def.nombre_legible if mod_def else target_id}"
 
         def _ejecutar_auto() -> dict[str, Any]:
@@ -2494,7 +2822,7 @@ class ControladorWebGuarida:
 
         def _ejecutar_auto_interno() -> dict[str, Any]:
             t_inicio_auto = time.monotonic()
-            total_etapas = 2 if es_embedding else 3
+            total_etapas = 2 if es_embedding else 4
             try:
                 locales_auto = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
                 ruta_auto = (locales_auto.get(target_id) or {}).get("ruta_local")
@@ -2502,7 +2830,7 @@ class ControladorWebGuarida:
                 if es_embedding:
                     self._consola(f"[{target_id}] Iniciando Auto completo embedding (1. Barrido -> 2. Tests RAG)...", "TESTS")
                 else:
-                    self._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM)...", "TESTS")
+                    self._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM -> 4. 16 Especialidades)...", "TESTS")
                 if es_tensores_auto:
                     self._consola(
                         f"[{target_id}] Modelo Safetensors nativo detectado: omitiendo barrido llama.cpp.",
@@ -2577,8 +2905,8 @@ class ControladorWebGuarida:
                     self._auto_contexto[target_id] = {
                         "nombre": nombre_mod,
                         "etapa_actual": 2,
-                        "total_etapas": 3,
-                        "etapa_nombre": "Fase 2/3 · Tests de Precisión",
+                        "total_etapas": 4,
+                        "etapa_nombre": "Fase 2/4 · Tests de Precisión",
                     }
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
@@ -2586,7 +2914,7 @@ class ControladorWebGuarida:
                     estado="probando",
                     paso=1,
                     total_pasos=4,
-                    paso_texto="Fase 2/3: Tests de Precisión (JSON, código AST, factual)...",
+                    paso_texto="Fase 2/4: Tests de Precisión (JSON, código AST, factual)...",
                 )
                 res_prec = self.calibrar_precision_modelo_activo(
                     modelo_id=target_id,
@@ -2598,8 +2926,8 @@ class ControladorWebGuarida:
                     self._auto_contexto[target_id] = {
                         "nombre": nombre_mod,
                         "etapa_actual": 3,
-                        "total_etapas": 3,
-                        "etapa_nombre": "Fase 3/3 · Calibración CAM",
+                        "total_etapas": 4,
+                        "etapa_nombre": "Fase 3/4 · Calibración CAM",
                     }
                 self._actualizar_progreso_calibracion(
                     modelo_id=target_id,
@@ -2607,12 +2935,39 @@ class ControladorWebGuarida:
                     estado="probando",
                     paso=1,
                     total_pasos=7,
-                    paso_texto="Fase 3/3: Calibración Adaptativa CAM (temperatura, prompt, perfiles)...",
+                    paso_texto="Fase 3/4: Calibración Adaptativa CAM (temperatura, prompt, perfiles)...",
                 )
                 res_cam = self.calibrar_adaptativo_cam(
                     modelo_id=target_id,
                     modo=modo_cam,
                     en_segundo_plano=False,
+                )
+
+                from guarida_manager.comun.metricas import resolver_nivel_evaluacion
+
+                cfg_nivel_esp = resolver_nivel_evaluacion(nivel)
+                capa_esp = cfg_nivel_esp["capa_especialidades"]
+                temps_esp = cfg_nivel_esp["temperaturas"]
+                with self._lock_calibracion:
+                    self._auto_contexto[target_id] = {
+                        "nombre": nombre_mod,
+                        "etapa_actual": 4,
+                        "total_etapas": 4,
+                        "etapa_nombre": "Fase 4/4 · 16 Especialidades",
+                    }
+                self._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=1,
+                    total_pasos=16 * len(temps_esp),
+                    paso_texto=f"Fase 4/4: Evaluando 16 Especialidades ({capa_esp}, {len(temps_esp)} temp.)...",
+                )
+                res_esp = self.evaluar_especialidades_modelo(
+                    modelo_id=target_id,
+                    capa=capa_esp,
+                    en_segundo_plano=False,
+                    temperaturas=temps_esp,
                 )
 
                 prec_pct = res_prec.get("precision_pct")
@@ -2623,20 +2978,21 @@ class ControladorWebGuarida:
                     modelo_id=target_id,
                     nombre=nombre_mod,
                     estado="ok",
-                    paso=3,
-                    total_pasos=3,
-                    paso_texto="Auto 3-en-1 completado (Barrido + Precisión + CAM)",
+                    paso=4,
+                    total_pasos=4,
+                    paso_texto=f"Auto 4-en-1 completado (Barrido + Precisión + CAM + Especialidades {res_esp.get('score_global', 0)}%)",
                     precision_pct=prec_pct,
                     tg_mediana=tok_s,
                 )
-                self._consola(f"[{target_id}] Auto completo 3-en-1 finalizado correctamente.", "TESTS")
-                self._registrar_tiempo_proceso(target_id, "auto_3_en_1", t_inicio_auto, exito=True)
+                self._consola(f"[{target_id}] Auto completo 4-en-1 finalizado correctamente.", "TESTS")
+                self._registrar_tiempo_proceso(target_id, "auto_4_en_1", t_inicio_auto, exito=True)
                 return {
                     "ok": True,
                     "modelo_id": target_id,
                     "sweep": res_sweep,
                     "precision": res_prec,
                     "cam": res_cam,
+                    "especialidades": res_esp,
                 }
             except Exception as exc:
                 with self._lock_calibracion:
@@ -2656,7 +3012,7 @@ class ControladorWebGuarida:
                 return {"ok": False, "error": str(exc)}
 
         if en_segundo_plano:
-            total_etapas = 2 if es_embedding else 3
+            total_etapas = 2 if es_embedding else 4
             with self._lock_calibracion:
                 self._auto_contexto[target_id] = {
                     "nombre": nombre_mod,
@@ -2673,7 +3029,7 @@ class ControladorWebGuarida:
                 paso_texto=(
                     "En cola para Auto 2-en-1 (Barrido -> Tests Embedding)..."
                     if es_embedding
-                    else "En cola para Auto 3-en-1 (Barrido -> Tests -> CAM)..."
+                    else "En cola para Auto 4-en-1 (Barrido -> Tests -> CAM -> 16 Especialidades)..."
                 ),
             )
             threading.Thread(target=_ejecutar_auto, daemon=True).start()
@@ -2954,8 +3310,11 @@ class ControladorWebGuarida:
         if not target_id:
             raise ValueError("No hay ningún modelo activo para calibrar.")
 
-        nivel_norm = str(nivel or "quick").strip().lower()
-        reps = 5 if nivel_norm == "deep" else (3 if nivel_norm == "standard" else 1)
+        from guarida_manager.comun.metricas import resolver_nivel_evaluacion
+
+        cfg_nivel = resolver_nivel_evaluacion(nivel)
+        nivel_norm = cfg_nivel["nivel"]
+        reps = cfg_nivel["reps"]
 
         mod_def = CatalogoModelos.obtener_modelo(target_id)
         nombre_mod = mod_def.nombre_legible if mod_def else target_id
@@ -3547,6 +3906,16 @@ class ControladorWebGuarida:
             "robustez_pct": res_emb.get("robustez_pct", res_emb["mrr_pct"]),
             "idioma_pct": res_emb["idioma_pct"],
             "codigo_pct": res_emb["codigo_pct"],
+            "idioma_lat_ms": res_emb.get("idioma_lat_ms"),
+            "idioma_frag_s": res_emb.get("idioma_frag_s"),
+            "idioma_tok_s": res_emb.get("idioma_tok_s"),
+            "codigo_lat_ms": res_emb.get("codigo_lat_ms"),
+            "codigo_frag_s": res_emb.get("codigo_frag_s"),
+            "codigo_tok_s": res_emb.get("codigo_tok_s"),
+            "robustez_lat_ms": res_emb.get("robustez_lat_ms"),
+            "robustez_frag_s": res_emb.get("robustez_frag_s"),
+            "robustez_tok_s": res_emb.get("robustez_tok_s"),
+            "tok_s_medio": res_emb.get("tok_s_medio"),
             "calidad_pct": res_emb.get("calidad_pct", precision_pct),
             "rendimiento_pct": res_emb.get("rendimiento_pct", 0.0),
             "eficiencia_pct": res_emb.get("eficiencia_pct", 85.0),
@@ -4140,14 +4509,20 @@ class ControladorWebGuarida:
         }
 
     def obtener_libro_fases(self) -> dict[str, Any]:
-        """Devuelve el estado del libro secuencial de 10 fases con bloqueos y resúmenes reales."""
+        """Devuelve el estado del libro secuencial de 5 fases con bloqueos y resúmenes reales."""
         hw = self._obtener_hw()
         persistido = self.cache.obtener_estado_fases()
         ajuste = self.obtener_ajuste_fino()
+        todos_locales = menu_actions.obtener_modelos_locales(self.cache)
         locales = [
-            m for m in menu_actions.obtener_modelos_locales(self.cache)
+            m for m in todos_locales
             if CatalogoModelos.obtener_modelo(m["id"]) is None
             or CatalogoModelos.obtener_modelo(m["id"]).categoria != "embedding"
+        ]
+        embeddings_locales = [
+            m for m in todos_locales
+            if CatalogoModelos.obtener_modelo(m["id"]) is not None
+            and CatalogoModelos.obtener_modelo(m["id"]).categoria == "embedding"
         ]
         llama_ok = bool(GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server"))
         calibrados = []
@@ -4156,12 +4531,15 @@ class ControladorWebGuarida:
             if opt and opt.get("precision_pct") is not None:
                 calibrados.append(m["id"])
 
+        resumen_modelos = f"{len(locales)} gen." + (
+            f" + {len(embeddings_locales)} emb." if embeddings_locales else ""
+        )
         definiciones = [
-            (1, "Hardware y Descargas", "Analiza tu hardware, instala llama-server y descarga los modelos recomendados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{hw.nombre_gpu_principal} · {len(locales)} modelo(s) en disco"),
+            (1, "Hardware y Descargas", "Analiza tu hardware, instala llama-server y descarga los modelos recomendados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{hw.nombre_gpu_principal} · {resumen_modelos} en disco"),
             (2, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (Auto 3 en 1).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
             (3, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"{'Búnker cerrado' if self.modo_bunker_cerrado else 'Búnker abierto'} · Privacidad: {self.proyectos.sanitizador.modo}"),
             (4, "Chat y Entorno IDE", "Chatea en local con tus archivos y explora el grafo AST de dependencias.", True, "", f"{len(self.proyectos.listar_proyectos())} proyecto(s) · Grafo AST listo"),
-            (5, "Agentes, Memoria y Descartes", "Memoria inmutable, roles, Worker, OAuth2 y limpieza/descartes de disco.", True, "", f"{len(locales)} modelo(s) activo(s) · Roles y memoria"),
+            (5, "Agentes, Memoria y Descartes", "Memoria inmutable, roles, Worker, OAuth2 y limpieza/descartes de disco.", True, "", f"{resumen_modelos} en disco · Roles y memoria"),
         ]
 
         max_contigua = 0
@@ -7269,11 +7647,12 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             nombre = "index.html"
         else:
             nombre = ruta_rel.lstrip("/")
-        if "/" in nombre or "\\" in nombre or ".." in nombre:
+        if "\\" in nombre or ".." in nombre.split("/"):
             self._enviar_json(HTTPStatus.NOT_FOUND, {"error": "Recurso no encontrado"})
             return
-        archivo = (DIRECTORIO_STATIC / nombre).resolve()
-        if not archivo.is_file() or archivo.parent != DIRECTORIO_STATIC.resolve():
+        raiz_static = DIRECTORIO_STATIC.resolve()
+        archivo = (raiz_static / nombre).resolve()
+        if not archivo.is_file() or raiz_static not in archivo.parents:
             self._enviar_json(HTTPStatus.NOT_FOUND, {"error": "Recurso no encontrado"})
             return
         mime = _MIME_TYPES.get(archivo.suffix.lower(), "application/octet-stream")
@@ -7633,6 +8012,8 @@ def ejecutar_web_hasta_cierre(
                 pass
             if _SERVIDOR_WEB_BG is srv:
                 _SERVIDOR_WEB_BG = None
+        if getattr(srv.controlador, "pendiente_reinicio_completo", False):
+            _relanzar_proceso_guarida()
 
 
 def iniciar_servidor_web(
@@ -7666,6 +8047,7 @@ def iniciar_servidor_web(
     ctrl.expuesto_en_red = host not in ("127.0.0.1", "localhost", "::1")
     ctrl.iniciar_comprobacion_actualizaciones_asincrona()
     servidor = crear_servidor_web(host=host, port=port, controlador=ctrl)
+    ctrl._callback_shutdown = servidor.shutdown
     puerto_real = int(servidor.server_address[1])
     url = f"http://127.0.0.1:{puerto_real}" if host == "0.0.0.0" else f"http://{host}:{puerto_real}"
     ip_lan = None
@@ -7725,3 +8107,25 @@ def iniciar_servidor_web(
         except Exception:
             pass
         servidor.server_close()
+        if getattr(ctrl, "pendiente_reinicio_completo", False):
+            _relanzar_proceso_guarida()
+
+
+def _relanzar_proceso_guarida() -> None:
+    """Relanza el proceso actual de GuarIdA en segundo plano sin abrir otra pestaña."""
+    import subprocess as _sp
+
+    args = [sys.executable, *sys.argv]
+    if "--no-browser" not in args:
+        args.append("--no-browser")
+    cwd = str(DIRECTORIO_RAIZ_GUARIDA)
+    kwargs: dict[str, Any] = {"cwd": cwd, "close_fds": True}
+    if os.name == "nt":
+        flags = getattr(_sp, "DETACHED_PROCESS", 0x00000008) | getattr(_sp, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        kwargs["creationflags"] = flags
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        _sp.Popen(args, **kwargs)
+    except Exception as exc:
+        logger.error(f"No se pudo relanzar GuarIdA automaticamente: {exc}")

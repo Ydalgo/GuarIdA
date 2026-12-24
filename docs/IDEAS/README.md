@@ -115,5 +115,7 @@
 | **IDEA-097** | `IMPLEMENTADAS` | Presupuesto adaptativo de contexto util y pruebas de degradacion por temperatura | Calibracion CAM / RAG / Chat | [`IDEA-097`](IMPLEMENTADAS/IDEA-097-presupuesto-contexto-util-por-temperatura.md) |
 | **IDEA-098** | `DESCARTADAS` | Uso de SLM generativo ultraligero (`0.36B-1B`) como herramienta de decision binaria (`SI`/`NO`) | Orquestador / Inferencia | [`IDEA-098`](DESCARTADAS/IDEA-098-decisor-binario-slm-ligero.md) |
 | **IDEA-099** | `EN_DESARROLLO` | Stack hibrido en cascada (`Combo_B`/`Combo_C`) con ampliacion de entrenamiento y autoentrenamiento local | Enrutamiento / Seguridad / Worker | [`IDEA-099`](EN_DESARROLLO/IDEA-099-hibridacion-cascada-decisores-multilingues.md) |
+| **IDEA-100** | `PENDIENTES` | Proteccion de claves maestras mediante TPM 2.0 / DPAPI (`key-wrapping`) con respaldo portable | Seguridad / Boveda | [`IDEA-100`](PENDIENTES/IDEA-100-proteccion-claves-tpm-y-key-wrapping.md) |
+| **IDEA-101** | `IMPLEMENTADAS` | Perfil de 16 especialidades de modelos y almacen historico SQLite de metricas | Evaluacion / Calibracion / SQLite | [`IDEA-101`](IMPLEMENTADAS/IDEA-101-perfil-16-especialidades-y-almacen-metricas.md) |
 
 [Volver al indice principal de documentacion](../README.md)
