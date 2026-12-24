@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -138,8 +142,8 @@ class ComparadorModelosHardware:
                     if bench and bench.get("tok_s", 0) > 0:
                         tok_s = float(bench["tok_s"])
                         es_medido_real = True
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en comparator.py: %s", _exc_ign)
 
         # 4. Si no hay medición en SQLite, estimar tokens/s predictivo según ancho de banda
         if not es_medido_real:

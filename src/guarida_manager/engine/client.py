@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import json
 import urllib.error
 import urllib.parse
@@ -96,8 +100,8 @@ class ClienteLlamaOffline:
             cuerpo_err = ""
             try:
                 cuerpo_err = e.read().decode("utf-8")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en engine/client.py: %s", _exc_ign)
             raise ErrorInferenciaOffline(f"Error HTTP {e.code} en {endpoint}: {cuerpo_err}") from e
         except urllib.error.URLError as e:
             raise ErrorInferenciaOffline(f"No se pudo conectar con el servidor local en {url}: {e.reason}") from e

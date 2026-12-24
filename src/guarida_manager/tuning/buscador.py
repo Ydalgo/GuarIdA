@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import datetime
 import hashlib
 import json
@@ -670,8 +674,8 @@ class BuscadorAfinamientoEtapas:
                         precision_pct=metricas.get("precision_pct"),
                     )
                     self.cache.guardar_configuracion_optima(opt_provisional)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _log_exc.debug("Excepcion controlada en tuning/buscador.py: %s", _exc_ign)
         else:
             self._notificar(f"   [{res.estado.upper()}]: {res.error_resumen or 'Fallo durante el intento'}", progreso_etapa)
 

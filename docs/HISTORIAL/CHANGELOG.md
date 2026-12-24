@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Eliminacion de 14 `except Exception: pass` silenciosos en 13 modulos del nucleo (Tanda 24):**
+  - Convertidos a `_log_exc.debug(...)` con `logging.getLogger(__name__)`: `menu.py` (2), `downloader/tools.py`, `downloader/binaries.py`, `engine/client.py`, `evaluacion/especialidades.py`, `proyectos.py`, `rag_especialidades.py`, `web/routes/memory.py`, `tuning/informes.py`, `tuning/capacidades.py`, `tuning/buscador.py`, `busqueda_web.py` y `comparator.py` (1 c/u).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.099s`), `test_rag_especialidades.py` (`4/4 OK`, `3.530s`) y `test_engine.py` (`32/32 OK`, `1.586s`).
 - **Extraccion de `metricas_chat_ui.js` y `permisos_so_ui.js` — `app.js` baja de 5.000 lineas (Tanda 23):**
   - Extraido `renderMetricsBar` a [`static/js/metricas_chat_ui.js`](../../src/guarida_manager/web/static/js/metricas_chat_ui.js) (**131 lineas**, `GuarIdAMetricasChatUI.crear`) y `renderOsPermissionsBar` / `refreshOsPermissions` a [`static/js/permisos_so_ui.js`](../../src/guarida_manager/web/static/js/permisos_so_ui.js) (**120 lineas**, `GuarIdAPermisosSoUI.crear`), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L1357-L1358).
   - `app.js` baja de `5,058` a **`4,852` lineas** (`-2,361` lineas desde `7,213`, **`-32.7%`**).

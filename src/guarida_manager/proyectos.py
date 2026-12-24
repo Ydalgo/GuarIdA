@@ -8,6 +8,10 @@ construir árboles de nodos AST y fragmentos semánticos, indexar embeddings loc
 y mantener sesiones de chat persistentes con citas de fuentes verificables (RAG local).
 """
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import hashlib
 import json
 import os
@@ -1142,8 +1146,8 @@ class GestorProyectos:
                 meta["chunks_count"] = len(paquete.get("chunks") or [])
                 meta["nodos_count"] = len(paquete.get("nodos_ast") or [])
                 meta["fecha_guardado"] = paquete.get("fecha_guardado") or ""
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en proyectos.py: %s", _exc_ign)
             salida.append(meta)
         return salida
 

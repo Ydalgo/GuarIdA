@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import datetime
 import hashlib
 import json
@@ -414,6 +418,6 @@ class DescubridorCapacidades:
                 if fila and fila[0]:
                     datos = json.loads(fila[0])
                     return CapacidadesBinario.desde_dict(datos)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _log_exc.debug("Excepcion controlada en tuning/capacidades.py: %s", _exc_ign)
         return None

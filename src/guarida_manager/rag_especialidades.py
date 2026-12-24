@@ -19,6 +19,10 @@ Principios de diseno:
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import hashlib
 import json
 import re
@@ -435,8 +439,8 @@ class GestorRagsEspecialidad:
                     ext = str(descargador_externo(pack.url_origen) or "").strip()
                     if ext:
                         contenido = ext
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _log_exc.debug("Excepcion controlada en rag_especialidades.py: %s", _exc_ign)
 
             valido, motivos = validar_documento_contra_criterio(
                 especialidad=especialidad,

@@ -14,6 +14,10 @@ Todos los resultados se conservan en historico SQLite (`metricas_especialidades.
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import ast
 import json
 import re
@@ -349,8 +353,8 @@ def _ver_codigo_parche(resp: str, nombre_fn: str, pruebas: list[tuple[tuple[Any,
         try:
             if fn(*args) == esperado:
                 ok_n += 1
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _log_exc.debug("Excepcion controlada en evaluacion/especialidades.py: %s", _exc_ign)
     score = round((ok_n / max(len(pruebas), 1)) * 100.0, 1)
     return {"ok": ok_n == len(pruebas), "score": score, "error_formato": 0, "falso_positivo": 0}
 

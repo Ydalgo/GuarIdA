@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import getpass
 import os
 import secrets
@@ -532,8 +536,8 @@ def opcion_motor_inferencia(gestor_cache: Optional[GestorCache] = None) -> None:
                                 v = cliente_llama.calcular_embedding(txt)
                                 if v:
                                     return v
-                            except Exception:
-                                pass
+                            except Exception as _exc_ign:
+                                _log_exc.debug("Excepcion controlada en menu.py: %s", _exc_ign)
                         low = txt.lower()
                         v_lex = [float(low.count(t)) for t in vocab_cache]
                         if sum(v_lex) == 0.0:
@@ -773,8 +777,8 @@ def ejecutar_comparativa_ast_directa(gestor_cache: Optional[GestorCache] = None)
 
             try:
                 bateria_emb.precalentar_cache_ast()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en menu.py: %s", _exc_ign)
             gestor_emb.detener_servidor()
             print("  -> [Cooperación Activa] Vectores AST en caché SHA-256; motor de embeddings pausado (100% hardware libre para Coder).")
 

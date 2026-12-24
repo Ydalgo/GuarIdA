@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import csv
 import html
 import json
@@ -33,8 +37,8 @@ class GeneradorInformesTuning:
                     for k, v in det.items():
                         if k not in fila_ejec or fila_ejec[k] is None:
                             fila_ejec[k] = v
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en tuning/informes.py: %s", _exc_ign)
         return fila_ejec
 
     def obtener_resumen_sesion(self, sesion_id: str) -> dict[str, Any]:

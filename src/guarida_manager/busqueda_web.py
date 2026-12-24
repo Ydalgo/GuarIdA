@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import html
 import os
 import re
@@ -109,8 +113,8 @@ def _desenvolver_url_ddg(href: str) -> str:
             qs = urllib.parse.parse_qs(parsed.query)
             if qs.get("uddg"):
                 return urllib.parse.unquote(qs["uddg"][0])
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _log_exc.debug("Excepcion controlada en busqueda_web.py: %s", _exc_ign)
     if raw.startswith("//"):
         return "https:" + raw
     return raw

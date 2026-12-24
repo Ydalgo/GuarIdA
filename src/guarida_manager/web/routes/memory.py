@@ -3,6 +3,10 @@
 
 """Rutas HTTP de sesiones, chat/streaming, memoria, privacidad y apoyo clinico."""
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import json
 from http import HTTPStatus
 from typing import Any
@@ -123,8 +127,8 @@ def manejar_post(handler: Any, ruta: str, body: dict[str, Any]) -> bool:
             try:
                 handler.wfile.write(err_ev)
                 handler.wfile.flush()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en web/routes/memory.py: %s", _exc_ign)
         return True
     return False
 

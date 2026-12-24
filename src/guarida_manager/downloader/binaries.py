@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import json
 import os
 import platform
@@ -369,8 +373,8 @@ class GestorBinariosLlama:
                                 t_cand, p_cand, u_cand, s_cand, ue_cand, se_cand
                             )
                             break
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en downloader/binaries.py: %s", _exc_ign)
 
         ver_actual_str = version_instalada or cls.BUILD_PREDETERMINADO
         n_actual = cls._extraer_numero_build(ver_actual_str)

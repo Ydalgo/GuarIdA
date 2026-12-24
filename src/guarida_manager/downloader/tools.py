@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: GuarIdA Contributors
 # SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import os
 import platform
 import shutil
@@ -423,8 +427,8 @@ class GestorHerramientasBunker:
                 verif_bd = gestor_cache.obtener_verificacion_catalogo("herramienta", herramienta_id)
                 if verif_bd and verif_bd.get("sha256_verificado"):
                     sha_efectivo = str(verif_bd["sha256_verificado"])
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en downloader/tools.py: %s", _exc_ign)
 
         try:
             DescargadorSeguro.descargar_archivo(
