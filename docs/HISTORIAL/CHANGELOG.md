@@ -7,6 +7,15 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Servicio reutilizable `web/servicios/catalogo.py` (Tanda 6 de modularizacion):**
+  - Creado [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`es_registro_descartado`, `parsear_desglose_y_args`, `construir_resumen_especialidades`, `obtener_resumen_especialidades_modelo`, `calcular_score_y_pilares_modelo`).
+  - Delegado desde [`server.py`](../../src/guarida_manager/web/server.py), eliminando **77 lineas** duplicadas.
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.015s`) y smoke test real sobre `datos/config.db` (`CATALOGO_OK total: 97 en_disco: 28`).
+- **Migracion a `comun/` en `self_updater.py` y `reasoning_eval.py` (Tanda 5):**
+  - [`self_updater.py`](../../src/guarida_manager/downloader/self_updater.py) reutiliza `comun.archivos` (`escribir_json_atomico`, `leer_json_archivo`), `comun.red_http` (`obtener_json_http`, `validar_url_https_permitida`) y `comun.serializacion` (`ahora_utc_iso`).
+  - [`reasoning_eval.py`](../../src/guarida_manager/calibracion/evaluation/reasoning_eval.py) reutiliza `comun.serializacion.extraer_json_llm`.
+  - Corregida regla `.gitignore` (`lib/` -> `/lib/`) para asegurar que `src/guarida_manager/web/static/js/lib/*.js` quede versionado en GitHub.
+  - Verificado con `test_self_updater.py` (`6/6 OK`, `1.866s`) y `test_comun_librerias.py` (`4/4 OK`, `0.069s`).
 - **Correccion `nivel_norm` en `Auto 4-en-1` y Tanda 4 de modularizacion (`js/lib/{dom,api_ui}.js` + migracion de `especialidades.py`):**
   - Restaurado `nivel_norm = cfg_nivel["nivel"]` en `calibrar_precision_modelo_activo()` ([`server.py`](../../src/guarida_manager/web/server.py#L3313)).
   - Creados [`dom.js`](../../src/guarida_manager/web/static/js/lib/dom.js) (`byId`, `setVisible`, `bindClick`, `bindAllClick`) y [`api_ui.js`](../../src/guarida_manager/web/static/js/lib/api_ui.js) (`apiJson`, `apiPost`, `apiGet`), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L1342).

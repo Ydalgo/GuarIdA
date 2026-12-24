@@ -8,16 +8,15 @@ import re
 from collections import Counter
 from typing import Any, Callable, Optional
 
+from guarida_manager.comun.serializacion import extraer_json_llm
+
 
 def _extraer_entero(texto: str) -> Optional[int]:
-    m_json = re.search(r"\{.*\}", texto, flags=re.DOTALL)
-    if m_json:
-        try:
-            val = json.loads(m_json.group(0)).get("resultado")
-            if isinstance(val, int) and not isinstance(val, bool):
-                return val
-        except Exception:
-            pass
+    data = extraer_json_llm(texto)
+    if isinstance(data, dict):
+        val = data.get("resultado")
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
     nums = re.findall(r"-?\d+", texto)
     return int(nums[-1]) if nums else None
 

@@ -1467,14 +1467,15 @@ class ControladorWebGuarida:
                 "SELECT id, repo_hf, filename, estado, motivo_descarte FROM modelos;"
             ).fetchall()
         estados_reg = {r["id"]: dict(r) for r in filas_reg}
+        from guarida_manager.web.servicios.catalogo import (
+            calcular_score_y_pilares_modelo,
+            es_registro_descartado,
+            parsear_desglose_y_args,
+        )
         descartados_remotos = {
             mid: reg
             for mid, reg in estados_reg.items()
-            if mid not in locales
-            and (
-                str(reg.get("estado") or "").lower() in ("descartado", "archivado", "archivado_sin_archivo")
-                or bool(str(reg.get("motivo_descarte") or "").strip())
-            )
+            if es_registro_descartado(reg, mid in locales)
         }
         if descartados_remotos:
             self._hidratar_modelos_locales_en_catalogo(descartados_remotos)
@@ -1489,19 +1490,9 @@ class ControladorWebGuarida:
             opt = self.cache.obtener_configuracion_optima(mod.id, hw.hash_hardware)
             loc = locales.get(mod.id)
             reg_m = estados_reg.get(mod.id) or {}
-            es_descartado = (
-                loc is None
-                and (
-                    str(reg_m.get("estado") or "").lower() in ("descartado", "archivado", "archivado_sin_archivo")
-                    or bool(str(reg_m.get("motivo_descarte") or "").strip())
-                )
-            )
+            es_descartado = es_registro_descartado(reg_m, loc is not None)
             cump = self._evaluar_cumplimiento_modelo(mod, region_str)
-            desglose_opt = (
-                json.loads(opt["precision_desglose_json"])
-                if opt and opt.get("precision_desglose_json")
-                else None
-            )
+            desglose_opt, extra_args_opt = parsear_desglose_y_args(opt)
             perfil_cap = (
                 EvaluadorScoring.construir_perfil_capacidades(
                     desglose_opt,
@@ -1512,12 +1503,6 @@ class ControladorWebGuarida:
                 if opt
                 else None
             )
-            extra_args_opt = None
-            if opt and opt.get("extra_args_json"):
-                try:
-                    extra_args_opt = json.loads(opt["extra_args_json"])
-                except Exception:
-                    extra_args_opt = None
             with self._lock_calibracion:
                 hist_mod = [
                     dict(h)
@@ -1525,28 +1510,13 @@ class ControladorWebGuarida:
                     if h.get("modelo_id") == mod.id
                 ][:10]
             esp_res = self._obtener_resumen_especialidades_modelo(mod.id)
-            score_gen_opt = opt.get("score_general") if opt else None
-            score_gen_base = score_gen_opt
-            pilares_globales = None
-            if opt and mod.categoria != "embedding":
-                try:
-                    from guarida_manager.comun.metricas import calcular_pilares_globales
-
-                    pilares_globales = calcular_pilares_globales(
-                        desglose_precision=desglose_opt,
-                        especialidades_scores=(esp_res or {}).get("especialidades_scores"),
-                        tok_s_medido=opt.get("tok_s_medido"),
-                    )
-                    n_pil = sum(
-                        1
-                        for k in ("fiabilidad_obediencia", "estructura_decision", "viabilidad_operativa")
-                        if pilares_globales.get(k) is not None
-                    )
-                    if n_pil >= 2 and pilares_globales.get("score_3pilares") is not None:
-                        score_gen_opt = pilares_globales["score_3pilares"]
-                except Exception as exc_pil:
-                    logger.debug(f"No se pudieron calcular pilares globales para '{mod.id}': {exc_pil}")
-                    pilares_globales = None
+            score_gen_opt, score_gen_base, pilares_globales = calcular_score_y_pilares_modelo(
+                modelo_id=mod.id,
+                categoria=mod.categoria,
+                opt=opt,
+                desglose_opt=desglose_opt,
+                esp_res=esp_res,
+            )
             catalogo.append(
                 {
                     "id": mod.id,
@@ -2732,62 +2702,15 @@ class ControladorWebGuarida:
         return _ejecutar()
 
     def _obtener_resumen_especialidades_modelo(self, modelo_id: str) -> Optional[dict[str, Any]]:
-        """Devuelve el resumen cacheado o desde SQLite de las 16 especialidades de un modelo."""
-        res = self.cache.obtener_preferencia(f"especialidades_resumen_{modelo_id}", None)
-        if (
-            isinstance(res, dict)
-            and res.get("especialidades_evaluadas")
-            and isinstance(res.get("especialidades_scores"), dict)
-            and isinstance(res.get("especialidades_latencias"), dict)
-            and isinstance(res.get("especialidades_tok_s"), dict)
-            and isinstance(res.get("especialidades_temps"), dict)
-        ):
-            return res
-        try:
-            from guarida_manager.evaluacion.especialidades import AlmacenMetricasEspecialidades
+        """Delega la construccion del resumen de 16 especialidades en `web.servicios.catalogo`."""
+        from guarida_manager.web.servicios.catalogo import obtener_resumen_especialidades_modelo
 
-            almacen = getattr(self, "_almacen_especialidades", None)
-            if almacen is None:
-                almacen = AlmacenMetricasEspecialidades()
-                self._almacen_especialidades = almacen
-            perfil = almacen.obtener_perfil_modelo(modelo_id)
-            if perfil.get("especialidades_evaluadas", 0) > 0:
-                scores_map = {
-                    k: float(v["score"])
-                    for k, v in (perfil.get("radar") or {}).items()
-                    if isinstance(v, dict) and v.get("score") is not None
-                }
-                lat_map = {
-                    k: float(v["latencia_s"])
-                    for k, v in (perfil.get("radar") or {}).items()
-                    if isinstance(v, dict) and v.get("latencia_s") is not None
-                }
-                tok_map = {
-                    k: float(v["tokens_por_seg"])
-                    for k, v in (perfil.get("radar") or {}).items()
-                    if isinstance(v, dict) and v.get("tokens_por_seg") is not None
-                }
-                temp_map = {
-                    k: float(v["temperatura"])
-                    for k, v in (perfil.get("radar") or {}).items()
-                    if isinstance(v, dict) and v.get("temperatura") is not None
-                }
-                resumen = {
-                    "modelo_id": modelo_id,
-                    "score_global": perfil["score_global"],
-                    "especialidades_evaluadas": perfil["especialidades_evaluadas"],
-                    "especialidades_totales": perfil["especialidades_totales"],
-                    "mejores_especialidades": perfil["mejores_especialidades"],
-                    "especialidades_scores": scores_map,
-                    "especialidades_latencias": lat_map,
-                    "especialidades_tok_s": tok_map,
-                    "especialidades_temps": temp_map,
-                }
-                self.cache.guardar_preferencia(f"especialidades_resumen_{modelo_id}", resumen)
-                return resumen
-        except Exception:
-            pass
-        return None
+        resumen, almacen = obtener_resumen_especialidades_modelo(
+            self.cache, modelo_id, getattr(self, "_almacen_especialidades", None)
+        )
+        if almacen is not None:
+            self._almacen_especialidades = almacen
+        return resumen
 
     def _es_modelo_embedding(self, modelo_id: str) -> bool:
         """Determina si un modelo pertenece a la categoria de embeddings."""

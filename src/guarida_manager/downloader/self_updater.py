@@ -18,6 +18,9 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from guarida_manager import DIRECTORIO_BINARIOS, DIRECTORIO_RAIZ_GUARIDA, _resolver_raiz_proyecto
+from guarida_manager.comun.archivos import escribir_json_atomico, leer_json_archivo
+from guarida_manager.comun.red_http import obtener_json_http, validar_url_https_permitida
+from guarida_manager.comun.serializacion import ahora_utc_iso
 
 
 class GestorActualizacionGuarida:
@@ -86,22 +89,12 @@ class GestorActualizacionGuarida:
 
     @classmethod
     def _leer_estado_version(cls, dir_datos: Optional[Path] = None) -> dict[str, Any]:
-        ruta = cls.ruta_estado_version(dir_datos)
-        if not ruta.is_file():
-            return {}
-        try:
-            datos = json.loads(ruta.read_text(encoding="utf-8"))
-            return datos if isinstance(datos, dict) else {}
-        except Exception:
-            return {}
+        datos = leer_json_archivo(cls.ruta_estado_version(dir_datos), defecto={})
+        return datos if isinstance(datos, dict) else {}
 
     @classmethod
     def _guardar_estado_version(cls, estado: dict[str, Any], dir_datos: Optional[Path] = None) -> None:
-        ruta = cls.ruta_estado_version(dir_datos)
-        ruta.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ruta.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(estado, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, ruta)
+        escribir_json_atomico(cls.ruta_estado_version(dir_datos), estado, indent=2)
 
     @classmethod
     def _buscar_git(cls) -> Optional[str]:
@@ -157,23 +150,19 @@ class GestorActualizacionGuarida:
 
     @classmethod
     def _validar_url_github(cls, url: str) -> str:
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme != "https" or parsed.netloc.lower() not in cls.HOSTS_PERMITIDOS:
-            raise ValueError(f"URL de actualizacion no permitida: '{url}'")
-        return url
+        return validar_url_https_permitida(url, cls.HOSTS_PERMITIDOS)
 
     @classmethod
     def _leer_json_default(cls, url: str, timeout_s: float) -> dict[str, Any]:
-        cls._validar_url_github(url)
-        req = urllib.request.Request(
+        return obtener_json_http(
             url,
+            timeout_s=timeout_s,
             headers={
                 "User-Agent": "GuarIdA-SelfUpdater/1.0",
                 "Accept": "application/vnd.github+json",
             },
+            hosts_permitidos=cls.HOSTS_PERMITIDOS,
         )
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            return json.loads(resp.read().decode("utf-8"))
 
     @classmethod
     def _descargar_bytes_default(cls, url: str, timeout_s: float) -> bytes:
@@ -377,7 +366,7 @@ class GestorActualizacionGuarida:
                         "commit_sha": comp["sha_remoto"],
                         "rama": comp["rama"],
                         "repo": comp["repo"],
-                        "actualizado_en": datetime.now(timezone.utc).isoformat(),
+                        "actualizado_en": ahora_utc_iso(),
                     },
                     dir_datos=dir_datos,
                 )
@@ -484,7 +473,7 @@ class GestorActualizacionGuarida:
                 "commit_sha": sha_remoto,
                 "rama": comp.get("rama"),
                 "repo": repo_obj,
-                "actualizado_en": datetime.now(timezone.utc).isoformat(),
+                "actualizado_en": ahora_utc_iso(),
             },
             dir_datos=dir_datos,
         )
