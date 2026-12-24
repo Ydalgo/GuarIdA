@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del progreso/ETA de descargas a `web/servicios/descargas.py` y logging en 16 `except` silenciosos (Tanda 20):**
+  - Anadida `construir_resumen_progreso_descargas(...)` en [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) y delegada desde `obtener_progreso_descargas()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L4376) (`7,646` -> **`7,577` lineas**).
+  - Convertidos **16** bloques `except Exception: pass` silenciosos a `logger.debug(...)`: **5** en [`arnes_modelo.py`](../../src/guarida_manager/arnes_modelo.py), **4** en [`hardware_detectors.py`](../../src/guarida_manager/hardware_detectors.py), **4** en [`cache.py`](../../src/guarida_manager/cache.py) y **3** en [`tuning/bateria.py`](../../src/guarida_manager/tuning/bateria.py).
+  - Verificado con `py_compile`, smoke test (`DL_PROG_OK True 50.0 5.0`), `test_hardware.py` (`13/13 OK`, `0.610s`) y `test_cache.py` (`13/13 OK`, `3.405s`).
 - **Extraccion del calculo de progreso/ETA de calibracion a `web/servicios/calibracion.py` (Tanda 19):**
   - Anadida `construir_resumen_progreso_calibracion(...)` en [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) y delegada desde `obtener_progreso_calibracion()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L2185).
   - `web/server.py` baja de `7,775` a **`7,646` lineas** (`-409` lineas desde `8,055`).

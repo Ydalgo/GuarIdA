@@ -12,7 +12,10 @@ from typing import Any, Optional
 from guarida_manager.arbol_nodos import ArbolNodosCodigo, similitud_coseno
 from guarida_manager.engine.client import ClienteLlamaOffline
 from guarida_manager.telemetry import MonitorTelemetriaHardware
+from guarida_manager.logger import obtener_logger
 from guarida_manager.tuning.perfiles import PerfilBateria
+
+_logger_bat = obtener_logger("tuning.bateria")
 
 # Semilla determinista de texto estructurado para construir prompts
 TEXTO_BASE_PROMPT = (
@@ -39,8 +42,8 @@ def generar_prompt_tokens_exactos(
             tokens_cortados = tokens[:n_tokens_objetivo]
             texto_ajustado = cliente.detokenizar(tokens_cortados)
             return texto_ajustado
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_bat.debug("Excepcion controlada en tuning/bateria.py: %s", _exc_ign)
 
     palabras = (TEXTO_BASE_PROMPT * repeticiones).split()
     return " ".join(palabras[: max(1, int(n_tokens_objetivo * 0.75))])
@@ -195,8 +198,8 @@ class BateriaEstresLlama:
                 res = funcion_ejecutar_una_rep(rep_idx=c, es_calentamiento=True)
                 res["es_calentamiento"] = True
                 resultados.append(res)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_bat.debug("Excepcion controlada en tuning/bateria.py: %s", _exc_ign)
             time.sleep(self.perfil.enfriamiento_segundos)
 
         # 2. Repeticiones válidas
@@ -1468,8 +1471,8 @@ class BateriaEstresLlama:
                 if vec:
                     _CACHE_EMBEDDINGS_AST[hash_t] = vec
                     return vec
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_bat.debug("Excepcion controlada en tuning/bateria.py: %s", _exc_ign)
             return _fallback_embedding(txt)
 
         arbol.indexar_embeddings(_calcular_emb)

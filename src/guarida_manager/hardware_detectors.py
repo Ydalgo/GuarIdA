@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from guarida_manager import DIRECTORIO_BINARIOS_CPU, DIRECTORIO_BINARIOS_GPU
+from guarida_manager.logger import obtener_logger
+
+_logger_hwd = obtener_logger("hardware_detectors")
 
 
 def detectar_gpus_dxgi_windows(
@@ -177,8 +180,8 @@ def detectar_gpus_linux(
                             limite_extremo_gb=lim_extremo,
                         )
                     )
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_hwd.debug("Excepcion controlada en hardware_detectors.py: %s", _exc_ign)
 
     # 2. Linux DRM /sys/class/drm
     drm_path = Path("/sys/class/drm")
@@ -198,14 +201,14 @@ def detectar_gpus_linux(
             if vram_file.exists():
                 try:
                     vram_bytes = int(vram_file.read_text().strip())
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_hwd.debug("Excepcion controlada en hardware_detectors.py: %s", _exc_ign)
 
             if gtt_file.exists():
                 try:
                     gtt_bytes = int(gtt_file.read_text().strip())
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_hwd.debug("Excepcion controlada en hardware_detectors.py: %s", _exc_ign)
 
             vram_gb = round(vram_bytes / (1024**3), 2)
             gtt_gb = round(gtt_bytes / (1024**3), 2)
@@ -415,8 +418,8 @@ def detectar_extensiones_isa_cpu() -> tuple[str, ...]:
                 try:
                     if is_pf_present(codigo):
                         encontradas.add(nombre)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_hwd.debug("Excepcion controlada en hardware_detectors.py: %s", _exc_ign)
         elif sistema == "Linux":
             cpuinfo = Path("/proc/cpuinfo")
             if cpuinfo.exists():

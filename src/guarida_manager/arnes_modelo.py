@@ -24,6 +24,9 @@ from typing import Any, Optional
 from guarida_manager.arbol_nodos import ArbolNodosCodigo
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.json_estandar import exportar_json_estandar, importar_json_tolerante
+from guarida_manager.logger import obtener_logger
+
+_logger_arnes = obtener_logger("arnes_modelo")
 
 _DIRECTORIOS_EXCLUIDOS = {
     ".git", "__pycache__", "node_modules", ".venv", "venv", "env",
@@ -305,8 +308,8 @@ def buscar_patron_ast_externo(
                         "total": len(coincidencias),
                         "coincidencias": coincidencias,
                     }
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_arnes.debug("Excepcion controlada en arnes_modelo.py: %s", _exc_ign)
 
     # 2. Fallback determinista en Python (ArbolNodosCodigo + regex estructural con metavariables)
     ext_map = {
@@ -519,8 +522,8 @@ def extraer_llamadas_herramienta_universal(texto_modelo: str) -> list[dict[str, 
                     "arguments": args if isinstance(args, dict) else {},
                 })
                 continue
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_arnes.debug("Excepcion controlada en arnes_modelo.py: %s", _exc_ign)
         try:
             obj_lit = ast.literal_eval(bloque)
             if isinstance(obj_lit, dict) and obj_lit.get("name"):
@@ -530,8 +533,8 @@ def extraer_llamadas_herramienta_universal(texto_modelo: str) -> list[dict[str, 
                     "arguments": args if isinstance(args, dict) else {},
                 })
                 continue
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_arnes.debug("Excepcion controlada en arnes_modelo.py: %s", _exc_ign)
         # Fallback clave: valor
         parsed: dict[str, Any] = {}
         for linea in bloque.splitlines():
@@ -592,8 +595,8 @@ def pre_inferencia_zero_turn(
             bloques_ctx.append(
                 f"[Zero-Turn Calculadora]: {res_c['expresion']} = {res_c['resultado']}"
             )
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_arnes.debug("Excepcion controlada en arnes_modelo.py: %s", _exc_ign)
 
     if raiz_proyecto:
         raiz = Path(raiz_proyecto)
@@ -608,8 +611,8 @@ def pre_inferencia_zero_turn(
                     f"[Zero-Turn Lectura {res_l['archivo']}:{res_l['linea_inicio']}-{res_l['linea_fin']}]:\n"
                     f"{res_l['contenido']}"
                 )
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_arnes.debug("Excepcion controlada en arnes_modelo.py: %s", _exc_ign)
 
     return {
         "activo": bool(bloques_ctx),

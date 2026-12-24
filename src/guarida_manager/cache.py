@@ -18,12 +18,16 @@ except ImportError:
     zstd = None  # type: ignore
     _TIENE_ZSTD = False
 
+from guarida_manager.logger import obtener_logger
 from guarida_manager import (
     RUTA_BASE_DATOS_PREDETERMINADA,
     RUTA_DB_CONFIG_PREDETERMINADA,
     RUTA_DB_PROYECTOS_PREDETERMINADA,
     RUTA_DB_SESIONES_PREDETERMINADA,
 )
+
+
+_logger_cache = obtener_logger("cache")
 
 
 def _comprimir_contenido_mensaje(texto: str) -> tuple[str, bytes, str]:
@@ -496,8 +500,8 @@ class GestorCache:
                 cols_be = [row[1] for row in conexion.execute("PRAGMA table_info(bench_ejecuciones);").fetchall()]
                 if "detalles_json" not in cols_be:
                     conexion.execute("ALTER TABLE bench_ejecuciones ADD COLUMN detalles_json TEXT;")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_cache.debug("Excepcion controlada en cache.py: %s", _exc_ign)
 
         with self.sesion_proyectos() as conexion:
             conexion.execute(
@@ -747,14 +751,14 @@ class GestorCache:
                 self.sesion_chat,
                 ("sesiones_chat",),
             )
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_cache.debug("Excepcion controlada en cache.py: %s", _exc_ign)
         finally:
             if conn_legacy is not None:
                 try:
                     conn_legacy.close()
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_cache.debug("Excepcion controlada en cache.py: %s", _exc_ign)
 
     def guardar_modelo(self, modelo: ModeloRegistro) -> None:
         with self.sesion() as conexion:
@@ -997,8 +1001,8 @@ class GestorCache:
                         "es_recomendada": True,
                         "origen_config": "bench_configs",
                     }
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_cache.debug("Excepcion controlada en cache.py: %s", _exc_ign)
             return None
 
     def listar_configuraciones_optimas(
