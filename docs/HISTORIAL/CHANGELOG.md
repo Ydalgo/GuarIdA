@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del servicio `web/servicios/comandos_chat.py` desde `web/server.py` (Tanda 30):**
+  - Creado [`web/servicios/comandos_chat.py`](../../src/guarida_manager/web/servicios/comandos_chat.py) (`ejecutar_comando_chat` y helper `_respuesta_comando` para `/ficheros`, `/remember`, `/recall`, `/rgpd` y `/clinica`) y delegado desde `_ejecutar_comando_chat()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L5636).
+  - `web/server.py` baja de `7,577` a **`7,403` lineas** (`-652` lineas desde `8,055`).
+  - Verificado con `py_compile`, smoke test (`CMD_OK True None True`) y `test_apoyo_clinico.py` (`10/10 OK`, `6.744s`, incluido `test_web_controlador_clinico_y_comando_chat`).
 - **Extraccion de `css/barra_superior.css` y `css/chat_canvas.css` desde `styles.css` (Tanda 29):**
   - Extraidos [`css/barra_superior.css`](../../src/guarida_manager/web/static/css/barra_superior.css) (**323 lineas**) y [`css/chat_canvas.css`](../../src/guarida_manager/web/static/css/chat_canvas.css) (**315 lineas**), enlazados en orden de cascada en [`index.html`](../../src/guarida_manager/web/static/index.html#L10-L12).
   - `styles.css` baja de `1,737` a **`1,111` lineas** (`-2,939` lineas desde `4,050`, **`-72.6%`**).
