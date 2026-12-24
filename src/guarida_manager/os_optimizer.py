@@ -15,6 +15,10 @@ from typing import Any, Optional
 
 import psutil
 
+from guarida_manager.logger import obtener_logger
+
+_logger_os = obtener_logger("os_optimizer")
+
 ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000
 _PROCESS_SET_INFORMATION = 0x0200
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -109,8 +113,8 @@ def establecer_ecoqos_proceso(pid: Optional[int] = None, activar: bool = True) -
         if handle and not es_actual:
             try:
                 ctypes.windll.kernel32.CloseHandle(handle)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
 
 
 def activar_temporizador_1ms() -> bool:
@@ -126,8 +130,8 @@ def activar_temporizador_1ms() -> bool:
             _TIMER_1MS_ACTIVO = True
             atexit.register(lambda: winmm.timeEndPeriod(1))
             return True
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
     return False
 
 
@@ -147,8 +151,8 @@ def _obtener_plan_energia_activo() -> str:
             m = re.search(r"([0-9a-fA-F-]{36})", salida)
             if m:
                 return m.group(1)
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
     return ""
 
 
@@ -286,8 +290,8 @@ def optimizar_proceso_actual(
         kernel32 = ctypes.windll.kernel32
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
         res["ecoqos_desactivado"] = _desactivar_ecoqos_handle(kernel32.GetCurrentProcess())
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
     if activar_timer_1ms:
         res["timer_1ms"] = activar_temporizador_1ms()
     if plan_alto_rendimiento:
@@ -314,14 +318,14 @@ def optimizar_proceso_hijo(pid: int, prioridad_alta: bool = True) -> dict[str, b
         res["ecoqos_desactivado"] = _desactivar_ecoqos_handle(handle)
         if prioridad_alta:
             res["prioridad_aplicada"] = bool(kernel32.SetPriorityClass(handle, ABOVE_NORMAL_PRIORITY_CLASS))
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
     finally:
         if handle:
             try:
                 ctypes.windll.kernel32.CloseHandle(handle)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
     return res
 
 
@@ -400,16 +404,16 @@ def liberar_memoria_previa_carga(
                         )
                         if h_proc and psapi.EmptyWorkingSet(h_proc):
                             procesos_recortados += 1
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
                     finally:
                         if h_proc:
                             try:
                                 kernel32.CloseHandle(h_proc)
-                            except Exception:
-                                pass
-            except Exception:
-                pass
+                            except Exception as _exc_ign:
+                                _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
+            except Exception as _exc_ign:
+                _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
 
     ram_despues_mb = round(psutil.virtual_memory().available / (1024.0 * 1024.0), 1)
     return {

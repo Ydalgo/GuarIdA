@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Eliminacion de 28 `except Exception: pass` silenciosos en nucleo de SO, hardware, tuning y procesos (Tanda 14):**
+  - Convertidos a trazas `logger.debug(...)` descriptivas: **9** en [`os_optimizer.py`](../../src/guarida_manager/os_optimizer.py), **7** en [`tuning/ejecutor.py`](../../src/guarida_manager/tuning/ejecutor.py), **6** en [`hardware.py`](../../src/guarida_manager/hardware.py) y **6** en [`execution/process_manager.py`](../../src/guarida_manager/execution/process_manager.py).
+  - Verificado con `py_compile`, `test_hardware.py` (`13/13 OK`, `0.566s`) y `test_tuning.py` (`30/30 OK`, `17.391s`).
 - **Extraccion de `css/modales.css`, `css/fases.css` y logging en `chat.py` y `engine/server.py` (Tanda 13):**
   - Extraidos [`css/modales.css`](../../src/guarida_manager/web/static/css/modales.css) (**135 lineas**) y [`css/fases.css`](../../src/guarida_manager/web/static/css/fases.css) (**339 lineas**), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L13-L14). `styles.css` baja de `3,574` a **`3,110` lineas** (acumulado `-940` lineas desde `4,050`).
   - Convertidos **10** bloques `except Exception: pass` silenciosos en [`chat.py`](../../src/guarida_manager/chat.py) y **8** en [`engine/server.py`](../../src/guarida_manager/engine/server.py) a trazas `logger.debug(...)`.

@@ -16,6 +16,9 @@ import psutil
 
 from guarida_manager import DIRECTORIO_BINARIOS_CPU, DIRECTORIO_BINARIOS_GPU
 from guarida_manager import hardware_detectors as hwd
+from guarida_manager.logger import obtener_logger
+
+_logger_hw = obtener_logger("hardware")
 
 
 @dataclass(frozen=True)
@@ -65,8 +68,8 @@ def obtener_modelo_cpu() -> str:
             winreg.CloseKey(clave_registro)
             if valor_cpu and str(valor_cpu).strip():
                 return str(valor_cpu).strip()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_hw.debug("Excepcion controlada en hardware.py: %s", _exc_ign)
 
     elif sistema == "Linux":
         ruta_cpuinfo = Path("/proc/cpuinfo")
@@ -76,8 +79,8 @@ def obtener_modelo_cpu() -> str:
                     for linea in archivo:
                         if "model name" in linea:
                             return linea.split(":", 1)[1].strip()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_hw.debug("Excepcion controlada en hardware.py: %s", _exc_ign)
 
     elif sistema == "Darwin":
         try:
@@ -89,8 +92,8 @@ def obtener_modelo_cpu() -> str:
             )
             if resultado.stdout.strip():
                 return resultado.stdout.strip()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_hw.debug("Excepcion controlada en hardware.py: %s", _exc_ign)
 
     return platform.processor().strip() or platform.machine().strip() or "CPU Desconocida"
 
@@ -190,8 +193,8 @@ def detectar_soporte_vulkan() -> bool:
         elif sistema == "Linux":
             ctypes.cdll.LoadLibrary("libvulkan.so.1")
             return True
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_hw.debug("Excepcion controlada en hardware.py: %s", _exc_ign)
     return False
 
 
@@ -209,8 +212,8 @@ def detectar_soporte_cuda() -> bool:
         elif sistema == "Linux":
             ctypes.cdll.LoadLibrary("libcuda.so.1")
             return True
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_hw.debug("Excepcion controlada en hardware.py: %s", _exc_ign)
     return False
 
 
@@ -286,8 +289,8 @@ def detectar_dispositivos_gpu(
             dispositivos_llama = parsear_dispositivos_llama(salida_texto, ram_total_gb=ram_total_gb)
             if dispositivos_llama:
                 return tuple(dispositivos_llama)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_hw.debug("Excepcion controlada en hardware.py: %s", _exc_ign)
 
     # 2. Deteccion nativa multiplataforma (Windows DXGI, Linux DRM/CUDA, macOS Metal)
     sistema = platform.system()

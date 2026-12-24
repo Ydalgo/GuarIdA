@@ -78,12 +78,12 @@ class MonitorMemoriaProceso:
                 for hijo in padre.children(recursive=True):
                     try:
                         total += hijo.memory_info().rss
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
                 if total > self.ram_pico_bytes:
                     self.ram_pico_bytes = total
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
             time.sleep(self.intervalo_s)
 
     def iniciar(self) -> None:
@@ -235,8 +235,8 @@ class EjecutorIntentoLlama:
                 log_file.flush()
                 try:
                     texto_log_final = log_path.read_text(encoding="utf-8", errors="replace")
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
 
                 estado_fallo, err_msg = self.clasificar_fallo(texto_log_final, cod)
                 if cod is None:
@@ -260,8 +260,8 @@ class EjecutorIntentoLlama:
             log_file.flush()
             try:
                 texto_log_final = log_path.read_text(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
 
             m_mb, kv_mb, c_mb = self.parsear_memoria_log(texto_log_final)
             vram_gtt_pico = round(m_mb + kv_mb + c_mb, 2)
@@ -300,14 +300,14 @@ class EjecutorIntentoLlama:
             if monitor:
                 try:
                     monitor.detener()
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
             try:
                 gestor.detener_servidor(timeout=3.0)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
             try:
                 log_file.close()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en tuning/ejecutor.py: %s", _exc_ign)
             time.sleep(0.5)

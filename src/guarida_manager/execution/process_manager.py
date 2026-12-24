@@ -13,6 +13,10 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from guarida_manager.logger import obtener_logger
+
+_logger_pm = obtener_logger("execution.process_manager")
+
 
 @dataclass(frozen=True)
 class ResultadoProceso:
@@ -177,8 +181,8 @@ def _reanudar_proceso_windows(pid: int, proc_handle: Any = None) -> bool:
                 kernel32.CloseHandle(snap)
             if reanudados > 0:
                 return True
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_pm.debug("Excepcion controlada en execution/process_manager.py: %s", _exc_ign)
 
     if proc_handle:
         try:
@@ -189,8 +193,8 @@ def _reanudar_proceso_windows(pid: int, proc_handle: Any = None) -> bool:
             ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
             ntdll.NtResumeProcess.restype = ctypes.c_long
             return ntdll.NtResumeProcess(wintypes.HANDLE(int(proc_handle))) == 0
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_pm.debug("Excepcion controlada en execution/process_manager.py: %s", _exc_ign)
     return False
 
 
@@ -209,8 +213,8 @@ def _cerrar_job_windows(job_handle: Optional[int], terminar: bool = True) -> boo
             terminado = bool(kernel32.TerminateJobObject(wintypes.HANDLE(job_handle), 1))
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel32.CloseHandle(wintypes.HANDLE(job_handle))
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _logger_pm.debug("Excepcion controlada en execution/process_manager.py: %s", _exc_ign)
     return terminado
 
 
@@ -254,12 +258,12 @@ def _construir_preexec_posix(max_memoria_mb: int, timeout_s: float) -> Optional[
     def _aplicar_limites() -> None:
         try:
             resource.setrlimit(resource.RLIMIT_CPU, (cpu_secs, cpu_secs))
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_pm.debug("Excepcion controlada en execution/process_manager.py: %s", _exc_ign)
         try:
             resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_pm.debug("Excepcion controlada en execution/process_manager.py: %s", _exc_ign)
 
     return _aplicar_limites
 
@@ -324,8 +328,8 @@ def ejecutar_con_limites(
             stdout_rem, stderr_rem = proc.communicate(timeout=2.0)
             stdout = stdout_rem or ""
             stderr = stderr_rem or ""
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_pm.debug("Excepcion controlada en execution/process_manager.py: %s", _exc_ign)
         codigo = -1
         stderr = (stderr + f"\n[Sandbox] Tiempo maximo superado ({timeout_s:.1f}s); arbol de procesos terminado.").strip()
     finally:
