@@ -2184,6 +2184,8 @@ class ControladorWebGuarida:
 
     def obtener_progreso_calibracion(self) -> dict[str, Any]:
         """Devuelve el progreso en vivo de los tests de precisión en Fase 4 y su tiempo restante."""
+        from guarida_manager.web.servicios.calibracion import construir_resumen_progreso_calibracion
+
         ahora = time.monotonic()
         with self._lock_calibracion:
             crudos = sorted(
@@ -2197,135 +2199,27 @@ class ControladorWebGuarida:
             eventos_cal = list(self._calibracion_eventos)
             historial_cal = list(reversed(self._calibracion_historial))[:20]
 
-        trabajos = [
-            {
-                "modelo_id": t["modelo_id"],
-                "nombre": t.get("nombre") or t["modelo_id"],
-                "estado": t["estado"],
-                "paso": t["paso"],
-                "total_pasos": t["total_pasos"],
-                "etapa_actual": t.get("etapa_actual"),
-                "total_etapas": t.get("total_etapas"),
-                "etapa_nombre": t.get("etapa_nombre"),
-                "pct": t["pct"],
-                "paso_texto": t["paso_texto"],
-                "precision_pct": t.get("precision_pct"),
-                "score_general": t.get("score_general"),
-                "tg_mediana": t.get("tg_mediana"),
-                "error": t.get("error"),
-            }
-            for t in crudos
-        ]
-        activa = any(t["estado"] in ("probando", "en_cola") for t in trabajos)
-        actual_raw = next((t for t in crudos if t["estado"] == "probando"), None)
-        if actual_raw is None:
-            actual_raw = next((t for t in crudos if t["estado"] == "en_cola"), None)
+        def _estimar_dur(tipo_p: str, mid_t: str, tam_gb: float) -> Optional[float]:
+            hw_t = self._obtener_hw()
+            return self.cache.estimar_duracion_calibracion(
+                tipo_proceso=tipo_p,
+                hash_hardware=hw_t.hash_hardware,
+                modelo_id=mid_t,
+                tamano_gb=tam_gb,
+            )
 
-        en_cola = sum(1 for t in trabajos if t["estado"] == "en_cola")
-        pendientes = sum(1 for t in trabajos if t["estado"] in ("probando", "en_cola"))
-        completados = sum(1 for t in trabajos if t["estado"] == "ok")
-        errores = sum(1 for t in trabajos if t["estado"] == "error")
-        total_modelos = len(trabajos)
-
-        pasos_totales = 0.0
-        pasos_hechos = 0.0
-        for t, t_raw in zip(trabajos, crudos):
-            tot_et = int(t.get("total_etapas") or 0)
-            if tot_et > 1:
-                pasos_totales += float(tot_et)
-                if t["estado"] in ("ok", "error"):
-                    pasos_hechos += float(tot_et)
-                elif t["estado"] == "probando":
-                    et_act = max(1, int(t.get("etapa_actual") or 1))
-                    tot_sub = max(1, int(t["total_pasos"]))
-                    sub_base = max(0.0, float(t["paso"] - 1)) / tot_sub
-                    ini_t = t_raw.get("iniciado_ts")
-                    elapsed_t = max(0.0, ahora - float(ini_t)) if ini_t else 0.0
-                    frac_intra = min(0.85 / tot_sub, (elapsed_t / 600.0) * (1.0 / tot_sub)) if elapsed_t >= 1.0 else 0.0
-                    pasos_hechos += min(float(tot_et) - 0.05, float(et_act - 1) + sub_base + frac_intra)
-            else:
-                tot_t = max(1, t["total_pasos"])
-                pasos_totales += float(tot_t)
-                if t["estado"] in ("ok", "error"):
-                    pasos_hechos += float(tot_t)
-                elif t["estado"] == "probando":
-                    hechos_base = max(0, t["paso"] - 1)
-                    ini_t = t_raw.get("iniciado_ts")
-                    elapsed_t = max(0.0, ahora - float(ini_t)) if ini_t else 0.0
-                    dur_paso_est = (sum(dur_ok) / len(dur_ok) / tot_t) if dur_ok else (180.0 if "Auto" in t["nombre"] else 90.0)
-                    frac_intra = min(0.85, elapsed_t / max(30.0, dur_paso_est)) if elapsed_t >= 1.0 else 0.0
-                    pasos_hechos += min(float(tot_t) - 0.05, hechos_base + frac_intra)
-        pct_global = round(min(100.0, (pasos_hechos / pasos_totales) * 100.0), 1) if pasos_totales > 0 else 0.0
-
-        def _estimacion_base_trabajo(trab: Optional[dict[str, Any]]) -> float:
-            nom_t = str((trab or {}).get("nombre") or "").lower()
-            mid_t = str((trab or {}).get("modelo_id") or "")
-            tipo_p = "auto_3_en_1" if "auto 3-en-1" in nom_t else ("barrido" if ("barrido" in nom_t or "sweep" in nom_t) else ("cam" if "cam" in nom_t else "precision"))
-            try:
-                hw_t = self._obtener_hw()
-                mod_def = CatalogoModelos.obtener_modelo(mid_t) if mid_t else None
-                tam_gb = float(mod_def.tamano_gb) if mod_def else 0.0
-                est_hist = self.cache.estimar_duracion_calibracion(
-                    tipo_proceso=tipo_p,
-                    hash_hardware=hw_t.hash_hardware,
-                    modelo_id=mid_t,
-                    tamano_gb=tam_gb,
-                )
-                if est_hist is not None and est_hist > 0:
-                    return float(est_hist)
-            except Exception as _exc_ign:
-                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-            if dur_ok:
-                return sum(dur_ok) / len(dur_ok)
-            if "auto 3-en-1" in nom_t:
-                return 900.0
-            if "barrido" in nom_t or "sweep" in nom_t:
-                return 600.0
-            return 120.0
-
-        estado_pausa = MonitorTelemetriaHardware.pausa_termica_en_curso()
-        pausa_total_ahora = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
-        lote_pausa_s = round(max(0.0, pausa_total_ahora - lote_pausa_base_s), 1) if lote_inicio else 0.0
-
-        dur_media_modelo = _estimacion_base_trabajo(actual_raw)
-        eta_actual_s: Optional[float] = None
-        if actual_raw and actual_raw["estado"] == "probando":
-            ini = actual_raw.get("iniciado_ts")
-            pausa_job_base = float(actual_raw.get("pausa_termica_base_s") or 0.0)
-            pausa_job_s = max(0.0, pausa_total_ahora - pausa_job_base)
-            tot_et = int(actual_raw.get("total_etapas") or 0)
-            paso_act = max(1, int(actual_raw.get("paso") or 1))
-            tot_p = max(1, int(actual_raw.get("total_pasos") or 4))
-            elapsed_act = max(0.0, (ahora - float(ini)) - pausa_job_s) if ini else 0.0
-            if tot_et > 1:
-                pct_act = max(0.0, min(99.5, float(actual_raw.get("pct") or 0.0)))
-                if pct_act >= 5.0 and elapsed_act >= 5.0:
-                    est_total_auto = elapsed_act / (pct_act / 100.0)
-                    eta_actual_s = round(max(15.0, est_total_auto - elapsed_act), 1)
-                else:
-                    eta_actual_s = round(max(30.0, dur_media_modelo - elapsed_act), 1)
-            elif paso_act > 1 and elapsed_act >= 1.0:
-                sec_por_paso = elapsed_act / (paso_act - 1)
-                eta_actual_s = round(max(5.0, (tot_p - (paso_act - 1)) * sec_por_paso), 1)
-            elif elapsed_act >= dur_media_modelo * 0.85:
-                # Si la etapa 1 supera la estimación inicial, extrapolamos por pasos restantes
-                eta_actual_s = round(max(30.0, elapsed_act * max(1, tot_p - 1)), 1)
-            else:
-                eta_actual_s = round(max(15.0, dur_media_modelo - elapsed_act), 1)
-        elif actual_raw:
-            eta_actual_s = round(dur_media_modelo, 1)
-
-        if not activa:
-            eta_total_s: Optional[float] = 0.0 if trabajos else None
-        else:
-            eta_total_s = round((eta_actual_s or dur_media_modelo) + (en_cola * dur_media_modelo), 1)
-
-        actual_pub = next((t for t in trabajos if t["modelo_id"] == actual_raw["modelo_id"]), None) if actual_raw else None
-        transcurrido_s = round(max(0.0, (ahora - float(lote_inicio)) - lote_pausa_s), 1) if lote_inicio else 0.0
-        hora_fin_est = (
-            time.strftime("%H:%M:%S", time.localtime(time.time() + float(eta_total_s)))
-            if activa and eta_total_s is not None
-            else None
+        activa, payload = construir_resumen_progreso_calibracion(
+            crudos=crudos,
+            lote_inicio=lote_inicio,
+            lote_inicio_hora=lote_inicio_hora,
+            lote_pausa_base_s=lote_pausa_base_s,
+            dur_ok=dur_ok,
+            eventos_cal=eventos_cal,
+            historial_cal=historial_cal,
+            ahora=ahora,
+            estado_pausa=MonitorTelemetriaHardware.pausa_termica_en_curso(),
+            pausa_total_ahora=MonitorTelemetriaHardware.obtener_segundos_pausa_termica(),
+            estimar_duracion_fn=_estimar_dur,
         )
         if activa and (self._tel_progreso_cache is None or (ahora - self._tel_progreso_cache_ts) >= 2.0):
             try:
@@ -2334,31 +2228,8 @@ class ControladorWebGuarida:
                 self._tel_progreso_cache_ts = ahora
             except Exception as _exc_ign:
                 logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-
-        return {
-            "activa": activa,
-            "trabajos": trabajos,
-            "eventos": eventos_cal,
-            "historial": historial_cal,
-            "telemetria": self._tel_progreso_cache if activa else None,
-            "resumen": {
-                "actual": actual_pub,
-                "en_cola": en_cola,
-                "pendientes": pendientes,
-                "completados": completados,
-                "errores": errores,
-                "total_modelos": total_modelos,
-                "pct_global": pct_global,
-                "eta_actual_s": eta_actual_s,
-                "eta_total_s": eta_total_s,
-                "transcurrido_s": transcurrido_s,
-                "pausa_termica_activa": bool(estado_pausa.get("activa")),
-                "pausa_termica_s": lote_pausa_s,
-                "pausa_termica_temp_c": estado_pausa.get("temperatura_c"),
-                "inicio_hora": lote_inicio_hora,
-                "hora_fin_est": hora_fin_est,
-            },
-        }
+        payload["telemetria"] = self._tel_progreso_cache if activa else None
+        return payload
 
     def _registrar_tiempo_proceso(
         self,

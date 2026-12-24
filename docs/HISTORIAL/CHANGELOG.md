@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del calculo de progreso/ETA de calibracion a `web/servicios/calibracion.py` (Tanda 19):**
+  - Anadida `construir_resumen_progreso_calibracion(...)` en [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) y delegada desde `obtener_progreso_calibracion()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L2185).
+  - `web/server.py` baja de `7,775` a **`7,646` lineas** (`-409` lineas desde `8,055`).
+  - Verificado con `py_compile`, smoke test (`CAL_PROG_OK True 31.7 60.0`), `test_especialidades_metricas.py` (`3/3 OK`, `3.074s`) y `test_comun_librerias.py` (`4/4 OK`, `0.083s`).
 - **Extraccion del servicio `web/servicios/recomendaciones.py` desde `web/server.py` (Tanda 18):**
   - Creado [`web/servicios/recomendaciones.py`](../../src/guarida_manager/web/servicios/recomendaciones.py) (`calcular_recomendaciones_por_hardware`) y delegado desde `obtener_recomendaciones_por_hardware()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L3983).
   - `web/server.py` baja de `7,886` a **`7,775` lineas** (`-267` lineas entre Tandas 17 y 18).
