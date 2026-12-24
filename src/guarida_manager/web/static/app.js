@@ -1934,285 +1934,30 @@
     return "";
   }
 
-  function renderCalibrationBanner(calData) {
-    const banners = [$("phase4-calibration-banner"), $("right-calibration-banner")].filter(Boolean);
-    if (!banners.length) return;
-    const trabajos = calData?.trabajos || [];
-    const historial = calData?.historial || [];
-    const res = calData?.resumen || {};
-    const hayErrores = !calData?.activa && (res.errores || 0) > 0;
-
-    if (!calData || (!calData.activa && !hayErrores)) {
-      if (historial.length > 0) {
-        const histHtml = `
-          <div class="row-between">
-            <strong>Cola de Afinamiento (en reposo · ${historial.length} ejecución/es en histórico)</strong>
-            <span class="badge badge-muted">Histórico disponible</span>
-          </div>
-          ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
-          ${renderTuningExtraGuideHtml(state.calGuideOpen)}
-        `;
-        banners.forEach((b) => {
-          const prevScroll = b.querySelector(".hist-run-list")?.scrollTop || 0;
-          b.innerHTML = histHtml;
-          b.classList.remove("hidden");
-          const listEl = b.querySelector(".hist-run-list");
-          if (listEl && prevScroll > 0) listEl.scrollTop = prevScroll;
-          wireCalibrationDetailsState(b);
-        });
-        syncRightActivityState(0, 0);
-        return;
-      }
-      banners.forEach((b) => {
-        b.classList.add("hidden");
-        b.innerHTML = "";
-      });
-      syncRightActivityState(0, 0);
-      return;
-    }
-
-    const actual = res.actual;
-    const posActual = Math.min(res.total_modelos || trabajos.length, (res.completados || 0) + (res.errores || 0) + 1);
-    const actualPct = actual ? Number(actual.pct || 0) : 0;
-    const globalPct = Number(res.pct_global || 0);
-    const quedanTxt =
-      res.pendientes === 1 ? "Queda 1 modelo" : `Quedan ${res.pendientes || 0} modelos`;
-
-    const chipsHtml = trabajos
-      .map((t) => {
-        if (t.estado === "ok") {
-          const vel = t.tg_mediana ? ` · ${Number(t.tg_mediana).toFixed(1)} tok/s` : "";
-          return `<span class="dl-queue-chip is-done">✓ ${esc(t.nombre || t.modelo_id)} (${Number(t.precision_pct ?? 0).toFixed(0)}%${vel})</span>`;
-        }
-        if (t.estado === "probando") {
-          const etapaTxt =
-            t.total_etapas && Number(t.total_etapas) > 1
-              ? ` · Fase ${t.etapa_actual}/${t.total_etapas}`
-              : "";
-          return `<span class="dl-queue-chip is-active">⚙ ${esc(t.nombre || t.modelo_id)}${esc(etapaTxt)} (${t.paso}/${t.total_pasos})</span>`;
-        }
-        if (t.estado === "error") {
-          return `<span class="dl-queue-chip is-error" title="${esc(t.error || "")}">✗ ${esc(t.nombre || t.modelo_id)} (error)</span>`;
-        }
-        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)}</span>`;
-      })
-      .join("");
-
-    if (!calData.activa && hayErrores) {
-      const erroresList = trabajos
-        .filter((t) => t.estado === "error")
-        .map((t) => `<li><strong>${esc(t.nombre || t.modelo_id)}:</strong> ${esc(t.error || "Error")}</li>`)
-        .join("");
-      banners.forEach((b) => {
-        b.innerHTML = `
-          <div class="row-between">
-            <strong>Tests finalizados con ${res.errores} aviso(s) y ${res.completados} modelo(s) calibrado(s)</strong>
-            <button class="btn btn-ghost btn-xs btn-close-cal-banner" type="button">Ocultar</button>
-          </div>
-          <ul style="margin:4px 0 6px 18px;font-size:12px;color:#fda4af;">${erroresList}</ul>
-          <div class="dl-live-queue">${chipsHtml}</div>
-          ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
-          ${renderTuningExtraGuideHtml(state.calGuideOpen)}
-        `;
-        b.classList.remove("hidden");
-        wireCalibrationDetailsState(b);
-        b.querySelector(".btn-close-cal-banner")?.addEventListener("click", () => {
-          b.classList.add("hidden");
-          syncRightActivityState(0, 0);
-        });
-      });
-      syncRightActivityState(0, 0);
-      return;
-    }
-
-    const pasoAct = Number(actual?.paso || 0);
-    const totalPasos = Number(actual?.total_pasos || 4);
-    const etapaAct = Number(actual?.etapa_actual || 0);
-    const totalEtapas = Number(actual?.total_etapas || 0);
-    const autoEtapasHtml =
-      totalEtapas === 3
-        ? `<div class="cal-steps-row" style="margin-bottom:4px;">${["1. Barrido HW", "2. Precisión", "3. CAM"]
-            .map((lbl, i) => {
-              const idx = i + 1;
-              const cls = idx < etapaAct ? "is-done" : idx === etapaAct ? "is-active" : "";
-              const ico = idx < etapaAct ? "✓" : idx === etapaAct ? "⚙" : "○";
-              return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
-            })
-            .join("")}</div>`
-        : "";
-    const pasosLabels =
-      totalPasos === 7
-        ? ["1. Recon.", "2. Temp.", "3. Muestreo", "4. Prompt", "5. Perfiles", "6. Hold-out", "7. Ficha"]
-        : totalPasos === 6
-          ? ["0. Base", "1. GPU (ngl)", "2. Ctx", "3. Batch/FA", "4. KV Cache", "5. Flags"]
-          : totalPasos === 4
-            ? ["1. Carga", "2. JSON", "3. Código AST", "4. Factual"]
-            : totalPasos === 3
-              ? ["1. Barrido HW", "2. Tests Precisión", "3. Calibración CAM"]
-              : [];
-    const camStepsHtml =
-      autoEtapasHtml +
-      (pasosLabels.length
-        ? `<div class="cal-steps-row">${pasosLabels
-            .map((lbl, i) => {
-              const idx = i + 1;
-              const cls = idx < pasoAct ? "is-done" : idx === pasoAct ? "is-active" : "";
-              const ico = idx < pasoAct ? "✓" : idx === pasoAct ? "⚙" : "○";
-              return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
-            })
-            .join("")}</div>`
-        : "");
-    const badgePasoTxt =
-      totalEtapas === 3
-        ? `Fase ${etapaAct}/3 · ${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`
-        : `${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`;
-
-    const tel = calData?.telemetria || state.lastStatus?.telemetria || null;
-    const hwStripHtml = tel
-      ? `<div class="cal-hw-strip">
-           <span>CPU: <strong>${Number(tel.cpu_pct ?? 0).toFixed(0)}%</strong></span>
-           <span>RAM: <strong>${Number(tel.ram_usada_gb ?? 0).toFixed(1)}/${Number(tel.ram_total_gb ?? 0).toFixed(0)} GB</strong></span>
-           <span>${tel.vram_total_gb > 0 ? `VRAM/GTT: <strong>${Number(tel.vram_usada_gb ?? 0).toFixed(1)}/${Number(tel.vram_total_gb).toFixed(0)} GB</strong>` : "GPU: <strong>CPU</strong>"}</span>
-           <span>Temp: <strong>${tel.temperatura_c != null ? `${Number(tel.temperatura_c).toFixed(0)}°C` : "--"}</strong></span>
-         </div>`
-      : "";
-
-    const hintTxt = explicarParametroPaso(actual?.paso_texto);
-    const hintHtml = hintTxt ? `<div class="cal-param-hint">${esc(hintTxt)}</div>` : "";
-    const eventos = calData?.eventos || [];
-    const feedHtml = eventos.length
-      ? `<div class="cal-live-feed">${eventos
-          .slice(-7)
-          .map((ev) => `<div class="cal-live-feed-line">${esc(ev)}</div>`)
-          .join("")}</div>`
-      : "";
-
-    const inicioTxt = res.inicio_hora || "--:--:--";
-    const finEstTxt = res.pausa_termica_activa
-      ? "En pausa térmica"
-      : res.hora_fin_est
-        ? `~${res.hora_fin_est}`
-        : "--:--:--";
-    const pausaTermicaBadge = res.pausa_termica_activa
-      ? `<span class="badge badge-amber" style="margin-left:6px;">⏸ Pausa térmica${res.pausa_termica_temp_c != null ? ` (${Number(res.pausa_termica_temp_c).toFixed(0)}°C)` : ""}</span>`
-      : "";
-    const pausaDescTxt =
-      Number(res.pausa_termica_s || 0) >= 1
-        ? ` · Pausa térmica: <strong>${esc(formatEta(res.pausa_termica_s))}</strong> (no puntúa)`
-        : "";
-
-    const calHtml = `
-      <div class="dl-live-grid">
-        <div class="dl-live-col">
-          <div class="dl-live-head">
-            <strong>Proceso actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
-            <span><span class="badge badge-indigo">${esc(badgePasoTxt)}</span>${pausaTermicaBadge}</span>
-          </div>
-          <div class="dl-progress-track dl-progress-track-lg">
-            <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(5, actualPct))}%"></div>
-          </div>
-          <div class="dl-live-stats">
-            <span>${esc(actual?.paso_texto || "Preparando...")}</span>
-            <span class="dl-live-eta">Restante: ${esc(formatEta(res.eta_actual_s))}</span>
-          </div>
-          ${hintHtml}
-          ${camStepsHtml}
-        </div>
-        <div class="dl-live-col">
-          <div class="dl-live-head">
-            <strong>Progreso de la cola · ${esc(quedanTxt)}</strong>
-            <span class="badge badge-cyan">${globalPct.toFixed(0)}%</span>
-          </div>
-          <div class="dl-progress-track dl-progress-track-lg">
-            <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(4, globalPct))}%"></div>
-          </div>
-          <div class="dl-live-stats">
-            <span>Inicio: <strong>${esc(inicioTxt)}</strong> · Transcurrido: <strong>${esc(formatEta(res.transcurrido_s))}</strong>${pausaDescTxt}</span>
-            <span class="dl-live-eta">Fin est.: <strong>${esc(finEstTxt)}</strong></span>
-          </div>
-          ${hwStripHtml}
-        </div>
-      </div>
-      ${feedHtml}
-      <div class="dl-live-queue">${chipsHtml}</div>
-      ${renderTuningExtraGuideHtml(state.calGuideOpen)}
-      ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
-    `;
-    banners.forEach((b) => {
-      const prevHistScroll = b.querySelector(".hist-run-list")?.scrollTop || 0;
-      b.innerHTML = calHtml;
-      b.classList.remove("hidden");
-      const feedEl = b.querySelector(".cal-live-feed");
-      if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
-      const listEl = b.querySelector(".hist-run-list");
-      if (listEl && prevHistScroll > 0) listEl.scrollTop = prevHistScroll;
-      wireCalibrationDetailsState(b);
-    });
-    syncRightActivityState(0, Number(res.pendientes || trabajos.length || 1));
-  }
-
-  async function cancelarDescargaModelo(mid) {
-    if (!mid) return;
-    try {
-      await api("/api/downloads/cancel", {
-        method: "POST",
-        body: JSON.stringify({ modelo_id: mid }),
-      });
-      showToast(`Descarga cancelada: ${mid}`, "info");
-      const data = await api("/api/downloads/progress");
-      const map = {};
-      for (const t of data.trabajos || []) map[t.modelo_id] = t;
-      state.downloadJobs = map;
-      state.downloadSummary = data.resumen || null;
-      renderDownloadBanner(data);
-      renderPhase3Embeddings();
-      renderPhase3Models();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  }
-
-  function startCalibrationPolling() {
-    if (state.calPollTimer) return;
-    const allBtn = $("btn-calibrate-all-phase4");
-    const embBtn = $("btn-calibrate-embeddings-phase4");
-    if (allBtn) allBtn.disabled = true;
-    if (embBtn) embBtn.disabled = true;
-
-    const tick = async () => {
-      try {
-        const data = await api("/api/calibration/progress");
-        const map = {};
-        for (const t of data.trabajos || []) {
-          map[t.modelo_id] = t;
-        }
-        state.calibrationJobs = map;
-        renderCalibrationBanner(data);
-        renderPhase4TestsGrid();
-        renderPhase4EmbeddingsGrid();
-
-        if (!data.activa) {
-          clearInterval(state.calPollTimer);
-          state.calPollTimer = null;
-          if (allBtn) allBtn.disabled = false;
-          if (embBtn) embBtn.disabled = false;
-          await Promise.all([loadCatalog(), loadBook(false), refreshStatus()]);
-          const res = data.resumen || {};
-          if ((res.errores || 0) > 0) {
-            showToast(
-              `Tests terminados: ${res.completados || 0} OK, ${res.errores} con error (revisa el aviso).`,
-              "info"
-            );
-          } else {
-            showToast("Tests de precisión completados", "ok");
-          }
-        }
-      } catch (_) {}
-    };
-
-    tick();
-    state.calPollTimer = setInterval(tick, 1200);
-  }
+  const {
+    renderCalibrationBanner,
+    startCalibrationPolling,
+  } = window.GuarIdACalibracionUI.crear({
+    $,
+    api,
+    esc,
+    explicarParametroPaso,
+    formatEta,
+    loadBook,
+    loadCatalog,
+    refreshStatus,
+    renderCalibrationHistoryHtml,
+    renderDownloadBanner,
+    renderPhase3Embeddings,
+    renderPhase3Models,
+    renderPhase4EmbeddingsGrid: () => renderPhase4EmbeddingsGrid(),
+    renderPhase4TestsGrid: () => renderPhase4TestsGrid(),
+    renderTuningExtraGuideHtml,
+    showToast,
+    state,
+    syncRightActivityState,
+    wireCalibrationDetailsState,
+  });
 
   function classifyGenerativeSpeed(tokS) {
     const v = Number(tokS);

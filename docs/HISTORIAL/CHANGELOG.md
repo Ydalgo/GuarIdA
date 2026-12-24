@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/calibracion_ui.js` (Tanda 16):**
+  - Extraidos `renderCalibrationBanner`, `cancelarDescargaModelo` y `startCalibrationPolling` a [`static/js/calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js) (**320 lineas**, `GuarIdACalibracionUI.crear` con lazy callbacks para evitar TDZ), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1353).
+  - Detectada y evitada colision por duplicado preexistente de `cancelarDescargaModelo` en `app.js`.
+  - `app.js` pasa de `5,680` a **`5,425` lineas** (`-1,788` lineas acumuladas desde `7,213`).
+  - Verificado con `node --check` en `calibracion_ui.js` y `app.js` y smoke test de `GuarIdACalibracionUI.crear(...)` en Node (`OK`).
 - **Extraccion de `static/js/archivo.js` y correccion de `DISCARD_COLS_*` (Tanda 15):**
   - Extraidos `DISCARD_COLS_DEFAULT`, `DISCARD_COLS_META`, `loadDiscardColsOrder`, `saveDiscardColsOrder`, `renderPhase6ArchiveThead` y `renderPhase6ArchiveTable` a [`static/js/archivo.js`](../../src/guarida_manager/web/static/js/archivo.js) (**513 lineas**, `GuarIdAArchivo.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1354).
   - Corregido error latente de alcance detectado durante la auditoria: `DISCARD_COLS_DEFAULT` y `DISCARD_COLS_META` habian quedado atrapados dentro de `afinamiento.js` tras la Tanda 11.
