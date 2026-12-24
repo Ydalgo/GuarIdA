@@ -1024,8 +1024,8 @@ class ControladorWebGuarida:
                         if isinstance(cand, int) and cand > 0:
                             ctx_nativo = cand
                             break
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         res = (ctx_activo, ctx_nativo)
         self._props_ctx_cache = (cache_key, res)
@@ -1053,8 +1053,8 @@ class ControladorWebGuarida:
                             parsed = json.loads(opt["precision_desglose_json"])
                             if isinstance(parsed, dict):
                                 desglose_db = parsed
-                        except Exception:
-                            pass
+                        except Exception as _exc_ign:
+                            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             except Exception:
                 opt = None
 
@@ -1075,8 +1075,8 @@ class ControladorWebGuarida:
                         ).fetchone()
                         if fila and fila["precision_pct"] is not None:
                             precision_pct = float(fila["precision_pct"])
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         ajuste = self.obtener_ajuste_fino()
         top_rel = fuentes_turno[0].get("relevancia") if fuentes_turno else None
@@ -1252,8 +1252,8 @@ class ControladorWebGuarida:
         self._ultimas_actualizaciones = res
         try:
             self.cache.guardar_preferencia("ultimas_actualizaciones_sistema", res)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         for h in res.get("herramientas") or []:
             if h.get("hay_actualizacion"):
                 self._consola(
@@ -1313,13 +1313,13 @@ class ControladorWebGuarida:
             self._consola("Deteniendo llama-server activo antes de actualizar binarios...", "SISTEMA")
             try:
                 self.gestor_server.detener_servidor()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         else:
             try:
                 self.gestor_server.terminar_procesos_huerfanos("llama-server")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         try:
             raiz_bin = os.path.normcase(str((DIRECTORIO_RAIZ_GUARIDA / "binarios").resolve()))
             procs_objetivo = []
@@ -1340,13 +1340,13 @@ class ControladorWebGuarida:
                 for proc in vivos:
                     try:
                         proc.kill()
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
                 if vivos:
                     psutil.wait_procs(vivos, timeout=2.0)
                 time.sleep(0.5)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         return modelo_previo
 
     def actualizar_llama_server(
@@ -1397,8 +1397,8 @@ class ControladorWebGuarida:
             )
             try:
                 self.comprobar_actualizaciones_sistema()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         else:
             self._consola(
                 f"Actualizacion de llama-server revertida (rollback={res.get('rollback_ejecutado')}): "
@@ -1958,8 +1958,8 @@ class ControladorWebGuarida:
                         extra_args_json=json.dumps(list(getattr(cfg_obj, "extra_args", []) or [])),
                     )
                 )
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         return arranco_ok
 
     def _completar_chat_con_recuperacion_vulkan(self, **kwargs: Any) -> dict[str, Any]:
@@ -2013,8 +2013,8 @@ class ControladorWebGuarida:
                         for k, v in perfiles.items()
                     },
                 }
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         return resumen
 
     def _actualizar_progreso_calibracion(
@@ -2179,8 +2179,8 @@ class ControladorWebGuarida:
             if historial_a_guardar is not None:
                 try:
                     self.cache.guardar_preferencia("calibracion_historial_cola", historial_a_guardar)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
     def obtener_progreso_calibracion(self) -> dict[str, Any]:
         """Devuelve el progreso en vivo de los tests de precisión en Fase 4 y su tiempo restante."""
@@ -2273,8 +2273,8 @@ class ControladorWebGuarida:
                 )
                 if est_hist is not None and est_hist > 0:
                     return float(est_hist)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             if dur_ok:
                 return sum(dur_ok) / len(dur_ok)
             if "auto 3-en-1" in nom_t:
@@ -2332,8 +2332,8 @@ class ControladorWebGuarida:
                 tel_obj = MonitorTelemetriaHardware.capturar_metricas()
                 self._tel_progreso_cache = asdict(tel_obj)
                 self._tel_progreso_cache_ts = ahora
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         return {
             "activa": activa,
@@ -2381,8 +2381,8 @@ class ControladorWebGuarida:
                 tamano_gb=tam_gb,
                 exito=exito,
             )
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
     def obtener_hito_ia_secuencial(self, avanzar: bool = True) -> dict[str, Any]:
         """Devuelve el siguiente hito de la IA en espanol (si idioma=='es*') o ingles."""
@@ -2970,8 +2970,8 @@ class ControladorWebGuarida:
                 precision=precision,
                 cam=cam,
             )
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
     def exportar_metricas_publicas_github(
         self,
@@ -3391,8 +3391,8 @@ class ControladorWebGuarida:
         if necesita_afinado:
             try:
                 menu_actions.afinar_modelo_automatico(self.cache, target_id, forzar=False)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         with self.cache.sesion() as conn:
             if necesita_afinado:
@@ -3468,8 +3468,8 @@ class ControladorWebGuarida:
                             float(ej.get("pausa_termica_s") or 0.0),
                         ),
                     )
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         self._precision_desglose_cache[target_id] = desglose
         self._catalogo_cache = None
@@ -3485,8 +3485,8 @@ class ControladorWebGuarida:
         if hasattr(self.cliente, "borrar_slot"):
             try:
                 self.cliente.borrar_slot(0)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         self._actualizar_progreso_calibracion(
             modelo_id=target_id,
@@ -3854,8 +3854,8 @@ class ControladorWebGuarida:
         if necesita_afinado:
             try:
                 menu_actions.afinar_modelo_automatico(self.cache, target_id, forzar=False)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         with self.cache.sesion() as conn:
             if necesita_afinado:
@@ -3919,8 +3919,8 @@ class ControladorWebGuarida:
                         1, precision_pct,
                     ),
                 )
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         self._precision_desglose_cache[target_id] = desglose
         self._catalogo_cache = None
@@ -4588,8 +4588,8 @@ class ControladorWebGuarida:
                     if est.id == "github-token-manager":
                         try:
                             configurar_gtm_automatico()
-                        except Exception:
-                            pass
+                        except Exception as _exc_ign:
+                            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
                     self._registrar_trabajo_descarga(
                         job_id=est.id,
                         nombre=est.nombre,
@@ -5020,8 +5020,8 @@ class ControladorWebGuarida:
             def _worker() -> None:
                 try:
                     self._ejecutar_descarga_modelo_sync(modelo_id)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
             threading.Thread(target=_worker, daemon=True).start()
             return {"ok": True, "iniciado": True, "modelo_id": modelo_id}
@@ -5044,8 +5044,8 @@ class ControladorWebGuarida:
                 try:
                     self._ejecutar_descarga_modelo_sync(mid)
                     ok_ids.append(mid)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             return ok_ids
 
         if en_segundo_plano:
@@ -5143,8 +5143,8 @@ class ControladorWebGuarida:
                 try:
                     self._ejecutar_descarga_modelo_sync(mid)
                     ok_ids.append(mid)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             return ok_ids
 
         if en_segundo_plano:
@@ -5187,8 +5187,8 @@ class ControladorWebGuarida:
                 from guarida_manager.os_optimizer import liberar_memoria_previa_carga
 
                 liberar_memoria_previa_carga()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             self._asegurar_rag_clinico_si_aplica([modelo_id])
             locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
             if modelo_id not in locales:
@@ -5225,8 +5225,8 @@ class ControladorWebGuarida:
                 if hasattr(self.cliente, "liberar_memoria"):
                     try:
                         self.cliente.liberar_memoria()
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
                     self.cliente = ClienteLlamaOffline(timeout=300.0)
 
                 if self.gestor_server.esta_activo():
@@ -5376,8 +5376,8 @@ class ControladorWebGuarida:
             if hasattr(self.cliente, "liberar_memoria"):
                 try:
                     self.cliente.liberar_memoria()
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
                 self.cliente = ClienteLlamaOffline(timeout=300.0)
             self.gestor_server.detener_servidor()
             self.modelo_activo_id = None
@@ -5824,8 +5824,8 @@ class ControladorWebGuarida:
                     parsed = json.loads(raw_f)
                     if isinstance(parsed, list):
                         fuentes = parsed
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             item["fuentes"] = fuentes
             resultado.append(item)
         return resultado
@@ -6365,8 +6365,8 @@ class ControladorWebGuarida:
             if ruta_slot.is_file():
                 try:
                     self.cliente.restaurar_slot(0, ruta_slot.name)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             self._slots_restaurados.add(sesion_id_activa)
 
         redacciones_privacidad = 0
@@ -6594,8 +6594,8 @@ class ControladorWebGuarida:
                         f"{msg}\n\n[Referencia Clinica Breve]:\n{ctx_esp}"
                     )
                     tokens_ctx_enviado = estimar_tokens_rapido(ctx_esp)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         ctx_doc_verificacion = (
             ctx_doc if (proy_activo is not None and "ctx_doc" in locals() and ctx_doc) else ""
@@ -6802,8 +6802,8 @@ class ControladorWebGuarida:
         if hasattr(self.cliente, "guardar_slot"):
             try:
                 self.cliente.guardar_slot(0, f"slot_{sesion_id_activa}.bin")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         verificacion_arnes: Optional[dict[str, Any]] = None
         if prep.get("fuentes_turno") and prep.get("ctx_doc_verificacion"):
@@ -6912,8 +6912,8 @@ class ControladorWebGuarida:
             txt_s = (el_s[0].get("message", {}).get("content", "") if el_s else "").strip()
             if txt_s:
                 return r_sint, txt_s
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         return ultimo_resp, resumen_bloques
 
     def procesar_turno_chat(
@@ -7203,8 +7203,8 @@ class ControladorWebGuarida:
             try:
                 total_docs = int(conn.execute("SELECT COUNT(*) FROM documentos_proyecto;").fetchone()[0])
                 total_nodos = int(conn.execute("SELECT COUNT(*) FROM nodos_ast;").fetchone()[0])
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         hechos_activos = len(self.proyectos.obtener_hechos_activos())
 
         analitica["estado_bunker"] = {
@@ -7300,8 +7300,8 @@ class ControladorWebGuarida:
                     try:
                         codigo_muestra = ruta_p.read_text(encoding="utf-8", errors="replace")[:12000]
                         archivo_nombre = str(py_doc["ruta_relativa"])
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
         arbol = ArbolNodosCodigo()
         arbol.construir_desde_codigo_python(codigo_muestra, ruta_archivo=archivo_nombre)
@@ -7650,8 +7650,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                     cl = int(self.headers.get("Content-Length") or 0)
                     if 0 < cl <= 4096:
                         self.rfile.read(cl)
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
             if not self._validar_origen_csrf():
                 _drenar_si_pequeno()
@@ -7831,8 +7831,8 @@ def _registrar_resumen_arranque(ctrl: ControladorWebGuarida) -> None:
     """Ejecuta el mantenimiento inicial y muestra hardware, idioma, normativa y modelos sanos."""
     try:
         ctrl.ejecutar_mantenimiento_inicio()
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
     try:
         est = ctrl.obtener_estado_sistema()
         hw = est.get("hardware") or {}
@@ -7849,8 +7849,8 @@ def _registrar_resumen_arranque(ctrl: ControladorWebGuarida) -> None:
             f"Modelos en disco: {len(locales)}",
             "SISTEMA",
         )
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
 
 def ejecutar_web_hasta_cierre(
@@ -7903,18 +7903,18 @@ def ejecutar_web_hasta_cierre(
         srv.controlador._consola("Cerrando túnel, motor local y servidor web...", "SISTEMA")
         try:
             srv.controlador.detener_tunel_remoto()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         try:
             srv.controlador.detener_motor()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         with _WEB_BG_LOCK:
             try:
                 srv.shutdown()
                 srv.server_close()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
             if _SERVIDOR_WEB_BG is srv:
                 _SERVIDOR_WEB_BG = None
         if getattr(srv.controlador, "pendiente_reinicio_completo", False):
@@ -7946,8 +7946,8 @@ def iniciar_servidor_web(
                 "  [AVISO ENERGIA] Planes 'GuarIdA Turbo' / 'GuarIdA Enfriamiento' no creados aun (opcional en Fase 1 -> Optimizar Windows).",
                 flush=True,
             )
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
     ctrl = ControladorWebGuarida(gestor_cache=gestor_cache)
     ctrl.expuesto_en_red = host not in ("127.0.0.1", "localhost", "::1")
     ctrl.iniciar_comprobacion_actualizaciones_asincrona()
@@ -8005,12 +8005,12 @@ def iniciar_servidor_web(
     finally:
         try:
             ctrl.detener_tunel_remoto()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         try:
             ctrl.detener_motor()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
         servidor.server_close()
         if getattr(ctrl, "pendiente_reinicio_completo", False):
             _relanzar_proceso_guarida()

@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion real de `static/js/afinamiento.js` y eliminacion de `except Exception: pass` silenciosos en `server.py` (Tanda 11):**
+  - Extraidas **1,046 lineas** (`openModelDetailInspector`, `renderPhase4TestsGrid`, `renderPhase4EmbeddingsGrid`) a [`static/js/afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js) con inyeccion de dependencias explicita (`GuarIdAAfinamiento.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1348). `app.js` pasa de `7,123` a **`6,113` lineas**.
+  - Convertidos **44** bloques `except Exception: pass` silenciosos en [`server.py`](../../src/guarida_manager/web/server.py) a `logger.debug("Excepcion controlada en server.py: %s", _exc_ign)`.
+  - Verificado con chequeo estatico TDZ, `node --check`, `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.134s`) y `test_comun_librerias.py` (`4/4 OK`, `0.088s`).
 - **Extraccion de `css/afinamiento.css`, `web/servicios/{calibracion,descargas}.py` y logging en `except` silenciosos (Tanda 10):**
   - Extraidos **141 lineas** de tarjetas/chips Fase 2 a [`css/afinamiento.css`](../../src/guarida_manager/web/static/css/afinamiento.css), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L11).
   - Creados [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (`resolver_plan_especialidades`, `obtener_config_hw_optima`) y [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`calcular_porcentaje_progreso`, `resumir_cola_descargas`).
