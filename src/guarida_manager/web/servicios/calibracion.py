@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import logging
 import time
 import uuid
@@ -538,3 +539,244 @@ def ejecutar_calibracion_precision_modelo(
         "desglose": desglose,
         "tg_mediana": round(tg_mediana, 2),
     }
+
+
+def ejecutar_auto_completo_modelo_ctrl(
+    ctrl: Any,
+    modelo_id: str,
+    perfil: str = "rapido",
+    nivel: str = "quick",
+    modo_evaluacion: str = "auto",
+    modo_cam: str = "rapido",
+    en_segundo_plano: bool = False,
+) -> dict[str, Any]:
+    """Ejecuta en orden optimo: 1) Barrido llama.cpp -> 2) Tests (y 3) CAM en generativos)."""
+    target_id = str(modelo_id or "").strip()
+    if not target_id:
+        raise ValueError("Se requiere 'modelo_id' para la calibración automática completa.")
+
+    es_embedding = ctrl._es_modelo_embedding(target_id)
+    mod_def = CatalogoModelos.obtener_modelo(target_id)
+    etiqueta_auto = "Auto 2-en-1" if es_embedding else "Auto 4-en-1"
+    nombre_mod = f"{etiqueta_auto} · {mod_def.nombre_legible if mod_def else target_id}"
+
+    def _ejecutar_auto() -> dict[str, Any]:
+        with ctrl._lock_ejecucion_calibracion:
+            return _ejecutar_auto_interno()
+
+    def _ejecutar_auto_interno() -> dict[str, Any]:
+        t_inicio_auto = time.monotonic()
+        total_etapas = 2 if es_embedding else 4
+        try:
+            locales_auto = {m["id"]: m for m in menu_actions.obtener_modelos_locales(ctrl.cache)}
+            ruta_auto = (locales_auto.get(target_id) or {}).get("ruta_local")
+            es_tensores_auto = ctrl._es_modelo_safetensors(target_id, ruta_auto)
+            if es_embedding:
+                ctrl._consola(f"[{target_id}] Iniciando Auto completo embedding (1. Barrido -> 2. Tests RAG)...", "TESTS")
+            else:
+                ctrl._consola(f"[{target_id}] Iniciando Auto completo (1. Barrido -> 2. Tests -> 3. CAM -> 4. 16 Especialidades)...", "TESTS")
+            if es_tensores_auto:
+                ctrl._consola(
+                    f"[{target_id}] Modelo Safetensors nativo detectado: omitiendo barrido llama.cpp.",
+                    "TESTS",
+                )
+                res_sweep = {"ok": True, "omitido_safetensors": True, "tok_s_medido": None}
+            else:
+                with ctrl._lock_calibracion:
+                    ctrl._auto_contexto[target_id] = {
+                        "nombre": nombre_mod,
+                        "etapa_actual": 1,
+                        "total_etapas": total_etapas,
+                        "etapa_nombre": f"Fase 1/{total_etapas} · Barrido Hardware",
+                    }
+                ctrl._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=1,
+                    total_pasos=6,
+                    paso_texto=f"Fase 1/{total_etapas}: Barrido empírico llama.cpp (ngl, ctx, KV)...",
+                    reiniciar_si_inactivo=not en_segundo_plano,
+                )
+                res_sweep = ctrl.ejecutar_barrido_real_modelo(
+                    modelo_id=target_id,
+                    perfil=perfil,
+                    en_segundo_plano=False,
+                )
+
+            if es_embedding:
+                with ctrl._lock_calibracion:
+                    ctrl._auto_contexto[target_id] = {
+                        "nombre": nombre_mod,
+                        "etapa_actual": 2,
+                        "total_etapas": 2,
+                        "etapa_nombre": "Fase 2/2 · Tests de Embedding",
+                    }
+                ctrl._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=1,
+                    total_pasos=3,
+                    paso_texto="Fase 2/2: Tests RAG de Embedding (Top-1, Recall@3, MRR)...",
+                )
+                res_emb = ctrl.calibrar_embedding(modelo_id=target_id, nivel=nivel)
+                prec_pct = res_emb.get("precision_pct")
+                emb_por_s = res_emb.get("emb_por_s")
+                with ctrl._lock_calibracion:
+                    ctrl._auto_contexto.pop(target_id, None)
+                ctrl._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="ok",
+                    paso=2,
+                    total_pasos=2,
+                    paso_texto="Auto 2-en-1 completado (Barrido + Tests Embedding)",
+                    precision_pct=prec_pct,
+                    tg_mediana=emb_por_s,
+                )
+                ctrl._consola(f"[{target_id}] Auto completo 2-en-1 embedding finalizado correctamente.", "TESTS")
+                ctrl._registrar_tiempo_proceso(target_id, "auto_2_en_1_embedding", t_inicio_auto, exito=True)
+                return {
+                    "ok": True,
+                    "modelo_id": target_id,
+                    "tipo": "embedding",
+                    "sweep": res_sweep,
+                    "embedding": res_emb,
+                }
+
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto[target_id] = {
+                    "nombre": nombre_mod,
+                    "etapa_actual": 2,
+                    "total_etapas": 4,
+                    "etapa_nombre": "Fase 2/4 · Tests de Precisión",
+                }
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="probando",
+                paso=1,
+                total_pasos=4,
+                paso_texto="Fase 2/4: Tests de Precisión (JSON, código AST, factual)...",
+            )
+            res_prec = ctrl.calibrar_precision_modelo_activo(
+                modelo_id=target_id,
+                nivel=nivel,
+                modo_evaluacion=modo_evaluacion,
+            )
+
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto[target_id] = {
+                    "nombre": nombre_mod,
+                    "etapa_actual": 3,
+                    "total_etapas": 4,
+                    "etapa_nombre": "Fase 3/4 · Calibración CAM",
+                }
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="probando",
+                paso=1,
+                total_pasos=7,
+                paso_texto="Fase 3/4: Calibración Adaptativa CAM (temperatura, prompt, perfiles)...",
+            )
+            res_cam = ctrl.calibrar_adaptativo_cam(
+                modelo_id=target_id,
+                modo=modo_cam,
+                en_segundo_plano=False,
+            )
+
+            from guarida_manager.comun.metricas import resolver_nivel_evaluacion
+
+            cfg_nivel_esp = resolver_nivel_evaluacion(nivel)
+            capa_esp = cfg_nivel_esp["capa_especialidades"]
+            temps_esp = cfg_nivel_esp["temperaturas"]
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto[target_id] = {
+                    "nombre": nombre_mod,
+                    "etapa_actual": 4,
+                    "total_etapas": 4,
+                    "etapa_nombre": "Fase 4/4 · 16 Especialidades",
+                }
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="probando",
+                paso=1,
+                total_pasos=16 * len(temps_esp),
+                paso_texto=f"Fase 4/4: Evaluando 16 Especialidades ({capa_esp}, {len(temps_esp)} temp.)...",
+            )
+            res_esp = ctrl.evaluar_especialidades_modelo(
+                modelo_id=target_id,
+                capa=capa_esp,
+                en_segundo_plano=False,
+                temperaturas=temps_esp,
+            )
+
+            prec_pct = res_prec.get("precision_pct")
+            tok_s = res_sweep.get("tok_s_medido")
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto.pop(target_id, None)
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="ok",
+                paso=4,
+                total_pasos=4,
+                paso_texto=f"Auto 4-en-1 completado (Barrido + Precisión + CAM + Especialidades {res_esp.get('score_global', 0)}%)",
+                precision_pct=prec_pct,
+                tg_mediana=tok_s,
+            )
+            ctrl._consola(f"[{target_id}] Auto completo 4-en-1 finalizado correctamente.", "TESTS")
+            ctrl._registrar_tiempo_proceso(target_id, "auto_4_en_1", t_inicio_auto, exito=True)
+            return {
+                "ok": True,
+                "modelo_id": target_id,
+                "sweep": res_sweep,
+                "precision": res_prec,
+                "cam": res_cam,
+                "especialidades": res_esp,
+            }
+        except Exception as exc:
+            with ctrl._lock_calibracion:
+                ctrl._auto_contexto.pop(target_id, None)
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="error",
+                paso=1,
+                total_pasos=total_etapas,
+                paso_texto=f"Error en {etiqueta_auto}",
+                error=str(exc),
+            )
+            ctrl._consola(f"[{target_id}] Error en {etiqueta_auto}: {exc}", "ERROR")
+            if not en_segundo_plano:
+                raise
+            return {"ok": False, "error": str(exc)}
+
+    if en_segundo_plano:
+        total_etapas = 2 if es_embedding else 4
+        with ctrl._lock_calibracion:
+            ctrl._auto_contexto[target_id] = {
+                "nombre": nombre_mod,
+                "etapa_actual": 1,
+                "total_etapas": total_etapas,
+                "etapa_nombre": f"Fase 1/{total_etapas} · Barrido Hardware",
+            }
+        ctrl._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="en_cola",
+            paso=0,
+            total_pasos=6,
+            paso_texto=(
+                "En cola para Auto 2-en-1 (Barrido -> Tests Embedding)..."
+                if es_embedding
+                else "En cola para Auto 4-en-1 (Barrido -> Tests -> CAM -> 16 Especialidades)..."
+            ),
+        )
+        threading.Thread(target=_ejecutar_auto, daemon=True).start()
+        return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+    return _ejecutar_auto()

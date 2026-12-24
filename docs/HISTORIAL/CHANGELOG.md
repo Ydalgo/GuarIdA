@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `ejecutar_auto_completo_modelo()` a `web/servicios/calibracion.py` — `web/server.py` baja de 6.000 lineas (Tanda 40):**
+  - Movido `ejecutar_auto_completo_modelo()` (**239 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) como `ejecutar_auto_completo_modelo_ctrl(...)` (ahora **782 lineas**).
+  - `web/server.py` baja de `6,132` a **`5,914` lineas** (`-2,141` lineas desde `8,055`, **`-26.6%`**).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.121s`) y `test_comun_librerias.py` (`4/4 OK`, `0.093s`).
 - **Extraccion de orquestacion de descargas a `web/servicios/descargas.py` (Tanda 39):**
   - Movidos `descargar_herramienta_bunker()` (**145 lineas**) y `_ejecutar_descarga_modelo_sync()` (**130 lineas**) a [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (ahora **397 lineas**).
   - `web/server.py` baja de `6,397` a **`6,132` lineas** (`-1,923` lineas desde `8,055`, **`-23.9%`**).
