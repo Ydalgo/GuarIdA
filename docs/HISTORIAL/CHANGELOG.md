@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del servicio `web/servicios/turno_chat.py` desde `web/server.py` (Tanda 31):**
+  - Creado [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (`finalizar_turno_chat`: metricas, contabilidad de contexto/KV-cache, persistencia de mensajes/slots y verificacion de anclas AST) y delegado desde `_finalizar_turno_chat()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L6080).
+  - `web/server.py` baja de `7,403` a **`7,292` lineas** (`-763` lineas desde `8,055`).
+  - Verificado con `py_compile`, `test_apoyo_clinico.py` (`10/10 OK`, `7.526s`) y `test_comun_librerias.py` (`4/4 OK`, `0.089s`).
 - **Extraccion del servicio `web/servicios/comandos_chat.py` desde `web/server.py` (Tanda 30):**
   - Creado [`web/servicios/comandos_chat.py`](../../src/guarida_manager/web/servicios/comandos_chat.py) (`ejecutar_comando_chat` y helper `_respuesta_comando` para `/ficheros`, `/remember`, `/recall`, `/rgpd` y `/clinica`) y delegado desde `_ejecutar_comando_chat()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L5636).
   - `web/server.py` baja de `7,577` a **`7,403` lineas** (`-652` lineas desde `8,055`).
