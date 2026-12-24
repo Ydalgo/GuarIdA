@@ -2511,8 +2511,8 @@ class ControladorWebGuarida:
                     modelo_id=target_id,
                     nombre=nombre_mod,
                     estado="ok",
-                    paso=total_esp,
-                    total_pasos=total_esp,
+                    paso=total_pasos,
+                    total_pasos=total_pasos,
                     paso_texto=f"16 Especialidades listas (Score global {score_global}%)",
                     precision_pct=score_global,
                 )

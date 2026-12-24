@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Fix `NameError: name 'total_esp' is not defined` al finalizar 16 Especialidades / Auto 4-en-1:**
+  - Sustituida la referencia residual a `total_esp` por `total_pasos` en la actualizacion final de progreso de `evaluar_especialidades_modelo()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L2514-L2515).
+  - Verificado con `py_compile`, busqueda global sin apariciones restantes de `total_esp` y `test_especialidades_metricas.py` (`3/3 OK`, `3.111s`).
 - **Extraccion del progreso/ETA de descargas a `web/servicios/descargas.py` y logging en 16 `except` silenciosos (Tanda 20):**
   - Anadida `construir_resumen_progreso_descargas(...)` en [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) y delegada desde `obtener_progreso_descargas()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L4376) (`7,646` -> **`7,577` lineas**).
   - Convertidos **16** bloques `except Exception: pass` silenciosos a `logger.debug(...)`: **5** en [`arnes_modelo.py`](../../src/guarida_manager/arnes_modelo.py), **4** en [`hardware_detectors.py`](../../src/guarida_manager/hardware_detectors.py), **4** en [`cache.py`](../../src/guarida_manager/cache.py) y **3** en [`tuning/bateria.py`](../../src/guarida_manager/tuning/bateria.py).
