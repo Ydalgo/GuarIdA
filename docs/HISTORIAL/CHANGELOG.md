@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `listar_catalogo_modelos()` y `calibrar_adaptativo_cam()` (Tanda 44):**
+  - Movido `listar_catalogo_modelos()` (**123 lineas**) a [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (ahora **264 lineas**) y `calibrar_adaptativo_cam()` (**115 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (ahora **1,228 lineas**).
+  - `web/server.py` baja de `5,221` a **`5,001` lineas** (`-3,054` lineas desde `8,055`, **`-37.9%`**).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.154s`, incluido `test_listar_catalogo_resiste_modelos_incompletos`) y `test_comun_librerias.py` (`4/4 OK`, `0.087s`).
 - **Extraccion de `procesar_turno_chat()` y `procesar_turno_chat_stream()` a `web/servicios/turno_chat.py` (Tanda 43):**
   - Movidos `procesar_turno_chat()` (**135 lineas**) y `procesar_turno_chat_stream()` (**127 lineas**) a [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (ahora **861 lineas** con todo el ciclo de vida del turno de chat).
   - `web/server.py` baja de `5,429` a **`5,221` lineas** (`-2,834` lineas desde `8,055`, **`-35.2%`**).

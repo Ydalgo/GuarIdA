@@ -1110,3 +1110,119 @@ def evaluar_especialidades_modelo_ctrl(
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar()
+
+
+def calibrar_adaptativo_cam_ctrl(
+    ctrl: Any,
+    modelo_id: Optional[str] = None,
+    modo: str = "rapido",
+    en_segundo_plano: bool = False,
+) -> dict[str, Any]:
+    """Ejecuta Calibracion Adaptativa de Modelos (CAM, ADR-030) y persiste la ficha por hardware."""
+    target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
+    if not target_id:
+        raise ValueError("No hay ningún modelo activo para calibrar con CAM.")
+
+    mod_def = CatalogoModelos.obtener_modelo(target_id)
+    nombre_mod = f"CAM · {mod_def.nombre_legible if mod_def else target_id}"
+
+    def _ejecutar() -> dict[str, Any]:
+        with ctrl._lock_ejecucion_calibracion:
+            return _ejecutar_interno()
+
+    def _ejecutar_interno() -> dict[str, Any]:
+        t_inicio_cam = time.monotonic()
+        try:
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="probando",
+                paso=1,
+                total_pasos=7,
+                paso_texto="Iniciando motor y reconocimiento CAM...",
+            )
+            if ctrl.modelo_activo_id != target_id or not ctrl.cliente.esta_disponible():
+                ctrl.iniciar_motor(target_id)
+
+            from guarida_manager.calibracion import CalibradorAdaptativoCAM
+
+            hw = ctrl._obtener_hw()
+            ver_llama = ""
+            for h in GestorHerramientasBunker.verificar_todas_herramientas():
+                if h.id == "llama-server":
+                    ver_llama = str(h.version or "")
+                    break
+
+            ctrl._consola(f"[{target_id}] Iniciando Calibración Adaptativa CAM (modo='{modo}')...", "TESTS")
+
+            def _on_prog(msg_fase: str, paso_num: int, total_pasos: int) -> None:
+                ctrl._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=paso_num,
+                    total_pasos=total_pasos,
+                    paso_texto=msg_fase,
+                )
+
+            cal = CalibradorAdaptativoCAM(cliente=ctrl.cliente)
+            ficha = cal.ejecutar_calibracion(
+                modelo_id=target_id,
+                modo=modo,
+                hash_hardware=hw.hash_hardware,
+                version_backend=ver_llama,
+                callback_progreso=_on_prog,
+            )
+            ctrl.cache.guardar_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", ficha)
+            ctrl._catalogo_cache = None
+            ctrl._registrar_metrica_global_modelo(target_id, cam=ficha)
+
+            perfiles = ficha.get("perfiles_descubiertos") or {}
+            lim = ficha.get("limites_detectados") or {}
+            hold_pct = (ficha.get("validacion_holdout") or {}).get("holdout_score_pct")
+            ctrl._consola(
+                f"[{target_id}] CAM completado: Precisión T={perfiles.get('precision', {}).get('temperature')} "
+                f"({perfiles.get('precision', {}).get('prompt_nombre')}), "
+                f"Punto dulce T={lim.get('punto_dulce')}, "
+                f"Hold-out={hold_pct}%.",
+                "TESTS",
+            )
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="ok",
+                paso=7,
+                total_pasos=7,
+                paso_texto=f"CAM listo (Punto dulce T={lim.get('punto_dulce')})",
+                precision_pct=hold_pct,
+            )
+            ctrl._registrar_tiempo_proceso(target_id, "cam", t_inicio_cam, exito=True)
+            return {"ok": True, "ficha": ficha}
+        except Exception as exc:
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="error",
+                paso=1,
+                total_pasos=7,
+                paso_texto="Error en CAM",
+                error=str(exc),
+            )
+            ctrl._consola(f"[{target_id}] Error en CAM: {exc}", "ERROR")
+            if not en_segundo_plano:
+                raise
+            return {"ok": False, "error": str(exc)}
+
+    if en_segundo_plano:
+        ctrl._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="en_cola",
+            paso=0,
+            total_pasos=7,
+            paso_texto="En cola para calibración CAM...",
+        )
+        threading.Thread(target=_ejecutar, daemon=True).start()
+        return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+    return _ejecutar()
