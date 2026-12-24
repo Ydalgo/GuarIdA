@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del servicio `web/servicios/motor_web.py` desde `web/server.py` (Tanda 41):**
+  - Creado [`web/servicios/motor_web.py`](../../src/guarida_manager/web/servicios/motor_web.py) (**229 lineas**, `iniciar_motor_ctrl`) y delegado desde `iniciar_motor()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L3734).
+  - `web/server.py` baja de `5,914` a **`5,729` lineas** (`-2,326` lineas desde `8,055`, **`-28.9%`**).
+  - Verificado con `py_compile`, `test_engine.py` (`32/32 OK`, `1.702s`) y `test_chat.py` (`18/18 OK`, `7.308s`).
 - **Extraccion de `ejecutar_auto_completo_modelo()` a `web/servicios/calibracion.py` — `web/server.py` baja de 6.000 lineas (Tanda 40):**
   - Movido `ejecutar_auto_completo_modelo()` (**239 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) como `ejecutar_auto_completo_modelo_ctrl(...)` (ahora **782 lineas**).
   - `web/server.py` baja de `6,132` a **`5,914` lineas** (`-2,141` lineas desde `8,055`, **`-26.6%`**).
