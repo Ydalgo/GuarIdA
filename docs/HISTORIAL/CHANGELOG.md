@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `css/laboratorio.css` y `css/chat_limpio.css` desde `styles.css` (Tanda 27):**
+  - Extraidos [`css/laboratorio.css`](../../src/guarida_manager/web/static/css/laboratorio.css) (**239 lineas**) y [`css/chat_limpio.css`](../../src/guarida_manager/web/static/css/chat_limpio.css) (**629 lineas**), enlazados en orden de cascada en [`index.html`](../../src/guarida_manager/web/static/index.html#L10-L12).
+  - `styles.css` baja de `3,110` a **`2,254` lineas** (`-1,796` lineas desde `4,050`, **`-44.3%`**).
+  - Verificado balance exacto de llaves `{}` en los 8 ficheros CSS (`afinamiento`, `chat`, `chat_limpio`, `fases`, `laboratorio`, `modales`, `tokens` y `styles.css`).
 - **Extraccion de `static/js/proyectos_ui.js` desde `app.js` (Tanda 26):**
   - Extraido `loadProjectFilesAndAst` (fuentes RAG y grafo AST de proyecto) a [`static/js/proyectos_ui.js`](../../src/guarida_manager/web/static/js/proyectos_ui.js) (**166 lineas**, `GuarIdAProyectosUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1358).
   - `app.js` baja de `4,852` a **`4,724` lineas** (`-2,489` lineas desde `7,213`, **`-34.5%`**).
