@@ -7,6 +7,12 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-23
 
 ### Funcionalidades y Correcciones
+- **Validacion estricta "si se puede descargar, se puede ejecutar" para GGUF divididos y auxiliares ([`models.py`](../../src/guarida_manager/downloader/models.py), [`search.py`](../../src/guarida_manager/downloader/search.py)):**
+  - Ampliado `validar_integridad_gguf_estricta` para leer `general.type`, `general.architecture` y `split.count` desde la cabecera GGUF y rechazar automaticamente: archivos no independientes (`general.type != 'model'`), arquitecturas auxiliares (`dflash`, `clip`, `mmproj`, `lora`, `adapter`, `projector`) y GGUF divididos incompletos o mal nombrados (`split.count > 1` sin todos los fragmentos `-00001-of-0000N.gguf`).
+  - Ampliado el filtro de tags en `BuscadorModelosRemotos.buscar_huggingface` para ocultar tambien repositorios etiquetados como `dflash`, `draft`, `speculative`, `mmproj`, `imatrix` o `projector`.
+  - Verificado en disco real: rechaza `Qwen4-35B-A3B-Uncensored-GGUF.Q4_K_M.gguf` (`split.count=2`) y `Qwen4-35B-A3B-GGUF.Q4_K_M.gguf` (`general.architecture='dflash'`), acepta `qwen2.5-3b-instruct-q4_k_m.gguf` (`OK`) y `test_downloader.py` (`18/18 OK`, `3.826s`).
+- **Nuevos modelos verificados NVIDIA Nemotron 3 Nano y Muse Glimmer en catalogo ([`models.py`](../../src/guarida_manager/downloader/models.py)):**
+  - Anadidos con archivo unico GGUF, tamano real y SHA-256 LFS verificado contra la API de Hugging Face: `nvidia-nemotron-3-nano-4b-q4` (`2.70 GB`), `nvidia-nemotron-3-nano-30b-a3b-q4` (`22.89 GB`) y `muse-glimmer-30b-q4` (`16.12 GB`).
 - **Soporte CUDA portable (`llama.cpp` + `cudart`) con respaldo automatico a Vulkan ([`binaries.py`](../../src/guarida_manager/downloader/binaries.py), [`test_binaries_cuda.py`](../../tests/test_binaries_cuda.py)):**
   - Ampliado `PerfilBinarioLlama` y `GestorBinariosLlama.resolver_perfil_sistema` para seleccionar en Windows con GPU NVIDIA (`detectar_soporte_cuda()`) el paquete oficial `llama-<tag>-bin-win-cuda-<ver>-x64.zip` junto con `cudart-llama-bin-win-cuda-<ver>-x64.zip` (por defecto `12.4`, sin necesidad de instalar CUDA Toolkit), respetando `forzar_vulkan=True` y `GUARIDA_BACKEND_PREFERIDO=vulkan|cpu`.
   - Anadido `_desplegar_paquete_extra` para extraer las DLLs de `cudart`/`cublas` en el mismo directorio que `llama-server.exe` y registrar el modulo `llama-server-cuda` en SQLite.

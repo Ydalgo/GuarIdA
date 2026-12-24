@@ -769,6 +769,60 @@ class CatalogoModelos:
             descripcion="Modelo conjunto Mistral/NVIDIA de 12B con prosa natural en español, ventana de 128k tokens y gran coherencia.",
             es_escritor=True,
         ),
+        "nvidia-nemotron-3-nano-4b-q4": DefinicionModeloCatalogo(
+            id="nvidia-nemotron-3-nano-4b-q4",
+            nombre_legible="NVIDIA Nemotron 3 Nano 4B (Q4_K_M - Híbrido Rápido)",
+            categoria="chat",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en, es, código",
+            repo_hf="unsloth/NVIDIA-Nemotron-3-Nano-4B-GGUF",
+            filename="NVIDIA-Nemotron-3-Nano-4B-Q4_K_M.gguf",
+            tamano_gb=2.70,
+            ram_minima_gb=6.0,
+            ram_recomendada_gb=8.0,
+            licencia="nvidia-open-model",
+            training_summary_url="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Arquitectura híbrida Mamba-2 + Attention de NVIDIA (4B). Muy ligero, rápido en portátil y apto para razonamiento y tareas locales.",
+            sha256_esperado="e515c9ceb10ae503db22a201fade92167f757510d1247a65987f8b6ae9e296e7",
+        ),
+        "nvidia-nemotron-3-nano-30b-a3b-q4": DefinicionModeloCatalogo(
+            id="nvidia-nemotron-3-nano-30b-a3b-q4",
+            nombre_legible="NVIDIA Nemotron 3 Nano 30B-A3B (Q4_K_M - MoE Híbrido)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en, es, código",
+            repo_hf="unsloth/Nemotron-3-Nano-30B-A3B-GGUF",
+            filename="Nemotron-3-Nano-30B-A3B-Q4_K_M.gguf",
+            tamano_gb=22.89,
+            ram_minima_gb=28.0,
+            ram_recomendada_gb=36.0,
+            licencia="nvidia-open-model",
+            training_summary_url="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Modelo MoE híbrido Mamba-2 + Attention de NVIDIA (30B total / 3B activos). Archivo único GGUF con alto rendimiento por token en equipos de 32 GB+.",
+            sha256_esperado="0e7f6e51fdd9039928749d07eed9e846dbfd97681646544c5406bcdd788e5940",
+        ),
+        "muse-glimmer-30b-q4": DefinicionModeloCatalogo(
+            id="muse-glimmer-30b-q4",
+            nombre_legible="Muse Glimmer 30B (Q4_K_M - Código y Agentes)",
+            categoria="coder",
+            cuantizacion="Q4_K_M",
+            idiomas_destacados="en, es, código",
+            repo_hf="bartowski/Muse-Glimmer-30B-GGUF",
+            filename="Muse-Glimmer-30B-Q4_K_M.gguf",
+            tamano_gb=16.12,
+            ram_minima_gb=22.0,
+            ram_recomendada_gb=32.0,
+            licencia="meta-muse",
+            training_summary_url="https://huggingface.co/bartowski/Muse-Glimmer-30B-GGUF",
+            copyright_compliant=True,
+            es_sin_censura=False,
+            descripcion="Modelo abierto Muse Glimmer 30B optimizado para programación, agentes locales y razonamiento multipaso en un único archivo GGUF.",
+            sha256_esperado="0d3fc85f61d10fdc84072f0bba6005d61c1ac5605a2627b0fd5ea4ff8194c384",
+        ),
 
         # =========================================================================
         # 3. ROL SIN CENSURA / ABLITERATED (INVESTIGACIÓN Y CÓDIGO SIN FILTROS)
@@ -1305,13 +1359,51 @@ def _omitir_valor_gguf(f: Any, tipo: int) -> Optional[bytes]:
     raise ValueError(f"Tipo de metadato GGUF desconocido: {tipo}")
 
 
+_GGUF_ARQUITECTURAS_AUXILIARES = frozenset({
+    "dflash",
+    "clip",
+    "mmproj",
+    "lora",
+    "adapter",
+    "projector",
+})
+
+
+def _leer_cadena_gguf(f: Any) -> str:
+    n = struct.unpack("<Q", _leer_exacto_gguf(f, 8))[0]
+    if n > 64 * 1024 * 1024:
+        raise ValueError(f"Cadena GGUF anormalmente grande ({n} bytes)")
+    return _leer_exacto_gguf(f, n).decode("utf-8", errors="replace")
+
+
+def _decodificar_entero_gguf(val_raw: Optional[bytes], vt: int) -> Optional[int]:
+    if not val_raw:
+        return None
+    if vt == 2:
+        return int(struct.unpack("<H", val_raw)[0])
+    if vt == 3:
+        return int(struct.unpack("<h", val_raw)[0])
+    if vt == 4:
+        return int(struct.unpack("<I", val_raw)[0])
+    if vt == 5:
+        return int(struct.unpack("<i", val_raw)[0])
+    if vt == 10:
+        return int(struct.unpack("<Q", val_raw)[0])
+    if vt == 11:
+        return int(struct.unpack("<q", val_raw)[0])
+    return None
+
+
 def validar_integridad_gguf_estricta(ruta: Path) -> tuple[bool, str]:
-    """Valida cabecera GGUF, tabla de tensores y que el archivo cubra exactamente los bytes de tensores."""
+    """Valida cabecera GGUF, ejecutabilidad independiente, tabla de tensores y tamano exacto."""
     es_val, motivo = validar_archivo_gguf(ruta)
     if not es_val:
         return False, motivo
 
     file_size = ruta.stat().st_size
+    general_type: Optional[str] = None
+    general_arch: Optional[str] = None
+    split_count: int = 1
     try:
         with open(ruta, "rb") as f:
             magic = _leer_exacto_gguf(f, 4)
@@ -1330,9 +1422,49 @@ def validar_integridad_gguf_estricta(ruta: Path) -> tuple[bool, str]:
                     raise ValueError(f"Clave GGUF inválida ({kl} bytes)")
                 key_name = _leer_exacto_gguf(f, kl).decode("utf-8", errors="replace")
                 vt = struct.unpack("<I", _leer_exacto_gguf(f, 4))[0]
+                if key_name in ("general.type", "general.architecture") and vt == 8:
+                    txt_val = _leer_cadena_gguf(f).strip().lower()
+                    if key_name == "general.type":
+                        general_type = txt_val
+                    else:
+                        general_arch = txt_val
+                    continue
                 val_raw = _omitir_valor_gguf(f, vt)
                 if key_name == "general.alignment" and vt == 4 and val_raw:
                     align = max(1, struct.unpack("<I", val_raw)[0])
+                elif key_name == "split.count":
+                    n_split = _decodificar_entero_gguf(val_raw, vt)
+                    if n_split is not None and n_split > 1:
+                        split_count = n_split
+
+            if general_type and general_type != "model":
+                return (
+                    False,
+                    f"Archivo GGUF auxiliar no ejecutable de forma independiente (general.type='{general_type}').",
+                )
+            if general_arch and general_arch in _GGUF_ARQUITECTURAS_AUXILIARES:
+                return (
+                    False,
+                    f"Arquitectura GGUF auxiliar no ejecutable de forma independiente (general.architecture='{general_arch}').",
+                )
+            if split_count > 1:
+                m_split = re.match(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", ruta.name, re.IGNORECASE)
+                if not m_split or int(m_split.group(3)) != split_count:
+                    return (
+                        False,
+                        f"Archivo GGUF dividido incompleto (split.count={split_count}, nombre '{ruta.name}'): "
+                        "llama.cpp exige todos los fragmentos con sufijo -00001-of-0000N.gguf.",
+                    )
+                prefijo_split = m_split.group(1)
+                faltantes = [
+                    i for i in range(1, split_count + 1)
+                    if not (ruta.parent / f"{prefijo_split}-{i:05d}-of-{split_count:05d}.gguf").exists()
+                ]
+                if faltantes:
+                    return (
+                        False,
+                        f"Faltan fragmentos del GGUF dividido ({split_count} partes): {faltantes}.",
+                    )
 
             max_end = 0
             todos_tipos_conocidos = True

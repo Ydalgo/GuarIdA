@@ -279,7 +279,8 @@ class BuscadorModelosRemotos:
             if _GGUF_AUX_PATRON.search(repo_id):
                 continue
             tags = [str(t) for t in (item.get("tags") or []) if t]
-            if any(str(t).lower() in ("lora", "peft", "adapter") for t in tags):
+            _tags_aux = ("lora", "peft", "adapter", "dflash", "draft", "speculative", "mmproj", "imatrix", "projector")
+            if any(str(t).lower() in _tags_aux for t in tags):
                 continue
             cuant = _inferir_cuantizacion(repo_id)
             siblings = item.get("siblings") or []
