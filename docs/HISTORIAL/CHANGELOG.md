@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Libreria pura `js/lib/roles_guia.js` (Tanda 7 de modularizacion):**
+  - Extraidos `ESP_TILES`, `promedioDisponible`, `clasificarNivelRol`, `calcularRolesModelo` y `compararDescarteModelo` a [`roles_guia.js`](../../src/guarida_manager/web/static/js/lib/roles_guia.js).
+  - Conectados [`index.html`](../../src/guarida_manager/web/static/index.html#L1345) y [`app.js`](../../src/guarida_manager/web/static/app.js), eliminando **90 lineas** adicionales de `app.js`. Verificado con `node --check`.
 - **Servicio reutilizable `web/servicios/catalogo.py` (Tanda 6 de modularizacion):**
   - Creado [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`es_registro_descartado`, `parsear_desglose_y_args`, `construir_resumen_especialidades`, `obtener_resumen_especialidades_modelo`, `calcular_score_y_pilares_modelo`).
   - Delegado desde [`server.py`](../../src/guarida_manager/web/server.py), eliminando **77 lineas** duplicadas.

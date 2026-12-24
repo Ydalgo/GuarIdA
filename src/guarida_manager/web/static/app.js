@@ -134,6 +134,11 @@
     renderMetricTileHtml,
   } = window.GuarIdAMetricasUI;
   const { renderTarjetaAislada } = window.GuarIdARenderSeguro;
+  const {
+    ESP_TILES,
+    clasificarNivelRol: _tierRolGlobal,
+    compararDescarteModelo,
+  } = window.GuarIdARolesGuia;
 
   function formatHumanError(msg) {
     const raw = String(msg || "Error inesperado");
@@ -2606,57 +2611,9 @@
     let descartePanelHtml = "";
 
     if (!isEmbedding) {
-      const espSc = m.especialidades_resumen?.especialidades_scores || {};
-      const _avgDisp = (arr) => {
-        const ns = arr.filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
-        return ns.length ? Math.round((ns.reduce((a, b) => a + b, 0) / ns.length) * 10) / 10 : null;
-      };
-      const _tierRol = (sc) => {
-        if (sc == null) return { txt: "Sin datos", cls: "badge-muted" };
-        if (sc >= 85) return { txt: "Excelente", cls: "badge-emerald" };
-        if (sc >= 70) return { txt: "Adecuado", cls: "badge-indigo" };
-        if (sc >= 50) return { txt: "Limitado", cls: "badge-amber" };
-        return { txt: "No recomendado", cls: "badge-muted" };
-      };
-      const _calcRoles = (mod) => {
-        const d = mod.afinamiento?.precision_desglose || {};
-        const es = mod.especialidades_resumen?.especialidades_scores || {};
-        const ts = Number(mod.afinamiento?.tok_s_medido || 0);
-        const viab = mod.pilares_globales?.viabilidad_operativa ?? (ts > 0 ? Math.min(100, (ts / (ts + 15)) * 100) : null);
-        return [
-          {
-            id: "programacion",
-            nombre: "Programación",
-            metricas: "Código AST · Parches · Tools · Obediencia",
-            score: _avgDisp([d.codigo_pct, es.codigo_parches, es.tool_calling_json, es.obediencia_prompt]),
-          },
-          {
-            id: "analisis",
-            nombre: "Análisis y Contexto",
-            metricas: "Contexto · Orquestador · Fidelidad · Prudencia",
-            score: _avgDisp([es.mucho_contexto, es.orquestador, d.factual_pct, es.abstencion_incertidumbre]),
-          },
-          {
-            id: "critico",
-            nombre: "Pensamiento Crítico / Validador",
-            metricas: "Validador · Revisor · Prudencia · Obediencia",
-            score: _avgDisp([es.validador_decisiones, es.seguridad_revisor, es.abstencion_incertidumbre, es.obediencia_prompt]),
-          },
-          {
-            id: "resumenes",
-            nombre: "Resúmenes y Biblioteca RAG",
-            metricas: "Resúmenes · Citas · Fidelidad · Internet",
-            score: _avgDisp([es.resumenes, es.rag_citas, d.factual_pct, es.internet]),
-          },
-          {
-            id: "rapido",
-            nombre: "Triage / Micro-tareas rápidas",
-            metricas: "Triage · JSON · Extracción · Viabilidad",
-            score: _avgDisp([es.rapido_triage, d.json_pct, es.extraccion_estructurada, viab]),
-          },
-        ];
-      };
-
+      const { misRoles, superadoEn, dominadoPor, motivoSugerido } = compararDescarteModelo(m, state.models);
+      const fuertes = misRoles.filter((r) => r.score != null && r.score >= 80).map((r) => r.nombre);
+      const debiles = misRoles.filter((r) => r.score != null && r.score < 60).map((r) => r.nombre);
       const pFiab = pil.fiabilidad_obediencia;
       const pEstr = pil.estructura_decision;
       const pViab = pil.viabilidad_operativa;
@@ -2674,10 +2631,6 @@
             </div>
           </div>`;
       }
-
-      const misRoles = _calcRoles(m);
-      const fuertes = misRoles.filter((r) => r.score != null && r.score >= 80).map((r) => r.nombre);
-      const debiles = misRoles.filter((r) => r.score != null && r.score < 60).map((r) => r.nombre);
       rolesGuideHtml = `
         <div class="model-detail-item">
           <div class="model-detail-item-head">
@@ -2689,7 +2642,7 @@
           </div>
           ${misRoles
             .map((r) => {
-              const t = _tierRol(r.score);
+              const t = _tierRolGlobal(r.score);
               return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border-subtle);font-size:11.5px;">
                 <div><strong>${esc(r.nombre)}</strong><div class="muted-text" style="font-size:10.5px;">${esc(r.metricas)}</div></div>
                 <span class="badge ${t.cls}">${r.score != null ? `${r.score}% · ` : ""}${esc(t.txt)}</span>
@@ -2697,32 +2650,6 @@
             })
             .join("")}
         </div>`;
-
-      const otros = (state.models || []).filter((x) => x.en_disco && x.categoria !== "embedding" && x.id !== m.id && x.afinamiento);
-      const superadoEn = [];
-      let dominadoPor = null;
-      for (const r of misRoles) {
-        if (r.score == null) continue;
-        let mejor = null;
-        for (const o of otros) {
-          const ro = _calcRoles(o).find((z) => z.id === r.id);
-          if (ro && ro.score != null && ro.score > r.score + 0.5) {
-            if (!mejor || ro.score > mejor.score) mejor = { id: o.id, score: ro.score };
-          }
-        }
-        if (mejor) superadoEn.push(`${r.nombre} (${mejor.id}: ${mejor.score}% vs ${r.score}%)`);
-      }
-      if (pil.score_3pilares != null) {
-        for (const o of otros) {
-          const sp = o.pilares_globales?.score_3pilares;
-          if (sp != null && sp > pil.score_3pilares + 3) {
-            if (!dominadoPor || sp > dominadoPor.score) dominadoPor = { id: o.id, score: sp };
-          }
-        }
-      }
-      const motivoSugerido = superadoEn.length
-        ? `Superado en ${superadoEn.length} rol(es)${dominadoPor ? ` y en Score 3 Pilares por ${dominadoPor.id} (${dominadoPor.score})` : ""}.`
-        : "Descartado manualmente desde la guía de modelo.";
       descartePanelHtml = `
         <div class="model-detail-item">
           <div class="model-detail-item-head">
@@ -2825,24 +2752,7 @@
       return;
     }
 
-    const ESP_TILES = [
-      ["internet", "Internet"],
-      ["mucho_contexto", "Contexto"],
-      ["rag_citas", "Citas"],
-      ["resumenes", "Resúmenes"],
-      ["codigo_parches", "Parches"],
-      ["seguridad_revisor", "Revisor"],
-      ["extraccion_estructurada", "Extracción"],
-      ["memoria_multiturno", "Memoria"],
-      ["rapido_triage", "Triage"],
-      ["abstencion_incertidumbre", "Prudencia"],
-      ["obediencia_prompt", "Obediencia"],
-      ["orquestador", "Orquestador"],
-      ["validador_decisiones", "Validador"],
-      ["tool_calling_json", "Tools"],
-      ["multilingue", "Multilingüe"],
-      ["redaccion_tecnica", "Redacción"],
-    ];
+    // ESP_TILES reutilizado desde /js/lib/roles_guia.js
 
     const winnerSelectors = {
       json: (x) => x.afinamiento?.precision_desglose?.json_pct,
