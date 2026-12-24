@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `procesar_turno_chat()` y `procesar_turno_chat_stream()` a `web/servicios/turno_chat.py` (Tanda 43):**
+  - Movidos `procesar_turno_chat()` (**135 lineas**) y `procesar_turno_chat_stream()` (**127 lineas**) a [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (ahora **861 lineas** con todo el ciclo de vida del turno de chat).
+  - `web/server.py` baja de `5,429` a **`5,221` lineas** (`-2,834` lineas desde `8,055`, **`-35.2%`**).
+  - Verificado con `py_compile`, `test_apoyo_clinico.py` (`10/10 OK`, `6.642s`) y `test_comun_librerias.py` (`4/4 OK`, `0.083s`).
 - **Extraccion de `ejecutar_barrido_real_modelo()` y `evaluar_especialidades_modelo()` a `web/servicios/calibracion.py` (Tanda 42):**
   - Movidos `ejecutar_barrido_real_modelo()` (**155 lineas**) y `evaluar_especialidades_modelo()` (**174 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (ahora **1,112 lineas** centralizando toda la orquestacion de calibracion).
   - `web/server.py` baja de `5,729` a **`5,429` lineas** (`-2,626` lineas desde `8,055`, **`-32.6%`**).

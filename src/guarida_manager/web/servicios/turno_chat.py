@@ -13,7 +13,12 @@ import hashlib
 import re
 import time
 from guarida_manager import DIRECTORIO_RAIZ_GUARIDA
-from guarida_manager.apoyo_clinico import instrucciones_herramientas_clinicas_para_prompt
+from guarida_manager.apoyo_clinico import (
+    extraer_llamada_herramienta_clinica,
+    instrucciones_herramientas_clinicas_para_prompt,
+)
+from guarida_manager.arnes_modelo import extraer_llamadas_herramienta_universal
+from guarida_manager.json_estandar import exportar_json_estandar
 from guarida_manager.arnes_modelo import pre_inferencia_zero_turn
 from guarida_manager.chat import (
     calcular_metricas_interaccion,
@@ -589,3 +594,268 @@ def finalizar_turno_chat(
         "solicitudes_so_pendientes": ctrl.listar_solicitudes_so(solo_pendientes=True),
         "comando": False,
     }
+
+
+def procesar_turno_chat_ctrl(
+    ctrl: Any,
+    mensaje: str,
+    sesion_id: Optional[str] = None,
+    proyecto_id: Optional[str] = None,
+    modelo_id: Optional[str] = None,
+    motor_emb_id: Optional[str] = None,
+    archivos_seleccionados: Optional[list[str]] = None,
+    modo_rag: Optional[str] = None,
+    autorizar_internet: bool = False,
+    permitir_fuentes_no_verificadas: bool = False,
+) -> dict[str, Any]:
+    """Procesa un comando o turno conversacional con RAG local, memoria declarativa y métricas."""
+    prep = ctrl._preparar_turno_chat(
+        mensaje=mensaje,
+        sesion_id=sesion_id,
+        proyecto_id=proyecto_id,
+        modelo_id=modelo_id,
+        motor_emb_id=motor_emb_id,
+        archivos_seleccionados=archivos_seleccionados,
+        modo_rag=modo_rag,
+        autorizar_internet=autorizar_internet,
+        permitir_fuentes_no_verificadas=permitir_fuentes_no_verificadas,
+    )
+    if prep["comando_resultado"] is not None:
+        return prep["comando_resultado"]
+
+    t_inicio = time.perf_counter()
+    temp_turno = float(
+        prep.get("temperatura_turno", ctrl.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+    )
+    cam_perfil = prep.get("cam_perfil") or {}
+    segmentos_hib = cam_perfil.get("segmentos_hibridos") or []
+    es_hibrida_activa = (
+        bool(cam_perfil.get("aplicado"))
+        and bool(cam_perfil.get("es_hibrida"))
+        and len(segmentos_hib) >= 2
+        and not prep.get("modo_clinico")
+        and not bool(ctrl.obtener_ajuste_fino().get("modificado_manual"))
+    )
+    if es_hibrida_activa:
+        resp, contenido_asistente = ctrl._ejecutar_turno_hibrido_cam(prep, segmentos_hib)
+    else:
+        ctrl._consola(
+            f"Consultando modelo '{ctrl.modelo_activo_id or 'local'}' "
+            f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
+            "CHAT",
+        )
+        resp = ctrl._completar_chat_con_recuperacion_vulkan(
+            mensajes=prep["mensajes_envio"],
+            temperatura=temp_turno,
+            max_tokens=prep["max_tokens"],
+            timeout=300.0,
+            id_slot=0,
+            cache_prompt=True,
+        )
+        elecciones = resp.get("choices", [])
+        contenido_asistente = (
+            elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+        )
+
+    # Bucle autonomo de herramientas clinicas (hasta 2 rondas)
+    if prep.get("modo_clinico"):
+        mensajes_loop = list(prep["mensajes_envio"])
+        for _ in range(2):
+            llamada = extraer_llamada_herramienta_clinica(contenido_asistente)
+            if not llamada:
+                break
+            nom_tool, args_tool = llamada
+            ctrl._consola(f"Modelo invoco herramienta clinica '{nom_tool}'...", "CLINICA")
+            try:
+                res_tool = ctrl.apoyo_clinico.ejecutar_herramienta_clinica(nom_tool, args_tool)
+                obs_txt = exportar_json_estandar(res_tool, compacto=True)
+            except Exception as exc_tool:
+                obs_txt = exportar_json_estandar({"error": str(exc_tool)}, compacto=True)
+            mensajes_loop.append({"role": "assistant", "content": contenido_asistente})
+            mensajes_loop.append(
+                {
+                    "role": "user",
+                    "content": f"[RESULTADO HERRAMIENTA {nom_tool}]:\n{obs_txt}\n\nElabora ahora la respuesta clinica completa para el profesional.",
+                }
+            )
+            resp = ctrl.cliente.completar_chat(
+                mensajes=mensajes_loop,
+                temperatura=temp_turno,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            elecciones = resp.get("choices", [])
+            contenido_asistente = (
+                elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+            )
+
+    # Bucle autonomo universal del Arnes Cognitivo (IDEA-079, max 2 rondas)
+    else:
+        mensajes_loop = list(prep["mensajes_envio"])
+        for _ in range(2):
+            llamadas = extraer_llamadas_herramienta_universal(contenido_asistente)
+            if not llamadas:
+                break
+            resultados_ronda: list[dict[str, Any]] = []
+            for ll in llamadas[:3]:
+                try:
+                    res_ll = ctrl._despachar_herramienta_chat(
+                        ll["name"],
+                        ll.get("arguments"),
+                        ruta_proyecto_activa=prep["ruta_proyecto_activa"],
+                        proyecto_id=prep.get("proyecto_id"),
+                    )
+                    resultados_ronda.append({"tool": ll["name"], "ok": True, "data": res_ll})
+                except Exception as exc_ll:
+                    resultados_ronda.append({"tool": ll["name"], "ok": False, "error": str(exc_ll)})
+            obs_compacto = exportar_json_estandar(resultados_ronda, compacto=True)
+            mensajes_loop.append({"role": "assistant", "content": contenido_asistente})
+            mensajes_loop.append({
+                "role": "user",
+                "content": f"[RESULTADO ARNES]:\n{obs_compacto}\n\nResponde de forma directa usando estos datos verificados.",
+            })
+            resp = ctrl.cliente.completar_chat(
+                mensajes=mensajes_loop,
+                temperatura=temp_turno,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            elecciones = resp.get("choices", [])
+            contenido_asistente = (
+                elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+            )
+
+    tiempo_total_s = time.perf_counter() - t_inicio
+    return ctrl._finalizar_turno_chat(prep, contenido_asistente, resp, tiempo_total_s)
+
+def procesar_turno_chat_stream_ctrl(
+    ctrl: Any,
+    mensaje: str,
+    sesion_id: Optional[str] = None,
+    proyecto_id: Optional[str] = None,
+    modelo_id: Optional[str] = None,
+    motor_emb_id: Optional[str] = None,
+    archivos_seleccionados: Optional[list[str]] = None,
+    modo_rag: Optional[str] = None,
+    autorizar_internet: bool = False,
+    permitir_fuentes_no_verificadas: bool = False,
+):
+    """Genera eventos SSE (`delta` y `fin`) para el turno conversacional web."""
+    prep = ctrl._preparar_turno_chat(
+        mensaje=mensaje,
+        sesion_id=sesion_id,
+        proyecto_id=proyecto_id,
+        modelo_id=modelo_id,
+        motor_emb_id=motor_emb_id,
+        archivos_seleccionados=archivos_seleccionados,
+        modo_rag=modo_rag,
+        autorizar_internet=autorizar_internet,
+        permitir_fuentes_no_verificadas=permitir_fuentes_no_verificadas,
+    )
+    if prep["comando_resultado"] is not None:
+        yield {"tipo": "fin", "payload": prep["comando_resultado"]}
+        return
+
+    t_inicio = time.perf_counter()
+    temp_turno = float(
+        prep.get("temperatura_turno", ctrl.obtener_ajuste_fino().get("temperatura", TEMPERATURA_BASE_CALIBRADA))
+    )
+    ctrl._consola(
+        f"Consultando en streaming '{ctrl.modelo_activo_id or 'local'}' "
+        f"(mensajes={len(prep['mensajes_envio'])}, RAG={len(prep['fuentes_turno'])} fuentes, temp={temp_turno:.2f})...",
+        "CHAT",
+    )
+    resp: dict[str, Any] = {}
+    contenido_asistente = ""
+    emitio_delta = False
+    ttft_s: Optional[float] = None
+
+    if hasattr(ctrl.cliente, "completar_chat_stream"):
+        try:
+            for ev in ctrl.cliente.completar_chat_stream(
+                mensajes=prep["mensajes_envio"],
+                temperatura=temp_turno,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            ):
+                if ev.get("tipo") == "delta":
+                    frag = str(ev.get("texto") or "")
+                    if frag:
+                        if ttft_s is None:
+                            ttft_s = time.perf_counter() - t_inicio
+                        emitio_delta = True
+                        yield {"tipo": "delta", "texto": frag}
+                elif ev.get("tipo") == "fin":
+                    resp = ev.get("respuesta") or {}
+                    contenido_asistente = str(ev.get("contenido") or "")
+        except Exception:
+            if emitio_delta:
+                raise
+
+    if not resp and not emitio_delta:
+        resp = ctrl._completar_chat_con_recuperacion_vulkan(
+            mensajes=prep["mensajes_envio"],
+            temperatura=temp_turno,
+            max_tokens=prep["max_tokens"],
+            timeout=300.0,
+            id_slot=0,
+            cache_prompt=True,
+        )
+        elecciones = resp.get("choices", [])
+        contenido_asistente = (
+            elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+        )
+        if contenido_asistente:
+            if ttft_s is None:
+                ttft_s = time.perf_counter() - t_inicio
+            yield {"tipo": "delta", "texto": contenido_asistente}
+
+    # Bucle autonomo universal del Arnes Cognitivo (IDEA-079, max 2 rondas)
+    else:
+        mensajes_loop = list(prep["mensajes_envio"])
+        for _ in range(2):
+            llamadas = extraer_llamadas_herramienta_universal(contenido_asistente)
+            if not llamadas:
+                break
+            resultados_ronda: list[dict[str, Any]] = []
+            for ll in llamadas[:3]:
+                try:
+                    res_ll = ctrl._despachar_herramienta_chat(
+                        ll["name"],
+                        ll.get("arguments"),
+                        ruta_proyecto_activa=prep["ruta_proyecto_activa"],
+                        proyecto_id=prep.get("proyecto_id"),
+                    )
+                    resultados_ronda.append({"tool": ll["name"], "ok": True, "data": res_ll})
+                except Exception as exc_ll:
+                    resultados_ronda.append({"tool": ll["name"], "ok": False, "error": str(exc_ll)})
+            obs_compacto = exportar_json_estandar(resultados_ronda, compacto=True)
+            mensajes_loop.append({"role": "assistant", "content": contenido_asistente})
+            mensajes_loop.append({
+                "role": "user",
+                "content": f"[RESULTADO ARNES]:\n{obs_compacto}\n\nResponde de forma directa usando estos datos verificados.",
+            })
+            resp = ctrl.cliente.completar_chat(
+                mensajes=mensajes_loop,
+                temperatura=temp_turno,
+                max_tokens=prep["max_tokens"],
+                timeout=300.0,
+                id_slot=0,
+                cache_prompt=True,
+            )
+            elecciones = resp.get("choices", [])
+            contenido_asistente = (
+                elecciones[0].get("message", {}).get("content", "") if elecciones else ""
+            )
+
+    tiempo_total_s = time.perf_counter() - t_inicio
+    payload = ctrl._finalizar_turno_chat(
+        prep, contenido_asistente, resp, tiempo_total_s, ttft_s=ttft_s
+    )
+    yield {"tipo": "fin", "payload": payload}
