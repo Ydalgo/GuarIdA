@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/proyectos_ui.js` desde `app.js` (Tanda 26):**
+  - Extraido `loadProjectFilesAndAst` (fuentes RAG y grafo AST de proyecto) a [`static/js/proyectos_ui.js`](../../src/guarida_manager/web/static/js/proyectos_ui.js) (**166 lineas**, `GuarIdAProyectosUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1358).
+  - `app.js` baja de `4,852` a **`4,724` lineas** (`-2,489` lineas desde `7,213`, **`-34.5%`**).
+  - Verificado con `node --check` en ambos ficheros y smoke test en Node (`OK`).
 - **Cierre al 100% de `except Exception: pass` silenciosos fuera de `logger.py` (Tanda 25):**
   - Eliminados los ultimos **11** bloques `except Exception: pass` silenciosos en `worker/slm_profiles.py`, `security/recovery_integrity.py`, `motor_contexto_hibrido.py`, `json_estandar.py`, `inference_server/redaccion.py`, `inference_server/easy_setup.py`, `destilador_memoria.py`, `coordinador_cpu.py`, `contribucion_comunitaria.py`, `comun/serializacion.py` y `arbol_nodos.py`.
   - Verificado barrido global en `src/guarida_manager/`: solo quedan los `4` de `logger.py` (intencionales para evitar recursion). Total acumulado eliminado: **`149` bloques**.
