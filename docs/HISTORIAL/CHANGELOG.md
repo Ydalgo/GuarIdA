@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion del servicio `web/servicios/recomendaciones.py` desde `web/server.py` (Tanda 18):**
+  - Creado [`web/servicios/recomendaciones.py`](../../src/guarida_manager/web/servicios/recomendaciones.py) (`calcular_recomendaciones_por_hardware`) y delegado desde `obtener_recomendaciones_por_hardware()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L3983).
+  - `web/server.py` baja de `7,886` a **`7,775` lineas** (`-267` lineas entre Tandas 17 y 18).
+  - Verificado con `py_compile`, smoke test real con hardware del equipo (`REC_OK 4 6 4 0`) y `test_especialidades_metricas.py` (`3/3 OK`, `3.047s`).
 - **Extraccion del servicio `web/servicios/embeddings.py` desde `web/server.py` (Tanda 17):**
   - Creado [`web/servicios/embeddings.py`](../../src/guarida_manager/web/servicios/embeddings.py) (`METRICAS_EMBEDDING_GANADORES` y `calcular_ganadores_embedding`) y delegado desde `_actualizar_ganadores_embedding()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L3580), con `logger.debug` en el parseo de `precision_desglose_json`.
   - `web/server.py` baja de `8,042` a **`7,886` lineas** (`-156` lineas).
