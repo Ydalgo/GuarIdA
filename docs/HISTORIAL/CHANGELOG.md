@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de orquestacion de descargas a `web/servicios/descargas.py` (Tanda 39):**
+  - Movidos `descargar_herramienta_bunker()` (**145 lineas**) y `_ejecutar_descarga_modelo_sync()` (**130 lineas**) a [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (ahora **397 lineas**).
+  - `web/server.py` baja de `6,397` a **`6,132` lineas** (`-1,923` lineas desde `8,055`, **`-23.9%`**).
+  - Verificado con `py_compile`, `test_downloader.py` (`19/19 OK`, `3.353s`) y `test_comun_librerias.py` (`4/4 OK`, `0.084s`).
 - **Extraccion de `calibrar_embedding()` a `web/servicios/embeddings.py` (Tanda 38):**
   - Movido `calibrar_embedding()` (**211 lineas**) a [`web/servicios/embeddings.py`](../../src/guarida_manager/web/servicios/embeddings.py) como `ejecutar_calibracion_embedding(...)` (ahora **405 lineas**).
   - `web/server.py` baja de `6,603` a **`6,397` lineas** (`-1,658` lineas desde `8,055`, **`-20.6%`**).

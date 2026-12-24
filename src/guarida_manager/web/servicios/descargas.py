@@ -5,7 +5,18 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+import logging
 from typing import Any
+
+from guarida_manager import menu_actions
+from guarida_manager.downloader.compliance import RegionNormativa
+from guarida_manager.downloader.core import DescargaCanceladaError
+from guarida_manager.downloader.models import CatalogoModelos, DescargadorModelos
+from guarida_manager.downloader.tools import GestorHerramientasBunker
+from guarida_manager.integracion_gtm import configurar_gtm_automatico
+
+logger = logging.getLogger("guarida.web.descargas")
 
 
 def calcular_porcentaje_progreso(actual: float, total: float) -> float:
@@ -105,3 +116,282 @@ def construir_resumen_progreso_descargas(
             "eta_total_s": eta_total_s,
         },
     }
+
+
+def descargar_herramienta_bunker_ctrl(ctrl: Any, herramienta_id: str, forzar: bool = False) -> dict[str, Any]:
+    """Descarga y despliega una herramienta concreta o todas las faltantes ('all')."""
+    hid = str(herramienta_id or "").strip()
+    if not hid:
+        raise ValueError("Se requiere 'herramienta_id'.")
+    if hid in ("llama-server", "all"):
+        ctrl._liberar_binarios_llama_en_uso()
+
+    def _make_cb(tool_name: str, disp_name: str):
+        ultimo_pct = [-15.0]
+
+        def _cb(msg: str, pct: float) -> None:
+            p = round(float(pct or 0.0), 1)
+            desc_mb, tot_mb = ctrl._extraer_mb_progreso(msg)
+            ctrl._registrar_trabajo_descarga(
+                job_id=tool_name,
+                nombre=disp_name,
+                tipo="herramienta",
+                estado="descargando",
+                pct=p,
+                mensaje=str(msg or ""),
+                tamano_total_mb=tot_mb,
+                descargado_mb=desc_mb,
+            )
+            if p - ultimo_pct[0] >= 15.0 or p >= 100.0:
+                ultimo_pct[0] = p
+                ctrl._consola(f"Herramienta [{tool_name}] {p:.0f}% · {msg}", "DESCARGA")
+
+        return _cb
+
+    if hid == "all":
+        ctrl._consola("Comprobando y descargando herramientas del búnker...", "DESCARGA")
+        faltantes = [est for est in GestorHerramientasBunker.verificar_todas_herramientas() if not est.instalada]
+        for idx, est in enumerate(faltantes):
+            ctrl._registrar_trabajo_descarga(
+                job_id=est.id,
+                nombre=est.nombre,
+                tipo="herramienta",
+                estado="en_cola",
+                pct=0.0,
+                mensaje="En cola...",
+                reiniciar_si_inactivo=(idx == 0),
+            )
+        descargadas: list[str] = []
+        for est in faltantes:
+            ctrl._consola(f"Descargando herramienta '{est.id}'...", "DESCARGA")
+            ctrl._registrar_trabajo_descarga(
+                job_id=est.id,
+                nombre=est.nombre,
+                tipo="herramienta",
+                estado="descargando",
+                pct=0.0,
+                mensaje="Conectando...",
+            )
+            try:
+                ruta_t = GestorHerramientasBunker.descargar_y_desplegar(
+                    est.id,
+                    callback_progreso=_make_cb(est.id, est.nombre),
+                    gestor_cache=ctrl.cache,
+                )
+                if est.id == "github-token-manager":
+                    try:
+                        configurar_gtm_automatico()
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en web/servicios/descargas.py: %s", _exc_ign)
+                ctrl._registrar_trabajo_descarga(
+                    job_id=est.id,
+                    nombre=est.nombre,
+                    tipo="herramienta",
+                    estado="ok",
+                    pct=100.0,
+                    mensaje="Lista en búnker",
+                )
+                ctrl._consola(f"Herramienta '{est.id}' lista en {ruta_t}", "DESCARGA")
+                descargadas.append(est.id)
+            except Exception as exc:
+                ctrl._registrar_trabajo_descarga(
+                    job_id=est.id,
+                    nombre=est.nombre,
+                    tipo="herramienta",
+                    estado="error",
+                    pct=0.0,
+                    mensaje=str(exc),
+                )
+                ctrl._consola(f"Error descargando herramienta '{est.id}': {exc}", "ERROR")
+                if est.es_critica:
+                    raise
+        return {
+            "ok": True,
+            "herramienta_id": "all",
+            "descargadas": descargadas,
+            "herramientas": ctrl.listar_herramientas_bunker(),
+        }
+    herr_def = GestorHerramientasBunker.HERRAMIENTAS.get(hid)
+    disp_h = herr_def.nombre if herr_def else hid
+    ctrl._consola(f"Descargando herramienta '{hid}'...", "DESCARGA")
+    ctrl._registrar_trabajo_descarga(
+        job_id=hid,
+        nombre=disp_h,
+        tipo="herramienta",
+        estado="descargando",
+        pct=0.0,
+        mensaje="Conectando...",
+        reiniciar_si_inactivo=True,
+    )
+    try:
+        ruta = GestorHerramientasBunker.descargar_y_desplegar(
+            hid,
+            callback_progreso=_make_cb(hid, disp_h),
+            gestor_cache=ctrl.cache,
+            forzar=forzar,
+        )
+        ctrl._registrar_trabajo_descarga(
+            job_id=hid,
+            nombre=disp_h,
+            tipo="herramienta",
+            estado="ok",
+            pct=100.0,
+            mensaje="Lista en búnker",
+        )
+        ctrl._consola(f"Herramienta '{hid}' lista en {ruta}", "DESCARGA")
+        if not ctrl.modo_bunker_cerrado:
+            try:
+                ctrl._ultimas_actualizaciones = ctrl.comprobar_actualizaciones_sistema()
+            except Exception:
+                ctrl._ultimas_actualizaciones = None
+        else:
+            ctrl._ultimas_actualizaciones = None
+        return {
+            "ok": True,
+            "herramienta_id": hid,
+            "ruta_local": str(ruta),
+            "herramientas": ctrl.listar_herramientas_bunker(),
+        }
+    except Exception as exc:
+        ctrl._registrar_trabajo_descarga(
+            job_id=hid,
+            nombre=disp_h,
+            tipo="herramienta",
+            estado="error",
+            pct=0.0,
+            mensaje=str(exc),
+        )
+        ctrl._consola(f"Error descargando herramienta '{hid}': {exc}", "ERROR")
+        raise
+
+
+def ejecutar_descarga_modelo_sync_ctrl(ctrl: Any, modelo_id: str) -> dict[str, Any]:
+    loc_cfg = ctrl.obtener_config_idioma_normativa()
+    reg_s = loc_cfg["region_normativa"]
+    if reg_s == "GLOBAL":
+        region_enum = RegionNormativa.GLOBAL
+    elif reg_s == "UK":
+        region_enum = RegionNormativa.UK
+    else:
+        region_enum = RegionNormativa.ES_EU
+    ultimo_pct_log = [-10.0]
+    mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+    nombre_mod = mod_def.nombre_legible if mod_def else modelo_id
+
+    with ctrl._lock_descargas:
+        if modelo_id in ctrl._descargas_en_ejecucion:
+            ctrl._consola(
+                f"Descarga de '{modelo_id}' ya está en curso; omitiendo duplicado.",
+                "DESCARGA",
+            )
+            return {"ok": True, "modelo_id": modelo_id, "duplicada": True}
+        ctrl._descargas_en_ejecucion.add(modelo_id)
+
+    def _cb(msg: str, pct: float) -> None:
+        p = round(float(pct or 0.0), 1)
+        desc_mb, tot_mb = ctrl._extraer_mb_progreso(msg)
+        ctrl._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=nombre_mod,
+            tipo="modelo",
+            estado="descargando",
+            pct=p,
+            mensaje=str(msg or ""),
+            tamano_total_mb=tot_mb,
+            descargado_mb=desc_mb,
+        )
+        if p - ultimo_pct_log[0] >= 10.0 or p >= 100.0:
+            ultimo_pct_log[0] = p
+            ctrl._consola(f"Descarga [{modelo_id}] {p:.0f}% · {msg}", "DESCARGA")
+
+    cancelado_antes = False
+    with ctrl._lock_descargas:
+        if modelo_id in ctrl._descargas_canceladas:
+            ctrl._descargas_canceladas.discard(modelo_id)
+            ctrl._descargas_en_ejecucion.discard(modelo_id)
+            cancelado_antes = True
+    if cancelado_antes:
+        ctrl._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=nombre_mod,
+            tipo="modelo",
+            estado="cancelado",
+            pct=0.0,
+            mensaje="Cancelado por el usuario",
+        )
+        return {"ok": False, "cancelado": True, "modelo_id": modelo_id}
+
+    ctrl._consola(f"Iniciando descarga de '{modelo_id}' ({region_enum.value})...", "DESCARGA")
+    ctrl._registrar_trabajo_descarga(
+        job_id=modelo_id,
+        nombre=nombre_mod,
+        tipo="modelo",
+        estado="descargando",
+        pct=0.0,
+        mensaje="Conectando...",
+        reiniciar_si_inactivo=True,
+    )
+    try:
+        dm = DescargadorModelos(gestor_cache=ctrl.cache)
+        cancel_fn = lambda: modelo_id in ctrl._descargas_canceladas
+        try:
+            ruta = dm.descargar_modelo(
+                modelo_id,
+                region=region_enum,
+                callback_progreso=_cb,
+                permitir_inseguro=False,
+                debe_cancelar=cancel_fn,
+            )
+        except TypeError:
+            ruta = dm.descargar_modelo(
+                modelo_id,
+                region=region_enum,
+                callback_progreso=_cb,
+                permitir_inseguro=False,
+            )
+        ctrl._consola(f"Calculando parámetros óptimos para '{modelo_id}'...", "TESTS")
+        reg = menu_actions.afinar_modelo_automatico(
+            ctrl.cache, modelo_id, ruta_local=ruta, forzar=False
+        )
+        ctrl._invalidar_caches_modelos()
+        ctrl._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=nombre_mod,
+            tipo="modelo",
+            estado="ok",
+            pct=100.0,
+            mensaje="Completado en disco",
+        )
+        ctrl._consola(f"Modelo '{modelo_id}' descargado y listo en {ruta}", "DESCARGA")
+        return {
+            "ok": True,
+            "modelo_id": modelo_id,
+            "ruta_local": str(ruta),
+            "afinamiento": asdict(reg),
+        }
+    except DescargaCanceladaError as exc:
+        ctrl._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=nombre_mod,
+            tipo="modelo",
+            estado="cancelado",
+            pct=0.0,
+            mensaje="Cancelado por el usuario",
+        )
+        ctrl._consola(f"Descarga cancelada por el usuario: '{modelo_id}'", "DESCARGA")
+        return {"ok": False, "cancelado": True, "modelo_id": modelo_id, "mensaje": str(exc)}
+    except Exception as exc:
+        ctrl._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=nombre_mod,
+            tipo="modelo",
+            estado="error",
+            pct=0.0,
+            mensaje=str(exc),
+        )
+        ctrl._consola(f"Error descargando '{modelo_id}': {exc}", "ERROR")
+        raise
+    finally:
+        with ctrl._lock_descargas:
+            ctrl._descargas_en_ejecucion.discard(modelo_id)
+            ctrl._descargas_canceladas.discard(modelo_id)
