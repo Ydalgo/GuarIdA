@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/descargas_ui.js` desde `app.js` (Tanda 32):**
+  - Extraidos `formatEta`, `renderDownloadBanner`, `cancelarDescargaModelo`, `renderDownloadCard`, `wireDownloadCardButtons`, `renderPhase3Embeddings`, `renderPhase3Models` y `startDownloadPolling` a [`static/js/descargas_ui.js`](../../src/guarida_manager/web/static/js/descargas_ui.js) (**391 lineas**, `GuarIdADescargasUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1359).
+  - `app.js` baja de `4,724` a **`4,401` lineas** (`-2,812` lineas desde `7,213`, **`-39.0%`**).
+  - Verificado con `node --check` en ambos ficheros y smoke test en Node (`OK`, `eta: 2m 5s`).
 - **Extraccion del servicio `web/servicios/turno_chat.py` desde `web/server.py` (Tanda 31):**
   - Creado [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (`finalizar_turno_chat`: metricas, contabilidad de contexto/KV-cache, persistencia de mensajes/slots y verificacion de anclas AST) y delegado desde `_finalizar_turno_chat()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L6080).
   - `web/server.py` baja de `7,403` a **`7,292` lineas** (`-763` lineas desde `8,055`).
