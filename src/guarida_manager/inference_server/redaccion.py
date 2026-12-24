@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import json
 import math
 import re
@@ -127,8 +131,8 @@ def resolver_temperaturas_redaccion(
             t_prec = perfiles["precision"].get("temperature")
             if isinstance(t_prec, (int, float)):
                 temp_referencia = round(max(0.10, min(0.35, float(t_prec))), 2)
-    except Exception:
-        pass
+    except Exception as _exc_ign:
+        _log_exc.debug("Excepcion controlada en inference_server/redaccion.py: %s", _exc_ign)
 
     return {
         "temperatura_redaccion": temp_redaccion,

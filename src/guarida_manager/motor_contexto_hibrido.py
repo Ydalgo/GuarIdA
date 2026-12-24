@@ -10,6 +10,10 @@ y maximizando la senal informativa por token.
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import hashlib
 import math
 import re
@@ -232,8 +236,8 @@ class CacheTokenizadoSHA256:
                         2,
                     )
                     return n
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en motor_contexto_hibrido.py: %s", _exc_ign)
         est = max(1, int(math.ceil(len(texto) / self.chars_por_token)))
         self._cache[clave] = est
         return est

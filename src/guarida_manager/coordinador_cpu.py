@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -472,8 +476,8 @@ class CoordinadorCPU:
                 if txt_llm:
                     respuesta = txt_llm
                     fuente = "coordinador_cpu_llm"
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en coordinador_cpu.py: %s", _exc_ign)
 
         return {
             "intencion": intencion,

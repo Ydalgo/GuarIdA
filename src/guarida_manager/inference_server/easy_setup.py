@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import shutil
 import threading
 import time
@@ -532,8 +536,8 @@ def ejecutar_auto_configuracion_facil(
                 if not getattr(ctrl, "modo_bunker_cerrado", True):
                     try:
                         ctrl.actualizar_llama_server()
-                    except Exception:
-                        pass
+                    except Exception as _exc_ign:
+                        _log_exc.debug("Excepcion controlada en inference_server/easy_setup.py: %s", _exc_ign)
                 tiene_motor = bool(GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server"))
 
             _actualizar(

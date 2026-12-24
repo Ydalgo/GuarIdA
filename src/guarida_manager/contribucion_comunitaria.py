@@ -13,6 +13,10 @@ Principios de diseno:
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import json
 import os
 import platform
@@ -118,8 +122,8 @@ def construir_paquete_contribucion(
                     "score_global": round(float(e["score_global"] or 0.0), 2),
                     "frag_s": round(float(e["frag_s"] or 0.0), 2),
                 })
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _log_exc.debug("Excepcion controlada en contribucion_comunitaria.py: %s", _exc_ign)
 
     return {
         "esquema": "guarida-community-telemetry-v1",

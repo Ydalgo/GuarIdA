@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import hashlib
 import json
 import sqlite3
@@ -122,8 +126,8 @@ class GestorSnapshotsSeguros:
                 info = json.loads(viejo.read_text(encoding="utf-8"))
                 arch = self.backup_dir / str(info.get("archivo") or "")
                 arch.unlink(missing_ok=True)
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en security/recovery_integrity.py: %s", _exc_ign)
             viejo.unlink(missing_ok=True)
 
     def restaurar_snapshot(

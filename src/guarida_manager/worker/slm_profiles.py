@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import json
 import time
 from dataclasses import asdict, dataclass
@@ -122,8 +126,8 @@ class GestorSLMWorker:
             rep = importar_json_tolerante(str(salida_raw))
             if rep.valido and isinstance(rep.datos, dict):
                 return rep.datos
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _log_exc.debug("Excepcion controlada en worker/slm_profiles.py: %s", _exc_ign)
         try:
             obj = json.loads(str(salida_raw))
             return obj if isinstance(obj, dict) else None

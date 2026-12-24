@@ -3,6 +3,10 @@
 
 """Módulo M2 de ADR 0015: Async Memory Distillation (ficha_l1 + historial_fichas)."""
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import hashlib
 import threading
 from typing import Any, Optional
@@ -159,8 +163,8 @@ class DestiladorMemoriaL1:
                     nombre_proyecto=nombre_proyecto,
                     motivo=motivo,
                 )
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en destilador_memoria.py: %s", _exc_ign)
 
         if cola_prioridades is not None:
             from guarida_manager.cola_contexto import PrioridadTrabajo

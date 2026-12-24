@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Cierre al 100% de `except Exception: pass` silenciosos fuera de `logger.py` (Tanda 25):**
+  - Eliminados los ultimos **11** bloques `except Exception: pass` silenciosos en `worker/slm_profiles.py`, `security/recovery_integrity.py`, `motor_contexto_hibrido.py`, `json_estandar.py`, `inference_server/redaccion.py`, `inference_server/easy_setup.py`, `destilador_memoria.py`, `coordinador_cpu.py`, `contribucion_comunitaria.py`, `comun/serializacion.py` y `arbol_nodos.py`.
+  - Verificado barrido global en `src/guarida_manager/`: solo quedan los `4` de `logger.py` (intencionales para evitar recursion). Total acumulado eliminado: **`149` bloques**.
+  - Verificado con `py_compile` sobre los 11 modulos y `test_comun_librerias.py` (`4/4 OK`, `0.087s`).
 - **Eliminacion de 14 `except Exception: pass` silenciosos en 13 modulos del nucleo (Tanda 24):**
   - Convertidos a `_log_exc.debug(...)` con `logging.getLogger(__name__)`: `menu.py` (2), `downloader/tools.py`, `downloader/binaries.py`, `engine/client.py`, `evaluacion/especialidades.py`, `proyectos.py`, `rag_especialidades.py`, `web/routes/memory.py`, `tuning/informes.py`, `tuning/capacidades.py`, `tuning/buscador.py`, `busqueda_web.py` y `comparator.py` (1 c/u).
   - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.099s`), `test_rag_especialidades.py` (`4/4 OK`, `3.530s`) y `test_engine.py` (`32/32 OK`, `1.586s`).

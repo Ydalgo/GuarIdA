@@ -16,6 +16,10 @@ Objetivos:
 
 from __future__ import annotations
 
+import logging as _logging_exc
+
+_log_exc = _logging_exc.getLogger(__name__)
+
 import ast
 import json
 import re
@@ -454,8 +458,8 @@ def importar_json_tolerante(
                     datos = datos_ast
                     parseado = True
                     reparaciones.append("normalizacion_comillas_simples_o_literales_python")
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _log_exc.debug("Excepcion controlada en json_estandar.py: %s", _exc_ign)
 
     # 4. Fallback a formato ultracompacto clave:valor (ahorro de tokens)
     if not parseado and not fragmento.lstrip().startswith(("{", "[")):
