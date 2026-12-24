@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/navegacion_ui.js` desde `app.js` (Tanda 22):**
+  - Extraidos `initSimpleVsAdvancedAndWizard` e `initCollapsibleSections` a [`static/js/navegacion_ui.js`](../../src/guarida_manager/web/static/js/navegacion_ui.js) (**271 lineas**, `GuarIdANavegacionUI.crear` con solo 5 dependencias), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1357).
+  - `app.js` baja de `5,293` a **`5,058` lineas** (`-2,155` lineas desde `7,213`, **`-29.9%`**).
+  - Verificado con `node --check` en `navegacion_ui.js` y `app.js` y smoke test de `GuarIdANavegacionUI.crear(...)` en Node (`OK`).
 - **Extraccion de `static/js/actualizaciones_ui.js` y logging en 12 `except` silenciosos (Tanda 21):**
   - Extraido `renderUpdatesBanner` a [`static/js/actualizaciones_ui.js`](../../src/guarida_manager/web/static/js/actualizaciones_ui.js) (**174 lineas**, `GuarIdAActualizacionesUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1353). `app.js` baja de `5,425` a **`5,293` lineas** (`-1,920` lineas desde `7,213`).
   - Convertidos **12** bloques `except Exception: pass` silenciosos a `logger.debug(...)`: **3** en [`web/tunnel.py`](../../src/guarida_manager/web/tunnel.py), **3** en [`telemetry.py`](../../src/guarida_manager/telemetry.py), **3** en [`engine/tensors_engine.py`](../../src/guarida_manager/engine/tensors_engine.py) y **3** en [`servicios/conectores_reales.py`](../../src/guarida_manager/servicios/conectores_reales.py).
