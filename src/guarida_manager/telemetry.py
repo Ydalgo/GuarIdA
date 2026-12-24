@@ -29,6 +29,8 @@ from guarida_manager import DIRECTORIO_TELEMETRIA_LOGS
 from guarida_manager.hardware import obtener_informacion_hardware
 from guarida_manager.logger import obtener_logger
 
+_logger_tel = obtener_logger("telemetry")
+
 logger = obtener_logger("telemetry")
 
 
@@ -108,8 +110,8 @@ class MonitorTelemetriaHardware:
                         for entrada in entradas:
                             if entrada.current and entrada.current > 0:
                                 return cls._registrar_temp_cache(entrada.current)
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_tel.debug("Excepcion controlada en telemetry.py: %s", _exc_ign)
 
         # 2. nvidia-smi para GPU dedicada NVIDIA si está presente
         try:
@@ -124,8 +126,8 @@ class MonitorTelemetriaHardware:
             salida = p.stdout.strip()
             if salida and salida.isdigit():
                 return cls._registrar_temp_cache(float(salida))
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            _logger_tel.debug("Excepcion controlada en telemetry.py: %s", _exc_ign)
 
         # 3. WMI / CIM en Windows (ACPI, ThermalZoneInformation sin Admin y LibreHardwareMonitor)
         if platform.system() == "Windows":
@@ -157,8 +159,8 @@ class MonitorTelemetriaHardware:
                             return cls._registrar_temp_cache(celsius)
                     except ValueError:
                         continue
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_tel.debug("Excepcion controlada en telemetry.py: %s", _exc_ign)
 
         # Si el sensor tardó demasiado bajo carga CPU alta, conservar brevemente la última lectura válida
         if cls._ultima_temp_c is not None and (time.monotonic() - cls._ultima_temp_ts) <= tolerancia_fallback_s:

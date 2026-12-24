@@ -19,7 +19,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from guarida_manager.servicios.autoridad import GestorCentralizadoAutoridad
+from guarida_manager.logger import obtener_logger
 from guarida_manager.servicios.contratos import DescriptorConectorServicio
+
+_logger_con = obtener_logger("servicios.conectores_reales")
 
 
 def _sanitizar_secreto(texto: str, secreto: Optional[str]) -> str:
@@ -101,8 +104,8 @@ class AdaptadorImapSmtp(AdaptadorSILBase):
         finally:
             try:
                 conn.logout()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_con.debug("Excepcion controlada en servicios/conectores_reales.py: %s", _exc_ign)
 
     def _crear_borrador(self, parametros: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -162,8 +165,8 @@ class AdaptadorImapSmtp(AdaptadorSILBase):
         finally:
             try:
                 conn.logout()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_con.debug("Excepcion controlada en servicios/conectores_reales.py: %s", _exc_ign)
 
     def _restaurar_desde_respaldo(self, parametros: dict[str, Any], secreto: str) -> dict[str, Any]:
         backup_id = str(parametros.get("backup_id") or "").strip()
@@ -189,8 +192,8 @@ class AdaptadorImapSmtp(AdaptadorSILBase):
         finally:
             try:
                 conn.logout()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_con.debug("Excepcion controlada en servicios/conectores_reales.py: %s", _exc_ign)
 
 
 class AdaptadorCalDAV(AdaptadorSILBase):

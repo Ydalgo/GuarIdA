@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from guarida_manager.downloader.tools import GestorHerramientasBunker
+from guarida_manager.logger import obtener_logger
+
+_logger_tun = obtener_logger("web.tunnel")
 
 _REGEX_TRYCLOUDFLARE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
@@ -130,8 +133,8 @@ class GestorTunelRemoto:
                     if match and not url_encontrada:
                         url_encontrada.append(match.group(0))
                         evento_url.set()
-            except Exception:
-                pass
+            except Exception as _exc_ign:
+                _logger_tun.debug("Excepcion controlada en web/tunnel.py: %s", _exc_ign)
             finally:
                 evento_url.set()
 
@@ -153,8 +156,8 @@ class GestorTunelRemoto:
             except Exception:
                 try:
                     proceso.kill()
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_tun.debug("Excepcion controlada en web/tunnel.py: %s", _exc_ign)
             detalle = " | ".join(ultimas_lineas[-3:]) if ultimas_lineas else "sin salida"
             with self._lock:
                 self._error_ultimo = f"No se obtuvo URL de trycloudflare.com ({detalle})"
@@ -189,6 +192,6 @@ class GestorTunelRemoto:
             except Exception:
                 try:
                     proc.kill()
-                except Exception:
-                    pass
+                except Exception as _exc_ign:
+                    _logger_tun.debug("Excepcion controlada en web/tunnel.py: %s", _exc_ign)
         return self.estado()

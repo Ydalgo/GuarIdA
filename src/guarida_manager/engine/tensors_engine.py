@@ -108,8 +108,8 @@ class MotorTensoresLocales:
             import torch
             if torch.cuda.is_available():
                 return "cuda"
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en engine/tensors_engine.py: %s", _exc_ign)
         return "cpu"
 
     def cargar_modelo(self) -> bool:
@@ -156,8 +156,8 @@ class MotorTensoresLocales:
                                 try:
                                     ov_cache.mkdir(parents=True, exist_ok=True)
                                     self._modelo.save_pretrained(str(ov_cache))
-                                except Exception:
-                                    pass
+                                except Exception as _exc_ign:
+                                    logger.debug("Excepcion controlada en engine/tensors_engine.py: %s", _exc_ign)
                             self._usa_openvino = True
                             self._dispositivo = f"openvino:{ov_dev.lower()}"
                             return True
@@ -252,5 +252,5 @@ class MotorTensoresLocales:
             import torch
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-        except Exception:
-            pass
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en engine/tensors_engine.py: %s", _exc_ign)

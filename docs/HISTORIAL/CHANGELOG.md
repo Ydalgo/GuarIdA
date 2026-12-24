@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `static/js/actualizaciones_ui.js` y logging en 12 `except` silenciosos (Tanda 21):**
+  - Extraido `renderUpdatesBanner` a [`static/js/actualizaciones_ui.js`](../../src/guarida_manager/web/static/js/actualizaciones_ui.js) (**174 lineas**, `GuarIdAActualizacionesUI.crear`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1353). `app.js` baja de `5,425` a **`5,293` lineas** (`-1,920` lineas desde `7,213`).
+  - Convertidos **12** bloques `except Exception: pass` silenciosos a `logger.debug(...)`: **3** en [`web/tunnel.py`](../../src/guarida_manager/web/tunnel.py), **3** en [`telemetry.py`](../../src/guarida_manager/telemetry.py), **3** en [`engine/tensors_engine.py`](../../src/guarida_manager/engine/tensors_engine.py) y **3** en [`servicios/conectores_reales.py`](../../src/guarida_manager/servicios/conectores_reales.py).
+  - Verificado con `node --check`, `py_compile`, `test_self_updater.py` (`6/6 OK`, `1.867s`) y `test_comun_librerias.py` (`4/4 OK`, `0.084s`).
 - **Fix `NameError: name 'total_esp' is not defined` al finalizar 16 Especialidades / Auto 4-en-1:**
   - Sustituida la referencia residual a `total_esp` por `total_pasos` en la actualizacion final de progreso de `evaluar_especialidades_modelo()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L2514-L2515).
   - Verificado con `py_compile`, busqueda global sin apariciones restantes de `total_esp` y `test_especialidades_metricas.py` (`3/3 OK`, `3.111s`).
