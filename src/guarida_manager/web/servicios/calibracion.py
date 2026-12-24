@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import threading
 import logging
 import time
@@ -16,6 +17,7 @@ from typing import Any, Callable, Optional
 
 from guarida_manager.comun.metricas import TEMPERATURAS_BARRIDO_DEFECTO
 from guarida_manager.downloader.models import CatalogoModelos
+from guarida_manager.downloader.tools import GestorHerramientasBunker
 
 logger = logging.getLogger("guarida.web.calibracion")
 
@@ -780,3 +782,331 @@ def ejecutar_auto_completo_modelo_ctrl(
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar_auto()
+
+
+def ejecutar_barrido_real_modelo_ctrl(
+    ctrl: Any,
+    modelo_id: str,
+    perfil: str = "rapido",
+    en_segundo_plano: bool = False,
+) -> dict[str, Any]:
+    """Ejecuta un barrido empirico real con BuscadorAfinamientoEtapas sobre llama.cpp."""
+    target_id = str(modelo_id or "").strip()
+    if not target_id:
+        raise ValueError("Se requiere 'modelo_id' para el barrido hardware.")
+    locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(ctrl.cache)}
+    mod_loc = locales.get(target_id)
+    if not mod_loc:
+        raise ValueError(f"El modelo '{target_id}' no está descargado en disco.")
+    if ctrl._es_modelo_safetensors(target_id, mod_loc.get("ruta_local")):
+        raise ValueError(
+            f"El modelo '{target_id}' usa formato Safetensors nativo (PyTorch) y no requiere barrido llama.cpp; ejecuta 'Tests Precisión' y 'Calibrar CAM'."
+        )
+
+    mod_def = CatalogoModelos.obtener_modelo(target_id)
+    nombre_mod = f"Barrido · {mod_def.nombre_legible if mod_def else target_id}"
+
+    def _ejecutar_barrido() -> dict[str, Any]:
+        t_inicio_barrido = time.monotonic()
+        try:
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="probando",
+                paso=1,
+                total_pasos=6,
+                paso_texto="Etapa 0/5: Descubriendo capacidades de llama-server...",
+            )
+            from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
+            from guarida_manager.tuning.capacidades import DescubridorCapacidades
+            from guarida_manager.tuning.perfiles import GestorPerfilesTuning
+            from guarida_manager.tuning.scoring import EvaluadorScoring
+
+            binario = GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+            if not binario:
+                raise RuntimeError("No se encontró 'llama-server'. Descárgalo en Fase 3.")
+
+            if ctrl.gestor_server.esta_activo():
+                ctrl.gestor_server.detener_servidor()
+
+            def _on_sweep_prog(linea: str, pct: float) -> None:
+                pct_val = float(pct or 0.0)
+                pct_norm = pct_val if pct_val <= 1.0 else (pct_val / 100.0)
+                pct_norm = max(0.0, min(1.0, pct_norm))
+                paso_est = max(1, min(6, int(pct_norm * 5) + 1))
+                ctrl._actualizar_progreso_calibracion(
+                    modelo_id=target_id,
+                    nombre=nombre_mod,
+                    estado="probando",
+                    paso=paso_est,
+                    total_pasos=6,
+                    paso_texto=str(linea or "Probando configuración..."),
+                )
+
+            caps = DescubridorCapacidades.descubrir(Path(binario), gestor_cache=ctrl.cache)
+            perfil_obj = GestorPerfilesTuning.obtener_perfil_barrido(perfil)
+            buscador = BuscadorAfinamientoEtapas(
+                modelo_path=Path(mod_loc["ruta_local"]),
+                modelo_id=target_id,
+                capacidades=caps,
+                perfil_barrido=perfil_obj,
+                gestor_cache=ctrl.cache,
+                callback_progreso=_on_sweep_prog,
+            )
+            ctrl._consola(f"[{target_id}] Iniciando barrido empírico real llama.cpp (perfil='{perfil}')...", "TUNING")
+            res_opt = buscador.ejecutar_barrido_completo()
+            ctrl._invalidar_caches_modelos()
+            if res_opt is None:
+                detalle_err = getattr(buscador, "ultimo_error_resumen", None) or (
+                    buscador.baseline_resultado.error_resumen
+                    if getattr(buscador, "baseline_resultado", None) is not None
+                    else None
+                )
+                if detalle_err:
+                    raise RuntimeError(
+                        f"No se encontró ninguna configuración válida en el barrido para '{target_id}': {detalle_err}"
+                    )
+                raise RuntimeError(f"No se encontró ninguna configuración válida en el barrido para '{target_id}'.")
+
+            args_opt = dict(res_opt.args or {})
+            ngl = int(args_opt.get("n_gpu_layers") or 0)
+            ctx = int(args_opt.get("ctx_size") or 2048)
+            kv = str(args_opt.get("kv_cache_tipo") or args_opt.get("cache_type_k") or "f16")
+            batch = int(args_opt.get("batch_size") or 512)
+            fa = args_opt.get("flash_attn")
+            flags_extra = list(args_opt.get("flags_extra") or [])
+            metricas_opt = EvaluadorScoring.extraer_metricas_resumen(res_opt.ejecuciones_crudo or [])
+            tok_s = float(metricas_opt.get("tg_mediana") or 0.0)
+            ctrl._registrar_metrica_global_modelo(
+                target_id,
+                barrido={
+                    "n_gpu_layers": ngl,
+                    "ctx_size": ctx,
+                    "kv_cache_tipo": kv,
+                    "batch_size": batch,
+                    "flash_attn": fa,
+                    "flags_extra": flags_extra,
+                    "tok_s_medido": tok_s,
+                },
+            )
+            ctrl._consola(
+                f"[{target_id}] Barrido real completado: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s.",
+                "TUNING",
+            )
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="ok",
+                paso=6,
+                total_pasos=6,
+                paso_texto=f"Barrido listo: ngl={ngl}, ctx={ctx}, KV={kv}, {tok_s:.1f} tok/s",
+                tg_mediana=tok_s,
+            )
+            ctrl._registrar_tiempo_proceso(target_id, "barrido", t_inicio_barrido, exito=True)
+            return {
+                "ok": True,
+                "modelo_id": target_id,
+                "n_gpu_layers": ngl,
+                "ctx_size": ctx,
+                "kv_cache_tipo": kv,
+                "tok_s_medido": tok_s,
+            }
+        except Exception as exc:
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="error",
+                paso=1,
+                total_pasos=6,
+                paso_texto="Error en barrido llama.cpp",
+                error=str(exc),
+            )
+            ctrl._consola(f"[{target_id}] Error en barrido llama.cpp: {exc}", "ERROR")
+            if not en_segundo_plano:
+                raise
+            return {"ok": False, "error": str(exc)}
+
+    if en_segundo_plano:
+        ctrl._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="en_cola",
+            paso=0,
+            total_pasos=6,
+            paso_texto="En cola para barrido empírico llama.cpp...",
+        )
+        threading.Thread(target=_ejecutar_barrido, daemon=True).start()
+        return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+    return _ejecutar_barrido()
+
+
+def evaluar_especialidades_modelo_ctrl(
+    ctrl: Any,
+    modelo_id: Optional[str] = None,
+    capa: str = "rapida",
+    en_segundo_plano: bool = False,
+    temperaturas: Optional[list[float]] = None,
+) -> dict[str, Any]:
+    """Evalua las 16 especialidades (IDEA-101) y persiste el historico en SQLite con temperatura y config_hw."""
+    target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
+    if not target_id:
+        raise ValueError("No hay ningún modelo activo para evaluar especialidades.")
+    capa_norm, lista_temps = resolver_plan_especialidades(capa=capa, temperaturas=temperaturas)
+
+    mod_def = CatalogoModelos.obtener_modelo(target_id)
+    nombre_mod = f"16 Especialidades · {mod_def.nombre_legible if mod_def else target_id}"
+
+    def _ejecutar() -> dict[str, Any]:
+        with ctrl._lock_ejecucion_calibracion:
+            return _ejecutar_interno()
+
+    def _ejecutar_interno() -> dict[str, Any]:
+        t_inicio = time.monotonic()
+        try:
+            from guarida_manager.evaluacion.especialidades import (
+                ESPECIALIDADES_MODELO,
+                AlmacenMetricasEspecialidades,
+                EvaluadorEspecialidades,
+            )
+
+            total_pasos = len(ESPECIALIDADES_MODELO) * len(lista_temps)
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="probando",
+                paso=0,
+                total_pasos=total_pasos,
+                paso_texto="Iniciando motor para test de 16 Especialidades...",
+            )
+            if ctrl.modelo_activo_id != target_id or not ctrl.cliente.esta_disponible():
+                ctrl.iniciar_motor(target_id)
+
+            hw = ctrl._obtener_hw()
+            config_hw = obtener_config_hw_optima(ctrl.cache, target_id, hw.hash_hardware)
+
+            def _crear_invocar(temp_val: float):
+                from guarida_manager.comun.invocacion_llm import invocar_modelo_texto
+
+                return lambda ps, pu, mt: invocar_modelo_texto(
+                    ctrl.cliente, ps, pu, temperatura=temp_val, max_tokens=mt
+                )
+
+            almacen = getattr(self, "_almacen_especialidades", None)
+            if almacen is None:
+                almacen = AlmacenMetricasEspecialidades()
+                ctrl._almacen_especialidades = almacen
+            evaluador = EvaluadorEspecialidades(almacen=almacen)
+
+            resultados: dict[str, dict[str, Any]] = {}
+            paso_idx = 0
+            for temp_val in lista_temps:
+                inv_fn = _crear_invocar(temp_val)
+                for esp_id, def_esp in ESPECIALIDADES_MODELO.items():
+                    paso_idx += 1
+                    ctrl._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_mod,
+                        estado="probando",
+                        paso=paso_idx,
+                        total_pasos=total_pasos,
+                        paso_texto=f"T={temp_val:.2f} · {def_esp.nombre} ({paso_idx}/{total_pasos})...",
+                    )
+                    res_esp = evaluador.evaluar_especialidad(
+                        modelo_id=target_id,
+                        especialidad=esp_id,
+                        invocar_fn=inv_fn,
+                        capa=capa_norm,
+                        persistir=True,
+                        temperatura=temp_val,
+                        config_hw=config_hw,
+                    )
+                    prev = resultados.get(esp_id)
+                    if prev is None or (res_esp.score, res_esp.fiabilidad, res_esp.eficiencia) > (
+                        prev["score"], prev["fiabilidad"], prev["eficiencia"]
+                    ):
+                        resultados[esp_id] = res_esp.to_dict()
+
+            scores = [r["score"] for r in resultados.values()]
+            score_global = round(sum(scores) / max(len(scores), 1), 1)
+            perfil = almacen.obtener_perfil_modelo(target_id)
+            ctrl.cache.guardar_preferencia(f"especialidades_resumen_{target_id}", {
+                "modelo_id": target_id,
+                "capa": capa_norm,
+                "score_global": score_global,
+                "especialidades_evaluadas": perfil["especialidades_evaluadas"],
+                "especialidades_totales": perfil["especialidades_totales"],
+                "mejores_especialidades": perfil["mejores_especialidades"],
+                "especialidades_scores": {
+                    k: float(v["score"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("score") is not None
+                },
+                "especialidades_latencias": {
+                    k: float(v["latencia_s"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("latencia_s") is not None
+                },
+                "especialidades_tok_s": {
+                    k: float(v["tokens_por_seg"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("tokens_por_seg") is not None
+                },
+                "especialidades_temps": {
+                    k: float(v["temperatura"])
+                    for k, v in (perfil.get("radar") or {}).items()
+                    if isinstance(v, dict) and v.get("temperatura") is not None
+                },
+            })
+            ctrl._catalogo_cache = None
+            ctrl._consola(
+                f"[{target_id}] 16 Especialidades ({capa_norm}) completadas: "
+                f"Score global={score_global}% | Top={', '.join(perfil['mejores_especialidades'])}.",
+                "TESTS",
+            )
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="ok",
+                paso=total_pasos,
+                total_pasos=total_pasos,
+                paso_texto=f"16 Especialidades listas (Score global {score_global}%)",
+                precision_pct=score_global,
+            )
+            ctrl._registrar_tiempo_proceso(target_id, "especialidades_16", t_inicio, exito=True)
+            return {
+                "ok": True,
+                "modelo_id": target_id,
+                "capa": capa_norm,
+                "score_global": score_global,
+                "perfil": perfil,
+                "resultados": resultados,
+            }
+        except Exception as exc:
+            ctrl._actualizar_progreso_calibracion(
+                modelo_id=target_id,
+                nombre=nombre_mod,
+                estado="error",
+                paso=0,
+                total_pasos=16,
+                paso_texto="Error en 16 Especialidades",
+                error=str(exc),
+            )
+            ctrl._consola(f"[{target_id}] Error en 16 Especialidades: {exc}", "ERROR")
+            if not en_segundo_plano:
+                raise
+            return {"ok": False, "error": str(exc)}
+
+    if en_segundo_plano:
+        ctrl._actualizar_progreso_calibracion(
+            modelo_id=target_id,
+            nombre=nombre_mod,
+            estado="en_cola",
+            paso=0,
+            total_pasos=16,
+            paso_texto="En cola para test de 16 Especialidades...",
+        )
+        threading.Thread(target=_ejecutar, daemon=True).start()
+        return {"ok": True, "en_cola": True, "modelo_id": target_id}
+
+    return _ejecutar()

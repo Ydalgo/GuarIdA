@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `ejecutar_barrido_real_modelo()` y `evaluar_especialidades_modelo()` a `web/servicios/calibracion.py` (Tanda 42):**
+  - Movidos `ejecutar_barrido_real_modelo()` (**155 lineas**) y `evaluar_especialidades_modelo()` (**174 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (ahora **1,112 lineas** centralizando toda la orquestacion de calibracion).
+  - `web/server.py` baja de `5,729` a **`5,429` lineas** (`-2,626` lineas desde `8,055`, **`-32.6%`**).
+  - Verificado con `py_compile`, `test_especialidades_metricas.py` (`3/3 OK`, `3.869s`) y `test_comun_librerias.py` (`4/4 OK`, `0.119s`).
 - **Extraccion del servicio `web/servicios/motor_web.py` desde `web/server.py` (Tanda 41):**
   - Creado [`web/servicios/motor_web.py`](../../src/guarida_manager/web/servicios/motor_web.py) (**229 lineas**, `iniciar_motor_ctrl`) y delegado desde `iniciar_motor()` en [`web/server.py`](../../src/guarida_manager/web/server.py#L3734).
   - `web/server.py` baja de `5,914` a **`5,729` lineas** (`-2,326` lineas desde `8,055`, **`-28.9%`**).
