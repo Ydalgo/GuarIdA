@@ -7,32 +7,8 @@
   let pollTimer = null;
   let selectedGoal = "codigo";
 
-  async function apiGet(url) {
-    const res = await fetch(url, { credentials: "same-origin" });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Error al consultar el servidor");
-    return data;
-  }
-
-  async function apiPost(url, body = {}) {
-    const res = await fetch(url, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "No se pudo completar la acción");
-    return data;
-  }
-
-  function escapeHtml(txt) {
-    return String(txt || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const { apiGet, apiPost } = window.GuarIdAApiUI;
+  const escapeHtml = window.GuarIdAFormato.esc;
 
   function showError(msg) {
     if (!msg) {

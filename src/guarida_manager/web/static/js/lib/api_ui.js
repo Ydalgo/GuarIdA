@@ -7,6 +7,7 @@
 
   async function apiJson(url, options = {}) {
     const resp = await fetch(url, {
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       ...options,
     });

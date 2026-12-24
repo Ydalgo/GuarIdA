@@ -313,13 +313,10 @@ class GestorRagsEspecialidad:
 
     @contextmanager
     def _conexion(self) -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(str(self.ruta_db))
-        conn.row_factory = sqlite3.Row
-        try:
+        from guarida_manager.comun.db import conexion_sqlite_wal
+
+        with conexion_sqlite_wal(self.ruta_db) as conn:
             yield conn
-            conn.commit()
-        finally:
-            conn.close()
 
     def _inicializar_db(self) -> None:
         with self._conexion() as conn:

@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Deduplicacion de helpers JS y `_conexion` SQLite (Tanda 8 de modularizacion):**
+  - Eliminada copia duplicada de `esc` en [`analytics.js`](../../src/guarida_manager/web/static/analytics.js#L344) y copias duplicadas de `apiGet`, `apiPost` y `escapeHtml` en [`facil.js`](../../src/guarida_manager/web/static/facil.js#L10) (enlazando `/js/lib/{formato,api_ui}.js` en [`facil.html`](../../src/guarida_manager/web/static/facil.html#L165)).
+  - Anadido `credentials: "same-origin"` en [`api_ui.js`](../../src/guarida_manager/web/static/js/lib/api_ui.js#L8).
+  - Migradas las implementaciones de `_conexion()` en [`apoyo_clinico.py`](../../src/guarida_manager/apoyo_clinico.py#L613) y [`rag_especialidades.py`](../../src/guarida_manager/rag_especialidades.py#L314) a `comun.db.conexion_sqlite_wal`.
+  - Verificado con `node --check`, `py_compile`, `test_apoyo_clinico.py` (`10/10 OK`, `7.421s`) y `test_rag_especialidades.py` (`4/4 OK`, `3.645s`).
 - **Libreria pura `js/lib/roles_guia.js` (Tanda 7 de modularizacion):**
   - Extraidos `ESP_TILES`, `promedioDisponible`, `clasificarNivelRol`, `calcularRolesModelo` y `compararDescarteModelo` a [`roles_guia.js`](../../src/guarida_manager/web/static/js/lib/roles_guia.js).
   - Conectados [`index.html`](../../src/guarida_manager/web/static/index.html#L1345) y [`app.js`](../../src/guarida_manager/web/static/app.js), eliminando **90 lineas** adicionales de `app.js`. Verificado con `node --check`.

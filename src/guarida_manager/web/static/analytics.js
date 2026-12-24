@@ -341,14 +341,7 @@
 
   const $ = (id) => document.getElementById(id);
 
-  function esc(str) {
-    return String(str ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
+  const esc = window.GuarIdAFormato.esc;
 
   function showTooltip(ev, htmlContent) {
     const tip = $("analytics-tooltip");
