@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
 
 ### Funcionalidades y Correcciones
+- **Extraccion de `metricas_chat_ui.js` y `permisos_so_ui.js` — `app.js` baja de 5.000 lineas (Tanda 23):**
+  - Extraido `renderMetricsBar` a [`static/js/metricas_chat_ui.js`](../../src/guarida_manager/web/static/js/metricas_chat_ui.js) (**131 lineas**, `GuarIdAMetricasChatUI.crear`) y `renderOsPermissionsBar` / `refreshOsPermissions` a [`static/js/permisos_so_ui.js`](../../src/guarida_manager/web/static/js/permisos_so_ui.js) (**120 lineas**, `GuarIdAPermisosSoUI.crear`), enlazados en [`index.html`](../../src/guarida_manager/web/static/index.html#L1357-L1358).
+  - `app.js` baja de `5,058` a **`4,852` lineas** (`-2,361` lineas desde `7,213`, **`-32.7%`**).
+  - Verificado con `node --check` en los tres ficheros y smoke tests en Node (`OK`).
 - **Extraccion de `static/js/navegacion_ui.js` desde `app.js` (Tanda 22):**
   - Extraidos `initSimpleVsAdvancedAndWizard` e `initCollapsibleSections` a [`static/js/navegacion_ui.js`](../../src/guarida_manager/web/static/js/navegacion_ui.js) (**271 lineas**, `GuarIdANavegacionUI.crear` con solo 5 dependencias), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1357).
   - `app.js` baja de `5,293` a **`5,058` lineas** (`-2,155` lineas desde `7,213`, **`-29.9%`**).
