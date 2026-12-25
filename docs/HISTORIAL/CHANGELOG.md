@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Dependencia opcional universal `qa` (`playwright`) e instalacion interactiva/portable:**
+  - Anadido extra `qa = ["playwright>=1.48.0"]` en [`configuracion/pyproject.toml`](../../configuracion/pyproject.toml).
+  - Anadido helper `_instalar_playwright(auto=...)` y flag `--install-deps` en [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py): usa siempre `sys.executable` (portable Windows/Linux/macOS), pregunta al usuario en terminal interactiva si falta Playwright y omite limpiamente en CI/no interactivo.
+  - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --browser --skip-tests --skip-http` (`OK 3.51s`).
 - **Verificacion visual headless `--browser` (Playwright) en `herramientas/verificar_todo.py`:**
   - Anadida `check_browser_visual()` bajo el flag `--browser`: levanta GuarIdA en puerto efimero con BD temporal, intenta Chromium / Edge / Chrome headless, captura `pageerror` y `console.error`, comprueba visibilidad real (`bounding_box > 0`), alterna claro/oscuro y abre Fases guardando capturas en `datos/logs/` (ignorado en Git). Si `playwright` no esta instalado, informa el comando exacto y no bloquea el flujo offline.
   - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --browser --skip-tests --skip-http` (`OK 3.48s`, `browser_visual` `OMITIDO` por ausencia de `playwright`).

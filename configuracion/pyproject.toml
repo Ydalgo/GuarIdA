@@ -34,6 +34,9 @@ web = [
 gui = [
     "PyQt6>=6.7.1",
 ]
+qa = [
+    "playwright>=1.48.0",
+]
 
 [project.scripts]
 guarida = "guarida_manager.menu:iniciar_menu"

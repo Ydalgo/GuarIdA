@@ -396,23 +396,56 @@ def check_http_smoke() -> dict[str, Any]:
     }
 
 
-def check_browser_visual() -> dict[str, Any]:
+def _instalar_playwright(auto: bool = False) -> tuple[bool, str]:
+    """Solicita o ejecuta de forma portable la instalacion de Playwright + Chromium usando sys.executable."""
+    cmd_pip = [sys.executable, "-m", "pip", "install", "playwright>=1.48.0"]
+    cmd_chr = [sys.executable, "-m", "playwright", "install", "chromium"]
+    comando_legible = f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium"
+
+    autorizado = auto
+    if not autorizado and sys.stdin.isatty():
+        try:
+            resp = input(
+                "\n[GuarIdA][QA] Playwright no esta instalado en este entorno.\n"
+                "¿Deseas instalar Playwright + Chromium ahora para ejecutar la verificacion visual? [s/N]: "
+            ).strip().lower()
+            autorizado = resp in ("s", "si", "y", "yes")
+        except (EOFError, KeyboardInterrupt):
+            autorizado = False
+
+    if not autorizado:
+        return False, f"playwright no esta instalado. Instalalo con: {comando_legible}"
+
+    print("[GuarIdA][QA] Instalando Playwright...")
+    r_pip = subprocess.run(cmd_pip, cwd=str(RAIZ), text=True)
+    if r_pip.returncode != 0:
+        return False, f"Fallo 'pip install playwright' (codigo {r_pip.returncode}). Ejecuta manualmente: {comando_legible}"
+
+    print("[GuarIdA][QA] Instalando Chromium para Playwright...")
+    r_chr = subprocess.run(cmd_chr, cwd=str(RAIZ), text=True)
+    if r_chr.returncode != 0:
+        return False, f"Playwright instalado, pero fallo 'playwright install chromium' (codigo {r_chr.returncode})."
+
+    return True, "Playwright + Chromium instalados correctamente."
+
+
+def check_browser_visual(install_deps: bool = False) -> dict[str, Any]:
     """Verificacion visual real en navegador headless (Playwright): console.error, pageerror, bounding-box y capturas."""
     t0 = time.perf_counter()
     try:
         from playwright.sync_api import sync_playwright  # type: ignore
     except ImportError:
-        return {
-            "nombre": "browser_visual",
-            "ok": True,
-            "omitido": True,
-            "motivo": (
-                "playwright no esta instalado en runtime/python. "
-                "Instalalo con: .\\runtime\\python\\python.exe -m pip install playwright "
-                "y luego .\\runtime\\python\\python.exe -m playwright install chromium"
-            ),
-            "duracion_s": round(time.perf_counter() - t0, 2),
-        }
+        instalado, msg = _instalar_playwright(auto=install_deps)
+        if not instalado:
+            return {
+                "nombre": "browser_visual",
+                "ok": not install_deps,
+                "omitido": not install_deps,
+                "motivo": msg,
+                "errores": [msg] if install_deps else [],
+                "duracion_s": round(time.perf_counter() - t0, 2),
+            }
+        from playwright.sync_api import sync_playwright  # type: ignore
 
     _asegurar_sys_path()
     errores: list[str] = []
@@ -559,6 +592,7 @@ def main() -> int:
     parser.add_argument("--skip-tests", action="store_true", help="Omitir unittest (solo checks rapidos + HTTP smoke)")
     parser.add_argument("--skip-http", action="store_true", help="Omitir smoke test HTTP loopback")
     parser.add_argument("--browser", action="store_true", help="Ejecutar verificacion visual headless con Playwright y capturas")
+    parser.add_argument("--install-deps", action="store_true", help="Instalar automaticamente dependencias opcionales faltantes (ej. playwright)")
     parser.add_argument("--json", action="store_true", help="Emitir salida estructurada JSON")
     args = parser.parse_args()
 
@@ -574,7 +608,7 @@ def main() -> int:
     if not args.skip_http:
         resultados.append(check_http_smoke())
     if args.browser:
-        resultados.append(check_browser_visual())
+        resultados.append(check_browser_visual(install_deps=args.install_deps))
     if not args.skip_tests:
         resultados.append(check_unittests(full=args.full))
 
