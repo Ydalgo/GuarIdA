@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U1` (base) — Registro canonico de dependencias `comun/dependencias.py`, `comun/constantes.py` y `.env.example`:**
+  - Creado [`comun/dependencias.py`](../../src/guarida_manager/comun/dependencias.py) con `DEPENDENCIAS_PROYECTO` (core, web, pdf, gui, qa, dev), `verificar_dependencias()` y `asegurar_dependencia()` portable (`sys.executable` + post-install como `playwright install chromium`).
+  - Creado [`comun/constantes.py`](../../src/guarida_manager/comun/constantes.py) y [`.env.example`](../../.env.example) (puertos `8080`/`8083`, limites termicos `82/68`, timeouts, polling UI, umbrales de velocidad, claves SQLite y `exportar_constantes_ui()`).
+  - Conectado `check_dependencies()` y `_instalar_playwright()` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py) directamente al registro canonico.
 - **Dependencia opcional universal `qa` (`playwright`) e instalacion interactiva/portable:**
   - Anadido extra `qa = ["playwright>=1.48.0"]` en [`configuracion/pyproject.toml`](../../configuracion/pyproject.toml).
   - Anadido helper `_instalar_playwright(auto=...)` y flag `--install-deps` en [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py): usa siempre `sys.executable` (portable Windows/Linux/macOS), pregunta al usuario en terminal interactiva si falta Playwright y omite limpiamente en CI/no interactivo.

@@ -30,8 +30,8 @@ flowchart LR
 
 | Fase | Estado | Objetivo y criterio de cierre |
 | :--- | :---: | :--- |
-| **U0** | `COMPLETADO` | Bateria unica `herramientas/verificar_todo.py` (Python + JS + CSS + HTML + static + HTTP smoke + 66 `tests/test_*.py`) integrada en CI |
-| **U1** | `SIGUIENTE` | Fuente unica `comun/constantes.py` + `.env.example` + espejo frontend (`/api/config/constantes` o `js/lib/config_ui.js`) |
+| **U0** | `COMPLETADO` | Bateria unica `herramientas/verificar_todo.py` (deps + Python + JS syntax/runtime + CSS + HTML/DOM + static + HTTP payloads + `--browser`) |
+| **U1** | `EN_DESARROLLO` | Fuente unica `comun/constantes.py` + `comun/dependencias.py` + `.env.example` + migracion progresiva de literales y espejo frontend |
 | **U2** | `PLANIFICADO` | Unificacion visual en `css/tokens.css` (126 hex, 162 `rgba()`, 20 `border-radius`) y reduccion de `styles.css` a `~500-700` lin. |
 | **U3** | `PLANIFICADO` | Refactor declarativo de JS (`bindAsyncAction`, `wireActions`, helpers HTML) y reduccion de `app.js` a `~1,500-1,800` lin. |
 | **U4** | `PLANIFICADO` | Repositorios SQL centralizados (`configuraciones_optimas` `31x`, `bench_sesiones` `16x`) y `web/server.py` a `~3,200-3,600` lin. |

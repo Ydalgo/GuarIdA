@@ -397,36 +397,35 @@ def check_http_smoke() -> dict[str, Any]:
 
 
 def _instalar_playwright(auto: bool = False) -> tuple[bool, str]:
-    """Solicita o ejecuta de forma portable la instalacion de Playwright + Chromium usando sys.executable."""
-    cmd_pip = [sys.executable, "-m", "pip", "install", "playwright>=1.48.0"]
-    cmd_chr = [sys.executable, "-m", "playwright", "install", "chromium"]
-    comando_legible = f"{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium"
+    """Delega la verificacion/instalacion de Playwright en el registro canonico `comun.dependencias`."""
+    _asegurar_sys_path()
+    from guarida_manager.comun.dependencias import asegurar_dependencia
 
-    autorizado = auto
-    if not autorizado and sys.stdin.isatty():
-        try:
-            resp = input(
-                "\n[GuarIdA][QA] Playwright no esta instalado en este entorno.\n"
-                "¿Deseas instalar Playwright + Chromium ahora para ejecutar la verificacion visual? [s/N]: "
-            ).strip().lower()
-            autorizado = resp in ("s", "si", "y", "yes")
-        except (EOFError, KeyboardInterrupt):
-            autorizado = False
+    return asegurar_dependencia("playwright", auto=auto)
 
-    if not autorizado:
-        return False, f"playwright no esta instalado. Instalalo con: {comando_legible}"
 
-    print("[GuarIdA][QA] Instalando Playwright...")
-    r_pip = subprocess.run(cmd_pip, cwd=str(RAIZ), text=True)
-    if r_pip.returncode != 0:
-        return False, f"Fallo 'pip install playwright' (codigo {r_pip.returncode}). Ejecuta manualmente: {comando_legible}"
+def check_dependencies() -> dict[str, Any]:
+    """Verifica las dependencias obligatorias declaradas en `comun/dependencias.py`."""
+    t0 = time.perf_counter()
+    _asegurar_sys_path()
+    from guarida_manager.comun.dependencias import verificar_dependencias
 
-    print("[GuarIdA][QA] Instalando Chromium para Playwright...")
-    r_chr = subprocess.run(cmd_chr, cwd=str(RAIZ), text=True)
-    if r_chr.returncode != 0:
-        return False, f"Playwright instalado, pero fallo 'playwright install chromium' (codigo {r_chr.returncode})."
-
-    return True, "Playwright + Chromium instalados correctamente."
+    res = verificar_dependencias()
+    faltantes_core = [f["paquete_pip"] for f in res["faltantes"] if f["obligatoria"]]
+    avisos = [
+        f"Opcional faltante [{f['grupo']}]: {f['paquete_pip']} ({f['proposito']})"
+        for f in res["faltantes"]
+        if not f["obligatoria"]
+    ]
+    return {
+        "nombre": "dependencies",
+        "ok": not faltantes_core,
+        "instaladas": len(res["instaladas"]),
+        "faltantes_opcionales": len(avisos),
+        "errores": [f"Falta dependencia obligatoria: {p}" for p in faltantes_core],
+        "avisos": avisos[:6],
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
 
 
 def check_browser_visual(install_deps: bool = False) -> dict[str, Any]:
@@ -598,6 +597,7 @@ def main() -> int:
 
     t_global = time.perf_counter()
     resultados = [
+        check_dependencies(),
         check_python_syntax(),
         check_js_syntax(),
         check_js_runtime(),
