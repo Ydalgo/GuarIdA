@@ -396,6 +396,129 @@ def check_http_smoke() -> dict[str, Any]:
     }
 
 
+def check_browser_visual() -> dict[str, Any]:
+    """Verificacion visual real en navegador headless (Playwright): console.error, pageerror, bounding-box y capturas."""
+    t0 = time.perf_counter()
+    try:
+        from playwright.sync_api import sync_playwright  # type: ignore
+    except ImportError:
+        return {
+            "nombre": "browser_visual",
+            "ok": True,
+            "omitido": True,
+            "motivo": (
+                "playwright no esta instalado en runtime/python. "
+                "Instalalo con: .\\runtime\\python\\python.exe -m pip install playwright "
+                "y luego .\\runtime\\python\\python.exe -m playwright install chromium"
+            ),
+            "duracion_s": round(time.perf_counter() - t0, 2),
+        }
+
+    _asegurar_sys_path()
+    errores: list[str] = []
+    avisos: list[str] = []
+    capturas: list[str] = []
+    dir_capturas = RAIZ / "datos" / "logs"
+    dir_capturas.mkdir(parents=True, exist_ok=True)
+    srv = None
+
+    try:
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.web.server import ControladorWebGuarida, crear_servidor_web
+
+        with tempfile.TemporaryDirectory(prefix="guarida_visual_") as tmpdir:
+            cache_tmp = GestorCache(Path(tmpdir) / "visual.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache_tmp)
+            srv = crear_servidor_web(host="127.0.0.1", port=0, controlador=ctrl)
+            puerto = int(srv.server_address[1])
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            url_base = f"http://127.0.0.1:{puerto}/"
+
+            with sync_playwright() as pw:
+                browser = None
+                for intento in ({}, {"channel": "msedge"}, {"channel": "chrome"}):
+                    try:
+                        browser = pw.chromium.launch(headless=True, **intento)
+                        break
+                    except Exception:
+                        continue
+                if browser is None:
+                    raise RuntimeError(
+                        "No se encontro Chromium/Edge para Playwright. Ejecuta: "
+                        ".\\runtime\\python\\python.exe -m playwright install chromium"
+                    )
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page_errors: list[str] = []
+                console_errors: list[str] = []
+                page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+                page.on(
+                    "console",
+                    lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+                )
+
+                page.goto(url_base, wait_until="networkidle", timeout=20000)
+                page.wait_for_timeout(800)
+
+                # Comprobar que elementos clave se ven realmente (bounding box > 0)
+                for sel in ("#btn-toggle-theme", "#btn-bunker-toggle-top"):
+                    el = page.locator(sel).first
+                    box = el.bounding_box()
+                    if not box or box["width"] <= 0 or box["height"] <= 0:
+                        errores.append(f"Elemento no visible o sin tamano: {sel}")
+
+                p_claro = dir_capturas / "verificacion_chat_claro.png"
+                page.screenshot(path=str(p_claro), full_page=False)
+                capturas.append(str(p_claro.relative_to(RAIZ)))
+
+                # Probar cambio real de tema (claro -> oscuro)
+                page.locator("#btn-toggle-theme").click()
+                page.wait_for_timeout(350)
+                p_oscuro = dir_capturas / "verificacion_chat_oscuro.png"
+                page.screenshot(path=str(p_oscuro), full_page=False)
+                capturas.append(str(p_oscuro.relative_to(RAIZ)))
+
+                # Probar apertura de la vista de Fases / Configuracion
+                btn_fases = page.locator("#btn-toggle-phases")
+                if btn_fases.count() > 0 and btn_fases.first.is_visible():
+                    btn_fases.first.click()
+                    page.wait_for_timeout(500)
+                    p_fases = dir_capturas / "verificacion_fases.png"
+                    page.screenshot(path=str(p_fases), full_page=False)
+                    capturas.append(str(p_fases.relative_to(RAIZ)))
+
+                browser.close()
+
+                for pe in page_errors:
+                    errores.append(f"JS pageerror: {pe}")
+                for ce in console_errors:
+                    if "favicon" in ce.lower():
+                        avisos.append(f"console.error ignorado: {ce}")
+                    else:
+                        errores.append(f"JS console.error: {ce}")
+
+            srv.shutdown()
+            srv.server_close()
+            srv = None
+    except Exception as exc:
+        errores.append(f"Error en verificacion visual Playwright: {exc}")
+    finally:
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception as _exc_close:
+                errores.append(f"Error cerrando servidor visual: {_exc_close}")
+
+    return {
+        "nombre": "browser_visual",
+        "ok": not errores,
+        "capturas": capturas,
+        "errores": errores,
+        "avisos": avisos,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
 def check_unittests(full: bool = False) -> dict[str, Any]:
     t0 = time.perf_counter()
     env = os.environ.copy()
@@ -435,6 +558,7 @@ def main() -> int:
     parser.add_argument("--full", action="store_true", help="Ejecutar los 66 archivos tests/test_*.py")
     parser.add_argument("--skip-tests", action="store_true", help="Omitir unittest (solo checks rapidos + HTTP smoke)")
     parser.add_argument("--skip-http", action="store_true", help="Omitir smoke test HTTP loopback")
+    parser.add_argument("--browser", action="store_true", help="Ejecutar verificacion visual headless con Playwright y capturas")
     parser.add_argument("--json", action="store_true", help="Emitir salida estructurada JSON")
     args = parser.parse_args()
 
@@ -449,6 +573,8 @@ def main() -> int:
     ]
     if not args.skip_http:
         resultados.append(check_http_smoke())
+    if args.browser:
+        resultados.append(check_browser_visual())
     if not args.skip_tests:
         resultados.append(check_unittests(full=args.full))
 
@@ -465,6 +591,10 @@ def main() -> int:
         for r in resultados:
             estado = "OMITIDO" if r.get("omitido") else ("OK" if r["ok"] else "FALLO")
             print(f"[{estado:7s}] {r['nombre']:16s} ({r['duracion_s']:.2f}s)")
+            if r.get("motivo"):
+                print(f"   INFO: {r['motivo']}")
+            for cap in r.get("capturas") or []:
+                print(f"   CAPTURA: {cap}")
             for av in r.get("avisos") or []:
                 print(f"   AVISO: {av}")
             for err in r.get("errores") or []:

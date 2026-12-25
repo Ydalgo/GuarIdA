@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Verificacion visual headless `--browser` (Playwright) en `herramientas/verificar_todo.py`:**
+  - Anadida `check_browser_visual()` bajo el flag `--browser`: levanta GuarIdA en puerto efimero con BD temporal, intenta Chromium / Edge / Chrome headless, captura `pageerror` y `console.error`, comprueba visibilidad real (`bounding_box > 0`), alterna claro/oscuro y abre Fases guardando capturas en `datos/logs/` (ignorado en Git). Si `playwright` no esta instalado, informa el comando exacto y no bloquea el flujo offline.
+  - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --browser --skip-tests --skip-http` (`OK 3.48s`, `browser_visual` `OMITIDO` por ausencia de `playwright`).
 - **Fase `U0+` (`IDEA-102`) — Pruebas funcionales y de renderizado DOM en `herramientas/verificar_todo.py`:**
   - Anadido `js_runtime` en Node: carga e instancia las **7** librerias `js/lib/*.js` y las **12** fabricas `GuarIdA*.crear(ctx)`, verificando `renderMarkdown` (escape XSS), `formatEta`, `DISCARD_COLS_DEFAULT` y HTML de `renderMetricsBar`.
   - Reforzado `html_integrity`: valida presencia real de IDs DOM criticos en `index.html` (`btn-bunker-toggle-top`, `btn-toggle-theme`, `chat-messages`, `phase4-calibration-banner`, `phase4-embeddings-grid`, `phase6-models-thead`, `toast-container`, `updates-live-banner`).
