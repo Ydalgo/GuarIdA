@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from guarida_manager import DIRECTORIO_LOGS, menu_actions
+from guarida_manager.comun.constantes import PUERTO_LLAMA_DEFECTO
 from guarida_manager.chat import (
     ClienteTensoresChat,
     _es_error_bind_puerto,
@@ -136,7 +137,7 @@ def iniciar_motor_ctrl(
             port_cfg = (
                 cfg.port
                 if isinstance(getattr(cfg, "port", None), int) and not isinstance(cfg.port, bool)
-                else 8083
+                else PUERTO_LLAMA_DEFECTO
             )
             if not puerto_esta_disponible(host_cfg, port_cfg):
                 ctrl.gestor_server.terminar_procesos_huerfanos("llama-server")

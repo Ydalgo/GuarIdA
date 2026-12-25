@@ -146,6 +146,11 @@ def manejar_get(handler: Any, ruta: str, qs: dict[str, list[str]]) -> bool:
             err_esc = _html.escape(str(exc))
             handler._enviar_html(HTTPStatus.BAD_REQUEST, f"<html><body><h2>Error OAuth</h2><p>{err_esc}</p></body></html>")
         return True
+    if ruta == "/api/config/constantes":
+        from guarida_manager.comun.constantes import exportar_constantes_ui
+
+        handler._enviar_json(HTTPStatus.OK, exportar_constantes_ui())
+        return True
     if ruta == "/api/security/red-lines":
         gestor = getattr(ctrl, "_verificador_lineas_rojas", None)
         if gestor is None:

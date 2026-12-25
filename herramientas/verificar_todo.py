@@ -50,6 +50,7 @@ TESTS_HUMO = [
 ENDPOINTS_HUMO = [
     "/",
     "/api/status",
+    "/api/config/constantes",
     "/api/models",
     "/api/tools",
     "/api/calibration/progress",
@@ -202,7 +203,7 @@ global.document = {
 };
 
 const req = (rel) => require(path.join(base, rel));
-for (const lib of ["formato.js", "markdown.js", "dom.js", "api_ui.js", "metricas_ui.js", "roles_guia.js", "render_seguro.js"]) {
+for (const lib of ["config_ui.js", "formato.js", "markdown.js", "dom.js", "api_ui.js", "metricas_ui.js", "roles_guia.js", "render_seguro.js"]) {
   req(path.join("js", "lib", lib));
 }
 for (const mod of [
@@ -358,6 +359,10 @@ def check_http_smoke() -> dict[str, Any]:
                                 for k in ("bunker", "hardware", "servidor"):
                                     if k not in data:
                                         errores.append(f"/api/status: falta clave '{k}'")
+                            elif ruta == "/api/config/constantes":
+                                for k in ("puerto_web_defecto", "puerto_llama_defecto", "poll_calibracion_ms", "umbrales_velocidad_gen_tok_s"):
+                                    if k not in data:
+                                        errores.append(f"/api/config/constantes: falta clave '{k}'")
                             elif ruta == "/api/models":
                                 mods = data.get("modelos") if isinstance(data, dict) else data
                                 if not isinstance(mods, list) or not mods:

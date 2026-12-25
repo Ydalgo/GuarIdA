@@ -143,6 +143,13 @@ from guarida_manager.json_estandar import (
     instruccion_salida_json_compacta,
 )
 from guarida_manager.logger import inicializar_logging, obtener_logger
+from guarida_manager.comun.constantes import (
+    PREF_AJUSTE_TEMPERATURA,
+    PREF_EMB_GANADORES,
+    PREF_PREFIJO_CAM_FICHA,
+    PUERTO_LLAMA_DEFECTO,
+    PUERTO_WEB_DEFECTO,
+)
 from guarida_manager.proyectos import GestorProyectos
 from guarida_manager.rag_especialidades import GestorRagsEspecialidad
 from guarida_manager.reporte_fallos import guardar_reporte_usuario, listar_reportes_usuario
@@ -270,7 +277,7 @@ class ControladorWebGuarida:
         self.cache = gestor_cache or GestorCache()
         self.gestor_server = gestor_server or GestorLlamaServer(gestor_cache=self.cache)
         host = getattr(self.gestor_server, "host", None) or "127.0.0.1"
-        port = getattr(self.gestor_server, "port", None) or 8083
+        port = getattr(self.gestor_server, "port", None) or PUERTO_LLAMA_DEFECTO
         self.cliente: Any = cliente or ClienteLlamaOffline(host=host, port=port, timeout=300.0)
         self.proyectos = GestorProyectos(gestor_cache=self.cache)
         self.modelo_activo_id: Optional[str] = None
@@ -661,7 +668,7 @@ class ControladorWebGuarida:
             raise ValueError(
                 "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente desde la barra superior o Fase 7 para abrir un túnel remoto."
             )
-        puerto_objetivo = puerto or self.puerto_web_activo or 8080
+        puerto_objetivo = puerto or self.puerto_web_activo or PUERTO_WEB_DEFECTO
         self._consola(f"Abriendo túnel HTTPS remoto hacia 127.0.0.1:{puerto_objetivo}...", "TUNEL")
         info = self.gestor_tunel.iniciar(puerto_local=int(puerto_objetivo))
         self._consola(f"Túnel HTTPS activo en {info.get('url_publica')}", "TUNEL")
@@ -698,7 +705,7 @@ class ControladorWebGuarida:
         if not isinstance(host, str) or not host.strip() or host == "0.0.0.0":
             host = "127.0.0.1"
         if not isinstance(port, int) or isinstance(port, bool) or port <= 0:
-            port = 8083
+            port = PUERTO_LLAMA_DEFECTO
         base_url = f"http://{host}:{port}/v1"
         raw_key = getattr(self.cliente, "api_key", None) or (getattr(cfg_srv, "api_key", None) if cfg_srv else None)
         api_key = raw_key if isinstance(raw_key, str) else None
@@ -1661,7 +1668,7 @@ class ControladorWebGuarida:
         port_cfg = (
             cfg_obj.port
             if isinstance(getattr(cfg_obj, "port", None), int) and not isinstance(cfg_obj.port, bool)
-            else 8083
+            else PUERTO_LLAMA_DEFECTO
         )
         port_cfg = asegurar_puerto_disponible(host_cfg, port_cfg)
         _sincronizar_puerto(cfg_obj, self.cliente, host_cfg, port_cfg)
@@ -1736,7 +1743,7 @@ class ControladorWebGuarida:
                     "precision_pct": opt.get("precision_pct"),
                     "score_general": opt.get("score_general"),
                 }
-            cam = self.cache.obtener_preferencia(f"cam_ficha_{modelo_id}_{hw.hash_hardware}", None)
+            cam = self.cache.obtener_preferencia(f"{PREF_PREFIJO_CAM_FICHA}{modelo_id}_{hw.hash_hardware}", None)
             if isinstance(cam, dict):
                 perfiles = cam.get("perfiles_descubiertos") or {}
                 lim = cam.get("limites_detectados") or {}
@@ -2141,7 +2148,7 @@ class ControladorWebGuarida:
                 ver_llama = str(h.version or "")
                 break
         ficha = (
-            self.cache.obtener_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", None)
+            self.cache.obtener_preferencia(f"{PREF_PREFIJO_CAM_FICHA}{target_id}_{hw.hash_hardware}", None)
             if target_id
             else None
         )
@@ -2429,7 +2436,7 @@ class ControladorWebGuarida:
 
     def obtener_ganadores_embedding(self) -> dict[str, Any]:
         """Devuelve los ganadores de embeddings almacenados en preferencias."""
-        val = self.cache.obtener_preferencia("emb_ganadores", None)
+        val = self.cache.obtener_preferencia(PREF_EMB_GANADORES, None)
         if isinstance(val, dict):
             return val
         return {"global": None, "idioma": None, "codigo": None, "total_evaluados": 0}
@@ -2525,7 +2532,7 @@ class ControladorWebGuarida:
     def obtener_ajuste_fino(self) -> dict[str, Any]:
         """Devuelve temperatura, prompt madre y preferencias del flujo con aviso si difieren de la base calibrada."""
         try:
-            temp_raw = self.cache.obtener_preferencia("ajuste_temperatura", TEMPERATURA_BASE_CALIBRADA)
+            temp_raw = self.cache.obtener_preferencia(PREF_AJUSTE_TEMPERATURA, TEMPERATURA_BASE_CALIBRADA)
             temperatura = max(0.0, min(1.5, float(temp_raw)))
         except Exception:
             temperatura = TEMPERATURA_BASE_CALIBRADA
@@ -2571,13 +2578,13 @@ class ControladorWebGuarida:
     ) -> dict[str, Any]:
         """Persiste ajustes finos manuales o restaura la base calibrada."""
         if restaurar_defecto:
-            self.cache.guardar_preferencia("ajuste_temperatura", TEMPERATURA_BASE_CALIBRADA)
+            self.cache.guardar_preferencia(PREF_AJUSTE_TEMPERATURA, TEMPERATURA_BASE_CALIBRADA)
             self.cache.guardar_preferencia("ajuste_prompt_madre", PROMPT_MADRE_DEFECTO)
             self._consola("Ajuste fino restaurado a valores base calibrados.", "CONFIG")
         else:
             if temperatura is not None:
                 temp_val = max(0.0, min(1.5, float(temperatura)))
-                self.cache.guardar_preferencia("ajuste_temperatura", round(temp_val, 2))
+                self.cache.guardar_preferencia(PREF_AJUSTE_TEMPERATURA, round(temp_val, 2))
                 self._consola(f"Temperatura del modelo ajustada a {round(temp_val, 2)}.", "CONFIG")
             if prompt_madre is not None:
                 pm_val = str(prompt_madre).strip() or PROMPT_MADRE_DEFECTO
@@ -4759,7 +4766,7 @@ _WEB_BG_LOCK = threading.Lock()
 
 def crear_servidor_web(
     host: str = "127.0.0.1",
-    port: int = 8080,
+    port: int = PUERTO_WEB_DEFECTO,
     controlador: Optional[ControladorWebGuarida] = None,
 ) -> ServidorWebGuarida:
     """Construye una instancia lista de ServidorWebGuarida en un puerto libre."""
@@ -4772,7 +4779,7 @@ def crear_servidor_web(
 
 def asegurar_servidor_web_en_segundo_plano(
     host: str = "127.0.0.1",
-    port: int = 8080,
+    port: int = PUERTO_WEB_DEFECTO,
     gestor_cache: Optional[GestorCache] = None,
 ) -> str:
     """Garantiza que la web de GuarIdA esté escuchando en segundo plano y devuelve su URL."""
@@ -4820,7 +4827,7 @@ def _registrar_resumen_arranque(ctrl: ControladorWebGuarida) -> None:
 
 def ejecutar_web_hasta_cierre(
     host: str = "127.0.0.1",
-    port: int = 8080,
+    port: int = PUERTO_WEB_DEFECTO,
     abrir_navegador: bool = True,
     minimizar_consola: bool = True,
     gestor_cache: Optional[GestorCache] = None,
@@ -4888,7 +4895,7 @@ def ejecutar_web_hasta_cierre(
 
 def iniciar_servidor_web(
     host: str = "127.0.0.1",
-    port: int = 8080,
+    port: int = PUERTO_WEB_DEFECTO,
     abrir_navegador: bool = True,
     gestor_cache: Optional[GestorCache] = None,
     remoto: bool = False,

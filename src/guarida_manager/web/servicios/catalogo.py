@@ -9,6 +9,7 @@ import logging
 from typing import Any, Optional
 
 from guarida_manager import menu_actions
+from guarida_manager.comun.constantes import PREF_PREFIJO_CAM_FICHA, PREF_PREFIJO_ESP_RESUMEN
 from guarida_manager.comparator import ComparadorModelosHardware
 from guarida_manager.downloader.models import CatalogoModelos
 
@@ -91,7 +92,7 @@ def obtener_resumen_especialidades_modelo(
         "especialidades_tok_s",
         "especialidades_temps",
     )
-    res = cache.obtener_preferencia(f"especialidades_resumen_{modelo_id}", None)
+    res = cache.obtener_preferencia(f"{PREF_PREFIJO_ESP_RESUMEN}{modelo_id}", None)
     if (
         isinstance(res, dict)
         and res.get("especialidades_evaluadas")
@@ -106,7 +107,7 @@ def obtener_resumen_especialidades_modelo(
         perfil = almacen.obtener_perfil_modelo(modelo_id)
         if perfil.get("especialidades_evaluadas", 0) > 0:
             resumen = construir_resumen_especialidades(perfil, modelo_id)
-            cache.guardar_preferencia(f"especialidades_resumen_{modelo_id}", resumen)
+            cache.guardar_preferencia(f"{PREF_PREFIJO_ESP_RESUMEN}{modelo_id}", resumen)
             return resumen, almacen
     except Exception as exc:
         logger.debug(f"No se pudo leer resumen de especialidades para '{modelo_id}': {exc}")
@@ -231,7 +232,7 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
                 "motivo_inviable": motivo_inviable,
                 "perfil_capacidades": perfil_cap,
                 "cam_ficha": ctrl.cache.obtener_preferencia(
-                    f"cam_ficha_{mod.id}_{hw.hash_hardware}", None
+                    f"{PREF_PREFIJO_CAM_FICHA}{mod.id}_{hw.hash_hardware}", None
                 ),
                 "especialidades_resumen": esp_res,
                 "pilares_globales": pilares_globales,

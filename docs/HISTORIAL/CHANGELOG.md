@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U1` completada — Endpoint `/api/config/constantes`, `js/lib/config_ui.js` y cableado de constantes en `web/`:**
+  - Expuesto `GET /api/config/constantes` en [`web/routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py) devolviendo `exportar_constantes_ui()`.
+  - Creado [`static/js/lib/config_ui.js`](../../src/guarida_manager/web/static/js/lib/config_ui.js) (`GuarIdAConfigUI`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1353) y cubierto en `js_runtime` y `http_smoke` de [`verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - Sustituidos **22 literales repetidos** (`8080`, `8083`, `emb_ganadores`, `ajuste_temperatura`, `especialidades_resumen_`, `cam_ficha_`) por constantes canonicas en `web/server.py`, `web/servicios/motor_web.py`, `web/servicios/embeddings.py`, `web/servicios/catalogo.py` y `web/servicios/calibracion.py`.
+  - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --skip-tests` (**8/8 checks `OK 8.65s`**).
 - **Fase `U1` (base) — Registro canonico de dependencias `comun/dependencias.py`, `comun/constantes.py` y `.env.example`:**
   - Creado [`comun/dependencias.py`](../../src/guarida_manager/comun/dependencias.py) con `DEPENDENCIAS_PROYECTO` (core, web, pdf, gui, qa, dev), `verificar_dependencias()` y `asegurar_dependencia()` portable (`sys.executable` + post-install como `playwright install chromium`).
   - Creado [`comun/constantes.py`](../../src/guarida_manager/comun/constantes.py) y [`.env.example`](../../.env.example) (puertos `8080`/`8083`, limites termicos `82/68`, timeouts, polling UI, umbrales de velocidad, claves SQLite y `exportar_constantes_ui()`).

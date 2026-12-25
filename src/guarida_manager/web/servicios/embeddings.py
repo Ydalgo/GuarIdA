@@ -11,6 +11,7 @@ import uuid
 from typing import Any
 
 from guarida_manager import menu_actions
+from guarida_manager.comun.constantes import PREF_EMB_GANADORES
 from guarida_manager.downloader.models import CatalogoModelos
 
 logger = logging.getLogger("guarida.web.embeddings")
@@ -114,7 +115,7 @@ def calcular_ganadores_embedding(cache: Any, hash_hardware: str) -> dict[str, An
             "conservar_ids": {},
             "total_evaluados": 0,
         }
-        cache.guardar_preferencia("emb_ganadores", res)
+        cache.guardar_preferencia(PREF_EMB_GANADORES, res)
         return res
 
     g_global = max(
@@ -188,7 +189,7 @@ def calcular_ganadores_embedding(cache: Any, hash_hardware: str) -> dict[str, An
         "conservar_ids": conservar_map,
         "total_evaluados": len(candidatos),
     }
-    cache.guardar_preferencia("emb_ganadores", res)
+    cache.guardar_preferencia(PREF_EMB_GANADORES, res)
     return res
 
 

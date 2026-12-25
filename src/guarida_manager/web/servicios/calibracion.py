@@ -16,6 +16,7 @@ from guarida_manager.engine.server import es_error_vulkan_device_lost
 from typing import Any, Callable, Optional
 
 from guarida_manager.comun.metricas import TEMPERATURAS_BARRIDO_DEFECTO
+from guarida_manager.comun.constantes import PREF_PREFIJO_CAM_FICHA, PREF_PREFIJO_ESP_RESUMEN
 from guarida_manager.downloader.models import CatalogoModelos
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 
@@ -1030,7 +1031,7 @@ def evaluar_especialidades_modelo_ctrl(
             scores = [r["score"] for r in resultados.values()]
             score_global = round(sum(scores) / max(len(scores), 1), 1)
             perfil = almacen.obtener_perfil_modelo(target_id)
-            ctrl.cache.guardar_preferencia(f"especialidades_resumen_{target_id}", {
+            ctrl.cache.guardar_preferencia(f"{PREF_PREFIJO_ESP_RESUMEN}{target_id}", {
                 "modelo_id": target_id,
                 "capa": capa_norm,
                 "score_global": score_global,
@@ -1173,7 +1174,7 @@ def calibrar_adaptativo_cam_ctrl(
                 version_backend=ver_llama,
                 callback_progreso=_on_prog,
             )
-            ctrl.cache.guardar_preferencia(f"cam_ficha_{target_id}_{hw.hash_hardware}", ficha)
+            ctrl.cache.guardar_preferencia(f"{PREF_PREFIJO_CAM_FICHA}{target_id}_{hw.hash_hardware}", ficha)
             ctrl._catalogo_cache = None
             ctrl._registrar_metrica_global_modelo(target_id, cam=ficha)
 
