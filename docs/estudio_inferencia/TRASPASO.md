@@ -12,7 +12,7 @@
   - **F3 · Estudio de técnicas `T1–T20`** (`9257cb0`).
   - **F2 · Línea base GuarIdA + N0** (`0c4a5f2`).
   - **F4 · Laboratorio multimotor en Perfil B** (`Qwen3-4B-Q4_K_M.gguf` en `i5-1135G7` + `Intel Iris Xe`, 8 perfiles medidos en `05_resultados_f4_laboratorio.md`).
-  - **F5 · Síntesis y decisión** ([ADR 0014](../adr/0014-optimizacion-motor-inferencia-n0-n1.md), `Aceptado`).
+  - **F5 · Síntesis y decisión** ([ADR 0014](../DECISIONES/ADR-014-optimizacion-motor-inferencia-n0-n1.md), `Aceptado`).
   - **F6 · Lote 1** (`b33f2d6`: `llama.cpp b12823`, flags modernos, `id_slot`/`cache_prompt`/`slots`/`timings`, `T6+T17` por zonas y `T9` `ngram-mod`).
   - **F6 · Lote 2** (`a63eb33`: `tuning/` con detección ISA `T2`, capacidades `b12823`, escenarios `F`/`G`, puerta `T13`, auditoría `<think>` `T20` y `T5+T4` condicional).
   - **F6 · Lote 3** (`engine/base.py` `MotorInferencia` ligero `T16`, `T10` MoE y `T7` `-md` opt-in).

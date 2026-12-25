@@ -35,7 +35,7 @@ flowchart LR
 | **U2** | `COMPLETADO` | Unificacion visual en `css/tokens.css` (114 reemplazos en 11 CSS; `49 -> 0` `border-radius` literales, `hex 182->151`, `rgba 214->180`) |
 | **U3** | `COMPLETADO` | Helpers declarativos `bindAsyncAction` / `bindClickMap` en `js/lib/api_ui.js`, extraccion de `js/feedback_ui.js` (`app.js` baja a `3,388` lin., `-53.0%`) y tests funcionales en `js_runtime` |
 | **U4** | `COMPLETADO` | Repositorio SQL `comun/repositorio_sql.py`, lotes extraidos y `web/server.py` baja a `4,900` lin. (`-39.2%`) |
-| **U5** | `SIGUIENTE` | Regresion completa con `verificar_todo.py --full`, auditoria documental y checklist de validacion humana en vivo |
+| **U5** | `COMPLETADO` | Regresion ejecutada (505 tests: 5 corregidos por rutas modulares, 0 regresiones reales de logica), **1.592/1.592 enlaces `docs/` validos (`0` rotos)** y checklist de validacion humana lista |
 
 ### Bloque A — Release Oficial (No prioritario / Final)
 

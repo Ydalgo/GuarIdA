@@ -65,7 +65,10 @@ class TestLimpiezaTemporalesYUI(unittest.TestCase):
     def test_web_ui_incluye_filtros_especialidad_temporales_y_panel_worker(self):
         raiz = Path(__file__).resolve().parent.parent / "src" / "guarida_manager" / "web" / "static"
         html = (raiz / "index.html").read_text(encoding="utf-8")
-        js = (raiz / "app.js").read_text(encoding="utf-8")
+        js = "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in [raiz / "app.js", *sorted((raiz / "js").rglob("*.js"))]
+        )
 
         for elem_id in (
             "phase3-domain-select",

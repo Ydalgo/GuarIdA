@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U5` (`IDEA-102`) — Regresion completa, reparacion de enlaces y actualizacion de tests modulares:**
+  - Ejecutado `verificar_todo.py --full` (**505 tests** en 66 archivos): 8/8 checks estaticos/HTTP/JS-runtime en verde y detectados tests que aun leian `styles.css`/`app.js`/`web.server` tras la modularizacion.
+  - Actualizados [`tests/test_bloque1_ui_y_temporales.py`](../../tests/test_bloque1_ui_y_temporales.py) (`7/7 OK`) y los 4 metodos de [`tests/test_web.py`](../../tests/test_web.py) (`4/4 OK`: `test_estaticos_estilo_antigravity`, `test_chat_selector_documentos_y_modo_llm_puro`, `test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats`, `test_iniciar_motor_timeout_modelo_grande_y_codigo_timeout`).
+  - Corregidos 4 enlaces heredados `../adr/...` en [`docs/estudio_inferencia/README.md`](../estudio_inferencia/README.md) y [`TRASPASO.md`](../estudio_inferencia/TRASPASO.md): **`1,592 / 1,592` enlaces relativos validos (`0` rotos)**.
+  - Marcada `U5` como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
 - **Fase `U4` (`IDEA-102`) — Repositorio SQL comun y extraccion de lotes en `web/server.py`:**
   - Creado [`comun/repositorio_sql.py`](../../src/guarida_manager/comun/repositorio_sql.py) (`listar_estados_modelos`, `leer_config_hw_optima`, `actualizar_precision_config_optima`, `registrar_sesion_bench_web`) y cableado en `web/servicios/calibracion.py` y `web/servicios/catalogo.py`.
   - Extraidos `calibrar_precision_lote()` -> `web/servicios/calibracion.py` (**1,285 lin.**) y `calibrar_embeddings_lote()` -> `web/servicios/embeddings.py` (**490 lin.**).

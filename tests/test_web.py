@@ -107,8 +107,12 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn('id="phase-copilot-box" class="copilot-hero-card hidden"', html)
         self.assertIn("Vamos a empezar con tu cuaderno...", html)
 
-        code_css, css, _ = self._get("/styles.css")
+        code_css, css_base, _ = self._get("/styles.css")
         self.assertEqual(code_css, 200)
+        _, css_tok, _ = self._get("/css/tokens.css")
+        _, css_bar, _ = self._get("/css/barra_superior.css")
+        _, css_chat_limpio, _ = self._get("/css/chat_limpio.css")
+        css = "\n".join([css_tok, css_bar, css_base, css_chat_limpio])
         self.assertIn("color-scheme: light", css)
         self.assertIn('[data-theme="dark"]', css)
         self.assertIn("--bg-canvas: #090b10", css)
@@ -116,8 +120,12 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("select option", css)
         self.assertIn("body:not(.is-chat-view)", css)
 
-        code_js, js, _ = self._get("/app.js")
+        code_js, js_app, _ = self._get("/app.js")
         self.assertEqual(code_js, 200)
+        _, js_est, _ = self._get("/js/estado_ui.js")
+        _, js_chat, _ = self._get("/js/chat_ui.js")
+        _, js_met, _ = self._get("/js/metricas_chat_ui.js")
+        js = "\n".join([js_app, js_est, js_chat, js_met])
         self.assertIn("applyTheme", js)
         self.assertIn("is-chat-view", js)
         self.assertIn("toggleAssistantPanel", js)
@@ -1335,7 +1343,9 @@ class TestServidorWebGuarida(unittest.TestCase):
         _, idx_html, _ = self._get("/")
         self.assertIn("btn-toggle-all-files", idx_html)
         self.assertIn("rag-mode-select", idx_html)
-        _, app_js, _ = self._get("/app.js")
+        _, app_js_base, _ = self._get("/app.js")
+        _, chat_ui_js, _ = self._get("/js/chat_ui.js")
+        app_js = app_js_base + "\n" + chat_ui_js
         self.assertIn("archivos_seleccionados", app_js)
         self.assertIn("modo_rag", app_js)
 
@@ -1412,7 +1422,9 @@ class TestServidorWebGuarida(unittest.TestCase):
         _, html, _ = self._get("/")
         self.assertIn("btn-save-rag", html)
         self.assertIn("btn-toggle-load-rag", html)
-        _, js, _ = self._get("/app.js")
+        _, js_base, _ = self._get("/app.js")
+        _, js_proy, _ = self._get("/js/proyectos_ui.js")
+        js = js_base + "\n" + js_proy
         self.assertIn("startEmptyNotebook", js)
         self.assertIn("data-delete-file", js)
         self.assertIn("data-delete-session", js)
@@ -1740,17 +1752,17 @@ class TestServidorWebGuarida(unittest.TestCase):
                 return orig_stat(self_path, *args, **kwargs)
 
             with (
-                patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "codestral-22b-q4", "ruta_local": str(ruta_mod)}]),
-                patch("guarida_manager.web.server.menu_actions.afinar_modelo_automatico"),
-                patch("guarida_manager.web.server.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value=ruta_bin),
-                patch("guarida_manager.web.server.LlamaServerConfig.desde_afinamiento", return_value=cfg_cpu),
-                patch("guarida_manager.web.server.puerto_esta_disponible", return_value=True),
+                patch("guarida_manager.web.servicios.motor_web.menu_actions.obtener_modelos_locales", return_value=[{"id": "codestral-22b-q4", "ruta_local": str(ruta_mod)}]),
+                patch("guarida_manager.web.servicios.motor_web.menu_actions.afinar_modelo_automatico"),
+                patch("guarida_manager.web.servicios.motor_web.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value=ruta_bin),
+                patch("guarida_manager.web.servicios.motor_web.LlamaServerConfig.desde_afinamiento", return_value=cfg_cpu),
+                patch("guarida_manager.web.servicios.motor_web.puerto_esta_disponible", return_value=True),
                 patch.object(Path, "stat", autospec=True, side_effect=fake_stat),
                 patch.object(self.ctrl.gestor_server, "esta_activo", return_value=False),
                 patch.object(self.ctrl.gestor_server, "iniciar_servidor"),
                 patch.object(self.ctrl.gestor_server, "detener_servidor", return_value=True) as mock_detener,
                 patch.object(self.ctrl.gestor_server, "proceso", proc_vivo),
-                patch("guarida_manager.web.server._esperar_servidor_chat", return_value=False) as mock_esperar,
+                patch("guarida_manager.web.servicios.motor_web._esperar_servidor_chat", return_value=False) as mock_esperar,
             ):
                 with self.assertRaises(RuntimeError) as ctx:
                     self.ctrl.iniciar_motor("codestral-22b-q4")
