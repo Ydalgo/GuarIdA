@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U0` (`IDEA-102`) — Bateria unificada de verificacion `herramientas/verificar_todo.py`:**
+  - Creado [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py) (soporta `--full`, `--skip-tests`, `--skip-http`, `--json`): verifica `py_compile`, `node --check`, balance CSS, referencias/IDs HTML, `except Exception: pass` silenciosos, archivos prohibidos en Git, smoke test HTTP loopback en puerto efimero con BD temporal y `tests/test_*.py`.
+  - Integrado en [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (`--skip-tests`) y marcado `U0` como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
+  - Verificado: `python_syntax` (`2.08s`), `js_syntax` (`1.75s`), `css_integrity` (`0.00s`), `html_integrity` (`0.01s`), `static_quality` (`0.22s`), `http_smoke` (`6.28s`) — **`OK (10.34s)`**.
 - **Plan maestro de unificacion arquitectonica, constantes y bateria de verificacion (`IDEA-102`):**
   - Creado [`IDEA-102`](../IDEAS/PLANIFICADAS/IDEA-102-plan-maestro-unificacion-y-verificacion.md) con auditoria cuantitativa real (126 hex / 162 `rgba()` / 20 `border-radius` en CSS; `126` `addEventListener`, `90` `api(`, `50` `.disabled`, `124` `showToast` en `app.js`; puertos `8083`/`8080` `42x`, `timeout=` `79x`, URLs `174x`, `configuraciones_optimas` `31x`, `bench_sesiones` `16x` y **66** archivos `tests/test_*.py`).
   - Actualizados [`docs/IDEAS/README.md`](../IDEAS/README.md) y [`docs/ROADMAP.md`](../ROADMAP.md) con las fases `U0` -> `U5` (prioridad: `U0` bateria unica `herramientas/verificar_todo.py`).

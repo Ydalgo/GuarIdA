@@ -1,0 +1,333 @@
+# SPDX-FileCopyrightText: GuarIdA Contributors
+# SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only
+
+"""Bateria unificada de verificacion automatica de GuarIdA (Fase U0 / IDEA-102).
+
+Uso:
+  .\\runtime\\python\\python.exe herramientas\\verificar_todo.py
+  .\\runtime\\python\\python.exe herramientas\\verificar_todo.py --full
+  .\\runtime\\python\\python.exe herramientas\\verificar_todo.py --skip-tests --json
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import py_compile
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+RAIZ = Path(__file__).resolve().parent.parent
+DIR_SRC = RAIZ / "src" / "guarida_manager"
+DIR_STATIC = DIR_SRC / "web" / "static"
+DIR_HERRAMIENTAS = RAIZ / "herramientas"
+DIR_TESTS = RAIZ / "tests"
+DIR_DOCS = RAIZ / "docs"
+
+TESTS_HUMO = [
+    "test_comun_librerias.py",
+    "test_especialidades_metricas.py",
+    "test_downloader.py",
+    "test_self_updater.py",
+    "test_engine.py",
+    "test_chat.py",
+    "test_apoyo_clinico.py",
+    "test_rag_especialidades.py",
+    "test_cache.py",
+    "test_hardware.py",
+]
+
+ENDPOINTS_HUMO = [
+    "/",
+    "/api/status",
+    "/api/models",
+    "/api/tools",
+    "/api/calibration/progress",
+    "/api/downloads/progress",
+    "/api/metrics/specialties/catalog",
+]
+
+_PATRON_EXCEPT_PASS = re.compile(r"except Exception[^:]*:\s*\r?\n\s*pass\b")
+_PATRON_REF_HTML = re.compile(r"""(?:href|src)\s*=\s*["'](/(?:css|js)/[^"'?]+)["']""")
+_PATRON_ID_HTML = re.compile(r"""\bid\s*=\s*["']([^"']+)["']""")
+_EXT_PROHIBIDAS_GIT = (".db", ".sqlite", ".sqlite3", ".log", ".jsonl", ".pem", ".key")
+
+
+def _asegurar_sys_path() -> None:
+    src_str = str(RAIZ / "src")
+    if src_str not in sys.path:
+        sys.path.insert(0, src_str)
+
+
+def check_python_syntax() -> dict[str, Any]:
+    t0 = time.perf_counter()
+    errores: list[str] = []
+    archivos = list(DIR_SRC.rglob("*.py")) + list(DIR_HERRAMIENTAS.rglob("*.py"))
+    for p in archivos:
+        try:
+            py_compile.compile(str(p), doraise=True)
+        except py_compile.PyCompileError as exc:
+            errores.append(f"{p.relative_to(RAIZ)}: {exc.msg}")
+    return {
+        "nombre": "python_syntax",
+        "ok": not errores,
+        "archivos": len(archivos),
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_js_syntax() -> dict[str, Any]:
+    t0 = time.perf_counter()
+    node = shutil.which("node")
+    if not node:
+        return {
+            "nombre": "js_syntax",
+            "ok": True,
+            "omitido": True,
+            "motivo": "node no encontrado en PATH",
+            "duracion_s": 0.0,
+        }
+    errores: list[str] = []
+    archivos = sorted(DIR_STATIC.rglob("*.js"))
+    for p in archivos:
+        res = subprocess.run([node, "--check", str(p)], capture_output=True, text=True)
+        if res.returncode != 0:
+            errores.append(f"{p.relative_to(RAIZ)}: {(res.stderr or res.stdout).strip()[:300]}")
+    return {
+        "nombre": "js_syntax",
+        "ok": not errores,
+        "archivos": len(archivos),
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_css_integrity() -> dict[str, Any]:
+    t0 = time.perf_counter()
+    errores: list[str] = []
+    archivos = sorted(DIR_STATIC.rglob("*.css"))
+    for p in archivos:
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        abren = txt.count("{")
+        cierran = txt.count("}")
+        if abren != cierran:
+            errores.append(f"{p.relative_to(RAIZ)}: llaves desbalanceadas ({abren} '{{' vs {cierran} '}}')")
+    return {
+        "nombre": "css_integrity",
+        "ok": not errores,
+        "archivos": len(archivos),
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_html_integrity() -> dict[str, Any]:
+    t0 = time.perf_counter()
+    errores: list[str] = []
+    avisos: list[str] = []
+    htmls = [DIR_STATIC / "index.html", DIR_STATIC / "facil.html"]
+    refs_total = 0
+    for h in htmls:
+        if not h.is_file():
+            errores.append(f"No existe {h.relative_to(RAIZ)}")
+            continue
+        txt = h.read_text(encoding="utf-8", errors="ignore")
+        for ref in _PATRON_REF_HTML.findall(txt):
+            refs_total += 1
+            destino = DIR_STATIC / ref.lstrip("/")
+            if not destino.is_file():
+                errores.append(f"{h.name}: referencia rota '{ref}'")
+        ids = collections.Counter(_PATRON_ID_HTML.findall(txt))
+        dups = {k: v for k, v in ids.items() if v > 1}
+        if dups:
+            avisos.append(f"{h.name}: IDs duplicados {dups}")
+    return {
+        "nombre": "html_integrity",
+        "ok": not errores,
+        "referencias_verificadas": refs_total,
+        "errores": errores,
+        "avisos": avisos,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_static_quality() -> dict[str, Any]:
+    t0 = time.perf_counter()
+    errores: list[str] = []
+    for p in sorted(DIR_SRC.rglob("*.py")):
+        if p.name == "logger.py":
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        encontrados = len(_PATRON_EXCEPT_PASS.findall(txt))
+        if encontrados:
+            errores.append(f"{p.relative_to(RAIZ)}: {encontrados} except Exception: pass silencioso(s)")
+
+    no_ascii = [str(p.relative_to(RAIZ)) for p in DIR_DOCS.rglob("*") if not str(p.relative_to(RAIZ)).isascii()]
+    if no_ascii:
+        errores.append(f"Rutas no ASCII bajo docs/: {no_ascii[:10]}")
+
+    git = shutil.which("git")
+    if git:
+        res = subprocess.run([git, "ls-files"], cwd=str(RAIZ), capture_output=True, text=True)
+        if res.returncode == 0:
+            for linea in res.stdout.splitlines():
+                low = linea.lower()
+                if low == ".env" or (low.startswith(".env.") and low != ".env.example"):
+                    errores.append(f"Archivo de entorno rastreado en Git: {linea}")
+                elif low.endswith(_EXT_PROHIBIDAS_GIT) and "fixtures" not in low:
+                    if low.startswith("docs/estudio_inferencia/resultados/") and low.endswith(".jsonl"):
+                        continue
+                    errores.append(f"Archivo sensible/local rastreado en Git: {linea}")
+
+    return {
+        "nombre": "static_quality",
+        "ok": not errores,
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_http_smoke() -> dict[str, Any]:
+    t0 = time.perf_counter()
+    _asegurar_sys_path()
+    errores: list[str] = []
+    probados: dict[str, int] = {}
+    srv = None
+    try:
+        from guarida_manager.cache import GestorCache
+        from guarida_manager.web.server import ControladorWebGuarida, crear_servidor_web
+
+        with tempfile.TemporaryDirectory(prefix="guarida_smoke_") as tmpdir:
+            cache_tmp = GestorCache(Path(tmpdir) / "smoke.db")
+            ctrl = ControladorWebGuarida(gestor_cache=cache_tmp)
+            srv = crear_servidor_web(host="127.0.0.1", port=0, controlador=ctrl)
+            puerto = int(srv.server_address[1])
+            hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+            hilo.start()
+            token = getattr(ctrl, "token_sesion", None) or getattr(ctrl, "_token_sesion", "")
+
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for ruta in ENDPOINTS_HUMO:
+                url = f"http://127.0.0.1:{puerto}{ruta}"
+                req = urllib.request.Request(url)
+                if token:
+                    req.add_header("X-GuarIdA-Token", str(token))
+                try:
+                    with opener.open(req, timeout=8) as resp:
+                        probados[ruta] = int(resp.status)
+                        if resp.status >= 400:
+                            errores.append(f"{ruta}: HTTP {resp.status}")
+                except Exception as exc:
+                    errores.append(f"{ruta}: {exc}")
+            srv.shutdown()
+            srv.server_close()
+            srv = None
+    except Exception as exc:
+        errores.append(f"Error arrancando servidor smoke HTTP: {exc}")
+    finally:
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception as _exc_close:
+                errores.append(f"Error cerrando servidor smoke: {_exc_close}")
+
+    return {
+        "nombre": "http_smoke",
+        "ok": not errores,
+        "endpoints": probados,
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_unittests(full: bool = False) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    env = os.environ.copy()
+    env["GUARIDA_MODO_OFFLINE"] = "1"
+    errores: list[str] = []
+    ejecutados: list[str] = []
+
+    if full:
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
+        res = subprocess.run(cmd, cwd=str(RAIZ), env=env, capture_output=True, text=True)
+        ejecutados.append("tests/test_*.py (suite completa)")
+        if res.returncode != 0:
+            tail = (res.stderr or res.stdout)[-1200:]
+            errores.append(f"Suite completa fallo:\n{tail}")
+    else:
+        for pat in TESTS_HUMO:
+            if not (DIR_TESTS / pat).is_file():
+                continue
+            cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pat]
+            res = subprocess.run(cmd, cwd=str(RAIZ), env=env, capture_output=True, text=True)
+            ejecutados.append(pat)
+            if res.returncode != 0:
+                tail = (res.stderr or res.stdout)[-800:]
+                errores.append(f"{pat} fallo:\n{tail}")
+
+    return {
+        "nombre": "unittests_full" if full else "unittests_smoke",
+        "ok": not errores,
+        "suites": ejecutados,
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verificador unificado de GuarIdA (Fase U0 / IDEA-102)")
+    parser.add_argument("--full", action="store_true", help="Ejecutar los 66 archivos tests/test_*.py")
+    parser.add_argument("--skip-tests", action="store_true", help="Omitir unittest (solo checks rapidos + HTTP smoke)")
+    parser.add_argument("--skip-http", action="store_true", help="Omitir smoke test HTTP loopback")
+    parser.add_argument("--json", action="store_true", help="Emitir salida estructurada JSON")
+    args = parser.parse_args()
+
+    t_global = time.perf_counter()
+    resultados = [
+        check_python_syntax(),
+        check_js_syntax(),
+        check_css_integrity(),
+        check_html_integrity(),
+        check_static_quality(),
+    ]
+    if not args.skip_http:
+        resultados.append(check_http_smoke())
+    if not args.skip_tests:
+        resultados.append(check_unittests(full=args.full))
+
+    ok_global = all(r.get("ok") for r in resultados)
+    informe = {
+        "ok": ok_global,
+        "duracion_total_s": round(time.perf_counter() - t_global, 2),
+        "checks": resultados,
+    }
+
+    if args.json:
+        print(json.dumps(informe, ensure_ascii=False, indent=2))
+    else:
+        for r in resultados:
+            estado = "OMITIDO" if r.get("omitido") else ("OK" if r["ok"] else "FALLO")
+            print(f"[{estado:7s}] {r['nombre']:16s} ({r['duracion_s']:.2f}s)")
+            for av in r.get("avisos") or []:
+                print(f"   AVISO: {av}")
+            for err in r.get("errores") or []:
+                print(f"   ERROR: {err}")
+        print(f"\nResultado global: {'OK' if ok_global else 'FALLO'} ({informe['duracion_total_s']:.2f}s)")
+
+    return 0 if ok_global else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
