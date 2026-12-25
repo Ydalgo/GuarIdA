@@ -36,7 +36,7 @@
 }
 .speed-tier-outstanding {
   color: #064e3b;
-  background: #a7f3d0;
+  background: var(--badge-ok-bg);
   border-color: #059669;
 }
 [data-theme="dark"] .speed-tier-very-slow {
@@ -70,7 +70,7 @@
   border-color: #818cf8;
 }
 [data-theme="dark"] .speed-tier-outstanding {
-  color: #a7f3d0;
+  color: var(--badge-ok-bg);
   background: #064e3b;
   border-color: #10b981;
 }
@@ -85,7 +85,7 @@
   border-radius: 7px;
   white-space: nowrap;
   border: 1px solid var(--border-subtle);
-  background: var(--bg-soft, rgba(148, 163, 184, 0.08));
+  background: var(--bg-soft, var(--tint-slate-08));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -107,7 +107,7 @@
 .metric-tier-very-good {
   background: rgba(16, 185, 129, 0.22);
   border-color: rgba(16, 185, 129, 0.55);
-  color: #065f46;
+  color: var(--badge-ok-text);
 }
 .metric-tier-good {
   background: rgba(132, 204, 22, 0.20);
@@ -132,7 +132,7 @@
 [data-theme="dark"] .metric-tier-very-good {
   background: rgba(16, 185, 129, 0.24);
   border-color: rgba(52, 211, 153, 0.55);
-  color: #a7f3d0;
+  color: var(--badge-ok-bg);
 }
 [data-theme="dark"] .metric-tier-good {
   background: rgba(132, 204, 22, 0.22);
@@ -159,7 +159,7 @@
   line-height: 1.45;
   padding: 7px 9px;
   border-radius: 7px;
-  background: rgba(148, 163, 184, 0.08);
+  background: var(--tint-slate-08);
   border: 1px solid var(--border-subtle);
 }
 .discard-th {
@@ -256,6 +256,6 @@
   border-radius: var(--radius-md);
   background: rgba(245, 158, 11, 0.13);
   border: 1px solid rgba(245, 158, 11, 0.4);
-  color: #fde68a;
+  color: var(--badge-warn-bg);
   font-size: 12px;
 }

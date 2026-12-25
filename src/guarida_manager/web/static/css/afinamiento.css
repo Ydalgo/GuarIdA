@@ -26,7 +26,7 @@
   gap: 6px;
   padding: 9px 11px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--tint-ink-05);
   border: 1px solid rgba(15, 23, 42, 0.10);
 }
 [data-theme="dark"] .phase4-hero-score {
@@ -46,13 +46,13 @@
 }
 .phase4-score-track {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(148, 163, 184, 0.25);
   overflow: hidden;
 }
 .phase4-score-fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   transition: width 0.25s ease;
 }
 .phase4-param-pills {
@@ -65,7 +65,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 11px;
   font-weight: 600;
   border: 1px solid transparent;
@@ -74,7 +74,7 @@
 .tier-prec-high,
 .tier-sec-high,
 .tier-ttft-fast {
-  color: #065f46;
+  color: var(--badge-ok-text);
   background: #d1fae5;
   border-color: #34d399;
 }
@@ -108,7 +108,7 @@
 [data-theme="dark"] .tier-prec-high,
 [data-theme="dark"] .tier-sec-high,
 [data-theme="dark"] .tier-ttft-fast {
-  color: #a7f3d0;
+  color: var(--badge-ok-bg);
   background: #064e3b;
   border-color: #10b981;
 }
@@ -121,7 +121,7 @@
 [data-theme="dark"] .tier-prec-mid,
 [data-theme="dark"] .tier-sec-mid,
 [data-theme="dark"] .tier-ttft-mid {
-  color: #fde68a;
+  color: var(--badge-warn-bg);
   background: #451a03;
   border-color: #d97706;
 }

@@ -32,8 +32,8 @@ flowchart LR
 | :--- | :---: | :--- |
 | **U0** | `COMPLETADO` | Bateria unica `herramientas/verificar_todo.py` (deps + Python + JS syntax/runtime + CSS + HTML/DOM + static + HTTP payloads + `--browser`) |
 | **U1** | `COMPLETADO` | Fuente unica `comun/constantes.py` + `comun/dependencias.py` + `.env.example` + `/api/config/constantes` + `js/lib/config_ui.js` + cableado en capa `web/` |
-| **U2** | `SIGUIENTE` | Unificacion visual en `css/tokens.css` (126 hex, 162 `rgba()`, 20 `border-radius`) y reduccion de `styles.css` a `~500-700` lin. |
-| **U3** | `PLANIFICADO` | Refactor declarativo de JS (`bindAsyncAction`, `wireActions`, helpers HTML) y reduccion de `app.js` a `~1,500-1,800` lin. |
+| **U2** | `COMPLETADO` | Unificacion visual en `css/tokens.css` (114 reemplazos en 11 CSS; `49 -> 0` `border-radius` literales, `hex 182->151`, `rgba 214->180`) |
+| **U3** | `SIGUIENTE` | Refactor declarativo de JS (`bindAsyncAction`, `wireActions`, helpers HTML) y reduccion de `app.js` a `~1,500-1,800` lin. |
 | **U4** | `PLANIFICADO` | Repositorios SQL centralizados (`configuraciones_optimas` `31x`, `bench_sesiones` `16x`) y `web/server.py` a `~3,200-3,600` lin. |
 | **U5** | `PLANIFICADO` | Regresion completa con `verificar_todo.py --full`, auditoria documental y checklist de validacion humana en vivo |
 

@@ -56,7 +56,7 @@
 }
 .fb-dropzone {
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px dashed var(--border-strong);
   background: var(--bg-elevated);
   display: flex;
@@ -73,7 +73,7 @@
   position: relative;
   width: 96px;
   height: 68px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   background: var(--bg-panel);
@@ -92,7 +92,7 @@
   border-radius: 50%;
   border: none;
   background: rgba(15, 23, 42, 0.78);
-  color: #ffffff;
+  color: var(--color-white);
   font-size: 10px;
   cursor: pointer;
   display: grid;

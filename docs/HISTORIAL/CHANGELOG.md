@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U2` (`IDEA-102`) — Unificacion de tokens visuales en `css/tokens.css` y 11 hojas CSS:**
+  - Ampliado [`css/tokens.css`](../../src/guarida_manager/web/static/css/tokens.css) con `--radius-xs`, `--radius-pill`, `--color-white`, `--tint-indigo-*`, `--tint-slate-08`, `--tint-ink-05/06` y `--badge-*`.
+  - Aplicados **114 reemplazos** en `11` hojas CSS: literales `border-radius` (`6/8/12/18/999px`) pasan de **`49 -> 0`**, hex de `182 -> 151` y `rgba()` de `214 -> 180` (100% pixel-compatible).
+  - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --skip-tests --skip-http` (**7/7 checks `OK 3.62s`**).
 - **Fase `U1` completada — Endpoint `/api/config/constantes`, `js/lib/config_ui.js` y cableado de constantes en `web/`:**
   - Expuesto `GET /api/config/constantes` en [`web/routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py) devolviendo `exportar_constantes_ui()`.
   - Creado [`static/js/lib/config_ui.js`](../../src/guarida_manager/web/static/js/lib/config_ui.js) (`GuarIdAConfigUI`), enlazado en [`index.html`](../../src/guarida_manager/web/static/index.html#L1353) y cubierto en `js_runtime` y `http_smoke` de [`verificar_todo.py`](../../herramientas/verificar_todo.py).

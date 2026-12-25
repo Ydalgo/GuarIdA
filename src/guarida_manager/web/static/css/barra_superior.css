@@ -32,7 +32,7 @@
   border-radius: 9px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(56, 189, 248, 0.22));
+  background: linear-gradient(135deg, var(--tint-indigo-28), rgba(56, 189, 248, 0.22));
   border: 1px solid rgba(129, 140, 248, 0.45);
   color: var(--accent-cyan);
   box-shadow: 0 0 18px rgba(99, 102, 241, 0.24);
@@ -70,7 +70,7 @@
   align-items: center;
   gap: 6px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   font-weight: 600;
   border: 1px solid var(--border-subtle);
@@ -173,9 +173,9 @@
   align-items: center;
   gap: 6px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(99, 102, 241, 0.12);
-  border: 1px solid rgba(99, 102, 241, 0.28);
+  border: 1px solid var(--tint-indigo-28);
   max-width: 240px;
   white-space: nowrap;
   overflow: hidden;
@@ -294,7 +294,7 @@ select optgroup {
 
 select option:checked {
   background-color: var(--accent-indigo);
-  color: #ffffff;
+  color: var(--color-white);
 }
 
 #pair-select {

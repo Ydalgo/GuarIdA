@@ -17,7 +17,7 @@
 .progress-seg {
   width: 14px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.1);
   transition: background-color 0.2s ease, transform 0.2s ease;
 }
@@ -70,7 +70,7 @@
 }
 .workbench-splitter:hover,
 .workbench-splitter.is-dragging {
-  background: rgba(99, 102, 241, 0.45);
+  background: var(--tint-indigo-45);
 }
 .workbench-splitter.hidden {
   display: none !important;
@@ -110,8 +110,8 @@
   color: var(--text-primary);
 }
 .book-phase-item.active {
-  background: rgba(99, 102, 241, 0.16);
-  border-color: rgba(99, 102, 241, 0.45);
+  background: var(--tint-indigo-16);
+  border-color: var(--tint-indigo-45);
   color: var(--text-primary);
 }
 .book-phase-item.locked {
@@ -139,7 +139,7 @@
 }
 .book-phase-item.done .book-phase-icon {
   background: rgba(16, 185, 129, 0.18);
-  color: #6ee7b7;
+  color: var(--badge-ok-mint);
 }
 .book-phase-item.current .book-phase-icon {
   background: rgba(56, 189, 248, 0.2);
@@ -249,7 +249,7 @@
   gap: 10px;
 }
 .rec-col.rec-col-ideal {
-  border-color: rgba(99, 102, 241, 0.45);
+  border-color: var(--tint-indigo-45);
   background: rgba(99, 102, 241, 0.06);
 }
 .rec-card {

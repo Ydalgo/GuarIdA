@@ -36,9 +36,26 @@
   --font-sans: "Inter", "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
 
+  --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  --color-white: #ffffff;
+  --tint-indigo-14: rgba(99, 102, 241, 0.14);
+  --tint-indigo-16: rgba(99, 102, 241, 0.16);
+  --tint-indigo-28: rgba(99, 102, 241, 0.28);
+  --tint-indigo-35: rgba(99, 102, 241, 0.35);
+  --tint-indigo-45: rgba(99, 102, 241, 0.45);
+  --tint-slate-08: rgba(148, 163, 184, 0.08);
+  --tint-ink-05: rgba(15, 23, 42, 0.05);
+  --tint-ink-06: rgba(15, 23, 42, 0.06);
+  --badge-ok-text: #065f46;
+  --badge-ok-bg: #a7f3d0;
+  --badge-ok-mint: #6ee7b7;
+  --badge-warn-bg: #fde68a;
+  --badge-err-text: #fda4af;
 }
 
 [data-theme="dark"] {

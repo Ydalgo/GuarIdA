@@ -29,10 +29,10 @@
   border-radius: 16px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(168, 85, 247, 0.22));
+  background: linear-gradient(135deg, var(--tint-indigo-28), rgba(168, 85, 247, 0.22));
   border: 1px solid rgba(129, 140, 248, 0.45);
   color: var(--accent-cyan);
-  box-shadow: 0 0 32px rgba(99, 102, 241, 0.28);
+  box-shadow: 0 0 32px var(--tint-indigo-28);
 }
 
 .chat-hero h1 {
@@ -58,7 +58,7 @@
 .chip-btn,
 .cmd-chip {
   padding: 5px 11px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
   color: var(--text-secondary);
@@ -234,25 +234,25 @@
 }
 .metric-pill {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
 }
 .metric-pill.prec-high strong,
 .metric-pill-save strong {
-  color: #6ee7b7;
+  color: var(--badge-ok-mint);
 }
 .metric-pill.prec-mid strong {
   color: #fcd34d;
 }
 .metric-pill.prec-low strong {
-  color: #fda4af;
+  color: var(--badge-err-text);
 }
 .metric-pill-save {
   background: rgba(16, 185, 129, 0.13);
   border-color: rgba(16, 185, 129, 0.35);
-  color: #a7f3d0;
+  color: var(--badge-ok-bg);
 }
 .metric-pill-info {
   background: rgba(56, 189, 248, 0.12);
@@ -272,7 +272,7 @@
   font-family: inherit;
   color: var(--text-secondary);
   background: rgba(99, 102, 241, 0.1);
-  border-color: rgba(99, 102, 241, 0.35);
+  border-color: var(--tint-indigo-35);
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -293,7 +293,7 @@
   display: inline-block;
   width: 64px;
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
   vertical-align: middle;
@@ -301,7 +301,7 @@
 .ctx-usage-fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   transition: width 0.25s ease;
 }
 .ctx-usage-fill.ctx-ok {

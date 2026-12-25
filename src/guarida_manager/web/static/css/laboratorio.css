@@ -61,7 +61,7 @@
   border-radius: var(--radius-sm);
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(16, 185, 129, 0.3);
-  color: #a7f3d0;
+  color: var(--badge-ok-bg);
   font-size: 12px;
 }
 
@@ -104,7 +104,7 @@
   gap: 12px;
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  background: rgba(99, 102, 241, 0.14);
+  background: var(--tint-indigo-14);
   border: 1px solid rgba(99, 102, 241, 0.4);
   color: var(--text-primary);
 }
@@ -173,13 +173,13 @@
 .prec-pill {
   display: inline-block;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-weight: 700;
   font-size: 11.5px;
 }
 .prec-high {
   background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
+  color: var(--badge-ok-mint);
   border: 1px solid rgba(16, 185, 129, 0.35);
 }
 .prec-mid {
@@ -189,7 +189,7 @@
 }
 .prec-low {
   background: rgba(244, 63, 94, 0.16);
-  color: #fda4af;
+  color: var(--badge-err-text);
   border: 1px solid rgba(244, 63, 94, 0.35);
 }
 
