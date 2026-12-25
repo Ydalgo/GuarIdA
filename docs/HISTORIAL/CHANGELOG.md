@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U0+` (`IDEA-102`) — Pruebas funcionales y de renderizado DOM en `herramientas/verificar_todo.py`:**
+  - Anadido `js_runtime` en Node: carga e instancia las **7** librerias `js/lib/*.js` y las **12** fabricas `GuarIdA*.crear(ctx)`, verificando `renderMarkdown` (escape XSS), `formatEta`, `DISCARD_COLS_DEFAULT` y HTML de `renderMetricsBar`.
+  - Reforzado `html_integrity`: valida presencia real de IDs DOM criticos en `index.html` (`btn-bunker-toggle-top`, `btn-toggle-theme`, `chat-messages`, `phase4-calibration-banner`, `phase4-embeddings-grid`, `phase6-models-thead`, `toast-container`, `updates-live-banner`).
+  - Reforzado `http_smoke`: parsea y valida la estructura JSON real de `/api/status` (`bunker`, `hardware`, `servidor`), `/api/models` (no vacio), `/api/metrics/specialties/catalog` (**16** especialidades), `/api/tools` y progreso de calibracion/descargas.
+  - Verificado: **7/7 checks `OK (16.14s)`** (`playwright` no esta instalado en el entorno embebido actual, queda documentado para verificacion visual headless opcional).
 - **Fase `U0` (`IDEA-102`) — Bateria unificada de verificacion `herramientas/verificar_todo.py`:**
   - Creado [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py) (soporta `--full`, `--skip-tests`, `--skip-http`, `--json`): verifica `py_compile`, `node --check`, balance CSS, referencias/IDs HTML, `except Exception: pass` silenciosos, archivos prohibidos en Git, smoke test HTTP loopback en puerto efimero con BD temporal y `tests/test_*.py`.
   - Integrado en [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (`--skip-tests`) y marcado `U0` como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).

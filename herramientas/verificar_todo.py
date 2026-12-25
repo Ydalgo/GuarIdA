@@ -57,6 +57,17 @@ ENDPOINTS_HUMO = [
     "/api/metrics/specialties/catalog",
 ]
 
+IDS_CRITICOS_HTML = [
+    "btn-bunker-toggle-top",
+    "btn-toggle-theme",
+    "chat-messages",
+    "phase4-calibration-banner",
+    "phase4-embeddings-grid",
+    "phase6-models-thead",
+    "toast-container",
+    "updates-live-banner",
+]
+
 _PATRON_EXCEPT_PASS = re.compile(r"except Exception[^:]*:\s*\r?\n\s*pass\b")
 _PATRON_REF_HTML = re.compile(r"""(?:href|src)\s*=\s*["'](/(?:css|js)/[^"'?]+)["']""")
 _PATRON_ID_HTML = re.compile(r"""\bid\s*=\s*["']([^"']+)["']""")
@@ -152,12 +163,120 @@ def check_html_integrity() -> dict[str, Any]:
         dups = {k: v for k, v in ids.items() if v > 1}
         if dups:
             avisos.append(f"{h.name}: IDs duplicados {dups}")
+        if h.name == "index.html":
+            for cid in IDS_CRITICOS_HTML:
+                if cid not in ids:
+                    errores.append(f"index.html: falta ID critico requerido por UI '{cid}'")
     return {
         "nombre": "html_integrity",
         "ok": not errores,
         "referencias_verificadas": refs_total,
         "errores": errores,
         "avisos": avisos,
+        "duracion_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def check_js_runtime() -> dict[str, Any]:
+    """Ejecuta pruebas funcionales reales de arranque y renderizado sobre los modulos JS en Node."""
+    t0 = time.perf_counter()
+    node = shutil.which("node")
+    if not node:
+        return {
+            "nombre": "js_runtime",
+            "ok": True,
+            "omitido": True,
+            "motivo": "node no encontrado en PATH",
+            "duracion_s": 0.0,
+        }
+    script = r"""
+const path = require("path");
+const base = process.argv[1];
+global.window = {};
+global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+global.document = {
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  createElement: () => ({ className: "", textContent: "", innerHTML: "", dataset: {}, style: {}, appendChild() {}, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} } }),
+};
+
+const req = (rel) => require(path.join(base, rel));
+for (const lib of ["formato.js", "markdown.js", "dom.js", "api_ui.js", "metricas_ui.js", "roles_guia.js", "render_seguro.js"]) {
+  req(path.join("js", "lib", lib));
+}
+for (const mod of [
+  "estado_ui.js", "herramientas_ui.js", "descargas_ui.js", "actualizaciones_ui.js",
+  "calibracion_ui.js", "afinamiento.js", "archivo.js", "metricas_chat_ui.js",
+  "chat_ui.js", "proyectos_ui.js", "permisos_so_ui.js", "navegacion_ui.js"
+]) {
+  req(path.join("js", mod));
+}
+
+const noop = () => {};
+const ctx = new Proxy({
+  $: () => null,
+  api: async () => ({}),
+  esc: (s) => String(s ?? ""),
+  fmtInt: (n) => String(n ?? 0),
+  state: {},
+  classifyGenerativeSpeed: () => ({ label: "Bueno", desc: "OK", cls: "ok" }),
+  getExcludedFilesSet: () => new Set(),
+  renderMarkdown: window.GuarIdAMarkdown.renderMarkdown,
+  renderMetricsBar: () => "<div></div>",
+  formatEta: () => "1m",
+  getPendingSelectedModels: () => [],
+  getRecommendationInfo: () => null,
+  renderCompliancePill: () => "",
+  formatSizeMb: () => "100 MB",
+  DISCARD_COLS_DEFAULT: ["modelo"],
+}, { get: (t, p) => (p in t ? t[p] : noop) });
+
+const factories = [
+  "GuarIdAEstadoUI", "GuarIdAHerramientasUI", "GuarIdADescargasUI",
+  "GuarIdAActualizacionesUI", "GuarIdACalibracionUI", "GuarIdAAfinamiento",
+  "GuarIdAArchivo", "GuarIdAMetricasChatUI", "GuarIdAChatUI",
+  "GuarIdAProyectosUI", "GuarIdAPermisosSoUI", "GuarIdANavegacionUI",
+];
+for (const name of factories) {
+  if (!window[name] || typeof window[name].crear !== "function") {
+    throw new Error("Falta fabrica " + name);
+  }
+  const inst = window[name].crear(ctx);
+  if (!inst || Object.keys(inst).length === 0) {
+    throw new Error("Fabrica vacia " + name);
+  }
+}
+
+// Pruebas funcionales puras
+const htmlMd = window.GuarIdAMarkdown.renderMarkdown("**Hola** `<script>`");
+if (!htmlMd.includes("<strong>Hola</strong>") || htmlMd.includes("<script>")) {
+  throw new Error("renderMarkdown inseguro o roto: " + htmlMd);
+}
+const eta = window.GuarIdADescargasUI.crear(ctx).formatEta(125);
+if (eta !== "2m 5s") throw new Error("formatEta inesperado: " + eta);
+const arch = window.GuarIdAArchivo.crear(ctx);
+if (!Array.isArray(arch.DISCARD_COLS_DEFAULT) || arch.DISCARD_COLS_DEFAULT.length < 4) {
+  throw new Error("DISCARD_COLS_DEFAULT invalido");
+}
+const metHtml = window.GuarIdAMetricasChatUI.crear(ctx).renderMetricsBar({
+  velocidad_generacion_tok_s: 12.5,
+  tiempo_total_s: 1.2,
+  precision: { modelo_pct: 90.0 },
+  contexto: { enviado_tokens: 100, salida_tokens: 20, ventana_real_modelo_tokens: 4096 },
+});
+if (!metHtml.includes("90.0%") || !metHtml.includes("12.5 tok/s")) {
+  throw new Error("renderMetricsBar no renderiza metricas esperadas");
+}
+console.log("JS_RUNTIME_OK", factories.length);
+"""
+    res = subprocess.run([node, "-e", script, str(DIR_STATIC)], capture_output=True, text=True)
+    ok = res.returncode == 0
+    return {
+        "nombre": "js_runtime",
+        "ok": ok,
+        "salida": res.stdout.strip() if ok else "",
+        "errores": [] if ok else [(res.stderr or res.stdout).strip()[:800]],
         "duracion_s": round(time.perf_counter() - t0, 2),
     }
 
@@ -226,8 +345,33 @@ def check_http_smoke() -> dict[str, Any]:
                 try:
                     with opener.open(req, timeout=8) as resp:
                         probados[ruta] = int(resp.status)
+                        raw = resp.read().decode("utf-8", errors="ignore")
                         if resp.status >= 400:
                             errores.append(f"{ruta}: HTTP {resp.status}")
+                            continue
+                        if ruta == "/":
+                            if "GuarIdA" not in raw or "chat-messages" not in raw:
+                                errores.append("/: HTML no contiene estructura principal de GuarIdA")
+                        else:
+                            data = json.loads(raw)
+                            if ruta == "/api/status":
+                                for k in ("bunker", "hardware", "servidor"):
+                                    if k not in data:
+                                        errores.append(f"/api/status: falta clave '{k}'")
+                            elif ruta == "/api/models":
+                                mods = data.get("modelos") if isinstance(data, dict) else data
+                                if not isinstance(mods, list) or not mods:
+                                    errores.append("/api/models: lista de modelos vacia o invalida")
+                            elif ruta == "/api/metrics/specialties/catalog":
+                                esps = data.get("especialidades") if isinstance(data, dict) else data
+                                if not isinstance(esps, (list, dict)) or len(esps) != 16:
+                                    errores.append(f"/api/metrics/specialties/catalog: esperadas 16 especialidades, obtenidas {len(esps) if hasattr(esps, '__len__') else 'N/A'}")
+                            elif ruta in ("/api/calibration/progress", "/api/downloads/progress"):
+                                if not isinstance(data, dict) or "trabajos" not in data:
+                                    errores.append(f"{ruta}: falta clave 'trabajos'")
+                            elif ruta == "/api/tools":
+                                if not isinstance(data, dict) or "herramientas" not in data:
+                                    errores.append("/api/tools: falta clave 'herramientas'")
                 except Exception as exc:
                     errores.append(f"{ruta}: {exc}")
             srv.shutdown()
@@ -298,6 +442,7 @@ def main() -> int:
     resultados = [
         check_python_syntax(),
         check_js_syntax(),
+        check_js_runtime(),
         check_css_integrity(),
         check_html_integrity(),
         check_static_quality(),
