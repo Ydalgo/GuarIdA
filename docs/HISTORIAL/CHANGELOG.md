@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U3` (`IDEA-102`) — Helpers declarativos JS y extraccion de `js/feedback_ui.js`:**
+  - Ampliado [`js/lib/api_ui.js`](../../src/guarida_manager/web/static/js/lib/api_ui.js) con `bindAsyncAction` y `bindClickMap` (probados funcionalmente en `js_runtime` de [`verificar_todo.py`](../../herramientas/verificar_todo.py)).
+  - Extraido el modal de reporte de fallos/sugerencias de `wireActions()` a [`static/js/feedback_ui.js`](../../src/guarida_manager/web/static/js/feedback_ui.js) (**161 lineas**) y migrado `btn-refresh-hw` a `bindAsyncAction`.
+  - `app.js` baja de `3,534` a **`3,388` lineas** (`-3,825` lineas desde `7,213`, **`-53.0%`**).
+  - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --skip-tests --skip-http` (**7/7 checks `OK 3.91s`**).
 - **Fase `U2` (`IDEA-102`) — Unificacion de tokens visuales en `css/tokens.css` y 11 hojas CSS:**
   - Ampliado [`css/tokens.css`](../../src/guarida_manager/web/static/css/tokens.css) con `--radius-xs`, `--radius-pill`, `--color-white`, `--tint-indigo-*`, `--tint-slate-08`, `--tint-ink-05/06` y `--badge-*`.
   - Aplicados **114 reemplazos** en `11` hojas CSS: literales `border-radius` (`6/8/12/18/999px`) pasan de **`49 -> 0`**, hex de `182 -> 151` y `rgba()` de `214 -> 180` (100% pixel-compatible).

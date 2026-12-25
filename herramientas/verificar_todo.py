@@ -209,7 +209,7 @@ for (const lib of ["config_ui.js", "formato.js", "markdown.js", "dom.js", "api_u
 for (const mod of [
   "estado_ui.js", "herramientas_ui.js", "descargas_ui.js", "actualizaciones_ui.js",
   "calibracion_ui.js", "afinamiento.js", "archivo.js", "metricas_chat_ui.js",
-  "chat_ui.js", "proyectos_ui.js", "permisos_so_ui.js", "navegacion_ui.js"
+  "chat_ui.js", "proyectos_ui.js", "permisos_so_ui.js", "feedback_ui.js", "navegacion_ui.js"
 ]) {
   req(path.join("js", mod));
 }
@@ -237,7 +237,7 @@ const factories = [
   "GuarIdAEstadoUI", "GuarIdAHerramientasUI", "GuarIdADescargasUI",
   "GuarIdAActualizacionesUI", "GuarIdACalibracionUI", "GuarIdAAfinamiento",
   "GuarIdAArchivo", "GuarIdAMetricasChatUI", "GuarIdAChatUI",
-  "GuarIdAProyectosUI", "GuarIdAPermisosSoUI", "GuarIdANavegacionUI",
+  "GuarIdAProyectosUI", "GuarIdAPermisosSoUI", "GuarIdAFeedbackUI", "GuarIdANavegacionUI",
 ];
 for (const name of factories) {
   if (!window[name] || typeof window[name].crear !== "function") {
@@ -268,6 +268,14 @@ const metHtml = window.GuarIdAMetricasChatUI.crear(ctx).renderMetricsBar({
 });
 if (!metHtml.includes("90.0%") || !metHtml.includes("12.5 tok/s")) {
   throw new Error("renderMetricsBar no renderiza metricas esperadas");
+}
+const fakeEl = { listeners: {}, addEventListener(e, fn) { this.listeners[e] = fn; } };
+const bound = window.GuarIdAApiUI.bindClickMap({ "x": () => {} }, () => fakeEl);
+if (bound !== 1 || typeof fakeEl.listeners.click !== "function") {
+  throw new Error("bindClickMap fallo");
+}
+if (!window.GuarIdAApiUI.bindAsyncAction(fakeEl, async () => {})) {
+  throw new Error("bindAsyncAction fallo");
 }
 console.log("JS_RUNTIME_OK", factories.length);
 """
