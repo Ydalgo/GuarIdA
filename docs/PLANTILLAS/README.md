@@ -6,5 +6,6 @@
 | :--- | :--- | :---: | :--- |
 | **Ficha Tecnica y Trazabilidad** | Decisiones (ADR), Modulos, Algoritmos y Estrategia de Pruebas | 10 + Regla Fundamental | [`FICHA_TECNICA.md`](FICHA_TECNICA.md) |
 | **Ficha de Idea / Funcionalidad** | Propuestas futuras, en estudio, planificadas, implementadas o descartadas | 7 | [`FICHA_IDEA.md`](FICHA_IDEA.md) |
+| **Ficha de Roadmap** | Fases, hitos y tareas planificadas alineadas con NORMA | 5 | [`FICHA_ROADMAP.md`](FICHA_ROADMAP.md) |
 
 [Volver al indice principal de documentacion](../README.md)

@@ -1,0 +1,144 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "guarida-manager",
+  "documentNamespace": "https://github.com/Ydalgo/GuarIdA/spdx/0.2.0",
+  "creationInfo": {
+    "created": "2026-12-25T08:15:00Z",
+    "creators": [
+      "Tool: norma-adaptation-manual",
+      "Organization: GuarIdA Contributors"
+    ]
+  },
+  "packages": [
+    {
+      "name": "guarida-manager",
+      "SPDXID": "SPDXRef-Package-guarida-manager",
+      "versionInfo": "0.2.0",
+      "downloadLocation": "https://github.com/Ydalgo/GuarIdA",
+      "filesAnalyzed": false,
+      "licenseDeclared": "EUPL-1.2 OR AGPL-3.0-only",
+      "licenseConcluded": "EUPL-1.2 OR AGPL-3.0-only",
+      "copyrightText": "GuarIdA Contributors",
+      "description": "Gestor offline soberano para LLMs locales, herramientas portables y gobernanza tecnica"
+    },
+    {
+      "name": "cryptography",
+      "SPDXID": "SPDXRef-Package-cryptography",
+      "versionInfo": ">=41.0.0",
+      "downloadLocation": "https://pypi.org/project/cryptography/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "name": "psutil",
+      "SPDXID": "SPDXRef-Package-psutil",
+      "versionInfo": ">=5.9.0",
+      "downloadLocation": "https://pypi.org/project/psutil/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION"
+    },
+    {
+      "name": "reportlab",
+      "SPDXID": "SPDXRef-Package-reportlab",
+      "versionInfo": ">=4.2.5",
+      "downloadLocation": "https://pypi.org/project/reportlab/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Dependencia opcional (extra: pdf)"
+    },
+    {
+      "name": "fastapi",
+      "SPDXID": "SPDXRef-Package-fastapi",
+      "versionInfo": ">=0.115.4",
+      "downloadLocation": "https://pypi.org/project/fastapi/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Dependencia opcional (extra: web)"
+    },
+    {
+      "name": "uvicorn",
+      "SPDXID": "SPDXRef-Package-uvicorn",
+      "versionInfo": ">=0.32.0",
+      "downloadLocation": "https://pypi.org/project/uvicorn/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Dependencia opcional (extra: web)"
+    },
+    {
+      "name": "PyQt6",
+      "SPDXID": "SPDXRef-Package-PyQt6",
+      "versionInfo": ">=6.7.1",
+      "downloadLocation": "https://pypi.org/project/PyQt6/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Dependencia opcional (extra: gui)"
+    },
+    {
+      "name": "playwright",
+      "SPDXID": "SPDXRef-Package-playwright",
+      "versionInfo": ">=1.48.0",
+      "downloadLocation": "https://pypi.org/project/playwright/",
+      "filesAnalyzed": false,
+      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "NOASSERTION",
+      "copyrightText": "NOASSERTION",
+      "comment": "Dependencia opcional (extra: qa)"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-guarida-manager"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-cryptography"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-psutil"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-reportlab"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-fastapi"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-uvicorn"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-PyQt6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
+      "relatedSpdxElement": "SPDXRef-Package-playwright"
+    }
+  ]
+}

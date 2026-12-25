@@ -29,6 +29,7 @@ class GestorActualizacionGuarida:
     REPO_GITHUB_POR_DEFECTO = "Ydalgo/GuarIdA"
     RAMA_POR_DEFECTO = "main"
     ARCHIVO_ESTADO = "guarida_version.json"
+    AUTO_UPDATE_TTL_S_DEFECTO = 86400
     CARPETAS_PROTEGIDAS = frozenset({
         ".git",
         "datos",
@@ -95,6 +96,87 @@ class GestorActualizacionGuarida:
     @classmethod
     def _guardar_estado_version(cls, estado: dict[str, Any], dir_datos: Optional[Path] = None) -> None:
         escribir_json_atomico(cls.ruta_estado_version(dir_datos), estado, indent=2)
+
+    @classmethod
+    def comprobar_actualizacion_con_ttl(
+        cls,
+        raiz_proyecto: Optional[Path] = None,
+        dir_datos: Optional[Path] = None,
+        repo: Optional[str] = None,
+        rama: Optional[str] = None,
+        timeout_s: float = 8.0,
+        fetch_json: Optional[Callable[[str, float], dict[str, Any]]] = None,
+        git_runner: Optional[Callable[[str, list[str], Path, float], subprocess.CompletedProcess[str]]] = None,
+        ahora_utc: Optional[datetime] = None,
+    ) -> dict[str, Any]:
+        """Comprueba actualizaciones respetando opt-out y TTL de 24 h (sella antes de salir a red)."""
+        if os.environ.get("GUARIDA_NO_AUTO_UPDATE", "").strip() == "1":
+            return {
+                "componente": "guarida",
+                "estado": "desactivado",
+                "comprobado": False,
+                "hay_actualizacion": False,
+            }
+
+        ttl_raw = os.environ.get("GUARIDA_AUTO_UPDATE_TTL_S", "").strip()
+        try:
+            ttl_s = max(0, int(ttl_raw)) if ttl_raw else cls.AUTO_UPDATE_TTL_S_DEFECTO
+        except ValueError:
+            ttl_s = cls.AUTO_UPDATE_TTL_S_DEFECTO
+
+        ahora = ahora_utc if ahora_utc is not None else datetime.now(timezone.utc)
+        if ahora.tzinfo is None:
+            ahora = ahora.replace(tzinfo=timezone.utc)
+
+        estado = cls._leer_estado_version(dir_datos)
+        ultimo_str = str(estado.get("ultimo_auto_update") or "").strip()
+        if ultimo_str and ttl_s > 0:
+            try:
+                ultimo_dt = datetime.fromisoformat(ultimo_str.replace("Z", "+00:00"))
+                if ultimo_dt.tzinfo is None:
+                    ultimo_dt = ultimo_dt.replace(tzinfo=timezone.utc)
+                transcurrido_s = (ahora - ultimo_dt).total_seconds()
+                if 0 <= transcurrido_s < ttl_s:
+                    return {
+                        "componente": "guarida",
+                        "estado": "omitido_ttl",
+                        "comprobado": False,
+                        "hay_actualizacion": False,
+                        "ultimo_auto_update": ultimo_str,
+                        "ttl_restante_s": int(ttl_s - transcurrido_s),
+                    }
+            except ValueError:
+                pass
+
+        # Sellar timestamp ANTES de ir a la red para evitar bucles en offline/sandbox
+        estado["ultimo_auto_update"] = ahora.isoformat()
+        try:
+            cls._guardar_estado_version(estado, dir_datos)
+        except OSError:
+            pass
+
+        try:
+            res = cls.comprobar_actualizacion(
+                raiz_proyecto=raiz_proyecto,
+                dir_datos=dir_datos,
+                repo=repo,
+                rama=rama,
+                timeout_s=timeout_s,
+                fetch_json=fetch_json,
+                git_runner=git_runner,
+            )
+            res.setdefault("estado", "ok")
+            res["ultimo_auto_update"] = estado["ultimo_auto_update"]
+            return res
+        except Exception as exc:
+            return {
+                "componente": "guarida",
+                "estado": "error_silencioso",
+                "comprobado": False,
+                "hay_actualizacion": False,
+                "ultimo_auto_update": estado["ultimo_auto_update"],
+                "detalle": str(exc),
+            }
 
     @classmethod
     def _buscar_git(cls) -> Optional[str]:

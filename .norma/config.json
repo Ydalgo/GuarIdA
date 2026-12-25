@@ -1,0 +1,21 @@
+{
+  "estructura": {
+    "nivel": "basica",
+    "aplicada": "2026-12-25"
+  },
+  "proyecto": "GuarIdA",
+  "idioma": "es",
+  "criptografia": {
+    "postcuantica": true,
+    "inventario": true,
+    "documento": "UNIVERSALES/criptografia.md"
+  },
+  "verificacion": {
+    "comandos": [
+      ".\\runtime\\python\\python.exe herramientas\\verificar_todo.py --skip-tests"
+    ]
+  },
+  "glosario": {},
+  "estructuras": [],
+  "criterios": []
+}

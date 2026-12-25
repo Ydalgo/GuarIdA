@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Optional
 
+from guarida_manager import DIRECTORIO_RAIZ_GUARIDA, _ruta_archivo_rutas_usuario
 from guarida_manager.cache import GestorCache
 from guarida_manager.services import (
     DiagnosticService,
@@ -18,6 +21,32 @@ from guarida_manager.services import (
     ProjectService,
     formatear_error_humano,
 )
+
+VERSION_GUARIDA = "0.2.0"
+
+
+def _debe_emitir_json(args: argparse.Namespace) -> bool:
+    return bool(
+        getattr(args, "json", False)
+        or getattr(args, "compact", False)
+        or getattr(args, "envelope", False)
+    )
+
+
+def _emitir_json(payload: Any, args: argparse.Namespace) -> None:
+    datos = payload
+    if getattr(args, "envelope", False) and isinstance(payload, dict) and "schema" not in payload:
+        datos = {"schema": "guarida/v1", "ok": bool(payload.get("ok", True)), **payload}
+    compact = bool(getattr(args, "compact", False))
+    indent = None if compact else 2
+    separators = (",", ":") if compact else None
+    print(json.dumps(datos, ensure_ascii=False, indent=indent, separators=separators))
+
+
+def _anadir_flags_salida(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    parser.add_argument("--compact", action="store_true", help="Salida JSON compacta en una sola linea.")
+    parser.add_argument("--envelope", action="store_true", help="Emite el sobre estructurado guarida/v1.")
 
 
 def _imprimir_error_humano(exc: Exception, contexto: str = "") -> int:
@@ -32,8 +61,8 @@ def _imprimir_error_humano(exc: Exception, contexto: str = "") -> int:
 def _cmd_doctor(args: argparse.Namespace, cache: GestorCache) -> int:
     svc = DiagnosticService(gestor_cache=cache)
     res = svc.ejecutar_diagnostico()
-    if getattr(args, "json", False):
-        print(json.dumps(res, ensure_ascii=False, indent=2))
+    if _debe_emitir_json(args):
+        _emitir_json(res, args)
         return 0 if res.get("ok") else 1
 
     hw = res["hardware"]
@@ -134,14 +163,18 @@ def _cmd_update(args: argparse.Namespace, _cache: GestorCache) -> int:
     from guarida_manager.downloader.self_updater import GestorActualizacionGuarida
 
     try:
-        if args.check:
+        if getattr(args, "auto", False):
+            res = GestorActualizacionGuarida.comprobar_actualizacion_con_ttl(rama=args.rama)
+        elif args.check:
             res = GestorActualizacionGuarida.comprobar_actualizacion(rama=args.rama)
         else:
             res = GestorActualizacionGuarida.aplicar_actualizacion(rama=args.rama)
-        if args.json:
-            print(json.dumps(res, ensure_ascii=False, indent=2))
+        if _debe_emitir_json(args):
+            _emitir_json(res, args)
             return 0
-        if args.check:
+        if getattr(args, "auto", False):
+            print(f"[AUTO-UPDATE] estado={res.get('estado')} hay_actualizacion={res.get('hay_actualizacion')}")
+        elif args.check:
             if res.get("hay_actualizacion"):
                 n = len(res.get("archivos_cambiados") or [])
                 print(
@@ -155,6 +188,73 @@ def _cmd_update(args: argparse.Namespace, _cache: GestorCache) -> int:
         return 0
     except Exception as exc:
         return _imprimir_error_humano(exc, contexto="Actualizacion de GuarIdA")
+
+
+def _cmd_uninstall(
+    args: argparse.Namespace,
+    _cache: GestorCache,
+    *,
+    dir_datos: Optional[Path] = None,
+    archivo_rutas: Optional[Path] = None,
+    pip_runner: Optional[Any] = None,
+) -> int:
+    from guarida_manager.services.diagnostic_service import _detectar_modo_instalacion
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    purge = bool(getattr(args, "purge", False))
+    keep_package = bool(getattr(args, "keep_package", False))
+
+    datos_ruta = Path(dir_datos) if dir_datos is not None else DIRECTORIO_RAIZ_GUARIDA
+    rutas_cfg = Path(archivo_rutas) if archivo_rutas is not None else _ruta_archivo_rutas_usuario()
+    inst = _detectar_modo_instalacion()
+
+    acciones: list[dict[str, Any]] = []
+
+    if rutas_cfg.exists():
+        accion = {"tipo": "eliminar_rutas_cfg", "ruta": str(rutas_cfg), "ejecutado": False}
+        if not dry_run:
+            rutas_cfg.unlink()
+            accion["ejecutado"] = True
+        acciones.append(accion)
+
+    if purge and datos_ruta.exists():
+        accion = {"tipo": "purgar_datos", "ruta": str(datos_ruta), "ejecutado": False}
+        if not dry_run:
+            shutil.rmtree(datos_ruta)
+            accion["ejecutado"] = True
+        acciones.append(accion)
+    elif datos_ruta.exists():
+        acciones.append({"tipo": "preservar_datos", "ruta": str(datos_ruta), "ejecutado": False})
+
+    debe_desinstalar_pkg = (not keep_package) and inst.get("modo") == "global_no_editable"
+    if debe_desinstalar_pkg:
+        cmd_pip = [sys.executable, "-m", "pip", "uninstall", "-y", "guarida-manager"]
+        accion = {"tipo": "pip_uninstall", "comando": cmd_pip, "ejecutado": False}
+        if not dry_run:
+            runner = pip_runner or subprocess.run
+            proc = runner(cmd_pip, capture_output=True, text=True, check=False)
+            accion["ejecutado"] = proc.returncode == 0
+            accion["returncode"] = proc.returncode
+        acciones.append(accion)
+
+    res = {
+        "schema": "guarida/v1",
+        "ok": True,
+        "dry_run": dry_run,
+        "purge": purge,
+        "keep_package": keep_package,
+        "instalacion": inst,
+        "acciones": acciones,
+    }
+    if _debe_emitir_json(args):
+        _emitir_json(res, args)
+        return 0
+
+    etiqueta = "[DRY-RUN]" if dry_run else "[OK]"
+    print(f"{etiqueta} Desinstalacion de GuarIdA ({len(acciones)} accion(es)):")
+    for a in acciones:
+        print(f"  - {a['tipo']}: {a.get('ruta') or 'guarida-manager'} (ejecutado={a['ejecutado']})")
+    return 0
 
 
 def _cmd_web(args: argparse.Namespace, _cache: GestorCache) -> int:
@@ -277,11 +377,12 @@ def construir_parser() -> argparse.ArgumentParser:
         prog="guarida",
         description="GuarIdA CLI/TUI — IA local segura, offline-first y verificable.",
     )
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {VERSION_GUARIDA}")
     sub = parser.add_subparsers(dest="subcomando")
 
     p_setup = sub.add_parser("setup", help="Verifica o aprovisiona el entorno local.")
     p_setup.add_argument("--auto", action="store_true", help="Ejecuta el modo automatico de hardware y modelos.")
-    p_setup.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    _anadir_flags_salida(p_setup)
 
     sub.add_parser("chat", help="Inicia el chat interactivo en terminal.")
 
@@ -290,15 +391,15 @@ def construir_parser() -> argparse.ArgumentParser:
     p_models.add_argument("--categoria", type=str, default=None, help="Filtra por categoria.")
     p_models.add_argument("--download", type=str, default=None, help="Descarga un modelo por ID.")
     p_models.add_argument("--permitir-inseguro", action="store_true", help="Autoriza descarga sin SHA-256 esperado.")
-    p_models.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    _anadir_flags_salida(p_models)
 
     p_doc = sub.add_parser("doctor", help="Diagnostico de hardware, binarios, sandbox y modelos.")
-    p_doc.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    _anadir_flags_salida(p_doc)
 
     p_proj = sub.add_parser("projects", help="Lista o indexa proyectos locales.")
     p_proj.add_argument("--index", type=str, default=None, help="Ruta del directorio a indexar.")
     p_proj.add_argument("--nombre", type=str, default=None, help="Nombre opcional del proyecto.")
-    p_proj.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    _anadir_flags_salida(p_proj)
 
     p_web = sub.add_parser("web", help="Inicia la interfaz web autoalojada de GuarIdA.")
     p_web.add_argument("--host", type=str, default=None)
@@ -310,8 +411,15 @@ def construir_parser() -> argparse.ArgumentParser:
 
     p_upd = sub.add_parser("update", help="Comprueba o aplica actualizaciones incrementales de GuarIdA desde GitHub.")
     p_upd.add_argument("--check", action="store_true", help="Solo comprueba si hay cambios nuevos sin aplicarlos.")
+    p_upd.add_argument("--auto", action="store_true", help="Comprobacion silenciosa con TTL de 24 h y opt-out.")
     p_upd.add_argument("--rama", type=str, default=None, help="Rama de GitHub a consultar (por defecto la actual o main).")
-    p_upd.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    _anadir_flags_salida(p_upd)
+
+    p_uninst = sub.add_parser("uninstall", help="Desinstala GuarIdA preservando datos salvo --purge.")
+    p_uninst.add_argument("--dry-run", action="store_true", help="Muestra las acciones sin borrar ni desinstalar.")
+    p_uninst.add_argument("--purge", action="store_true", help="Elimina tambien la carpeta de datos y modelos.")
+    p_uninst.add_argument("--keep-package", action="store_true", help="No desinstala el paquete pip global.")
+    _anadir_flags_salida(p_uninst)
 
     p_worker = sub.add_parser("worker", help="Gestiona el subsistema GuarIdA Local Worker.")
     w_sub = p_worker.add_subparsers(dest="worker_cmd")
@@ -372,6 +480,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "setup": _cmd_setup,
         "chat": _cmd_chat,
         "update": _cmd_update,
+        "uninstall": _cmd_uninstall,
         "web": _cmd_web,
         "worker": _cmd_worker,
         "serve": _cmd_serve,

@@ -9,22 +9,65 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator
+from urllib.parse import quote
+
+
+def _abrir_sqlite_ro_uri(ruta: Path, timeout_s: float = 0.5, immutable: bool = False) -> sqlite3.Connection:
+    """Abre una BD SQLite en modo solo lectura via URI (con opcion immutable=1 para sandbox/WAL)."""
+    ruta_posix = ruta.resolve().as_posix()
+    params = "mode=ro&immutable=1" if immutable else "mode=ro"
+    uri = f"file:{quote(ruta_posix, safe='/:')}?{params}"
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout_s)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+@contextmanager
+def conectar_sqlite_lectura_segura(
+    ruta_db: str | Path,
+    timeout_s: float = 0.5,
+) -> Generator[sqlite3.Connection, None, None]:
+    """Abre SQLite en solo lectura con fallback `?mode=ro&immutable=1` si WAL no puede abrir `-shm`."""
+    ruta = Path(ruta_db)
+    try:
+        conn = _abrir_sqlite_ro_uri(ruta, timeout_s=timeout_s, immutable=False)
+        # Fuerza una lectura minima para detectar si WAL falla por falta de permisos sobre -shm
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1;").fetchall()
+    except sqlite3.OperationalError:
+        conn = _abrir_sqlite_ro_uri(ruta, timeout_s=timeout_s, immutable=True)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 @contextmanager
 def conexion_sqlite_wal(
     ruta_db: str | Path,
     timeout_s: float = 15.0,
+    solo_lectura_fallback: bool = False,
 ) -> Generator[sqlite3.Connection, None, None]:
-    """Abre una conexion SQLite con `WAL`, `Row`, `commit` automatico y cierre seguro."""
+    """Abre una conexion SQLite con `WAL`, `Row`, `commit` automatico y cierre seguro.
+
+    Si `solo_lectura_fallback=True` y el entorno es de solo lectura o sandbox (WAL no
+    puede crear `-shm`), cae a una conexion `?mode=ro&immutable=1` sin abortar lecturas.
+    """
     ruta = Path(ruta_db)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(ruta), timeout=timeout_s)
-    conn.row_factory = sqlite3.Row
+    en_solo_lectura = False
     try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(ruta), timeout=timeout_s)
+        conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
+    except (sqlite3.OperationalError, OSError):
+        if not solo_lectura_fallback or not ruta.exists():
+            raise
+        conn = _abrir_sqlite_ro_uri(ruta, timeout_s=min(timeout_s, 0.5), immutable=True)
+        en_solo_lectura = True
+    try:
         yield conn
-        conn.commit()
+        if not en_solo_lectura:
+            conn.commit()
     finally:
         conn.close()
 

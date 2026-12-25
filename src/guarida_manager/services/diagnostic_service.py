@@ -6,14 +6,57 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import os
+from pathlib import Path
+import platform
+import shutil
 from typing import Any, Optional
 
+from guarida_manager import (
+    DIRECTORIO_BINARIOS,
+    DIRECTORIO_MODELOS,
+    DIRECTORIO_RAIZ_GUARIDA,
+    _es_modo_portable,
+    _resolver_raiz_proyecto,
+)
 from guarida_manager.cache import GestorCache
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.execution.sandbox import SandboxEjecucion
 from guarida_manager.hardware import obtener_informacion_hardware
 from guarida_manager.services.model_service import ModelService
 from guarida_manager.services.project_service import ProjectService
+
+
+def _estado_ruta(ruta: Path) -> dict[str, Any]:
+    existe = ruta.exists()
+    escribible = False
+    try:
+        objetivo = ruta if existe else ruta.parent
+        escribible = bool(objetivo.exists() and os.access(objetivo, os.W_OK))
+    except OSError:
+        escribible = False
+    return {"ruta": str(ruta), "existe": existe, "escribible": escribible}
+
+
+def _detectar_modo_instalacion() -> dict[str, Any]:
+    import guarida_manager
+
+    paquete_ruta = Path(guarida_manager.__file__).resolve().parent
+    raiz = _resolver_raiz_proyecto()
+    es_portable = _es_modo_portable(raiz)
+    partes_lower = {p.lower() for p in paquete_ruta.parts}
+    if es_portable:
+        modo = "portable_embebido"
+    elif "site-packages" in partes_lower or "dist-packages" in partes_lower:
+        modo = "global_no_editable"
+    else:
+        modo = "editable_o_fuente"
+    return {
+        "modo": modo,
+        "paquete_ruta": str(paquete_ruta),
+        "project_root": str(raiz),
+        "es_portable": es_portable,
+    }
 
 
 class DiagnosticService:
@@ -52,8 +95,25 @@ class DiagnosticService:
                 f"Sandbox activo en modo '{backend_sbx}' (aislamiento OS parcial); usa repositorios de confianza o perfil .wsb."
             )
 
+        rutas_estado = {
+            "datos": _estado_ruta(DIRECTORIO_RAIZ_GUARIDA),
+            "modelos": _estado_ruta(DIRECTORIO_MODELOS),
+            "runtime": _estado_ruta(_resolver_raiz_proyecto() / "runtime"),
+            "binarios": _estado_ruta(DIRECTORIO_BINARIOS),
+        }
+        ecosistema_opcional = {
+            nombre: bool(shutil.which(nombre)) for nombre in ("gt", "gtm", "norma")
+        }
+
         return {
+            "schema": "guarida/v1",
             "ok": bool(binarios.get("llama-server")) and bool(modelos_locales),
+            "version": "0.2.0",
+            "python": platform.python_version(),
+            "plataforma": platform.system(),
+            "instalacion": _detectar_modo_instalacion(),
+            "rutas": rutas_estado,
+            "ecosistema_opcional": ecosistema_opcional,
             "hardware": hw_dict,
             "binarios": binarios,
             "sandbox": {
