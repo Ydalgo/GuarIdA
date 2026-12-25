@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import uuid
 from typing import Any
 
@@ -403,4 +404,87 @@ def ejecutar_calibracion_embedding(ctrl: Any, modelo_id: str, nivel: str = "quic
         "desglose": desglose,
         "emb_por_s": emb_por_s,
         "ganadores": ganadores,
+    }
+
+
+def calibrar_embeddings_lote_ctrl(
+    ctrl: Any,
+    modelos_ids: Optional[list[str]] = None,
+    en_segundo_plano: bool = True,
+    auto: bool = False,
+    nivel: str = "quick",
+    perfil: str = "rapido",
+) -> dict[str, Any]:
+    """Ejecuta los tests RAG (o Auto 2-en-1: Barrido + Tests RAG) de los embeddings en disco."""
+    if modelos_ids is not None:
+        objetivo = [str(m) for m in modelos_ids if str(m).strip()]
+    else:
+        locales = menu_actions.obtener_modelos_locales(ctrl.cache)
+        objetivo = [
+            m["id"]
+            for m in locales
+            if ctrl._es_modelo_embedding(m["id"])
+        ]
+
+    objetivo = list(dict.fromkeys(objetivo))
+    if not objetivo:
+        return {"ok": True, "iniciado": False, "modelos": []}
+
+    for idx, mid in enumerate(objetivo):
+        mod_def = CatalogoModelos.obtener_modelo(mid)
+        nombre_base = mod_def.nombre_legible if mod_def else mid
+        ctrl._actualizar_progreso_calibracion(
+            modelo_id=mid,
+            nombre=f"Auto 2-en-1 · {nombre_base}" if auto else nombre_base,
+            estado="en_cola",
+            paso=0,
+            total_pasos=6 if auto else 3,
+            paso_texto="En cola para Auto 2-en-1 (Barrido -> Tests Embedding)..." if auto else "En cola...",
+            reiniciar_si_inactivo=(idx == 0),
+        )
+
+    modo_desc = "Auto 2-en-1 (Barrido -> Tests RAG)" if auto else "tests RAG"
+    ctrl._consola(
+        f"Encolando {len(objetivo)} embedding(s) para {modo_desc} Fase 4: {', '.join(objetivo)}",
+        "TESTS",
+    )
+
+    def _lote() -> list[dict[str, Any]]:
+        resultados: list[dict[str, Any]] = []
+        for mid in objetivo:
+            try:
+                if auto:
+                    res_auto = ctrl.ejecutar_auto_completo_modelo(
+                        modelo_id=mid,
+                        perfil=perfil,
+                        nivel=nivel,
+                        en_segundo_plano=False,
+                    )
+                    emb_res = res_auto.get("embedding") if isinstance(res_auto, dict) else None
+                    if isinstance(emb_res, dict):
+                        emb_res = dict(emb_res)
+                        emb_res["sweep"] = res_auto.get("sweep")
+                        resultados.append(emb_res)
+                    else:
+                        resultados.append(res_auto)
+                else:
+                    resultados.append(ctrl.calibrar_embedding(modelo_id=mid, nivel=nivel))
+            except Exception as exc:
+                ctrl._consola(
+                    f"Embedding '{mid}' omitido por error en test: {ctrl._traducir_error_modelo(exc)}",
+                    "ERROR",
+                )
+        return resultados
+
+    if en_segundo_plano:
+        threading.Thread(target=_lote, daemon=True).start()
+        return {"ok": True, "iniciado": True, "auto": auto, "modelos": objetivo}
+    res_sync = _lote()
+    return {
+        "ok": True,
+        "iniciado": False,
+        "auto": auto,
+        "modelos": objetivo,
+        "resultados": res_sync,
+        "ganadores": ctrl.obtener_ganadores_embedding(),
     }

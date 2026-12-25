@@ -37,19 +37,10 @@ def resolver_plan_especialidades(
 
 
 def obtener_config_hw_optima(cache: Any, modelo_id: str, hash_hardware: str) -> dict[str, Any]:
-    """Lee la configuracion hardware ganadora para adjuntarla a metricas SQLite."""
-    opt_row: Optional[dict[str, Any]] = None
-    try:
-        with cache.sesion() as conn:
-            r = conn.execute(
-                "SELECT n_gpu_layers, ctx_size, batch_size, kv_cache_tipo, tok_s_medido "
-                "FROM configuraciones_optimas WHERE modelo_id = ? AND hash_hardware = ? LIMIT 1;",
-                (modelo_id, hash_hardware),
-            ).fetchone()
-            if r:
-                opt_row = dict(r)
-    except Exception as exc:
-        logger.debug(f"No se pudo leer config_hw optima para '{modelo_id}': {exc}")
+    """Lee la configuracion hardware ganadora usando el repositorio SQL comun."""
+    from guarida_manager.comun.repositorio_sql import leer_config_hw_optima
+
+    opt_row = leer_config_hw_optima(cache, modelo_id, hash_hardware)
     return {
         "hash_hardware": hash_hardware,
         "ngl": (opt_row or {}).get("n_gpu_layers"),
@@ -1227,3 +1218,68 @@ def calibrar_adaptativo_cam_ctrl(
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar()
+
+
+def calibrar_precision_lote_ctrl(
+    ctrl: Any,
+    modelos_ids: Optional[list[str]] = None,
+    en_segundo_plano: bool = True,
+    nivel: str = "quick",
+    modo_evaluacion: str = "auto",
+) -> dict[str, Any]:
+    """Ejecuta los tests de precisión en lote con progreso vivo y tolerancia a fallos individuales."""
+    if modelos_ids is not None:
+        objetivo = [str(m) for m in modelos_ids if str(m).strip()]
+    else:
+        locales = menu_actions.obtener_modelos_locales(ctrl.cache)
+        objetivo = [
+            m["id"]
+            for m in locales
+            if (CatalogoModelos.obtener_modelo(m["id"]) is None)
+            or (CatalogoModelos.obtener_modelo(m["id"]).categoria != "embedding")
+        ]
+
+    objetivo = list(dict.fromkeys(objetivo))
+    if not objetivo:
+        return {"ok": True, "iniciado": False, "modelos": []}
+
+    for idx, mid in enumerate(objetivo):
+        mod_def = CatalogoModelos.obtener_modelo(mid)
+        ctrl._actualizar_progreso_calibracion(
+            modelo_id=mid,
+            nombre=mod_def.nombre_legible if mod_def else mid,
+            estado="en_cola",
+            paso=0,
+            total_pasos=4,
+            paso_texto="En cola...",
+            reiniciar_si_inactivo=(idx == 0),
+        )
+
+    ctrl._consola(
+        f"Encolando {len(objetivo)} modelo(s) para tests de precisión Fase 4: {', '.join(objetivo)}",
+        "TESTS",
+    )
+
+    def _lote() -> list[dict[str, Any]]:
+        resultados: list[dict[str, Any]] = []
+        for mid in objetivo:
+            try:
+                resultados.append(
+                    ctrl.calibrar_precision_modelo_activo(
+                        modelo_id=mid,
+                        nivel=nivel,
+                        modo_evaluacion=modo_evaluacion,
+                    )
+                )
+            except Exception as exc:
+                ctrl._consola(
+                    f"Modelo '{mid}' omitido por error en test: {ctrl._traducir_error_modelo(exc)}",
+                    "ERROR",
+                )
+        return resultados
+
+    if en_segundo_plano:
+        threading.Thread(target=_lote, daemon=True).start()
+        return {"ok": True, "iniciado": True, "modelos": objetivo}
+    res_sync = _lote()
+    return {"ok": True, "iniciado": False, "modelos": objetivo, "resultados": res_sync}

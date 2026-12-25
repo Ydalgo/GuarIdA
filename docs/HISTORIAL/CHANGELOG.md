@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Fase `U4` (`IDEA-102`) — Repositorio SQL comun y extraccion de lotes en `web/server.py`:**
+  - Creado [`comun/repositorio_sql.py`](../../src/guarida_manager/comun/repositorio_sql.py) (`listar_estados_modelos`, `leer_config_hw_optima`, `actualizar_precision_config_optima`, `registrar_sesion_bench_web`) y cableado en `web/servicios/calibracion.py` y `web/servicios/catalogo.py`.
+  - Extraidos `calibrar_precision_lote()` -> `web/servicios/calibracion.py` (**1,285 lin.**) y `calibrar_embeddings_lote()` -> `web/servicios/embeddings.py` (**490 lin.**).
+  - `web/server.py` baja de `5,008` a **`4,900` lineas** (`-3,155` lineas desde `8,055`, **`-39.2%`** — los 3 monolitos historicos ya estan por debajo de `5,000` lineas).
+  - Verificado con `verificar_todo.py --skip-tests` (**8/8 `OK 9.06s`**) y `test_especialidades_metricas.py` (**3/3 `OK 3.021s`**).
 - **Fase `U3` (`IDEA-102`) — Helpers declarativos JS y extraccion de `js/feedback_ui.js`:**
   - Ampliado [`js/lib/api_ui.js`](../../src/guarida_manager/web/static/js/lib/api_ui.js) con `bindAsyncAction` y `bindClickMap` (probados funcionalmente en `js_runtime` de [`verificar_todo.py`](../../herramientas/verificar_todo.py)).
   - Extraido el modal de reporte de fallos/sugerencias de `wireActions()` a [`static/js/feedback_ui.js`](../../src/guarida_manager/web/static/js/feedback_ui.js) (**161 lineas**) y migrado `btn-refresh-hw` a `bindAsyncAction`.

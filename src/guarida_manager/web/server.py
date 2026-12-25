@@ -2367,62 +2367,16 @@ class ControladorWebGuarida:
         nivel: str = "quick",
         modo_evaluacion: str = "auto",
     ) -> dict[str, Any]:
-        """Ejecuta los tests de precisión en lote con progreso vivo y tolerancia a fallos individuales."""
-        if modelos_ids is not None:
-            objetivo = [str(m) for m in modelos_ids if str(m).strip()]
-        else:
-            locales = menu_actions.obtener_modelos_locales(self.cache)
-            objetivo = [
-                m["id"]
-                for m in locales
-                if (CatalogoModelos.obtener_modelo(m["id"]) is None)
-                or (CatalogoModelos.obtener_modelo(m["id"]).categoria != "embedding")
-            ]
+        """Delega el lote de calibracion de precision en `web.servicios.calibracion`."""
+        from guarida_manager.web.servicios.calibracion import calibrar_precision_lote_ctrl
 
-        objetivo = list(dict.fromkeys(objetivo))
-        if not objetivo:
-            return {"ok": True, "iniciado": False, "modelos": []}
-
-        for idx, mid in enumerate(objetivo):
-            mod_def = CatalogoModelos.obtener_modelo(mid)
-            self._actualizar_progreso_calibracion(
-                modelo_id=mid,
-                nombre=mod_def.nombre_legible if mod_def else mid,
-                estado="en_cola",
-                paso=0,
-                total_pasos=4,
-                paso_texto="En cola...",
-                reiniciar_si_inactivo=(idx == 0),
-            )
-
-        self._consola(
-            f"Encolando {len(objetivo)} modelo(s) para tests de precisión Fase 4: {', '.join(objetivo)}",
-            "TESTS",
+        return calibrar_precision_lote_ctrl(
+            ctrl=self,
+            modelos_ids=modelos_ids,
+            en_segundo_plano=en_segundo_plano,
+            nivel=nivel,
+            modo_evaluacion=modo_evaluacion,
         )
-
-        def _lote() -> list[dict[str, Any]]:
-            resultados: list[dict[str, Any]] = []
-            for mid in objetivo:
-                try:
-                    resultados.append(
-                        self.calibrar_precision_modelo_activo(
-                            modelo_id=mid,
-                            nivel=nivel,
-                            modo_evaluacion=modo_evaluacion,
-                        )
-                    )
-                except Exception as exc:
-                    self._consola(
-                        f"Modelo '{mid}' omitido por error en test: {self._traducir_error_modelo(exc)}",
-                        "ERROR",
-                    )
-            return resultados
-
-        if en_segundo_plano:
-            threading.Thread(target=_lote, daemon=True).start()
-            return {"ok": True, "iniciado": True, "modelos": objetivo}
-        res_sync = _lote()
-        return {"ok": True, "iniciado": False, "modelos": objetivo, "resultados": res_sync}
 
     def _actualizar_ganadores_embedding(self) -> dict[str, Any]:
         """Delega el calculo y persistencia de embeddings ganadores en `web.servicios.embeddings`."""
@@ -2455,79 +2409,17 @@ class ControladorWebGuarida:
         nivel: str = "quick",
         perfil: str = "rapido",
     ) -> dict[str, Any]:
-        """Ejecuta los tests RAG (o Auto 2-en-1: Barrido + Tests RAG) de los embeddings en disco."""
-        if modelos_ids is not None:
-            objetivo = [str(m) for m in modelos_ids if str(m).strip()]
-        else:
-            locales = menu_actions.obtener_modelos_locales(self.cache)
-            objetivo = [
-                m["id"]
-                for m in locales
-                if self._es_modelo_embedding(m["id"])
-            ]
+        """Delega el lote de calibracion de embeddings en `web.servicios.embeddings`."""
+        from guarida_manager.web.servicios.embeddings import calibrar_embeddings_lote_ctrl
 
-        objetivo = list(dict.fromkeys(objetivo))
-        if not objetivo:
-            return {"ok": True, "iniciado": False, "modelos": []}
-
-        for idx, mid in enumerate(objetivo):
-            mod_def = CatalogoModelos.obtener_modelo(mid)
-            nombre_base = mod_def.nombre_legible if mod_def else mid
-            self._actualizar_progreso_calibracion(
-                modelo_id=mid,
-                nombre=f"Auto 2-en-1 · {nombre_base}" if auto else nombre_base,
-                estado="en_cola",
-                paso=0,
-                total_pasos=6 if auto else 3,
-                paso_texto="En cola para Auto 2-en-1 (Barrido -> Tests Embedding)..." if auto else "En cola...",
-                reiniciar_si_inactivo=(idx == 0),
-            )
-
-        modo_desc = "Auto 2-en-1 (Barrido -> Tests RAG)" if auto else "tests RAG"
-        self._consola(
-            f"Encolando {len(objetivo)} embedding(s) para {modo_desc} Fase 4: {', '.join(objetivo)}",
-            "TESTS",
+        return calibrar_embeddings_lote_ctrl(
+            ctrl=self,
+            modelos_ids=modelos_ids,
+            en_segundo_plano=en_segundo_plano,
+            auto=auto,
+            nivel=nivel,
+            perfil=perfil,
         )
-
-        def _lote() -> list[dict[str, Any]]:
-            resultados: list[dict[str, Any]] = []
-            for mid in objetivo:
-                try:
-                    if auto:
-                        res_auto = self.ejecutar_auto_completo_modelo(
-                            modelo_id=mid,
-                            perfil=perfil,
-                            nivel=nivel,
-                            en_segundo_plano=False,
-                        )
-                        emb_res = res_auto.get("embedding") if isinstance(res_auto, dict) else None
-                        if isinstance(emb_res, dict):
-                            emb_res = dict(emb_res)
-                            emb_res["sweep"] = res_auto.get("sweep")
-                            resultados.append(emb_res)
-                        else:
-                            resultados.append(res_auto)
-                    else:
-                        resultados.append(self.calibrar_embedding(modelo_id=mid, nivel=nivel))
-                except Exception as exc:
-                    self._consola(
-                        f"Embedding '{mid}' omitido por error en test: {self._traducir_error_modelo(exc)}",
-                        "ERROR",
-                    )
-            return resultados
-
-        if en_segundo_plano:
-            threading.Thread(target=_lote, daemon=True).start()
-            return {"ok": True, "iniciado": True, "auto": auto, "modelos": objetivo}
-        res_sync = _lote()
-        return {
-            "ok": True,
-            "iniciado": False,
-            "auto": auto,
-            "modelos": objetivo,
-            "resultados": res_sync,
-            "ganadores": self.obtener_ganadores_embedding(),
-        }
 
     def obtener_ajuste_fino(self) -> dict[str, Any]:
         """Devuelve temperatura, prompt madre y preferencias del flujo con aviso si difieren de la base calibrada."""

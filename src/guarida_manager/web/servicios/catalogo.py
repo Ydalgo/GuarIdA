@@ -155,11 +155,9 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
     region_str = loc_cfg["region_normativa"]
     locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(ctrl.cache)}
     ctrl._hidratar_modelos_locales_en_catalogo(locales)
-    with ctrl.cache.sesion() as conn:
-        filas_reg = conn.execute(
-            "SELECT id, repo_hf, filename, estado, motivo_descarte FROM modelos;"
-        ).fetchall()
-    estados_reg = {r["id"]: dict(r) for r in filas_reg}
+    from guarida_manager.comun.repositorio_sql import listar_estados_modelos
+
+    estados_reg = listar_estados_modelos(ctrl.cache)
     descartados_remotos = {
         mid: reg
         for mid, reg in estados_reg.items()
