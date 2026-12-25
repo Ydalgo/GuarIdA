@@ -5,20 +5,37 @@
 
 ---
 
-## 1. Foto Rapida: Donde Estamos Hoy (2026-12-13)
+## 1. Foto Rapida: Donde Estamos Hoy (2026-12-25)
 
-- **Rama activa:** `main` (`e2ea8fe`), con CI en `ubuntu-latest` y `windows-latest` ([`ci.yml`](../.github/workflows/ci.yml)).
+- **Rama activa:** `main` (`6eb5d0a`), con CI en `ubuntu-latest` y `windows-latest` ([`ci.yml`](../.github/workflows/ci.yml)).
 - **Bloques ya completados (ver [`CHANGELOG.md`](HISTORIAL/CHANGELOG.md)):**
-  - Prioridades 1–3 (auditoria P0/P1/P2, UX Simple/Avanzado, capa de servicios y CLI/TUI), `REM-P3`, `P2-1` (benchmarks `Auto 3-en-1` sobre `smollm2-360m`, `qwen2.5-0.5b` y `qwen2.5-3b`), `P2-3` (DAG + trazas), Prioridad 5 (`P5-1..P5-4`), **Bloque C completo (`Local Worker Etapas 1–5`)**, ejecucion controlada de comandos SO con doble puerta (usuario + SO), **Bloque D (`MSDA-1..MSDA-4`, `ADR-034`)** y **Bloque B / Prioridad 6 (`P6-1..P6-4`, `ADR-033`)**.
+  - Prioridades 1–3, `REM-P3`, `P2-1`, `P2-3`, Prioridad 5, **Bloque C completo (`Local Worker Etapas 1–5`)**, comandos SO con doble puerta, **Bloque D (`ADR-034`)**, **Bloque B / Prioridad 6 (`ADR-033`)**, **`IDEA-101` (16 especialidades + almacen SQLite)** y **Tandas 11–44 de separacion estructural** (`styles.css`: `4,050 -> 1,111`, `app.js`: `7,213 -> 3,534`, `server.py`: `8,055 -> 5,001`, **149** `except Exception: pass` silenciosos eliminados).
 
 ```mermaid
 flowchart LR
-    B1["COMPLETADO\nSeguridad P0-P3 · UX Simple/CLI\nP2-1 · Prioridad 5 · Comandos SO\nBloque D (ADR-034) · Prioridad 6 (ADR-033)\nLocal Worker Etapas 1-5"] --> B2["NO PRIORITARIO (FINAL)\nP3-3 GPU Dedicada + v0.2.0"]
+    B1["COMPLETADO\nTandas 11-44: Separacion estructural\ny 149 except silenciosos eliminados"] --> U0["U0: Verificador Unico\nherramientas/verificar_todo.py"]
+    U0 --> U1["U1: Constantes\ncomun/constantes.py + .env.example"]
+    U1 --> U2["U2: Unificacion CSS\ntokens.css + styles.css"]
+    U2 --> U3["U3: Refactor JS\nbindAsyncAction + wireActions"]
+    U3 --> U4["U4: Unificacion Python\nSQL repos + lotes"]
+    U4 --> U5["U5: Regresion Total\ny Prueba Humana"]
+    U5 --> B2["FINAL\nP3-3 GPU Dedicada + v0.2.0"]
 ```
 
 ---
 
 ## 2. Trabajo Activo y Planificado
+
+### Bloque U — Unificacion Arquitectonica y Verificacion Automatica ([`IDEA-102`](IDEAS/PLANIFICADAS/IDEA-102-plan-maestro-unificacion-y-verificacion.md))
+
+| Fase | Estado | Objetivo y criterio de cierre |
+| :--- | :---: | :--- |
+| **U0** | `PRIORITARIO` | Bateria unica `herramientas/verificar_todo.py` (Python + JS + CSS + HTML + HTTP smoke + 66 `tests/test_*.py`) integrada en CI |
+| **U1** | `PLANIFICADO` | Fuente unica `comun/constantes.py` + `.env.example` + espejo frontend (`/api/config/constantes` o `js/lib/config_ui.js`) |
+| **U2** | `PLANIFICADO` | Unificacion visual en `css/tokens.css` (126 hex, 162 `rgba()`, 20 `border-radius`) y reduccion de `styles.css` a `~500-700` lin. |
+| **U3** | `PLANIFICADO` | Refactor declarativo de JS (`bindAsyncAction`, `wireActions`, helpers HTML) y reduccion de `app.js` a `~1,500-1,800` lin. |
+| **U4** | `PLANIFICADO` | Repositorios SQL centralizados (`configuraciones_optimas` `31x`, `bench_sesiones` `16x`) y `web/server.py` a `~3,200-3,600` lin. |
+| **U5** | `PLANIFICADO` | Regresion completa con `verificar_todo.py --full`, auditoria documental y checklist de validacion humana en vivo |
 
 ### Bloque A — Release Oficial (No prioritario / Final)
 

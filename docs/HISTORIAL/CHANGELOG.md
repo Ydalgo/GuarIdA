@@ -4,9 +4,12 @@
 
 ---
 
-## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-24
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Plan maestro de unificacion arquitectonica, constantes y bateria de verificacion (`IDEA-102`):**
+  - Creado [`IDEA-102`](../IDEAS/PLANIFICADAS/IDEA-102-plan-maestro-unificacion-y-verificacion.md) con auditoria cuantitativa real (126 hex / 162 `rgba()` / 20 `border-radius` en CSS; `126` `addEventListener`, `90` `api(`, `50` `.disabled`, `124` `showToast` en `app.js`; puertos `8083`/`8080` `42x`, `timeout=` `79x`, URLs `174x`, `configuraciones_optimas` `31x`, `bench_sesiones` `16x` y **66** archivos `tests/test_*.py`).
+  - Actualizados [`docs/IDEAS/README.md`](../IDEAS/README.md) y [`docs/ROADMAP.md`](../ROADMAP.md) con las fases `U0` -> `U5` (prioridad: `U0` bateria unica `herramientas/verificar_todo.py`).
 - **Extraccion de `listar_catalogo_modelos()` y `calibrar_adaptativo_cam()` (Tanda 44):**
   - Movido `listar_catalogo_modelos()` (**123 lineas**) a [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (ahora **264 lineas**) y `calibrar_adaptativo_cam()` (**115 lineas**) a [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (ahora **1,228 lineas**).
   - `web/server.py` baja de `5,221` a **`5,001` lineas** (`-3,054` lineas desde `8,055`, **`-37.9%`**).
