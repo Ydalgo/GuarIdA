@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
+- **Cuarta tanda `crear(ctx)` en [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js) y [`fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js):**
+  - Extraidos `construirWinnerSelectors`, `formatearValorCategoria`, `renderTarjetaModeloGenerativo`, `crearAccionesGenerativas` en `afinamiento.js` (`311 -> 244` lin.) y `getPendingSelectedModels`, `renderCompliancePill`, `getRecommendationInfo`, `renderBookRail`, `switchPhase4SubTab` en `fases_ui.js` (`323 -> 287` lin.).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
 - **Tercera tanda `crear(ctx)` en 3 modulos UI medianos:**
   - Modularizados [`navegacion_ui.js`](../../src/guarida_manager/web/static/js/navegacion_ui.js), [`estado_ui.js`](../../src/guarida_manager/web/static/js/estado_ui.js) y [`calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js) con tablas declarativas (`PASOS_WIZARD`, `MAPA_SIMPLE`, `PASOS_LABELS_MAP`) y helpers internos a ambito de modulo.
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.73s`**).

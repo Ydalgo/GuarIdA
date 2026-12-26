@@ -270,6 +270,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.70 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.75s`**) | Descomposicion de `crear(ctx)` en `actualizaciones_ui.js`, `herramientas_ui.js`, `permisos_so_ui.js` y `proyectos_ui.js` | Elimina 4 incidencias `max_lineas_funcion` en `crear()` sin alterar API publica |
 | 1.71 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.67s`**) | Descomposicion de `crear(ctx)` en `feedback_ui.js`, `metricas_chat_ui.js`, `busqueda_modelos_ui.js`, `calibracion_vista.js` y `layout_ui.js` | 9 modulos JS ya con factoria `crear(ctx)` compacta y sin cambios de API publica |
 | 1.72 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.73s`**) | Descomposicion de `crear(ctx)` en `navegacion_ui.js`, `estado_ui.js` y `calibracion_ui.js` | 12 modulos JS ya con factoria `crear(ctx)` compacta y helpers cohesionados |
+| 1.73 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**) | Descomposicion de `crear(ctx)` en `afinamiento.js` (`311 -> 244` lin.) y `fases_ui.js` (`323 -> 287` lin.) | 14 modulos JS ya refactorizados sin alterar contratos ni `index.html` |
 
 ## 10. Referencias y trazabilidad
 
