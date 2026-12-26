@@ -1269,9 +1269,31 @@
     showToast,
   });
 
-  async function init() {
-    applyTheme(state.theme);
-    wireActions();
+  function syncPathsUI(p) {
+    if (!p) return;
+    if ($("path-datos-dir")) $("path-datos-dir").value = p.datos_dir || "";
+    if ($("path-modelos-dir")) $("path-modelos-dir").value = p.modelos_dir || "";
+    if ($("path-embeddings-dir")) $("path-embeddings-dir").value = p.embeddings_separado ? (p.embeddings_dir || "") : "";
+    if ($("path-binarios-dir")) $("path-binarios-dir").value = p.binarios_dir || "";
+    if ($("storage-modelos-dir-label")) $("storage-modelos-dir-label").textContent = p.modelos_dir || "--";
+    if ($("storage-embeddings-dir-label")) $("storage-embeddings-dir-label").textContent = p.embeddings_dir || p.modelos_dir || "--";
+    if ($("storage-embeddings-badge")) {
+      const sep = Boolean(p.embeddings_separado);
+      $("storage-embeddings-badge").textContent = sep ? "Embeddings en carpeta separada" : "Carpeta compartida";
+      $("storage-embeddings-badge").className = sep ? "badge badge-cyan" : "badge badge-muted";
+    }
+  }
+
+  async function pickCustomPathFor(inputId) {
+    try {
+      const res = await api("/api/fs/pick", { method: "POST", body: JSON.stringify({ modo: "folder" }) });
+      if (!res.cancelado && res.ok && res.ruta && $(inputId)) $(inputId).value = res.ruta;
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  function wireIntegrationButtons() {
     $("btn-scan-temporales")?.addEventListener("click", escanearTemporalesUI);
     $("btn-clean-temporales")?.addEventListener("click", limpiarTemporalesUI);
     $("btn-worker-refresh")?.addEventListener("click", cargarEstadoWorkerUI);
@@ -1279,15 +1301,6 @@
     $("btn-oauth-connect")?.addEventListener("click", iniciarOAuthUI);
     $("btn-oauth-refresh")?.addEventListener("click", refrescarOAuthUI);
     $("btn-save-red-lines")?.addEventListener("click", guardarLineasRojasUI);
-    cargarEstadoWorkerUI();
-    cargarEstadoOAuthUI();
-    cargarLineasRojasUI();
-    api("/api/calibration/progress")
-      .then((calData) => {
-        renderCalibrationBanner(calData);
-        if (calData?.activa) startCalibrationPolling();
-      })
-      .catch(() => {});
     $("btn-close-web")?.addEventListener("click", cerrarAplicacionWeb);
     $("btn-tunnel-toggle")?.addEventListener("click", toggleTunnel);
     $("btn-sync-opencode")?.addEventListener("click", syncOpenCode);
@@ -1300,50 +1313,16 @@
       navigator.clipboard?.writeText(`Enlace: ${url}\nCódigo de acceso: ${tok}`);
       showToast("Enlace y código copiados al portapapeles.", "ok");
     });
+  }
 
-    function syncPathsUI(p) {
-      if (!p) return;
-      if ($("path-datos-dir")) $("path-datos-dir").value = p.datos_dir || "";
-      if ($("path-modelos-dir")) $("path-modelos-dir").value = p.modelos_dir || "";
-      if ($("path-embeddings-dir")) {
-        $("path-embeddings-dir").value = p.embeddings_separado ? (p.embeddings_dir || "") : "";
-      }
-      if ($("path-binarios-dir")) $("path-binarios-dir").value = p.binarios_dir || "";
-      if ($("storage-modelos-dir-label")) $("storage-modelos-dir-label").textContent = p.modelos_dir || "--";
-      if ($("storage-embeddings-dir-label")) $("storage-embeddings-dir-label").textContent = p.embeddings_dir || p.modelos_dir || "--";
-      if ($("storage-embeddings-badge")) {
-        const sep = Boolean(p.embeddings_separado);
-        $("storage-embeddings-badge").textContent = sep ? "Embeddings en carpeta separada" : "Carpeta compartida";
-        $("storage-embeddings-badge").className = sep ? "badge badge-cyan" : "badge badge-muted";
-      }
-    }
-
-    async function loadCustomPaths() {
-      try {
-        const p = await api("/api/paths");
-        syncPathsUI(p);
-      } catch (_) {}
-    }
-
-    async function pickCustomPathFor(inputId) {
-      try {
-        const res = await api("/api/fs/pick", {
-          method: "POST",
-          body: JSON.stringify({ modo: "folder" }),
-        });
-        if (!res.cancelado && res.ok && res.ruta && $(inputId)) {
-          $(inputId).value = res.ruta;
-        }
-      } catch (err) {
-        showToast(err.message, "err");
-      }
-    }
-
-    $("btn-pick-datos-dir")?.addEventListener("click", () => pickCustomPathFor("path-datos-dir"));
-    $("btn-pick-modelos-dir")?.addEventListener("click", () => pickCustomPathFor("path-modelos-dir"));
-    $("btn-pick-embeddings-dir")?.addEventListener("click", () => pickCustomPathFor("path-embeddings-dir"));
-    $("btn-pick-binarios-dir")?.addEventListener("click", () => pickCustomPathFor("path-binarios-dir"));
-    $("btn-pick-storage-dest")?.addEventListener("click", () => pickCustomPathFor("storage-destino-dir"));
+  function wireStoragePathsActions() {
+    [
+      ["btn-pick-datos-dir", "path-datos-dir"],
+      ["btn-pick-modelos-dir", "path-modelos-dir"],
+      ["btn-pick-embeddings-dir", "path-embeddings-dir"],
+      ["btn-pick-binarios-dir", "path-binarios-dir"],
+      ["btn-pick-storage-dest", "storage-destino-dir"],
+    ].forEach(([btnId, inpId]) => $(btnId)?.addEventListener("click", () => pickCustomPathFor(inpId)));
 
     $("btn-apply-storage-move")?.addEventListener("click", async () => {
       const alcance = $("storage-move-scope")?.value || "todos";
@@ -1351,38 +1330,22 @@
       const moverArchivos = Boolean($("storage-move-files-chk")?.checked);
       const box = $("storage-move-result");
       const btn = $("btn-apply-storage-move");
-      if (!destino) {
-        showToast("Selecciona o escribe una carpeta destino.", "err");
-        return;
-      }
+      if (!destino) { showToast("Selecciona o escribe una carpeta destino.", "err"); return; }
       if (btn) btn.disabled = true;
       try {
         const res = await api("/api/models/move-storage", {
           method: "POST",
-          body: JSON.stringify({
-            alcance,
-            destino_dir: destino,
-            mover_archivos: moverArchivos,
-          }),
+          body: JSON.stringify({ alcance, destino_dir: destino, mover_archivos: moverArchivos }),
         });
         syncPathsUI(res.rutas);
-        const nMov = (res.movidos || []).length;
-        const nDb = res.cascada?.db_modelos_actualizados ?? 0;
         const nErr = (res.errores || []).length;
-        const nOmit = (res.omitidos || []).length;
         const libre = res.espacio_libre_destino_gb != null ? `${res.espacio_libre_destino_gb} GB libres` : "";
-        const msg = `Listo (${res.alcance}): ${nMov} movido(s), ${nDb} ruta(s) actualizada(s) en SQLite, ${nOmit} omitido(s), ${nErr} error(es). ${libre}`.trim();
-        if (box) {
-          box.classList.remove("hidden");
-          box.textContent = msg + (nErr ? " Revisa los conflictos en los registros." : "");
-        }
+        const msg = `Listo (${res.alcance}): ${(res.movidos || []).length} movido(s), ${res.cascada?.db_modelos_actualizados ?? 0} ruta(s) actualizada(s) en SQLite, ${(res.omitidos || []).length} omitido(s), ${nErr} error(es). ${libre}`.trim();
+        if (box) { box.classList.remove("hidden"); box.textContent = msg + (nErr ? " Revisa los conflictos en los registros." : ""); }
         showToast(msg, nErr ? "info" : "ok");
         if (typeof loadCatalog === "function") await loadCatalog();
       } catch (err) {
-        if (box) {
-          box.classList.remove("hidden");
-          box.textContent = `Error: ${err.message}`;
-        }
+        if (box) { box.classList.remove("hidden"); box.textContent = `Error: ${err.message}`; }
         showToast(err.message, "err");
       } finally {
         if (btn) btn.disabled = false;
@@ -1401,123 +1364,77 @@
           }),
         });
         syncPathsUI(res);
-        showToast(
-          res.requiere_reinicio
-            ? "Rutas guardadas en rutas.json. Reinicia GuarIdA para aplicar datos/binarios."
-            : "Rutas de modelos y embeddings actualizadas.",
-          "ok"
-        );
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+        showToast(res.requiere_reinicio ? "Rutas guardadas en rutas.json. Reinicia GuarIdA para aplicar datos/binarios." : "Rutas de modelos y embeddings actualizadas.", "ok");
+      } catch (err) { showToast(err.message, "err"); }
     });
 
     $("btn-reset-paths")?.addEventListener("click", async () => {
       try {
-        const res = await api("/api/paths", {
-          method: "POST",
-          body: JSON.stringify({ restaurar_defecto: true }),
-        });
-        syncPathsUI(res);
+        syncPathsUI(await api("/api/paths", { method: "POST", body: JSON.stringify({ restaurar_defecto: true }) }));
         showToast("Rutas restauradas a los valores predeterminados. Reinicia GuarIdA.", "info");
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+      } catch (err) { showToast(err.message, "err"); }
     });
+  }
 
-    loadCustomPaths();
-    window.addEventListener("pagehide", (ev) => {
-      if (!ev.persisted) enviarBeaconCierre("tab_closed");
+  function wireCommunityShareActions() {
+    $("btn-community-preview")?.addEventListener("click", async () => {
+      const panel = $("community-share-panel"), pre = $("community-preview-json"), linkGh = $("link-community-github");
+      try {
+        const data = await api("/api/community/preview");
+        if (pre) pre.textContent = JSON.stringify(data.paquete, null, 2);
+        if (linkGh && data.url_github_issue) { linkGh.href = data.url_github_issue; linkGh.classList.remove("hidden"); }
+        panel?.classList.toggle("hidden");
+      } catch (err) { showToast(err.message, "error"); }
     });
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) refreshStatus();
+    $("btn-community-confirm")?.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/community/share", { method: "POST", body: JSON.stringify({ consentimiento: true }) });
+        showToast(res.enviado_http ? "¡Gracias! Métricas anónimas enviadas al proyecto." : `Reporte anónimo guardado en ${res.archivo_exportado}. Puedes enviarlo vía GitHub Issue.`, "ok");
+      } catch (err) { showToast(err.message, "error"); }
     });
+  }
 
+  async function cargarEstadoInicialYTimers() {
     const tareasIniciales = [
-      ["estado", refreshStatus],
-      ["permisos_so", refreshOsPermissions],
-      ["idioma", loadLocaleConfig],
-      ["ajuste_fino", loadFineTuning],
-      ["fases", () => loadBook(true)],
-      ["tunel", refreshTunnelStatus],
-      ["proyectos", loadProjects],
-      ["sesiones", loadSessions],
-      ["memoria", loadMemory],
-      ["catalogo", loadCatalog],
-      ["herramientas", loadTools],
+      ["estado", refreshStatus], ["permisos_so", refreshOsPermissions], ["idioma", loadLocaleConfig],
+      ["ajuste_fino", loadFineTuning], ["fases", () => loadBook(true)], ["tunel", refreshTunnelStatus],
+      ["proyectos", loadProjects], ["sesiones", loadSessions], ["memoria", loadMemory],
+      ["catalogo", loadCatalog], ["herramientas", loadTools],
     ];
-    const resultadosInit = await Promise.allSettled(tareasIniciales.map(([, fn]) => fn()));
-    resultadosInit.forEach((res, idx) => {
-      if (res.status === "rejected") {
-        console.warn(`[GuarIdA] Fallo inicial en '${tareasIniciales[idx][0]}':`, res.reason);
-      }
+    const resultados = await Promise.allSettled(tareasIniciales.map(([, fn]) => fn()));
+    resultados.forEach((res, idx) => {
+      if (res.status === "rejected") console.warn(`[GuarIdA] Fallo inicial en '${tareasIniciales[idx][0]}':`, res.reason);
     });
-    const fallosCriticos = resultadosInit.filter(
-      (res, idx) => res.status === "rejected" && ["estado", "fases", "catalogo"].includes(tareasIniciales[idx][0])
-    );
-    if (fallosCriticos.length) {
+    if (resultados.some((res, idx) => res.status === "rejected" && ["estado", "fases", "catalogo"].includes(tareasIniciales[idx][0]))) {
       showToast("Algunos paneles iniciales no pudieron cargarse. Revisa el registro local.", "err");
     }
     const mant = state.status?.mantenimiento;
-    if (mant) {
-      const nLim = (mant.eliminados || []).length + (mant.part_eliminados || []).length;
-      if (nLim > 0) {
-        const mb = Number(mant.mb_liberados_total || 0);
-        const espTxt = mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`;
-        showToast(
-          `Mantenimiento automático: se limpiaron ${nLim} archivo(s) dañado(s)/incompleto(s) (${espTxt} liberados). Puedes volver a descargarlos en Fase 1.`,
-          "info"
-        );
-      }
+    const nLim = mant ? (mant.eliminados || []).length + (mant.part_eliminados || []).length : 0;
+    if (nLim > 0) {
+      const mb = Number(mant.mb_liberados_total || 0);
+      showToast(`Mantenimiento automático: se limpiaron ${nLim} archivo(s) dañado(s)/incompleto(s) (${mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(0)} MB`} liberados).`, "info");
     }
-    try {
-      const prog = await api("/api/downloads/progress");
-      if (prog.activas) startDownloadPolling();
-    } catch (_) {}
-    try {
-      const calProg = await api("/api/calibration/progress");
-      if (calProg.activa) startCalibrationPolling();
-    } catch (_) {}
+    try { if ((await api("/api/downloads/progress")).activas) startDownloadPolling(); } catch (_) {}
+    try { if ((await api("/api/calibration/progress")).activa) startCalibrationPolling(); } catch (_) {}
     setInterval(refreshStatus, 3000);
+  }
 
-    const btnComPrev = $("btn-community-preview");
-    const btnComConf = $("btn-community-confirm");
-    if (btnComPrev) {
-      btnComPrev.addEventListener("click", async () => {
-        const panel = $("community-share-panel");
-        const pre = $("community-preview-json");
-        const linkGh = $("link-community-github");
-        try {
-          const data = await api("/api/community/preview");
-          if (pre) pre.textContent = JSON.stringify(data.paquete, null, 2);
-          if (linkGh && data.url_github_issue) {
-            linkGh.href = data.url_github_issue;
-            linkGh.classList.remove("hidden");
-          }
-          if (panel) panel.classList.toggle("hidden");
-        } catch (err) {
-          showToast(err.message, "error");
-        }
-      });
-    }
-    if (btnComConf) {
-      btnComConf.addEventListener("click", async () => {
-        try {
-          const res = await api("/api/community/share", {
-            method: "POST",
-            body: JSON.stringify({ consentimiento: true }),
-          });
-          showToast(
-            res.enviado_http
-              ? "¡Gracias! Métricas anónimas enviadas al proyecto."
-              : `Reporte anónimo guardado en ${res.archivo_exportado}. Puedes enviarlo vía GitHub Issue.`,
-            "ok"
-          );
-        } catch (err) {
-          showToast(err.message, "error");
-        }
-      });
-    }
+  async function init() {
+    applyTheme(state.theme);
+    wireActions();
+    wireIntegrationButtons();
+    wireStoragePathsActions();
+    wireCommunityShareActions();
+    cargarEstadoWorkerUI();
+    cargarEstadoOAuthUI();
+    cargarLineasRojasUI();
+    api("/api/calibration/progress")
+      .then((calData) => { renderCalibrationBanner(calData); if (calData?.activa) startCalibrationPolling(); })
+      .catch(() => {});
+    api("/api/paths").then(syncPathsUI).catch(() => {});
+    window.addEventListener("pagehide", (ev) => { if (!ev.persisted) enviarBeaconCierre("tab_closed"); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
+    await cargarEstadoInicialYTimers();
   }
 
   const {

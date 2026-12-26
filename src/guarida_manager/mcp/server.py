@@ -69,352 +69,285 @@ class ServidorMCPGuarida:
         """Catálogo de herramientas MCP expuestas por GuarIdA."""
         return list(DEFINICIONES_HERRAMIENTAS_MCP)
 
+    def _asegurar_proyecto_indexado(self, proyecto_id: str) -> None:
+        if (
+            proyecto_id not in self.proyectos._arboles_codigo
+            and proyecto_id not in self.proyectos._chunks_texto
+            and self.proyectos.obtener_proyecto(proyecto_id)
+        ):
+            self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
+
+    def _tool_buscar_contexto(self, args: dict[str, Any]) -> dict[str, Any]:
+        proyecto_id = str(args["proyecto_id"])
+        self._asegurar_proyecto_indexado(proyecto_id)
+        presupuesto = args.get("presupuesto_tokens")
+        contexto, fuentes = self.proyectos.buscar_contexto_hibrido(
+            proyecto_id=proyecto_id,
+            consulta=str(args["consulta"]),
+            top_k=int(args.get("top_k", 5)),
+            presupuesto_tokens=int(presupuesto) if presupuesto is not None else None,
+        )
+        return {"contexto": contexto, "fuentes": fuentes}
+
+    def _tool_prefetch_contexto(self, args: dict[str, Any]) -> dict[str, Any]:
+        proyecto_id = str(args["proyecto_id"])
+        asincrono = bool(args.get("asincrono", True))
+        self._asegurar_proyecto_indexado(proyecto_id)
+        res = self.proyectos.prefetch_contexto_archivo(
+            proyecto_id=proyecto_id,
+            ruta_archivo=str(args["ruta_archivo"]),
+            asincrono=asincrono,
+        )
+        return {"ok": True, "encolado": bool(res) if asincrono else True}
+
+    def _tool_recuperar_jit(self, args: dict[str, Any]) -> dict[str, Any]:
+        proyecto_id = str(args["proyecto_id"])
+        self._asegurar_proyecto_indexado(proyecto_id)
+        clave_archivo = args.get("clave_archivo")
+        presupuesto = args.get("presupuesto_tokens")
+        return self.proyectos.recuperar_just_in_time(
+            proyecto_id=proyecto_id,
+            consulta=str(args["consulta"]),
+            clave_archivo=str(clave_archivo) if clave_archivo else None,
+            presupuesto_tokens=int(presupuesto) if presupuesto is not None else None,
+        )
+
+    def _tool_sanitizar_texto(self, args: dict[str, Any]) -> dict[str, Any]:
+        modo = str(args.get("modo", self.proyectos.sanitizador.modo))
+        res = SanitizadorPrivacidad(modo=modo).sanitizar_texto(
+            str(args["texto"]), origen=str(args.get("origen", "mcp"))
+        )
+        return {
+            "texto_sanitizado": res.texto_sanitizado,
+            "total_redacciones": res.total_redacciones,
+            "modo": res.modo,
+            "eventos_auditoria": [
+                {
+                    "timestamp_utc": ev.timestamp_utc,
+                    "regla": ev.regla,
+                    "etiqueta": ev.etiqueta,
+                    "origen": ev.origen,
+                    "hmac_sha256": ev.hmac_sha256,
+                }
+                for ev in res.eventos_auditoria
+            ],
+        }
+
+    def _tool_analizar_patron_clinico(self, args: dict[str, Any]) -> dict[str, Any]:
+        san = SanitizadorPrivacidad(modo="rgpd_estricto").sanitizar_texto(
+            str(args["texto"]), origen="mcp_clinica"
+        )
+        return {
+            "analisis": analizar_lenguaje_y_emocion(san.texto_sanitizado).a_dict(),
+            "redacciones_rgpd": san.total_redacciones,
+        }
+
+    def _tool_registrar_sesion_clinica(self, args: dict[str, Any]) -> dict[str, Any]:
+        peticion = {
+            "foco_diagnostico": args.get("foco_diagnostico", ""),
+            "preguntas_especificas": args.get("preguntas_especificas", []),
+            "escalas_solicitadas": args.get("escalas_solicitadas", []),
+            "notas_clinicas_profesional": args.get("notas_clinicas_profesional", ""),
+            "priorizar_enfoque_no_farmacologico": args.get("priorizar_enfoque_no_farmacologico", True),
+        }
+        informe = self.clinica.registrar_y_analizar_sesion(
+            paciente_id=str(args["paciente_id"]),
+            texto_sesion=str(args["texto_sesion"]),
+            peticion_profesional=peticion,
+            alias_clinico=args.get("alias_clinico"),
+            observacion_multimodal=args.get("observacion_multimodal"),
+        )
+        return {"informe": informe}
+
+    def _tool_explorar(self, args: dict[str, Any]) -> dict[str, Any]:
+        proyecto_id = str(args["proyecto_id"])
+        consulta = str(args["consulta"])
+        simbolo = str(args.get("simbolo") or "").strip()
+        top_k = int(args.get("top_k", 5))
+        max_prof = int(args.get("max_profundidad", 2))
+        presupuesto = args.get("presupuesto_tokens")
+        self._asegurar_proyecto_indexado(proyecto_id)
+        contexto, fuentes = self.proyectos.buscar_contexto_hibrido(
+            proyecto_id=proyecto_id,
+            consulta=consulta,
+            top_k=top_k,
+            presupuesto_tokens=int(presupuesto) if presupuesto is not None else None,
+        )
+        simbolos = self.cache.buscar_nodos_ast(proyecto_id, simbolo or consulta, limite=top_k)
+        semillas = [s["id_nodo"] for s in simbolos[:3]]
+        if not semillas and proyecto_id in self.proyectos._arboles_codigo:
+            arbol = self.proyectos._arboles_codigo[proyecto_id]
+            for f in fuentes:
+                if f.get("tipo") == "ast_nodo":
+                    for nid, nodo in arbol.nodos.items():
+                        if nodo.ruta_archivo == f.get("archivo") and nodo.nombre == f.get("nombre"):
+                            semillas.append(nid)
+                            break
+        semillas = list(dict.fromkeys(semillas))
+        call_paths = (
+            self.cache.expandir_dependencias_ast_recursivo(proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=max_prof)
+            if semillas
+            else []
+        )
+        blast_radius = (
+            self.cache.calcular_blast_radius(proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=max_prof)
+            if bool(args.get("incluir_blast_radius", True)) and semillas
+            else None
+        )
+        return {
+            "contexto": contexto,
+            "fuentes": fuentes,
+            "simbolos_coincidentes": simbolos,
+            "call_paths": call_paths,
+            "blast_radius": blast_radius,
+        }
+
+    def _tool_analizar_impacto(self, args: dict[str, Any]) -> dict[str, Any]:
+        proyecto_id = str(args["proyecto_id"])
+        modo = str(args.get("modo") or "completo").lower()
+        semillas = [str(s) for s in (args.get("nodos_semilla") or []) if s]
+        self._asegurar_proyecto_indexado(proyecto_id)
+        res: dict[str, Any] = {"proyecto_id": proyecto_id, "modo": modo}
+        if modo in ("blast_radius", "completo") and semillas:
+            res["blast_radius"] = self.cache.calcular_blast_radius(
+                proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=int(args.get("max_profundidad", 3))
+            )
+        if modo in ("codigo_muerto", "completo"):
+            res["codigo_muerto"] = self.cache.detectar_codigo_muerto(
+                proyecto_id=proyecto_id, incluir_tests=bool(args.get("incluir_tests", False))
+            )
+        if modo in ("ciclos", "completo"):
+            res["ciclos"] = self.cache.detectar_ciclos_ast(proyecto_id=proyecto_id)
+        return res
+
+    def _tool_buscar_patron_ast(self, args: dict[str, Any]) -> dict[str, Any]:
+        proy = self.proyectos.obtener_proyecto(str(args["proyecto_id"]))
+        if not proy:
+            raise ValueError(f"Proyecto no encontrado: {args['proyecto_id']}")
+        return buscar_patron_ast_externo(
+            directorio_raiz=proy["ruta_directorio"],
+            patron=str(args["patron"]),
+            lenguaje=args.get("lenguaje"),
+            limite=int(args.get("limite", 25)),
+        )
+
+    def _tool_inspeccionar_lineas(self, args: dict[str, Any]) -> dict[str, Any]:
+        proy = self.proyectos.obtener_proyecto(str(args["proyecto_id"]))
+        if not proy:
+            raise ValueError(f"Proyecto no encontrado: {args['proyecto_id']}")
+        return leer_ventana_lineas_segura(
+            directorio_raiz=proy["ruta_directorio"],
+            ruta_relativa=str(args["ruta_relativa"]),
+            linea_inicio=int(args.get("linea_inicio", 1)),
+            linea_fin=int(args.get("linea_fin", 60)),
+        )
+
+    def _tool_worker_get_task(self, args: dict[str, Any], *, resultado: bool) -> dict[str, Any]:
+        res = (
+            self.worker.get_task_result(str(args["task_id"]))
+            if resultado
+            else self.worker.get_task_status(str(args["task_id"]))
+        )
+        if res is None:
+            raise ValueError(f"Tarea no encontrada: {args['task_id']}")
+        return res
+
     def _ejecutar_herramienta(self, nombre: str, args: dict[str, Any]) -> dict[str, Any]:
-        if nombre == "guarida_listar_proyectos":
-            return {"proyectos": self.proyectos.listar_proyectos()}
-
-        if nombre == "guarida_buscar_contexto":
-            proyecto_id = str(args["proyecto_id"])
-            consulta = str(args["consulta"])
-            top_k = int(args.get("top_k", 5))
-            presupuesto_tokens = args.get("presupuesto_tokens")
-            if (
-                proyecto_id not in self.proyectos._arboles_codigo
-                and proyecto_id not in self.proyectos._chunks_texto
-            ):
-                if self.proyectos.obtener_proyecto(proyecto_id):
-                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
-            contexto, fuentes = self.proyectos.buscar_contexto_hibrido(
-                proyecto_id=proyecto_id,
-                consulta=consulta,
-                top_k=top_k,
-                presupuesto_tokens=int(presupuesto_tokens) if presupuesto_tokens is not None else None,
-            )
-            return {"contexto": contexto, "fuentes": fuentes}
-
-        if nombre == "guarida_prefetch_contexto":
-            proyecto_id = str(args["proyecto_id"])
-            ruta_archivo = str(args["ruta_archivo"])
-            asincrono = bool(args.get("asincrono", True))
-            if (
-                proyecto_id not in self.proyectos._arboles_codigo
-                and proyecto_id not in self.proyectos._chunks_texto
-            ):
-                if self.proyectos.obtener_proyecto(proyecto_id):
-                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
-            res = self.proyectos.prefetch_contexto_archivo(
-                proyecto_id=proyecto_id,
-                ruta_archivo=ruta_archivo,
-                asincrono=asincrono,
-            )
-            return {"ok": True, "encolado": bool(res) if asincrono else True}
-
-        if nombre == "guarida_recuperar_jit":
-            proyecto_id = str(args["proyecto_id"])
-            consulta = str(args["consulta"])
-            clave_archivo = args.get("clave_archivo")
-            presupuesto_tokens = args.get("presupuesto_tokens")
-            if (
-                proyecto_id not in self.proyectos._arboles_codigo
-                and proyecto_id not in self.proyectos._chunks_texto
-            ):
-                if self.proyectos.obtener_proyecto(proyecto_id):
-                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
-            return self.proyectos.recuperar_just_in_time(
-                proyecto_id=proyecto_id,
-                consulta=consulta,
-                clave_archivo=str(clave_archivo) if clave_archivo else None,
-                presupuesto_tokens=int(presupuesto_tokens) if presupuesto_tokens is not None else None,
-            )
-
-        if nombre == "guarida_expandir_grafo_ast":
-            proyecto_id = str(args["proyecto_id"])
-            semillas = [str(s) for s in args.get("nodos_semilla", [])]
-            max_prof = int(args.get("max_profundidad", 2))
-            incluir_entrantes = bool(args.get("incluir_entrantes", True))
-            dependencias = self.cache.expandir_dependencias_ast_recursivo(
-                proyecto_id=proyecto_id,
-                nodos_semilla=semillas,
-                max_profundidad=max_prof,
-                incluir_entrantes=incluir_entrantes,
-            )
-            return {"dependencias": dependencias}
-
-        if nombre == "guarida_registrar_hecho":
-            hecho_id = self.proyectos.registrar_hecho(
-                sujeto=str(args["sujeto"]),
-                predicado=str(args["predicado"]),
-                objeto=str(args["objeto"]),
-                proyecto_id=args.get("proyecto_id"),
-                sesion_id=args.get("sesion_id"),
-                origen_tipo="mcp",
-            )
-            return {"id": hecho_id, "estado": "activo"}
-
-        if nombre == "guarida_consultar_memoria":
-            proyecto_id = args.get("proyecto_id")
-            sesion_id = args.get("sesion_id")
-            incluir_superseded = bool(args.get("incluir_superseded", False))
-            hechos = (
-                self.proyectos.obtener_auditoria_hechos(proyecto_id=proyecto_id, sesion_id=sesion_id)
-                if incluir_superseded
-                else self.proyectos.obtener_hechos_activos(proyecto_id=proyecto_id, sesion_id=sesion_id)
-            )
-            return {"hechos": hechos}
-
-        if nombre == "guarida_sanitizar_texto":
-            texto = str(args["texto"])
-            modo = str(args.get("modo", self.proyectos.sanitizador.modo))
-            origen = str(args.get("origen", "mcp"))
-            san = SanitizadorPrivacidad(modo=modo)
-            res = san.sanitizar_texto(texto, origen=origen)
-            return {
-                "texto_sanitizado": res.texto_sanitizado,
-                "total_redacciones": res.total_redacciones,
-                "modo": res.modo,
-                "eventos_auditoria": [
-                    {
-                        "timestamp_utc": ev.timestamp_utc,
-                        "regla": ev.regla,
-                        "etiqueta": ev.etiqueta,
-                        "origen": ev.origen,
-                        "hmac_sha256": ev.hmac_sha256,
-                    }
-                    for ev in res.eventos_auditoria
-                ],
-            }
-
-        if nombre == "guarida_analizar_patron_clinico":
-            texto = str(args["texto"])
-            san = SanitizadorPrivacidad(modo="rgpd_estricto").sanitizar_texto(texto, origen="mcp_clinica")
-            res_clin = analizar_lenguaje_y_emocion(san.texto_sanitizado)
-            return {
-                "analisis": res_clin.a_dict(),
-                "redacciones_rgpd": san.total_redacciones,
-            }
-
-        if nombre == "guarida_registrar_sesion_clinica":
-            peticion = {
-                "foco_diagnostico": args.get("foco_diagnostico", ""),
-                "preguntas_especificas": args.get("preguntas_especificas", []),
-                "escalas_solicitadas": args.get("escalas_solicitadas", []),
-                "notas_clinicas_profesional": args.get("notas_clinicas_profesional", ""),
-                "priorizar_enfoque_no_farmacologico": args.get(
-                    "priorizar_enfoque_no_farmacologico", True
+        despacho = {
+            "guarida_listar_proyectos": lambda a: {"proyectos": self.proyectos.listar_proyectos()},
+            "guarida_buscar_contexto": self._tool_buscar_contexto,
+            "guarida_prefetch_contexto": self._tool_prefetch_contexto,
+            "guarida_recuperar_jit": self._tool_recuperar_jit,
+            "guarida_expandir_grafo_ast": lambda a: {
+                "dependencias": self.cache.expandir_dependencias_ast_recursivo(
+                    proyecto_id=str(a["proyecto_id"]),
+                    nodos_semilla=[str(s) for s in a.get("nodos_semilla", [])],
+                    max_profundidad=int(a.get("max_profundidad", 2)),
+                    incluir_entrantes=bool(a.get("incluir_entrantes", True)),
+                )
+            },
+            "guarida_registrar_hecho": lambda a: {
+                "id": self.proyectos.registrar_hecho(
+                    sujeto=str(a["sujeto"]),
+                    predicado=str(a["predicado"]),
+                    objeto=str(a["objeto"]),
+                    proyecto_id=a.get("proyecto_id"),
+                    sesion_id=a.get("sesion_id"),
+                    origen_tipo="mcp",
                 ),
-            }
-            informe = self.clinica.registrar_y_analizar_sesion(
-                paciente_id=str(args["paciente_id"]),
-                texto_sesion=str(args["texto_sesion"]),
-                peticion_profesional=peticion,
-                alias_clinico=args.get("alias_clinico"),
-                observacion_multimodal=args.get("observacion_multimodal"),
-            )
-            return {"informe": informe}
-
-        if nombre == "guarida_obtener_historial_clinico":
-            historial = self.clinica.obtener_historial_paciente(str(args["paciente_id"]))
-            return {"paciente_id": str(args["paciente_id"]), "sesiones": historial}
-
-        if nombre == "guarida_consultar_rag_especialidad":
-            return self.rag_especialidades.consultar_rag_especialidad(
-                especialidad=str(args["especialidad"]),
-                consulta=str(args["consulta"]),
-                top_k=int(args.get("top_k", 4)),
-            )
-
-        if nombre == "guarida_normalizar_json":
-            res_json = importar_json_tolerante(
-                texto_raw=str(args.get("texto") or ""),
-                campos_requeridos=args.get("campos_requeridos"),
-                compacto_salida=bool(args.get("compacto", True)),
-            )
-            return res_json.a_dict()
-
-        if nombre == "guarida_solicitar_accion_so":
-            return self.acciones_so.solicitar_accion(
-                accion=str(args["accion"]),
-                objetivo=str(args["objetivo"]),
-                motivo=str(args.get("motivo") or ""),
-                proyecto_id=args.get("proyecto_id"),
-                editor=str(args.get("editor") or "vscode"),
-                elevado=bool(args.get("elevado", False)),
-            )
-
-        if nombre == "guarida_ejecutar_comando_so":
-            return self.acciones_so.solicitar_accion(
+                "estado": "activo",
+            },
+            "guarida_consultar_memoria": lambda a: {
+                "hechos": (
+                    self.proyectos.obtener_auditoria_hechos(proyecto_id=a.get("proyecto_id"), sesion_id=a.get("sesion_id"))
+                    if bool(a.get("incluir_superseded", False))
+                    else self.proyectos.obtener_hechos_activos(proyecto_id=a.get("proyecto_id"), sesion_id=a.get("sesion_id"))
+                )
+            },
+            "guarida_sanitizar_texto": self._tool_sanitizar_texto,
+            "guarida_analizar_patron_clinico": self._tool_analizar_patron_clinico,
+            "guarida_registrar_sesion_clinica": self._tool_registrar_sesion_clinica,
+            "guarida_obtener_historial_clinico": lambda a: {
+                "paciente_id": str(a["paciente_id"]),
+                "sesiones": self.clinica.obtener_historial_paciente(str(a["paciente_id"])),
+            },
+            "guarida_consultar_rag_especialidad": lambda a: self.rag_especialidades.consultar_rag_especialidad(
+                especialidad=str(a["especialidad"]), consulta=str(a["consulta"]), top_k=int(a.get("top_k", 4))
+            ),
+            "guarida_normalizar_json": lambda a: importar_json_tolerante(
+                texto_raw=str(a.get("texto") or ""),
+                campos_requeridos=a.get("campos_requeridos"),
+                compacto_salida=bool(a.get("compacto", True)),
+            ).a_dict(),
+            "guarida_solicitar_accion_so": lambda a: self.acciones_so.solicitar_accion(
+                accion=str(a["accion"]),
+                objetivo=str(a["objetivo"]),
+                motivo=str(a.get("motivo") or ""),
+                proyecto_id=a.get("proyecto_id"),
+                editor=str(a.get("editor") or "vscode"),
+                elevado=bool(a.get("elevado", False)),
+            ),
+            "guarida_ejecutar_comando_so": lambda a: self.acciones_so.solicitar_accion(
                 accion="ejecutar_comando",
-                objetivo=str(args["comando"]),
-                motivo=str(args.get("motivo") or ""),
-                proyecto_id=args.get("proyecto_id"),
-                elevado=bool(args.get("elevado", False)),
-            )
-
-        if nombre == "guarida_listar_permisos_so":
-            return {
-                "solicitudes": self.acciones_so.listar_solicitudes(
-                    solo_pendientes=bool(args.get("solo_pendientes", False))
-                )
-            }
-
-        if nombre == "guarida_explorar":
-            proyecto_id = str(args["proyecto_id"])
-            consulta = str(args["consulta"])
-            simbolo = str(args.get("simbolo") or "").strip()
-            top_k = int(args.get("top_k", 5))
-            max_prof = int(args.get("max_profundidad", 2))
-            incluir_br = bool(args.get("incluir_blast_radius", True))
-            presupuesto_tokens = args.get("presupuesto_tokens")
-            if (
-                proyecto_id not in self.proyectos._arboles_codigo
-                and proyecto_id not in self.proyectos._chunks_texto
-            ):
-                if self.proyectos.obtener_proyecto(proyecto_id):
-                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
-
-            contexto, fuentes = self.proyectos.buscar_contexto_hibrido(
-                proyecto_id=proyecto_id,
-                consulta=consulta,
-                top_k=top_k,
-                presupuesto_tokens=int(presupuesto_tokens) if presupuesto_tokens is not None else None,
-            )
-            simbolos_coincidentes = (
-                self.cache.buscar_nodos_ast(proyecto_id, simbolo or consulta, limite=top_k)
-            )
-            semillas = [s["id_nodo"] for s in simbolos_coincidentes[:3]]
-            if not semillas and proyecto_id in self.proyectos._arboles_codigo:
-                arbol = self.proyectos._arboles_codigo[proyecto_id]
-                for f in fuentes:
-                    if f.get("tipo") == "ast_nodo":
-                        for nid, nodo in arbol.nodos.items():
-                            if nodo.ruta_archivo == f.get("archivo") and nodo.nombre == f.get("nombre"):
-                                semillas.append(nid)
-                                break
-            semillas = list(dict.fromkeys(semillas))
-            call_paths = (
-                self.cache.expandir_dependencias_ast_recursivo(
-                    proyecto_id=proyecto_id,
-                    nodos_semilla=semillas,
-                    max_profundidad=max_prof,
-                )
-                if semillas
-                else []
-            )
-            blast_radius = (
-                self.cache.calcular_blast_radius(
-                    proyecto_id=proyecto_id,
-                    nodos_semilla=semillas,
-                    max_profundidad=max_prof,
-                )
-                if incluir_br and semillas
-                else None
-            )
-            return {
-                "contexto": contexto,
-                "fuentes": fuentes,
-                "simbolos_coincidentes": simbolos_coincidentes,
-                "call_paths": call_paths,
-                "blast_radius": blast_radius,
-            }
-
-        if nombre == "guarida_analizar_impacto":
-            proyecto_id = str(args["proyecto_id"])
-            modo = str(args.get("modo") or "completo").lower()
-            semillas = [str(s) for s in (args.get("nodos_semilla") or []) if s]
-            max_prof = int(args.get("max_profundidad", 3))
-            incluir_tests = bool(args.get("incluir_tests", False))
-            if (
-                proyecto_id not in self.proyectos._arboles_codigo
-                and proyecto_id not in self.proyectos._chunks_texto
-            ):
-                if self.proyectos.obtener_proyecto(proyecto_id):
-                    self.proyectos.escanear_e_indexar_proyecto(proyecto_id)
-
-            res: dict[str, Any] = {"proyecto_id": proyecto_id, "modo": modo}
-            if modo in ("blast_radius", "completo") and semillas:
-                res["blast_radius"] = self.cache.calcular_blast_radius(
-                    proyecto_id=proyecto_id,
-                    nodos_semilla=semillas,
-                    max_profundidad=max_prof,
-                )
-            if modo in ("codigo_muerto", "completo"):
-                res["codigo_muerto"] = self.cache.detectar_codigo_muerto(
-                    proyecto_id=proyecto_id,
-                    incluir_tests=incluir_tests,
-                )
-            if modo in ("ciclos", "completo"):
-                res["ciclos"] = self.cache.detectar_ciclos_ast(proyecto_id=proyecto_id)
-            return res
-
-        if nombre == "guarida_buscar_patron_ast":
-            proy = self.proyectos.obtener_proyecto(str(args["proyecto_id"]))
-            if not proy:
-                raise ValueError(f"Proyecto no encontrado: {args['proyecto_id']}")
-            return buscar_patron_ast_externo(
-                directorio_raiz=proy["ruta_directorio"],
-                patron=str(args["patron"]),
-                lenguaje=args.get("lenguaje"),
-                limite=int(args.get("limite", 25)),
-            )
-
-        if nombre == "guarida_inspeccionar_lineas":
-            proy = self.proyectos.obtener_proyecto(str(args["proyecto_id"]))
-            if not proy:
-                raise ValueError(f"Proyecto no encontrado: {args['proyecto_id']}")
-            return leer_ventana_lineas_segura(
-                directorio_raiz=proy["ruta_directorio"],
-                ruta_relativa=str(args["ruta_relativa"]),
-                linea_inicio=int(args.get("linea_inicio", 1)),
-                linea_fin=int(args.get("linea_fin", 60)),
-            )
-
-        if nombre == "guarida_calcular_expresion":
-            return evaluar_calculo_seguro(str(args["expresion"]))
-
-        if nombre == "guarida_verificar_respuesta":
-            return verificar_anclas_respuesta(
-                respuesta_modelo=str(args["respuesta_modelo"]),
-                contexto_fuentes=str(args["contexto_fuentes"]),
-                archivos_validos=args.get("archivos_validos"),
-            )
-
-        if nombre == "guarida_worker_submit_task":
-            return self.worker.submit_task(
-                task_type=str(args["task_type"]),
-                payload=args.get("payload") if isinstance(args.get("payload"), dict) else {},
-                queue_type=str(args.get("queue_type") or "reactive"),
-                priority=int(args.get("priority") or 50),
-                requester_agent=str(args.get("requester_agent") or "mcp"),
-                project_id=args.get("project_id"),
-                idempotency_key=args.get("idempotency_key"),
-                execute_now=bool(args.get("execute_now", False)),
-            )
-
-        if nombre == "guarida_worker_get_task_status":
-            res = self.worker.get_task_status(str(args["task_id"]))
-            if res is None:
-                raise ValueError(f"Tarea no encontrada: {args['task_id']}")
-            return res
-
-        if nombre == "guarida_worker_get_task_result":
-            res = self.worker.get_task_result(str(args["task_id"]))
-            if res is None:
-                raise ValueError(f"Tarea no encontrada: {args['task_id']}")
-            return res
-
-        if nombre == "guarida_worker_list_capabilities":
-            return {"capabilities": self.worker.list_capabilities()}
-
-        if nombre == "guarida_worker_get_project_context":
-            return self.worker.get_project_context(project_id=args.get("project_id"))
-
-        if nombre == "guarida_worker_get_project_changes":
-            return self.worker.get_project_changes(project_id=args.get("project_id"))
-
-        if nombre == "guarida_worker_get_diagnostics":
-            return self.worker.get_diagnostics()
-
-        raise KeyError(f"Herramienta MCP desconocida: '{nombre}'")
+                objetivo=str(a["comando"]),
+                motivo=str(a.get("motivo") or ""),
+                proyecto_id=a.get("proyecto_id"),
+                elevado=bool(a.get("elevado", False)),
+            ),
+            "guarida_listar_permisos_so": lambda a: {
+                "solicitudes": self.acciones_so.listar_solicitudes(solo_pendientes=bool(a.get("solo_pendientes", False)))
+            },
+            "guarida_explorar": self._tool_explorar,
+            "guarida_analizar_impacto": self._tool_analizar_impacto,
+            "guarida_buscar_patron_ast": self._tool_buscar_patron_ast,
+            "guarida_inspeccionar_lineas": self._tool_inspeccionar_lineas,
+            "guarida_calcular_expresion": lambda a: evaluar_calculo_seguro(str(a["expresion"])),
+            "guarida_verificar_respuesta": lambda a: verificar_anclas_respuesta(
+                respuesta_modelo=str(a["respuesta_modelo"]),
+                contexto_fuentes=str(a["contexto_fuentes"]),
+                archivos_validos=a.get("archivos_validos"),
+            ),
+            "guarida_worker_submit_task": lambda a: self.worker.submit_task(
+                task_type=str(a["task_type"]),
+                payload=a.get("payload") if isinstance(a.get("payload"), dict) else {},
+                queue_type=str(a.get("queue_type") or "reactive"),
+                priority=int(a.get("priority") or 50),
+                requester_agent=str(a.get("requester_agent") or "mcp"),
+                project_id=a.get("project_id"),
+                idempotency_key=a.get("idempotency_key"),
+                execute_now=bool(a.get("execute_now", False)),
+            ),
+            "guarida_worker_get_task_status": lambda a: self._tool_worker_get_task(a, resultado=False),
+            "guarida_worker_get_task_result": lambda a: self._tool_worker_get_task(a, resultado=True),
+            "guarida_worker_list_capabilities": lambda _a: {"capabilities": self.worker.list_capabilities()},
+            "guarida_worker_get_project_context": lambda a: self.worker.get_project_context(project_id=a.get("project_id")),
+            "guarida_worker_get_project_changes": lambda a: self.worker.get_project_changes(project_id=a.get("project_id")),
+            "guarida_worker_get_diagnostics": lambda _a: self.worker.get_diagnostics(),
+        }
+        fn = despacho.get(nombre)
+        if fn is None:
+            raise KeyError(f"Herramienta MCP desconocida: '{nombre}'")
+        return fn(args)
 
     def procesar_mensaje(self, solicitud: dict[str, Any]) -> Optional[dict[str, Any]]:
         """Procesa un mensaje JSON-RPC 2.0 del protocolo MCP y devuelve respuesta (o None si es notificación)."""

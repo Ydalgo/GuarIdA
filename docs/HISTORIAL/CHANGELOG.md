@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Segunda pasada en [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) (`_ejecutar_herramienta`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`init`):**
+  - Convertido `_ejecutar_herramienta` en `mcp/server.py` (`507 -> 440` lin., `-49.0%` vs `863` iniciales) en despacho declarativo con `_asegurar_proyecto_indexado` deduplicado y 10 helpers `_tool_*`.
+  - Descompuesto `init()` en `static/app.js` (`250 -> 18` lin.; archivo `1,537 -> 1,454` lin., `-79.8%` vs `7,213` iniciales) en `wireIntegrationButtons`, `wireStoragePathsActions`, `wireCommunityShareActions` y `cargarEstadoInicialYTimers`.
+  - Verificado contrato MCP (`Defined: 29, List: 29, Unknown: True`) y `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
 - **Cierre de cohesion en [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) y [`web/server.py`](../../src/guarida_manager/web/server.py):**
   - Extraido el catalogo declarativo `DEFINICIONES_HERRAMIENTAS_MCP` (`29` herramientas) a [`src/guarida_manager/mcp/herramientas.py`](../../src/guarida_manager/mcp/herramientas.py), reduciendo `mcp/server.py` (`863 -> 507` lin., `definiciones_herramientas` en 2 lin.).
   - Descompuesto `ControladorWebGuarida.__init__` (`109 -> 27` lin.) en `_init_estado_web`, `_init_estado_descargas`, `_init_estado_calibracion`, `_init_subsistemas` y `_resolver_modo_bunker_inicial`.
