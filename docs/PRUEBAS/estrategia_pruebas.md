@@ -273,6 +273,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.73 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**) | Descomposicion de `crear(ctx)` en `afinamiento.js` (`311 -> 244` lin.) y `fases_ui.js` (`323 -> 287` lin.) | 14 modulos JS ya refactorizados sin alterar contratos ni `index.html` |
 | 1.74 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**) | Descomposicion de `crear(ctx)` en `analytics_charts.js`, `afinamiento_embeddings.js` y `afinamiento_inspector.js` | 17 modulos JS ya con factoria `crear(ctx)` compacta |
 | 1.75 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**) | Descomposicion de `crear(ctx)` en `archivo.js`, `chat_ui.js` y `cuadernos_ui.js` | 20 modulos JS ya refactorizados sin alterar contratos ni `index.html` |
+| 1.76 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `15.55s`**) | Descomposicion de `crear(ctx)` en `descargas_ui.js` e `integraciones_ui.js` | Cierra el bloque 1 con **22/22 modulos JS** `crear(ctx)` refactorizados |
 
 ## 10. Referencias y trazabilidad
 

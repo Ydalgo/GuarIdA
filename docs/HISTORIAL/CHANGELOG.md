@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
+- **Septima y ultima tanda `crear(ctx)` en [`descargas_ui.js`](../../src/guarida_manager/web/static/js/descargas_ui.js) e [`integraciones_ui.js`](../../src/guarida_manager/web/static/js/integraciones_ui.js):**
+  - Extraidos `formatEta`, `construirChipsDescarga`, `renderDownloadBanner`, `renderDownloadCard`, `filtrarModelosFase3` y los 17 helpers async de integraciones (agentes, coordinador CPU, OpenCode, tunel, temporales, Worker, OAuth y Lineas Rojas) a ambito de modulo.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `15.55s`**). (**22 modulos JS** en total refactorizados.)
 - **Sexta tanda `crear(ctx)` en [`archivo.js`](../../src/guarida_manager/web/static/js/archivo.js), [`chat_ui.js`](../../src/guarida_manager/web/static/js/chat_ui.js) y [`cuadernos_ui.js`](../../src/guarida_manager/web/static/js/cuadernos_ui.js):**
   - Extraidos helpers cohesionados (`evaluarRecomendacionModelo`, `filtrarCandidatos`, `ordenarCandidatos`, `renderFilaModeloArchivo`, `renderPhase6ArchiveThead`, `appendChatMessage`, `loadMemory`, `renderChatQueue`, `consumirStreamChat`, `updateRagSelectionStatus`, `renderAstProjectsSelect`, `renderAstEmptyProjectState`).
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
