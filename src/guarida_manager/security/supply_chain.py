@@ -9,11 +9,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from guarida_manager.comun.dependencias import APP_VERSION
 from guarida_manager.downloader.manifest import MANIFIESTO_HERRAMIENTAS
 from guarida_manager.downloader.packages import GestorPaquetesPython
 
 
-def generar_sbom_cyclonedx(*, version_proyecto: str = "0.2.0-dev") -> dict[str, Any]:
+def generar_sbom_cyclonedx(*, version_proyecto: str = APP_VERSION) -> dict[str, Any]:
     """Genera un SBOM CycloneDX 1.5 JSON con dependencias Python y binarios externos."""
     componentes: list[dict[str, Any]] = []
 

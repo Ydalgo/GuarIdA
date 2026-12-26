@@ -15,6 +15,15 @@
       ".\\runtime\\python\\python.exe herramientas\\verificar_todo.py --skip-tests"
     ]
   },
+  "versionado": {
+    "limite_parche": 99,
+    "limite_menor": 99,
+    "archivos": [
+      "configuracion/pyproject.toml",
+      "src/guarida_manager/comun/dependencias.py",
+      "src/guarida_manager/__init__.py"
+    ]
+  },
   "glosario": {},
   "estructuras": [],
   "criterios": []

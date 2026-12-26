@@ -3,11 +3,11 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "sbom-guarida-manager",
-  "documentNamespace": "https://spdx.org/spdxdocs/guarida-manager-0.2.0",
+  "documentNamespace": "https://spdx.org/spdxdocs/guarida-manager-0.2.1",
   "creationInfo": {
-    "created": "2026-12-26T10:37:19Z",
+    "created": "2026-12-26T21:42:25Z",
     "creators": [
-      "Tool: norma-sbom 0.1.1"
+      "Tool: norma-sbom 0.1.2"
     ]
   },
   "comment": "SBOM generado por norma-sbom. Alcance: dependencias declaradas en manifiestos del arbol (runtime, desarrollo y construccion). Estados: declarada (solo manifiesto), resuelta (version fijada en lockfile), verificada (fichero local analizado con SHA-256). Campo temporal unico: creationInfo.created. Resumen: 12 paquetes (12 declaradas, 0 resueltas, 0 verificadas).",
@@ -24,7 +24,7 @@
       "licenseDeclared": "EUPL-1.2 OR AGPL-3.0-only",
       "licenseConcluded": "EUPL-1.2 OR AGPL-3.0-only",
       "comment": "Paquete raiz del arbol analizado (manifiesto: configuracion/pyproject.toml)",
-      "versionInfo": "0.2.0"
+      "versionInfo": "0.2.1"
     },
     {
       "name": "cryptography",
@@ -214,7 +214,7 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "value": "154420b0904a7b9a2e7fd4550cca133ee15edeb689bb260fbbcee36991f604e5"
+          "value": "94eedd97c43aa275940e830a48141c944260f0cff8fdf406489ab1eb41a91dc1"
         }
       ]
     }

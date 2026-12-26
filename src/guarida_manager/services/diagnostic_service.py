@@ -20,6 +20,7 @@ from guarida_manager import (
     _resolver_raiz_proyecto,
 )
 from guarida_manager.cache import GestorCache
+from guarida_manager.comun.dependencias import APP_VERSION
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.execution.sandbox import SandboxEjecucion
 from guarida_manager.hardware import obtener_informacion_hardware
@@ -108,7 +109,7 @@ class DiagnosticService:
         return {
             "schema": "guarida/v1",
             "ok": bool(binarios.get("llama-server")) and bool(modelos_locales),
-            "version": "0.2.0",
+            "version": APP_VERSION,
             "python": platform.python_version(),
             "plataforma": platform.system(),
             "instalacion": _detectar_modo_instalacion(),

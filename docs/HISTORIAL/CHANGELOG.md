@@ -6,6 +6,17 @@
 
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
+### Versionado NORMA (`X.Y.Z`)
+- **Incremento de version parche `0.2.0 -> 0.2.1` y regeneracion de SBOM:**
+  - Ejecutado `norma versionar parche` actualizando de forma sincronizada [`configuracion/pyproject.toml`](../../configuracion/pyproject.toml), [`src/guarida_manager/comun/dependencias.py`](../../src/guarida_manager/comun/dependencias.py) y [`src/guarida_manager/__init__.py`](../../src/guarida_manager/__init__.py).
+  - Regenerado [`sbom.spdx.json`](../../sbom.spdx.json) con `norma sbom generar` (`versionInfo: "0.2.1"`, `13` paquetes, `12` dependencias; `norma sbom comprobar` -> `ok: true, actualizado: true`).
+  - Verificado `guarida_manager.cli --version` (`guarida 0.2.1`), `norma versionar --comprobar` (`3/3` en `0.2.1`) y `test_comun_librerias.py` (`4/4 OK`, `0.086s`).
+- **Cumplimiento de las normas de versionado de NORMA sin romper `ADR-022`:**
+  - Configurado bloque `"versionado"` en [`.norma/config.json`](../../.norma/config.json) con `limite_parche: 99`, `limite_menor: 99` y las tres fuentes canonicas (`configuracion/pyproject.toml`, `src/guarida_manager/comun/dependencias.py`, `src/guarida_manager/__init__.py`).
+  - Anadido `APP_VERSION: str = "0.2.0"` en [`src/guarida_manager/comun/dependencias.py`](../../src/guarida_manager/comun/dependencias.py) y `__version__ = "0.2.0"` en [`src/guarida_manager/__init__.py`](../../src/guarida_manager/__init__.py).
+  - Eliminadas las versiones literales `"0.2.0"` / `"0.2.0-dev"` en [`src/guarida_manager/cli.py`](../../src/guarida_manager/cli.py), [`src/guarida_manager/services/diagnostic_service.py`](../../src/guarida_manager/services/diagnostic_service.py) y [`src/guarida_manager/security/supply_chain.py`](../../src/guarida_manager/security/supply_chain.py) para importar `APP_VERSION`.
+  - Verificado `norma versionar --comprobar` (**`3/3` fuentes sincronizadas en `0.2.0`**), simulaciones `--dry-run` (`parche -> 0.2.1`, `menor -> 0.3.0`, `mayor -> 1.0.0`), `norma auditar documentacion` (`14/14 OK`), `test_comun_librerias.py` (`4/4 OK`, `0.199s`) y `verificar_todo.py --skip-tests` (`8/8 OK`, `15.61s`).
+
 ### Arquitectura Modular Frontend (Core + Dominio + Delegacion)
 - **Desacoplamiento de `js/fases_ui.js` mediante `phase:opened`, `modelosApi` y `delegateActions`:**
   - Ampliado [`static/js/services/modelos_api.js`](../../src/guarida_manager/web/static/js/services/modelos_api.js) con `getRecommendations` y `downloadSelectedModels`.

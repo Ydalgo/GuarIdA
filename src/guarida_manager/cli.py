@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 from guarida_manager import DIRECTORIO_RAIZ_GUARIDA, _ruta_archivo_rutas_usuario
 from guarida_manager.cache import GestorCache
+from guarida_manager.comun.dependencias import APP_VERSION
 from guarida_manager.services import (
     DiagnosticService,
     ModelService,
@@ -22,7 +23,7 @@ from guarida_manager.services import (
     formatear_error_humano,
 )
 
-VERSION_GUARIDA = "0.2.0"
+VERSION_GUARIDA = APP_VERSION
 
 
 def _debe_emitir_json(args: argparse.Namespace) -> bool:

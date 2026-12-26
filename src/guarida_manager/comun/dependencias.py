@@ -22,6 +22,8 @@ import sys
 from dataclasses import asdict, dataclass
 from typing import Any
 
+APP_VERSION: str = "0.2.1"
+
 
 @dataclass(frozen=True)
 class DependenciaProyecto:

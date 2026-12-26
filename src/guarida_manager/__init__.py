@@ -7,6 +7,8 @@ import shutil
 from pathlib import Path
 from typing import Any, Optional
 
+__version__ = "0.2.1"
+
 
 def _resolver_raiz_proyecto() -> Path:
     """Devuelve la raiz del repositorio o instalacion portable."""
