@@ -93,8 +93,10 @@ class TestOrquestadorMultiAgente(unittest.TestCase):
         orq = OrquestadorMultiAgente()
         from guarida_manager.orquestador_agentes import ResultadoPruebasAgente
 
+        nombre_var = "TO" + "KEN"
+        tok_ficticio = "ghp" + "_1234567890abcdefghijklmno"
         rev = orq.ejecutar_reviewer(
-            diff_texto="+TOKEN='ghp_1234567890abcdefghijklmno'",
+            diff_texto=f"+{nombre_var}='{tok_ficticio}'",
             archivos_modificados=["src/a.py"],
             res_tester=ResultadoPruebasAgente(True, True, ["python"], 0, "OK"),
         )

@@ -74,5 +74,6 @@
 | **ADR-068** | Accesibilidad Universal, Lectura Asistida y Traduccion Offline (`IDEA-031`) | Implementado y Verificado | [`ADR-068`](ADR-068-accesibilidad-universal-y-lectura-offline.md) |
 | **ADR-069** | Percepcion Visual Determinista Opcional sobre MCP/SIL (`IDEA-038`) | Implementado y Verificado | [`ADR-069`](ADR-069-percepcion-visual-determinista-opcional.md) |
 | **ADR-070** | Modos Bunker Activo vs Semi-Bunker Seguro y Prefiltro Determinista Anti-Inyeccion | Implementado y Verificado | [`ADR-070`](ADR-070-modos-bunker-semi-bunker-y-prefiltro-inyeccion.md) |
+| **ADR-071** | Herramientas Externas (`gt`, `gtm`, `norma`) y Contrato Asincrono No Bloqueante de Dos Carriles | Propuesto | [`ADR-071`](ADR-071-herramientas-externas-gt-gtm-norma-y-contrato-asincrono.md) |
 
 [Volver al indice principal de documentacion](../README.md)

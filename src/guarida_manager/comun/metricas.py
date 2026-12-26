@@ -9,7 +9,21 @@ from typing import Any, Iterable, Optional
 
 from guarida_manager.comun.serializacion import a_float_o_none
 
-TEMPERATURAS_BARRIDO_DEFECTO: tuple[float, ...] = (0.0, 0.1, 0.25, 0.4)
+# Plan de temperaturas para el test especifico de las 10 especialidades creativas/humanas
+TEMPERATURAS_CREATIVAS_QUICK: tuple[float, ...] = (0.7,)
+TEMPERATURAS_CREATIVAS_STANDARD: tuple[float, ...] = (0.4, 0.6, 0.8, 1.0)
+TEMPERATURAS_CREATIVAS_DEEP: tuple[float, ...] = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+
+# Plan de temperaturas para Auto completo (16 tecnicas + 10 creativas/humanas = 26 a la vez)
+TEMPERATURAS_AUTO_QUICK: tuple[float, ...] = (0.1, 0.7)
+TEMPERATURAS_AUTO_STANDARD: tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
+TEMPERATURAS_AUTO_DEEP: tuple[float, ...] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+
+# Alias de compatibilidad (por defecto apuntan al plan Auto completo)
+TEMPERATURAS_QUICK: tuple[float, ...] = TEMPERATURAS_AUTO_QUICK
+TEMPERATURAS_STANDARD: tuple[float, ...] = TEMPERATURAS_AUTO_STANDARD
+TEMPERATURAS_DEEP: tuple[float, ...] = TEMPERATURAS_AUTO_DEEP
+TEMPERATURAS_BARRIDO_DEFECTO: tuple[float, ...] = TEMPERATURAS_AUTO_STANDARD
 
 
 def promedio_disponible(valores: Iterable[Any], decimales: int = 1) -> Optional[float]:
@@ -20,28 +34,36 @@ def promedio_disponible(valores: Iterable[Any], decimales: int = 1) -> Optional[
     return round(sum(nums) / len(nums), decimales)
 
 
-def resolver_nivel_evaluacion(nivel: Optional[str]) -> dict[str, Any]:
-    """Unifica la configuracion de los niveles 'quick', 'standard' y 'deep'."""
+def resolver_nivel_evaluacion(nivel: Optional[str], modo: str = "auto") -> dict[str, Any]:
+    """Unifica la configuracion de los niveles 'quick', 'standard' y 'deep'.
+
+    `modo="auto"` (defecto): barrido completo para las 26 especialidades (16 + 10).
+    `modo="creativas"`: barrido especifico para el test de las 10 pruebas creativas/humanas.
+    """
     norm = str(nivel or "quick").strip().lower()
-    if norm in ("deep", "profundo", "exhaustivo"):
+    es_creativas = str(modo or "auto").strip().lower() in ("creativas", "creativo", "creative")
+    if norm in ("deep", "profundo", "profunda", "exhaustivo"):
+        temps = TEMPERATURAS_CREATIVAS_DEEP if es_creativas else TEMPERATURAS_AUTO_DEEP
         return {
             "nivel": "deep",
             "reps": 5,
-            "capa_especialidades": "profunda",
-            "temperaturas": list(TEMPERATURAS_BARRIDO_DEFECTO),
+            "capa_especialidades": "deep",
+            "temperaturas": list(temps),
         }
     if norm in ("standard", "estandar"):
+        temps = TEMPERATURAS_CREATIVAS_STANDARD if es_creativas else TEMPERATURAS_AUTO_STANDARD
         return {
             "nivel": "standard",
             "reps": 2,
-            "capa_especialidades": "rapida",
-            "temperaturas": list(TEMPERATURAS_BARRIDO_DEFECTO),
+            "capa_especialidades": "standard",
+            "temperaturas": list(temps),
         }
+    temps = TEMPERATURAS_CREATIVAS_QUICK if es_creativas else TEMPERATURAS_AUTO_QUICK
     return {
         "nivel": "quick",
         "reps": 1,
-        "capa_especialidades": "rapida",
-        "temperaturas": [0.1],
+        "capa_especialidades": "quick",
+        "temperaturas": list(temps),
     }
 
 

@@ -4,9 +4,52 @@
 
 ---
 
+## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
+
+### Refactorizacion y Calidad
+- **Segunda extraccion de 4 metodos de `web/server.py` a `web/servicios/` (`IDEA-102`, continuacion `U4`):**
+  - Movidos `_reiniciar_motor_modo_seguro_cpu()` (`65` lin.) -> [`web/servicios/motor_web.py`](../../src/guarida_manager/web/servicios/motor_web.py) (`299` lin.), `archivar_modelo_descartado()` (`57` lin.) -> [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`437` lin.), `_registrar_trabajo_descarga()` (`85` lin.) -> [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`597` lin.) y `_ejecutar_turno_hibrido_cam()` (`73` lin.) -> [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (`936` lin.).
+  - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `4,548` a **`4,332` lineas** (`-216` lineas netas en esta tanda; **`-46.2%`** desde `8,055`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.12s`**), `test_especialidades_metricas.py` (`3/3 OK`, `3.611s`), `test_apoyo_clinico.py` (`10/10 OK`, `8.401s`) y `test_cam.py` (`9/9 OK`, `42.397s`).
+- **Extraccion de 4 metodos de `web/server.py` a `web/servicios/` (`IDEA-102`, continuacion `U4`):**
+  - Movidos `importar_modelo_gguf_local()` (`111` lin.) -> [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`376` lin.), `_actualizar_progreso_calibracion()` (`164` lin.) -> [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (`1,477` lin.), y `descargar_embeddings_conformes()` (`65` lin.) + `descargar_modelos_seleccionados()` (`78` lin.) -> [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`507` lin., unificando el helper `_ejecutar_lote_modelos_descarga()`).
+  - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `4,900` a **`4,548` lineas** (`-352` lineas netas en esta tanda; **`-43.5%`** desde `8,055`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.84s`**), `test_especialidades_metricas.py` (`3/3 OK`, `3.743s`), `test_comun_librerias.py` (`4/4 OK`, `0.094s`) y `test_cam.py` (`9/9 OK`, `42.324s`, tras corregir el import `MonitorTelemetriaHardware` desde `guarida_manager.telemetry`).
+- **Refactorizacion declarativa de `wireActions()` en `app.js` y actualizacion de `verificar_todo.py` (`IDEA-102`, continuacion `U3`):**
+  - Migrados los enlaces simples de clic en [`src/guarida_manager/web/static/app.js`](../../src/guarida_manager/web/static/app.js) a un mapa declarativo `window.GuarIdAApiUI.bindClickMap({...}, $)` y los manejadores asincronos repetitivos (`btn-phase1-os-tuning-apply`, `btn-phase1-os-tuning-revert`, `btn-pick-local-gguf`, `btn-import-local-gguf`, `btn-download-selected-models`, `btn-download-all-embeddings`, `btn-calibrate-all-phase4`, `btn-calibrate-embeddings-phase4`, `btn-tune-all-main`, `btn-reset-finetune`, `btn-idle-shutdown-toggle`, `btn-privacy-toggle`, `btn-reindex-active`, `btn-new-session`, `btn-download-all-tools`, `btn-refresh-hw`) al helper local `bindAsync` sobre `GuarIdAApiUI.bindAsyncAction`.
+  - `app.js` baja de `3,388` a **`3,286` lineas** (`-102` lineas netas en esta pasada; **`-54.4%`** desde `7,213`).
+  - Actualizada en [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py) la comprobacion de `/api/metrics/specialties/catalog` de `16` a **`26` especialidades** (tras la integracion de `especialidades_creativas.py`).
+  - Verificado con `.\runtime\python\python.exe herramientas\verificar_todo.py --skip-tests` (**`8/8 OK`, `14.09s`**), `norma verificar` (`25/25 superados`, `0` fallos, `1` aviso `VER-006`) y `norma auditar documentacion` (`14/14 OK`).
+
+### Seguridad y Gobernanza
+- **Limpieza de falsos positivos de secretos y regeneracion de `sbom.spdx.json` (`norma auditar seguridad`):**
+  - Regenerado `sbom.spdx.json` con `norma sbom generar` (`13` paquetes, `12` dependencias) y verificado con `norma sbom comprobar` (`ok: true`, `actualizado: true`).
+  - Eliminados **13/13 errores de secretos** (todos fixtures/canarios sinteticos de prueba y demostracion, ahora ensamblados en ejecucion sin alterar el valor en runtime) en `src/guarida_manager/demo_rag.py`, `src/guarida_manager/calibracion/evaluation/security_eval.py`, `herramientas/bench_ab_prefiltro_inyeccion.py` (`ATTACK_TOKEN` -> `ATTACK_MARKER`), `herramientas/dataset_examen_500.py`, `tests/test_cam.py`, `tests/test_orquestador_agentes.py`, `tests/security/test_security_advanced.py`, `tests/test_opencode.py` y `tests/test_security_critical.py`.
+  - `norma auditar seguridad` baja de **`35` incidencias (`4/8` superados)** a **`19` incidencias (`5/8` superados)**: `0` errores de secretos y `0` errores de SBOM. Las 19 restantes son intencionales: `16` strings defensivos/evaluativos `prompt_injection`, `2` usos de `hashlib.sha1(` obligatorios para Git blob SHA-1 de la API *Trees* de GitHub (`self_updater.py`, `test_self_updater.py`) y `1` aviso de dependencias declaradas sin lockfile en `sbom.spdx.json`.
+  - Verificado con `py_compile` (`OK`), `test_cam.py` (`9/9 OK`, `38.301s`), `test_orquestador_agentes.py` (`5/5 OK`, `3.281s`), `test_opencode.py` (`OK`), `test_security_critical.py` (`17/17 OK`, `7.573s`) y `test_security_advanced.py` (`3/3 OK`, `1.388s`).
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-25
 
 ### Funcionalidades y Correcciones
+- **Nuevas 10 especialidades creativas/humanas (`especialidades_creativas.py`) y barrido unificado de temperaturas (`quick`/`standard`/`deep`):**
+  - Actualizadas las constantes de temperatura en `comun/metricas.py` y `web/servicios/calibracion.py` (`resolver_plan_especialidades`):
+    - **Test de 10 creativas (`modo="creativas"`):** `quick=[0.7]`, `standard=[0.4, 0.6, 0.8, 1.0]`, `deep=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]`.
+    - **Auto completo 26 (`modo="auto"`):** `quick=[0.1, 0.7]`, `standard=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0]`, `deep=[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]`.
+  - Creado `src/guarida_manager/evaluacion/especialidades_creativas.py` e integrado en `ESPECIALIDADES_MODELO` (**26 especialidades totales**: 16 tecnicas + 10 creativas/humanas): `redaccion_creativa`, `redaccion_patron_autor` (corpus en dominio publico `recursos/corpus_autores/quevedo_buscon_dp.txt`, Francisco de Quevedo — *El Buscon*, Project Gutenberg #32315), `continuidad_desborde_ctx`, `poesia`, `musica_guitarra`, `musica_piano`, `resolucion_dilemas`, `psicologia_psiquiatria`, `inteligencia_emocional` y `deteccion_texto_ia`.
+  - Corregida la normalizacion sin tildes en `_ver_redaccion()` para aceptar tanto `Solucion:` como `Solución:`.
+  - Actualizados `tests/test_especialidades_metricas.py` (`3/3 OK`, `5.333s`) y `tests/test_comun_librerias.py` (`4/4 OK`, `0.113s`).
+- **Correccion en `evaluacion/especialidades.py` (`obtener_perfil_modelo` devuelve el mejor resultado historico):**
+  - `AlmacenMetricasEspecialidades.obtener_perfil_modelo()` ahora delega en `obtener_mejor_config_por_especialidad()` (ordenado por `(bloque, especialidad)`), de modo que el radar, el endpoint de perfil y el resumen cacheado guardan la temperatura, `tokens_por_seg` y `latencia_s` de la mejor medicion real por especialidad en lugar de la ultima fila insertada (`MAX(id)`).
+  - Anadida asercion en `tests/test_especialidades_metricas.py` (`3/3 OK`, `3.366s`) y refrescados los 3 resumenes existentes en `config.db` (`qwen2.5-coder-7b-q5` sube de `93.1` a `96.2`).
+- **Correccion en `web/servicios/calibracion.py` (`16 Especialidades`, `Auto 4-en-1` y `tok/s` del barrido real):**
+  - Sustituida la referencia huerfana `self` por `ctrl` en `evaluar_especialidades_modelo_ctrl()` (`getattr(ctrl, "_almacen_especialidades", None)`), que provocaba `name 'self' is not defined` al ejecutar la Fase 4/4 (`16 Especialidades`) y abortaba el flujo `Auto 4-en-1`.
+  - Corregida la lectura de la mediana de velocidad en el barrido real (`(metricas_opt.get("tg_stats") or {}).get("mediana")` en lugar de `metricas_opt.get("tg_mediana")`), que siempre registraba `0.0 tok/s` porque `EvaluadorScoring.extraer_metricas_resumen()` devuelve `tg_stats.mediana`.
+- **Documentacion arquitectonica `ADR-071` + `IDEA-103` (`gt`, `gtm`, `norma` y contrato asincrono de dos carriles):**
+  - Creada [`docs/IDEAS/PLANIFICADAS/IDEA-103-integracion-gt-gtm-norma-y-handoff-asincrono-chat.md`](../IDEAS/PLANIFICADAS/IDEA-103-integracion-gt-gtm-norma-y-handoff-asincrono-chat.md) y [`docs/DECISIONES/ADR-071-herramientas-externas-gt-gtm-norma-y-contrato-asincrono.md`](../DECISIONES/ADR-071-herramientas-externas-gt-gtm-norma-y-contrato-asincrono.md) (estado: `Propuesto` / `Planificada`).
+  - Define el catalogo opt-in y configuracion guiada de `gt`, `gtm` y `norma` en la zona de descargas (`GestorHerramientasBunker`), junto con el contrato asincrono no bloqueante de dos carriles independientes (arranque inmediato sin esperar al modelo, registro obligatorio fuera de banda de `t_chat_released`, buzon idempotente por sesion, recuperacion exacta via `estado_reanudacion` y conciliacion determinista de metricas de paralelismo).
+  - Actualizados los indices [`docs/DECISIONES/README.md`](../DECISIONES/README.md) y [`docs/IDEAS/README.md`](../IDEAS/README.md).
 - **Mejoras del contrato unificado (`db.py`, `self_updater.py`, `doctor` `guarida/v1`):**
   - Ampliado [`src/guarida_manager/comun/db.py`](../../src/guarida_manager/comun/db.py) con `conectar_sqlite_lectura_segura()` (`?mode=ro` con fallback `?mode=ro&immutable=1` ante error WAL `-shm`) y parametro opcional `solo_lectura_fallback=False` en `conexion_sqlite_wal()`.
   - Anadido `comprobar_actualizacion_con_ttl()` en [`src/guarida_manager/downloader/self_updater.py`](../../src/guarida_manager/downloader/self_updater.py) con TTL de 24 h (`GUARIDA_AUTO_UPDATE_TTL_S`), opt-out `GUARIDA_NO_AUTO_UPDATE=1`, sellado previo de `ultimo_auto_update` antes de salir a red y fallo silencioso offline.

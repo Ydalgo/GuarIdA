@@ -859,3 +859,78 @@ def procesar_turno_chat_stream_ctrl(
         prep, contenido_asistente, resp, tiempo_total_s, ttft_s=ttft_s
     )
     yield {"tipo": "fin", "payload": payload}
+
+
+def ejecutar_turno_hibrido_cam_ctrl(
+    ctrl: Any,
+    prep: dict[str, Any],
+    segmentos_hib: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Resuelve cada segmento de una consulta hibrida con su temperatura optima y reunifica la respuesta."""
+    mensajes_base = list(prep["mensajes_envio"])
+    respuestas_parciales: list[dict[str, Any]] = []
+    ultimo_resp: dict[str, Any] = {}
+    max_tok_seg = max(256, int(prep["max_tokens"]) // max(1, len(segmentos_hib)))
+
+    ctrl._consola(
+        f"Consulta híbrida CAM detectada ({len(segmentos_hib)} segmentos): "
+        + ", ".join(f"{s['categoria']}@T={s['temperature']}" for s in segmentos_hib),
+        "CHAT",
+    )
+    for seg in segmentos_hib:
+        mensajes_seg = [dict(m) for m in mensajes_base]
+        if mensajes_seg and mensajes_seg[-1].get("role") == "user":
+            mensajes_seg[-1]["content"] = seg["texto"]
+        if seg.get("prompt_texto") and mensajes_seg and mensajes_seg[0].get("role") == "system":
+            mensajes_seg[0]["content"] = f"{seg['prompt_texto']}\n\n{mensajes_seg[0]['content']}"
+        r_seg = ctrl.cliente.completar_chat(
+            mensajes=mensajes_seg,
+            temperatura=float(seg.get("temperature", 0.3)),
+            max_tokens=max_tok_seg,
+            timeout=300.0,
+            id_slot=0,
+            cache_prompt=True,
+        )
+        ultimo_resp = r_seg
+        el = r_seg.get("choices", [])
+        txt_seg = (el[0].get("message", {}).get("content", "") if el else "").strip()
+        respuestas_parciales.append({
+            "categoria": seg["categoria"],
+            "etiqueta": seg.get("etiqueta") or seg["categoria"],
+            "temperature": seg.get("temperature"),
+            "contenido": txt_seg,
+        })
+
+    bloques_validos = [p for p in respuestas_parciales if p["contenido"]]
+    if len(bloques_validos) <= 1:
+        return ultimo_resp, (bloques_validos[0]["contenido"] if bloques_validos else "")
+
+    resumen_bloques = "\n\n".join(
+        f"### Parte {i + 1} ({p['etiqueta']}, T={p['temperature']})\n{p['contenido']}"
+        for i, p in enumerate(bloques_validos)
+    )
+    try:
+        r_sint = ctrl.cliente.completar_chat(
+            mensajes=[
+                {
+                    "role": "system",
+                    "content": "Integra y unifica las respuestas parciales en una sola respuesta coherente, ordenada y con buen formato, sin perder datos ni código.",
+                },
+                {
+                    "role": "user",
+                    "content": f"Consulta original:\n{prep['msg']}\n\nRespuestas parciales a integrar:\n{resumen_bloques}",
+                },
+            ],
+            temperatura=0.25,
+            max_tokens=prep["max_tokens"],
+            timeout=300.0,
+            id_slot=0,
+            cache_prompt=False,
+        )
+        el_s = r_sint.get("choices", [])
+        txt_s = (el_s[0].get("message", {}).get("content", "") if el_s else "").strip()
+        if txt_s:
+            return r_sint, txt_s
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en turno_chat.py: %s", _exc_ign)
+    return ultimo_resp, resumen_bloques

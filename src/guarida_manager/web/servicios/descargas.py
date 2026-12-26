@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import logging
-from typing import Any
+import threading
+from typing import Any, Optional
 
 from guarida_manager import menu_actions
-from guarida_manager.downloader.compliance import RegionNormativa
+from guarida_manager.downloader.compliance import EstadoCumplimiento, RegionNormativa
 from guarida_manager.downloader.core import DescargaCanceladaError
 from guarida_manager.downloader.models import CatalogoModelos, DescargadorModelos
 from guarida_manager.downloader.tools import GestorHerramientasBunker
@@ -395,3 +396,202 @@ def ejecutar_descarga_modelo_sync_ctrl(ctrl: Any, modelo_id: str) -> dict[str, A
         with ctrl._lock_descargas:
             ctrl._descargas_en_ejecucion.discard(modelo_id)
             ctrl._descargas_canceladas.discard(modelo_id)
+
+
+def _modelos_en_cola_o_descarga(ctrl: Any) -> set[str]:
+    with ctrl._lock_descargas:
+        return {
+            mid
+            for mid, job in ctrl._descargas_activas.items()
+            if job.get("estado") in ("descargando", "en_cola")
+        } | set(ctrl._descargas_en_ejecucion)
+
+
+def _ejecutar_lote_modelos_descarga(
+    ctrl: Any,
+    modelos_ids: list[str],
+    en_segundo_plano: bool,
+    extra: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    def _lote() -> list[str]:
+        ok_ids: list[str] = []
+        for mid in modelos_ids:
+            try:
+                ctrl._ejecutar_descarga_modelo_sync(mid)
+                ok_ids.append(mid)
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en descargas.py: %s", _exc_ign)
+        return ok_ids
+
+    base = {"ok": True, **(extra or {})}
+    if en_segundo_plano:
+        for idx, mid in enumerate(modelos_ids):
+            mod_def = CatalogoModelos.obtener_modelo(mid)
+            ctrl._registrar_trabajo_descarga(
+                job_id=mid,
+                nombre=mod_def.nombre_legible if mod_def else mid,
+                tipo="modelo",
+                estado="en_cola",
+                pct=0.0,
+                mensaje="En cola...",
+                reiniciar_si_inactivo=(idx == 0),
+            )
+        threading.Thread(target=_lote, daemon=True).start()
+        return {**base, "iniciado": True, "modelos": modelos_ids}
+    descargados = _lote()
+    return {**base, "iniciado": False, "modelos": descargados}
+
+
+def descargar_embeddings_conformes_ctrl(ctrl: Any, en_segundo_plano: bool = False) -> dict[str, Any]:
+    """Descarga todos los modelos de embeddings conformes con la normativa de la región activa."""
+    loc_cfg = ctrl.obtener_config_idioma_normativa()
+    region_str = loc_cfg["region_normativa"]
+    conformes = [
+        mod.id
+        for mod in list(CatalogoModelos.MODELOS.values())
+        if mod.categoria == "embedding"
+        and ctrl._evaluar_cumplimiento_modelo(mod, region_str)["estado"] == EstadoCumplimiento.CONFORME.value
+    ]
+    if en_segundo_plano:
+        ya_activos = _modelos_en_cola_o_descarga(ctrl)
+        conformes = [mid for mid in conformes if mid not in ya_activos]
+        if not conformes:
+            return {"ok": True, "iniciado": False, "region": region_str, "modelos": []}
+        ctrl._consola(
+            f"Encolando {len(conformes)} embedding(s) conformes ({region_str}): {', '.join(conformes)}",
+            "DESCARGA",
+        )
+    return _ejecutar_lote_modelos_descarga(
+        ctrl, conformes, en_segundo_plano=en_segundo_plano, extra={"region": region_str}
+    )
+
+
+def descargar_modelos_seleccionados_ctrl(
+    ctrl: Any,
+    modelos_ids: Optional[list[str]] = None,
+    en_segundo_plano: bool = False,
+) -> dict[str, Any]:
+    """Descarga únicamente los modelos seleccionados que aún no están en disco."""
+    if modelos_ids is not None:
+        objetivo = [str(m) for m in modelos_ids if str(m) in CatalogoModelos.MODELOS]
+    else:
+        af = ctrl.obtener_ajuste_fino()
+        objetivo = [
+            str(m)
+            for m in (af.get("modelos_preseleccionados") or [])
+            if str(m) in CatalogoModelos.MODELOS
+        ]
+
+    locales_ids = {m["id"] for m in menu_actions.obtener_modelos_locales(ctrl.cache)}
+    ya_activos = _modelos_en_cola_o_descarga(ctrl)
+    pendientes = [
+        mid
+        for mid in dict.fromkeys(objetivo)
+        if mid not in locales_ids and mid not in ya_activos
+    ]
+
+    if not pendientes:
+        ctrl._consola("Todos los modelos seleccionados ya están en disco.", "DESCARGA")
+        return {
+            "ok": True,
+            "iniciado": False,
+            "modelos": [],
+            "omitidos_en_disco": [mid for mid in dict.fromkeys(objetivo) if mid in locales_ids],
+            "mensaje": "Todos los modelos seleccionados ya están en disco.",
+        }
+
+    ctrl._consola(
+        f"Encolando {len(pendientes)} modelo(s) seleccionado(s) para descarga: {', '.join(pendientes)}",
+        "DESCARGA",
+    )
+    return _ejecutar_lote_modelos_descarga(ctrl, pendientes, en_segundo_plano=en_segundo_plano)
+
+
+def registrar_trabajo_descarga_ctrl(
+    ctrl: Any,
+    job_id: str,
+    nombre: str,
+    tipo: str,
+    estado: str,
+    pct: float,
+    mensaje: str,
+    tamano_total_mb: Optional[float] = None,
+    descargado_mb: Optional[float] = None,
+    reiniciar_si_inactivo: bool = False,
+) -> None:
+    """Registra o actualiza el estado y ETA de un trabajo en la cola de descargas."""
+    import time
+
+    ahora = time.monotonic()
+    with ctrl._lock_descargas:
+        if reiniciar_si_inactivo:
+            hay_activos = any(
+                t.get("estado") in ("descargando", "en_cola")
+                for t in ctrl._descargas_activas.values()
+            )
+            if not hay_activos:
+                ctrl._descargas_activas.clear()
+                ctrl._lote_descarga_inicio_ts = ahora
+
+        if ctrl._lote_descarga_inicio_ts is None:
+            ctrl._lote_descarga_inicio_ts = ahora
+
+        prev = ctrl._descargas_activas.get(job_id)
+        if prev:
+            orden = prev.get("orden", 0)
+            iniciado_ts = prev.get("iniciado_ts")
+        else:
+            ctrl._orden_descarga += 1
+            orden = ctrl._orden_descarga
+            iniciado_ts = None
+
+        if estado == "descargando" and iniciado_ts is None:
+            iniciado_ts = ahora
+        elif estado == "descargando" and prev and prev.get("estado") == "en_cola":
+            iniciado_ts = ahora
+
+        total_mb = float(tamano_total_mb or 0.0)
+        if total_mb <= 0.0 and prev:
+            total_mb = float(prev.get("tamano_total_mb") or 0.0)
+        if total_mb <= 0.0 and tipo == "modelo":
+            mod_def = CatalogoModelos.obtener_modelo(job_id)
+            if mod_def and mod_def.tamano_gb > 0:
+                total_mb = round(float(mod_def.tamano_gb) * 1024.0, 1)
+
+        pct_limpio = round(max(0.0, min(100.0, float(pct or 0.0))), 1)
+        if estado == "ok":
+            pct_limpio = 100.0
+            desc_mb = round(total_mb, 1) if total_mb > 0 else float(prev.get("descargado_mb") or 0.0 if prev else 0.0)
+        elif descargado_mb is not None:
+            desc_mb = round(float(descargado_mb), 1)
+        elif total_mb > 0 and pct_limpio > 0:
+            desc_mb = round(total_mb * (pct_limpio / 100.0), 1)
+        else:
+            desc_mb = float(prev.get("descargado_mb") or 0.0) if prev else 0.0
+
+        vel_mb_s = float(prev.get("velocidad_mb_s") or 0.0) if prev else 0.0
+        if estado == "descargando" and iniciado_ts is not None and desc_mb > 0:
+            elapsed = max(0.0, ahora - float(iniciado_ts))
+            if elapsed >= 0.3:
+                vel_mb_s = round(desc_mb / elapsed, 2)
+
+        eta_s: Optional[float] = None
+        if estado == "ok":
+            eta_s = 0.0
+        elif estado == "descargando" and total_mb > desc_mb and vel_mb_s > 0.01:
+            eta_s = round((total_mb - desc_mb) / vel_mb_s, 1)
+
+        ctrl._descargas_activas[job_id] = {
+            "modelo_id": job_id,
+            "nombre": nombre or job_id,
+            "tipo": tipo,
+            "estado": estado,
+            "pct": pct_limpio,
+            "mensaje": str(mensaje or ""),
+            "descargado_mb": desc_mb,
+            "tamano_total_mb": round(total_mb, 1),
+            "velocidad_mb_s": vel_mb_s,
+            "eta_segundos": eta_s,
+            "orden": orden,
+            "iniciado_ts": iniciado_ts,
+        }

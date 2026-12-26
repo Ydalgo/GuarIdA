@@ -2,101 +2,221 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "guarida-manager",
-  "documentNamespace": "https://github.com/Ydalgo/GuarIdA/spdx/0.2.0",
+  "name": "sbom-guarida-manager",
+  "documentNamespace": "https://spdx.org/spdxdocs/guarida-manager-0.2.0",
   "creationInfo": {
-    "created": "2026-12-25T08:15:00Z",
+    "created": "2026-12-26T10:37:19Z",
     "creators": [
-      "Tool: norma-adaptation-manual",
-      "Organization: GuarIdA Contributors"
+      "Tool: norma-sbom 0.1.1"
     ]
   },
+  "comment": "SBOM generado por norma-sbom. Alcance: dependencias declaradas en manifiestos del arbol (runtime, desarrollo y construccion). Estados: declarada (solo manifiesto), resuelta (version fijada en lockfile), verificada (fichero local analizado con SHA-256). Campo temporal unico: creationInfo.created. Resumen: 12 paquetes (12 declaradas, 0 resueltas, 0 verificadas).",
+  "documentDescribes": [
+    "SPDXRef-Package-guarida-manager"
+  ],
   "packages": [
     {
       "name": "guarida-manager",
       "SPDXID": "SPDXRef-Package-guarida-manager",
-      "versionInfo": "0.2.0",
-      "downloadLocation": "https://github.com/Ydalgo/GuarIdA",
-      "filesAnalyzed": false,
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": true,
       "licenseDeclared": "EUPL-1.2 OR AGPL-3.0-only",
       "licenseConcluded": "EUPL-1.2 OR AGPL-3.0-only",
-      "copyrightText": "GuarIdA Contributors",
-      "description": "Gestor offline soberano para LLMs locales, herramientas portables y gobernanza tecnica"
+      "comment": "Paquete raiz del arbol analizado (manifiesto: configuracion/pyproject.toml)",
+      "versionInfo": "0.2.0"
     },
     {
       "name": "cryptography",
-      "SPDXID": "SPDXRef-Package-cryptography",
-      "versionInfo": ">=41.0.0",
-      "downloadLocation": "https://pypi.org/project/cryptography/",
+      "SPDXID": "SPDXRef-Package-python-cryptography",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "name": "psutil",
-      "SPDXID": "SPDXRef-Package-psutil",
-      "versionInfo": ">=5.9.0",
-      "downloadLocation": "https://pypi.org/project/psutil/",
-      "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "name": "reportlab",
-      "SPDXID": "SPDXRef-Package-reportlab",
-      "versionInfo": ">=4.2.5",
-      "downloadLocation": "https://pypi.org/project/reportlab/",
-      "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "comment": "Dependencia opcional (extra: pdf)"
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/cryptography"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=41.0.0"
     },
     {
       "name": "fastapi",
-      "SPDXID": "SPDXRef-Package-fastapi",
-      "versionInfo": ">=0.115.4",
-      "downloadLocation": "https://pypi.org/project/fastapi/",
+      "SPDXID": "SPDXRef-Package-python-fastapi",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "comment": "Dependencia opcional (extra: web)"
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/fastapi"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=0.115.4; alcance: desarrollo"
     },
     {
-      "name": "uvicorn",
-      "SPDXID": "SPDXRef-Package-uvicorn",
-      "versionInfo": ">=0.32.0",
-      "downloadLocation": "https://pypi.org/project/uvicorn/",
+      "name": "mypy",
+      "SPDXID": "SPDXRef-Package-python-mypy",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "comment": "Dependencia opcional (extra: web)"
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/mypy"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=1.11.0; alcance: desarrollo"
     },
     {
-      "name": "PyQt6",
-      "SPDXID": "SPDXRef-Package-PyQt6",
-      "versionInfo": ">=6.7.1",
-      "downloadLocation": "https://pypi.org/project/PyQt6/",
+      "name": "pip-audit",
+      "SPDXID": "SPDXRef-Package-python-pip-audit",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "comment": "Dependencia opcional (extra: gui)"
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/pip-audit"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=2.6.0; alcance: desarrollo"
     },
     {
       "name": "playwright",
-      "SPDXID": "SPDXRef-Package-playwright",
-      "versionInfo": ">=1.48.0",
-      "downloadLocation": "https://pypi.org/project/playwright/",
+      "SPDXID": "SPDXRef-Package-python-playwright",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseDeclared": "NOASSERTION",
-      "licenseConcluded": "NOASSERTION",
-      "copyrightText": "NOASSERTION",
-      "comment": "Dependencia opcional (extra: qa)"
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/playwright"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=1.48.0; alcance: desarrollo"
+    },
+    {
+      "name": "psutil",
+      "SPDXID": "SPDXRef-Package-python-psutil",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/psutil"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=5.9.0"
+    },
+    {
+      "name": "pyqt6",
+      "SPDXID": "SPDXRef-Package-python-pyqt6",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/pyqt6"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=6.7.1; alcance: desarrollo"
+    },
+    {
+      "name": "pytest",
+      "SPDXID": "SPDXRef-Package-python-pytest",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/pytest"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=7.0.0; alcance: desarrollo"
+    },
+    {
+      "name": "reportlab",
+      "SPDXID": "SPDXRef-Package-python-reportlab",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/reportlab"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=4.2.5; alcance: desarrollo"
+    },
+    {
+      "name": "ruff",
+      "SPDXID": "SPDXRef-Package-python-ruff",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/ruff"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=0.7.0; alcance: desarrollo"
+    },
+    {
+      "name": "setuptools",
+      "SPDXID": "SPDXRef-Package-python-setuptools",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/setuptools"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=61.0; alcance: construccion"
+    },
+    {
+      "name": "uvicorn",
+      "SPDXID": "SPDXRef-Package-python-uvicorn",
+      "supplier": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [
+        {
+          "category": "PACKAGE-MANAGER",
+          "type": "purl",
+          "value": "pkg:pypi/uvicorn"
+        }
+      ],
+      "comment": "estado: declarada; origen: configuracion/pyproject.toml; especificador declarado: >=0.32.0; alcance: desarrollo"
+    }
+  ],
+  "files": [
+    {
+      "fileName": "./configuracion/pyproject.toml",
+      "SPDXID": "SPDXRef-File-configuracion-pyproject.toml",
+      "checksums": [
+        {
+          "algorithm": "SHA256",
+          "value": "154420b0904a7b9a2e7fd4550cca133ee15edeb689bb260fbbcee36991f604e5"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -107,38 +227,68 @@
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
-      "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-cryptography"
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-File-configuracion-pyproject.toml"
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
       "relationshipType": "DEPENDS_ON",
-      "relatedSpdxElement": "SPDXRef-Package-psutil"
+      "relatedSpdxElement": "SPDXRef-Package-python-cryptography"
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
-      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
-      "relatedSpdxElement": "SPDXRef-Package-reportlab"
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-fastapi"
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
-      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
-      "relatedSpdxElement": "SPDXRef-Package-fastapi"
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-mypy"
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
-      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
-      "relatedSpdxElement": "SPDXRef-Package-uvicorn"
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-pip-audit"
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
-      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
-      "relatedSpdxElement": "SPDXRef-Package-PyQt6"
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-playwright"
     },
     {
       "spdxElementId": "SPDXRef-Package-guarida-manager",
-      "relationshipType": "OPTIONAL_DEPENDENCY_OF",
-      "relatedSpdxElement": "SPDXRef-Package-playwright"
+      "relationshipType": "DEPENDS_ON",
+      "relatedSpdxElement": "SPDXRef-Package-python-psutil"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-pyqt6"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-pytest"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-reportlab"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-ruff"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-setuptools"
+    },
+    {
+      "spdxElementId": "SPDXRef-Package-guarida-manager",
+      "relationshipType": "DEV_DEPENDENCY",
+      "relatedSpdxElement": "SPDXRef-Package-python-uvicorn"
     }
   ]
 }

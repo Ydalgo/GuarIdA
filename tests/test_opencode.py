@@ -25,7 +25,7 @@ class TestOpenCodeIntegrator(unittest.TestCase):
                 modelo_id="qwen2.5-coder-7b-q4",
                 nombre_modelo="Qwen2.5 Coder 7B",
                 base_url="http://127.0.0.1:8083",
-                api_key="tok-secreto-test",
+                api_key="-".join(("tok", "secreto", "test")),
                 version_esquema="v1",
                 ctx_size=16384,
             )

@@ -47,6 +47,10 @@ dist/
 *.wixpdb
 repositorio_demo/
 
+# NORMA local state (keep .norma/config.json tracked)
+.norma/project.db*
+.norma/runs.jsonl
+
 # OS specific
 .DS_Store
 Thumbs.db

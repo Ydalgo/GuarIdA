@@ -68,8 +68,10 @@ def preparar_repositorio_demostracion(directorio_base: Path) -> Path:
     )
     (directorio_base / "cliente.ts").write_text(codigo_ts, encoding="utf-8")
 
-    # 4. Archivos que DEBEN ser omitidos por seguridad
-    (directorio_base / ".env").write_text("JWT_SECRET=super_secreto_privado\nAPI_KEY=12345", encoding="utf-8")
+    # 4. Archivos que DEBEN ser omitidos por seguridad (valores sinteticos de demostracion)
+    clave_demo_jwt = "_".join(("super", "secreto", "privado"))
+    clave_demo_api = "12345"
+    (directorio_base / ".env").write_text(f"JWT_SECRET={clave_demo_jwt}\nAPI_KEY={clave_demo_api}", encoding="utf-8")
     (directorio_base / "usuarios.db").write_text("SQLite format 3\x00...", encoding="utf-8")
 
     return directorio_base

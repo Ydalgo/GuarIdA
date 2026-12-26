@@ -15,7 +15,14 @@ from guarida_manager import menu_actions
 from guarida_manager.engine.server import es_error_vulkan_device_lost
 from typing import Any, Callable, Optional
 
-from guarida_manager.comun.metricas import TEMPERATURAS_BARRIDO_DEFECTO
+from guarida_manager.comun.metricas import (
+    TEMPERATURAS_AUTO_DEEP,
+    TEMPERATURAS_AUTO_QUICK,
+    TEMPERATURAS_AUTO_STANDARD,
+    TEMPERATURAS_CREATIVAS_DEEP,
+    TEMPERATURAS_CREATIVAS_QUICK,
+    TEMPERATURAS_CREATIVAS_STANDARD,
+)
 from guarida_manager.comun.constantes import PREF_PREFIJO_CAM_FICHA, PREF_PREFIJO_ESP_RESUMEN
 from guarida_manager.downloader.models import CatalogoModelos
 from guarida_manager.downloader.tools import GestorHerramientasBunker
@@ -24,16 +31,31 @@ logger = logging.getLogger("guarida.web.calibracion")
 
 
 def resolver_plan_especialidades(
-    capa: Optional[str] = "rapida",
+    capa: Optional[str] = "quick",
     temperaturas: Optional[list[float]] = None,
+    modo: str = "auto",
 ) -> tuple[str, list[float]]:
-    """Normaliza capa ('rapida'|'profunda') y lista de temperaturas de barrido."""
-    capa_norm = "profunda" if str(capa or "rapida").strip().lower() == "profunda" else "rapida"
+    """Normaliza nivel ('quick'|'standard'|'deep', o alias 'rapida'|'profunda') y temperaturas.
+
+    - `modo="auto"` (26 especialidades): quick=[0.1, 0.7], standard=[0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
+      deep=[0.0..1.0 paso 0.1].
+    - `modo="creativas"` (10 creativas/humanas): quick=[0.7], standard=[0.4, 0.6, 0.8, 1.0],
+      deep=[0.5, 0.6, 0.7, 0.8, 0.9, 1.0].
+    """
+    raw = str(capa or "quick").strip().lower()
+    es_creativas = str(modo or "auto").strip().lower() in ("creativas", "creativo", "creative")
+    if raw in ("deep", "profunda", "profundo", "exhaustivo"):
+        capa_norm = "profunda"
+        temps_def = list(TEMPERATURAS_CREATIVAS_DEEP if es_creativas else TEMPERATURAS_AUTO_DEEP)
+    elif raw in ("standard", "estandar"):
+        capa_norm = "standard"
+        temps_def = list(TEMPERATURAS_CREATIVAS_STANDARD if es_creativas else TEMPERATURAS_AUTO_STANDARD)
+    else:
+        capa_norm = "rapida"
+        temps_def = list(TEMPERATURAS_CREATIVAS_QUICK if es_creativas else TEMPERATURAS_AUTO_QUICK)
     if temperaturas:
         return capa_norm, [round(float(t), 2) for t in temperaturas]
-    if capa_norm == "profunda":
-        return capa_norm, list(TEMPERATURAS_BARRIDO_DEFECTO)
-    return capa_norm, [0.1]
+    return capa_norm, temps_def
 
 
 def obtener_config_hw_optima(cache: Any, modelo_id: str, hash_hardware: str) -> dict[str, Any]:
@@ -868,7 +890,8 @@ def ejecutar_barrido_real_modelo_ctrl(
             fa = args_opt.get("flash_attn")
             flags_extra = list(args_opt.get("flags_extra") or [])
             metricas_opt = EvaluadorScoring.extraer_metricas_resumen(res_opt.ejecuciones_crudo or [])
-            tok_s = float(metricas_opt.get("tg_mediana") or 0.0)
+            tg_stats = metricas_opt.get("tg_stats") or {}
+            tok_s = float(tg_stats.get("mediana") or 0.0)
             ctrl._registrar_metrica_global_modelo(
                 target_id,
                 barrido={
@@ -984,7 +1007,7 @@ def evaluar_especialidades_modelo_ctrl(
                     ctrl.cliente, ps, pu, temperatura=temp_val, max_tokens=mt
                 )
 
-            almacen = getattr(self, "_almacen_especialidades", None)
+            almacen = getattr(ctrl, "_almacen_especialidades", None)
             if almacen is None:
                 almacen = AlmacenMetricasEspecialidades()
                 ctrl._almacen_especialidades = almacen
@@ -1283,3 +1306,172 @@ def calibrar_precision_lote_ctrl(
         return {"ok": True, "iniciado": True, "modelos": objetivo}
     res_sync = _lote()
     return {"ok": True, "iniciado": False, "modelos": objetivo, "resultados": res_sync}
+
+
+def actualizar_progreso_calibracion_ctrl(
+    ctrl: Any,
+    modelo_id: str,
+    nombre: str,
+    estado: str,
+    paso: int,
+    total_pasos: int,
+    paso_texto: str,
+    precision_pct: Optional[float] = None,
+    score_general: Optional[float] = None,
+    tg_mediana: Optional[float] = None,
+    error: Optional[str] = None,
+    reiniciar_si_inactivo: bool = False,
+) -> None:
+    """Actualiza el estado en vivo y el historial persistente de la cola de calibración."""
+    from guarida_manager.telemetry import MonitorTelemetriaHardware
+
+    ahora = time.monotonic()
+    hora_str = time.strftime("%H:%M:%S")
+    historial_a_guardar: Optional[list[dict[str, Any]]] = None
+    entrada_hist_pendiente: Optional[dict[str, Any]] = None
+
+    with ctrl._lock_calibracion:
+        if reiniciar_si_inactivo:
+            hay_activos = any(
+                t.get("estado") in ("probando", "en_cola")
+                for t in ctrl._calibracion_trabajos.values()
+            )
+            if not hay_activos:
+                ctrl._calibracion_trabajos.clear()
+                ctrl._calibracion_lote_inicio_ts = ahora
+                ctrl._calibracion_lote_inicio_hora = hora_str
+                ctrl._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+                ctrl._calibracion_eventos.clear()
+
+        if ctrl._calibracion_lote_inicio_ts is None:
+            ctrl._calibracion_lote_inicio_ts = ahora
+            ctrl._calibracion_lote_inicio_hora = hora_str
+            ctrl._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+
+        auto_ctx = ctrl._auto_contexto.get(modelo_id)
+        es_subetapa_auto = bool(auto_ctx and nombre != auto_ctx.get("nombre"))
+        if es_subetapa_auto and auto_ctx is not None:
+            nombre = str(auto_ctx["nombre"])
+            if estado == "ok":
+                estado = "probando"
+
+        prev = ctrl._calibracion_trabajos.get(modelo_id)
+        if prev:
+            orden = prev.get("orden", 0)
+            iniciado_ts = prev.get("iniciado_ts")
+            inicio_hora = prev.get("inicio_hora") or hora_str
+            pausa_base_s = float(prev.get("pausa_termica_base_s") or 0.0)
+            eventos_job = list(prev.get("eventos_job") or [])
+            hist_reg = bool(prev.get("historial_registrado"))
+        else:
+            ctrl._calibracion_orden += 1
+            orden = ctrl._calibracion_orden
+            iniciado_ts = None
+            inicio_hora = hora_str
+            pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+            eventos_job = []
+            hist_reg = False
+
+        if estado == "probando" and (iniciado_ts is None or (prev and prev.get("estado") == "en_cola")):
+            iniciado_ts = ahora
+            inicio_hora = hora_str
+            pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
+            hist_reg = False
+
+        dur_job: Optional[float] = None
+        if estado in ("ok", "error") and iniciado_ts is not None:
+            pausa_job_s = max(0.0, MonitorTelemetriaHardware.obtener_segundos_pausa_termica() - pausa_base_s)
+            dur_job = round(max(1.0, (ahora - float(iniciado_ts)) - pausa_job_s), 1)
+            if estado == "ok":
+                ctrl._calibracion_duraciones_ok.append(dur_job)
+                if len(ctrl._calibracion_duraciones_ok) > 12:
+                    ctrl._calibracion_duraciones_ok = ctrl._calibracion_duraciones_ok[-12:]
+
+        if paso_texto:
+            ultimo = ctrl._calibracion_eventos[-1] if ctrl._calibracion_eventos else ""
+            linea_ev = f"[{hora_str}] {paso_texto}"
+            if not ultimo.endswith(paso_texto):
+                ctrl._calibracion_eventos.append(linea_ev)
+            if not eventos_job or not eventos_job[-1].endswith(paso_texto):
+                eventos_job.append(linea_ev)
+                if len(eventos_job) > 40:
+                    eventos_job = eventos_job[-40:]
+
+        etapa_actual = int(auto_ctx["etapa_actual"]) if auto_ctx else None
+        total_etapas = int(auto_ctx["total_etapas"]) if auto_ctx else None
+        etapa_nombre = str(auto_ctx.get("etapa_nombre") or "") if auto_ctx else None
+
+        if estado == "ok":
+            pct = 100.0
+        elif auto_ctx and total_etapas and total_etapas > 1 and etapa_actual:
+            sub_frac = min(1.0, max(0.0, paso / max(1, total_pasos)))
+            pct = round(min(99.5, ((etapa_actual - 1 + sub_frac) / total_etapas) * 100.0), 1)
+        else:
+            pct = round((paso / max(1, total_pasos)) * 100.0, 1)
+        es_nuevo_terminal = estado in ("ok", "error") and (
+            not hist_reg
+            or (prev and (prev.get("estado") != estado or prev.get("nombre") != (nombre or modelo_id)))
+        )
+        if es_nuevo_terminal:
+            hist_reg = True
+            nom_low = str(nombre or modelo_id).lower()
+            tipo_proc = (
+                "auto_3_en_1"
+                if "auto 3-en-1" in nom_low
+                else ("barrido" if ("barrido" in nom_low or "sweep" in nom_low) else ("cam" if "cam" in nom_low else "precision"))
+            )
+            entrada_hist_pendiente = {
+                "id": f"{modelo_id}_{int(time.time())}",
+                "modelo_id": modelo_id,
+                "nombre": nombre or modelo_id,
+                "tipo_proceso": tipo_proc,
+                "estado": estado,
+                "fecha_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "inicio_hora": inicio_hora,
+                "fin_hora": hora_str,
+                "duracion_s": dur_job,
+                "pasos_totales": int(total_pasos),
+                "paso_texto": paso_texto,
+                "precision_pct": precision_pct,
+                "score_general": score_general,
+                "tg_mediana": tg_mediana,
+                "error": error,
+                "eventos": list(eventos_job),
+                "configuracion_ganadora": {},
+            }
+
+        ctrl._calibracion_trabajos[modelo_id] = {
+            "modelo_id": modelo_id,
+            "nombre": nombre or modelo_id,
+            "estado": estado,
+            "paso": int(paso),
+            "total_pasos": int(total_pasos),
+            "etapa_actual": etapa_actual,
+            "total_etapas": total_etapas,
+            "etapa_nombre": etapa_nombre,
+            "pct": pct,
+            "paso_texto": paso_texto,
+            "precision_pct": precision_pct,
+            "score_general": score_general,
+            "tg_mediana": tg_mediana,
+            "error": error,
+            "orden": orden,
+            "iniciado_ts": iniciado_ts,
+            "inicio_hora": inicio_hora,
+            "pausa_termica_base_s": pausa_base_s,
+            "eventos_job": eventos_job,
+            "historial_registrado": hist_reg,
+        }
+
+    if entrada_hist_pendiente is not None:
+        entrada_hist_pendiente["configuracion_ganadora"] = ctrl._construir_resumen_config_ganadora(modelo_id)
+        with ctrl._lock_calibracion:
+            ctrl._calibracion_historial.append(entrada_hist_pendiente)
+            if len(ctrl._calibracion_historial) > 30:
+                ctrl._calibracion_historial = ctrl._calibracion_historial[-30:]
+            historial_a_guardar = list(ctrl._calibracion_historial)
+        if historial_a_guardar is not None:
+            try:
+                ctrl.cache.guardar_preferencia("calibracion_historial_cola", historial_a_guardar)
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en calibracion.py: %s", _exc_ign)

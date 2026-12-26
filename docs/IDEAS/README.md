@@ -118,5 +118,6 @@
 | **IDEA-100** | `PENDIENTES` | Proteccion de claves maestras mediante TPM 2.0 / DPAPI (`key-wrapping`) con respaldo portable | Seguridad / Boveda | [`IDEA-100`](PENDIENTES/IDEA-100-proteccion-claves-tpm-y-key-wrapping.md) |
 | **IDEA-101** | `IMPLEMENTADAS` | Perfil de 16 especialidades de modelos y almacen historico SQLite de metricas | Evaluacion / Calibracion / SQLite | [`IDEA-101`](IMPLEMENTADAS/IDEA-101-perfil-16-especialidades-y-almacen-metricas.md) |
 | **IDEA-102** | `PLANIFICADAS` | Plan maestro de unificacion arquitectonica, constantes centralizadas y bateria de verificacion | Arquitectura / Calidad / Pruebas | [`IDEA-102`](PLANIFICADAS/IDEA-102-plan-maestro-unificacion-y-verificacion.md) |
+| **IDEA-103** | `PLANIFICADAS` | Integracion opcional de `gt`, `gtm` y `norma` en descargas y contrato asincrono no bloqueante de dos carriles | Descargas / Worker / Chat / MCP | [`IDEA-103`](PLANIFICADAS/IDEA-103-integracion-gt-gtm-norma-y-handoff-asincrono-chat.md) |
 
 [Volver al indice principal de documentacion](../README.md)

@@ -228,3 +228,72 @@ def iniciar_motor_ctrl(
         ctrl._consola(f"Motor listo y escuchando para '{modelo_id}'.", "MOTOR")
 
     return ctrl.obtener_estado_sistema()["servidor"]
+
+
+def reiniciar_motor_modo_seguro_cpu_ctrl(
+    ctrl: Any,
+    modelo_id: str,
+    motivo: str,
+    cfg: Optional[LlamaServerConfig] = None,
+    ruta_log_srv: Optional[Path] = None,
+    intentos_carga: int = 60,
+    persistir_cache: bool = False,
+) -> bool:
+    """Reinicia llama-server en modo seguro CPU puro (-ngl 0 -dev none --no-repack -nkvo)."""
+    import json
+    from datetime import datetime, timezone
+
+    cfg_obj = cfg or getattr(ctrl.gestor_server, "config_activa", None)
+    if cfg_obj is None:
+        return False
+    if hasattr(cfg_obj, "esta_en_modo_seguro_cpu") and cfg_obj.esta_en_modo_seguro_cpu():
+        return False
+
+    ctrl._consola(
+        f"{motivo}; reintentando en modo seguro CPU puro (-dev none --no-repack)...",
+        "MOTOR",
+    )
+    ctrl.gestor_server.detener_servidor()
+    time.sleep(0.5)
+    host_cfg = cfg_obj.host if isinstance(getattr(cfg_obj, "host", None), str) else "127.0.0.1"
+    port_cfg = (
+        cfg_obj.port
+        if isinstance(getattr(cfg_obj, "port", None), int) and not isinstance(cfg_obj.port, bool)
+        else PUERTO_LLAMA_DEFECTO
+    )
+    port_cfg = asegurar_puerto_disponible(host_cfg, port_cfg)
+    _sincronizar_puerto(cfg_obj, ctrl.cliente, host_cfg, port_cfg)
+    if hasattr(cfg_obj, "aplicar_modo_seguro_cpu"):
+        cfg_obj.aplicar_modo_seguro_cpu()
+    ruta_log = ruta_log_srv or (DIRECTORIO_LOGS / "llama-server.log")
+    ctrl.gestor_server.iniciar_servidor(cfg_obj, ruta_log=ruta_log)
+    arranco_ok = _esperar_servidor_chat(
+        ctrl.gestor_server, ctrl.cliente, intentos=intentos_carga
+    )
+    if arranco_ok and persistir_cache and modelo_id:
+        try:
+            from guarida_manager.cache import ConfiguracionOptimaRegistro
+
+            hw = ctrl._obtener_hw()
+            ctrl.cache.guardar_configuracion_optima(
+                ConfiguracionOptimaRegistro(
+                    modelo_id=modelo_id,
+                    hash_hardware=hw.hash_hardware,
+                    n_gpu_layers=0,
+                    ctx_size=int(getattr(cfg_obj, "ctx_size", 2048) or 2048),
+                    batch_size=int(getattr(cfg_obj, "batch_size", 256) or 256),
+                    kv_cache_tipo=str(getattr(cfg_obj, "kv_cache_type", "f16") or "f16"),
+                    tok_s_medido=0.0,
+                    gtt_pico_mb=0.0,
+                    fecha_afinamiento=datetime.now(timezone.utc).isoformat(),
+                    motivo_descarte_o_nota="Fallback automatico a modo seguro CPU tras ErrorDeviceLost en Vulkan",
+                    es_recomendada=True,
+                    threads=getattr(cfg_obj, "threads", None),
+                    ubatch_size=getattr(cfg_obj, "ubatch_size", None),
+                    flash_attn=0,
+                    extra_args_json=json.dumps(list(getattr(cfg_obj, "extra_args", []) or [])),
+                )
+            )
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en motor_web.py: %s", _exc_ign)
+    return arranco_ok

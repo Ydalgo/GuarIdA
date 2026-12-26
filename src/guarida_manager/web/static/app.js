@@ -1701,6 +1701,10 @@
   }
 
   function wireActions() {
+    const apiUI = window.GuarIdAApiUI;
+    const bindAsync = (id, fn, opts = {}) =>
+      apiUI.bindAsyncAction(id, fn, { resolver: $, showToast, ...opts });
+
     document.querySelectorAll("[data-complete-phase]").forEach((btn) => {
       btn.addEventListener("click", () => {
         completePhase(Number(btn.getAttribute("data-complete-phase")));
@@ -1710,59 +1714,6 @@
       btn.addEventListener("click", () => {
         openPhase(Number(btn.getAttribute("data-go-phase")), false);
       });
-    });
-
-    $("btn-phase4-tab-chat")?.addEventListener("click", () => switchPhase4SubTab("chat"));
-    $("btn-phase4-tab-ide")?.addEventListener("click", () => switchPhase4SubTab("ide"));
-
-    $("btn-toggle-phases")?.addEventListener("click", () => {
-      if (state.currentPhase === 4) {
-        const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 4
-          ? state.lastConfigPhase
-          : (state.book?.fase_actual && state.book.fase_actual !== 4 ? state.book.fase_actual : 1);
-        openPhase(faseCfg, true);
-        setPhasesRailVisible(true);
-      } else {
-        openPhase(4, true, true);
-        setPhasesRailVisible(false);
-      }
-    });
-
-    $("btn-toggle-left-rail")?.addEventListener("click", () => {
-      const rail = $("book-rail") || document.querySelector(".book-rail");
-      const nextVisible = rail ? rail.classList.contains("hidden") : true;
-      setPhasesRailVisible(nextVisible);
-    });
-
-    $("btn-collapse-left-rail")?.addEventListener("click", () => {
-      setPhasesRailVisible(false);
-    });
-
-    $("phase6-sort-select")?.addEventListener("change", () => {
-      state.discardColSort = { key: null, dir: "desc" };
-      renderPhase6ArchiveTable(true);
-    });
-    $("btn-phase6-reset-cols")?.addEventListener("click", () => {
-      state.discardColsOrder = [...DISCARD_COLS_DEFAULT];
-      saveDiscardColsOrder(state.discardColsOrder);
-      state.discardColSort = { key: null, dir: "desc" };
-      state.discardColFilters = { modelo: "", calidad: "", velocidad: "", config: "", recomendacion: "", estado: "" };
-      renderPhase6ArchiveTable(true);
-    });
-    $("btn-toggle-activity")?.addEventListener("click", async () => {
-      const panel = $("right-activity-panel");
-      const opening = panel ? panel.classList.contains("hidden") : true;
-      setRightActivityVisible(opening, true);
-      if (opening) {
-        try {
-          const calData = await api("/api/calibration/progress");
-          renderCalibrationBanner(calData);
-        } catch (_) {}
-      }
-    });
-
-    $("btn-collapse-right-panel")?.addEventListener("click", () => {
-      setRightActivityVisible(false, true);
     });
 
     function toggleAssistantPanel(forceVisible) {
@@ -1785,36 +1736,122 @@
       }
     }
 
-    $("btn-toggle-assistant")?.addEventListener("click", () => {
-      toggleAssistantPanel();
-    });
+    const osTuningModal = $("os-tuning-modal");
+    const cerrarOsTuningModal = () => osTuningModal?.classList.add("hidden");
 
-    $("btn-toggle-copilot")?.addEventListener("click", () => {
-      toggleAssistantPanel(false);
+    function syncWebAuthUI() {
+      const chkWeb = $("chk-web-search");
+      const webPill = $("btn-web-auth-pill");
+      const activoWeb = Boolean(chkWeb?.checked);
+      if (webPill) {
+        webPill.textContent = activoWeb ? "🌐 Web: ON" : "🌐 Web: OFF";
+        webPill.classList.toggle("pill-active", activoWeb);
+      }
+    }
+
+    apiUI.bindClickMap(
+      {
+        "btn-phase4-tab-chat": () => switchPhase4SubTab("chat"),
+        "btn-phase4-tab-ide": () => switchPhase4SubTab("ide"),
+        "btn-toggle-phases": () => {
+          if (state.currentPhase === 4) {
+            const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 4
+              ? state.lastConfigPhase
+              : (state.book?.fase_actual && state.book.fase_actual !== 4 ? state.book.fase_actual : 1);
+            openPhase(faseCfg, true);
+            setPhasesRailVisible(true);
+          } else {
+            openPhase(4, true, true);
+            setPhasesRailVisible(false);
+          }
+        },
+        "btn-toggle-left-rail": () => {
+          const rail = $("book-rail") || document.querySelector(".book-rail");
+          setPhasesRailVisible(rail ? rail.classList.contains("hidden") : true);
+        },
+        "btn-collapse-left-rail": () => setPhasesRailVisible(false),
+        "btn-phase6-reset-cols": () => {
+          state.discardColsOrder = [...DISCARD_COLS_DEFAULT];
+          saveDiscardColsOrder(state.discardColsOrder);
+          state.discardColSort = { key: null, dir: "desc" };
+          state.discardColFilters = { modelo: "", calidad: "", velocidad: "", config: "", recomendacion: "", estado: "" };
+          renderPhase6ArchiveTable(true);
+        },
+        "btn-collapse-right-panel": () => setRightActivityVisible(false, true),
+        "btn-toggle-assistant": () => toggleAssistantPanel(),
+        "btn-toggle-copilot": () => toggleAssistantPanel(false),
+        "btn-toggle-theme": () => applyTheme(state.theme === "dark" ? "light" : "dark"),
+        "btn-collapse-sources": () => {
+          $("chat-sidebar")?.classList.add("hidden");
+          $("btn-expand-sources")?.classList.remove("hidden");
+        },
+        "btn-expand-sources": () => {
+          $("chat-sidebar")?.classList.remove("hidden");
+          $("btn-expand-sources")?.classList.add("hidden");
+        },
+        "btn-toggle-composer-tools": () => {
+          const drawer = $("composer-tools-drawer");
+          if (!drawer) return;
+          $("btn-toggle-composer-tools")?.classList.toggle("active", !drawer.classList.toggle("hidden"));
+        },
+        "btn-toggle-inspector": () => {
+          $("inspector-panel")?.classList.toggle("hidden");
+          $("btn-toggle-inspector").classList.toggle("active");
+        },
+        "btn-open-os-tuning-modal": () => {
+          loadOsTuningStatus();
+          osTuningModal?.classList.remove("hidden");
+        },
+        "btn-close-os-tuning-modal": cerrarOsTuningModal,
+        "btn-cancel-os-tuning-modal": cerrarOsTuningModal,
+        "btn-remote-search": ejecutarBusquedaRemotaModelos,
+        "btn-go-tune-models": () => openPhase(2, false),
+        "btn-bunker-toggle-top": toggleBunkerMode,
+        "btn-bunker-toggle-phase7": toggleBunkerMode,
+        "btn-phase-copilot-ask": askPhaseCopilot,
+        "btn-pick-folder": () => pickNativePath("folder"),
+        "btn-pick-files": () => pickNativePath("files"),
+        "btn-toggle-new-project": () => $("form-new-project").classList.toggle("hidden"),
+        "btn-cancel-new-project": () => $("form-new-project").classList.add("hidden"),
+        "btn-expand-ast": () => {
+          if (state.activeProjectId) {
+            loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
+          } else {
+            showToast("Indexa o selecciona primero un proyecto en Fase 4.", "info");
+          }
+        },
+        "btn-clear-ast-seed": () => {
+          if ($("ast-seed-input")) $("ast-seed-input").value = "";
+          if (state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId, "");
+        },
+        "btn-stop-chat": stopCurrentChat,
+        "btn-web-auth-pill": () => {
+          const chkWeb = $("chk-web-search");
+          if (!chkWeb || chkWeb.disabled) return;
+          chkWeb.checked = !chkWeb.checked;
+          syncWebAuthUI();
+        },
+      },
+      $
+    );
+
+    $("phase6-sort-select")?.addEventListener("change", () => {
+      state.discardColSort = { key: null, dir: "desc" };
+      renderPhase6ArchiveTable(true);
+    });
+    $("btn-toggle-activity")?.addEventListener("click", async () => {
+      const panel = $("right-activity-panel");
+      const opening = panel ? panel.classList.contains("hidden") : true;
+      setRightActivityVisible(opening, true);
+      if (opening) {
+        try {
+          const calData = await api("/api/calibration/progress");
+          renderCalibrationBanner(calData);
+        } catch (_) {}
+      }
     });
 
     initWorkbenchSplitters();
-
-    $("btn-toggle-theme")?.addEventListener("click", () => {
-      applyTheme(state.theme === "dark" ? "light" : "dark");
-    });
-
-    $("btn-collapse-sources")?.addEventListener("click", () => {
-      $("chat-sidebar")?.classList.add("hidden");
-      $("btn-expand-sources")?.classList.remove("hidden");
-    });
-
-    $("btn-expand-sources")?.addEventListener("click", () => {
-      $("chat-sidebar")?.classList.remove("hidden");
-      $("btn-expand-sources")?.classList.add("hidden");
-    });
-
-    $("btn-toggle-composer-tools")?.addEventListener("click", () => {
-      const drawer = $("composer-tools-drawer");
-      if (!drawer) return;
-      const hidden = drawer.classList.toggle("hidden");
-      $("btn-toggle-composer-tools")?.classList.toggle("active", !hidden);
-    });
 
     $("btn-top-new-notebook")?.addEventListener("click", async () => {
       if (!document.body.classList.contains("workspace-clean-mode")) {
@@ -1857,19 +1894,14 @@
 
     window.GuarIdAFeedbackUI.crear({ $, api, esc, showToast, state }).wireFeedbackModal();
 
-    $("btn-toggle-inspector")?.addEventListener("click", () => {
-      $("inspector-panel")?.classList.toggle("hidden");
-      $("btn-toggle-inspector").classList.toggle("active");
-    });
-
-    window.GuarIdAApiUI.bindAsyncAction(
+    bindAsync(
       "btn-refresh-hw",
       async () => {
         const st = await api("/api/hardware/redetect", { method: "POST", body: "{}" });
         updateStatusUI(st);
         await Promise.all([loadBook(false), loadCatalog()]);
       },
-      { resolver: $, showToast, okMessage: "Hardware redetectado correctamente" }
+      { okMessage: "Hardware redetectado correctamente" }
     );
 
     $("locale-lang-select")?.addEventListener("change", async (ev) => {
@@ -2054,55 +2086,33 @@
       }
     }
 
-  const osTuningModal = $("os-tuning-modal");
-  const cerrarOsTuningModal = () => osTuningModal?.classList.add("hidden");
-  $("btn-open-os-tuning-modal")?.addEventListener("click", () => {
-    loadOsTuningStatus();
-    osTuningModal?.classList.remove("hidden");
-  });
-  $("btn-close-os-tuning-modal")?.addEventListener("click", cerrarOsTuningModal);
-  $("btn-cancel-os-tuning-modal")?.addEventListener("click", cerrarOsTuningModal);
-  osTuningModal?.addEventListener("click", (ev) => {
-    if (ev.target === osTuningModal) cerrarOsTuningModal();
-  });
+    osTuningModal?.addEventListener("click", (ev) => {
+      if (ev.target === osTuningModal) cerrarOsTuningModal();
+    });
 
-  $("btn-phase1-os-tuning-apply")?.addEventListener("click", async () => {
-    const btn = $("btn-phase1-os-tuning-apply");
-    const msg = $("phase1-os-tuning-msg");
-    btn.disabled = true;
-    try {
-      const res = await api("/api/system/os-tuning/apply", { method: "POST", body: JSON.stringify({}) });
-      if (msg) {
-        msg.textContent = res.requiere_reinicio
-          ? "Aplicado para todos los usuarios. Reinicia Windows para activar TdrDelay=30s."
-          : "Aplicado.";
-      }
-      showToast("Optimización única aplicada", "ok");
-      await loadOsTuningStatus();
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      btn.disabled = false;
-    }
-  });
+    bindAsync(
+      "btn-phase1-os-tuning-apply",
+      async () => {
+        const res = await api("/api/system/os-tuning/apply", { method: "POST", body: JSON.stringify({}) });
+        const msg = $("phase1-os-tuning-msg");
+        if (msg) {
+          msg.textContent = res.requiere_reinicio
+            ? "Aplicado para todos los usuarios. Reinicia Windows para activar TdrDelay=30s."
+            : "Aplicado.";
+        }
+        await loadOsTuningStatus();
+      },
+      { okMessage: "Optimización única aplicada" }
+    );
 
-  $("btn-phase1-os-tuning-revert")?.addEventListener("click", async () => {
-    const btn = $("btn-phase1-os-tuning-revert");
-    const msg = $("phase1-os-tuning-msg");
-    btn.disabled = true;
-    try {
+    bindAsync("btn-phase1-os-tuning-revert", async () => {
       await api("/api/system/os-tuning/revert", { method: "POST", body: JSON.stringify({}) });
+      const msg = $("phase1-os-tuning-msg");
       if (msg) msg.textContent = "Revertido. Reinicia Windows para restaurar TDR original.";
       showToast("Optimización revertida", "info");
       await loadOsTuningStatus();
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      btn.disabled = false;
-    }
-  });
+    });
 
-  $("btn-remote-search")?.addEventListener("click", ejecutarBusquedaRemotaModelos);
     $("remote-search-q")?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") {
         ev.preventDefault();
@@ -2110,40 +2120,31 @@
       }
     });
 
-    $("btn-pick-local-gguf")?.addEventListener("click", async () => {
-      const btn = $("btn-pick-local-gguf");
-      btn.disabled = true;
-      try {
-        const res = await api("/api/fs/pick", {
-          method: "POST",
-          body: JSON.stringify({ modo: "gguf" }),
-        });
-        if (res.cancelado) return;
-        if (res.ruta && $("local-gguf-path")) $("local-gguf-path").value = res.ruta;
-        if (res.nombre_sugerido && $("local-gguf-name") && !$("local-gguf-name").value.trim()) {
-          $("local-gguf-name").value = res.nombre_sugerido;
-        }
-      } catch (err) {
-        showToast(err.message, "err");
-      } finally {
-        btn.disabled = false;
+    bindAsync("btn-pick-local-gguf", async () => {
+      const res = await api("/api/fs/pick", {
+        method: "POST",
+        body: JSON.stringify({ modo: "gguf" }),
+      });
+      if (res.cancelado) return;
+      if (res.ruta && $("local-gguf-path")) $("local-gguf-path").value = res.ruta;
+      if (res.nombre_sugerido && $("local-gguf-name") && !$("local-gguf-name").value.trim()) {
+        $("local-gguf-name").value = res.nombre_sugerido;
       }
     });
 
-    $("btn-import-local-gguf")?.addEventListener("click", async () => {
-      const btn = $("btn-import-local-gguf");
-      const ruta = ($("local-gguf-path")?.value || "").trim();
-      const nombre_legible = ($("local-gguf-name")?.value || "").trim();
-      const categoria = $("local-gguf-cat")?.value || "chat";
-      const copiar = Boolean($("local-gguf-copy")?.checked);
-      const statusEl = $("local-gguf-status");
-      if (!ruta) {
-        showToast("Selecciona o escribe la ruta del archivo .gguf.", "err");
-        return;
-      }
-      btn.disabled = true;
-      if (statusEl) statusEl.textContent = "Validando cabecera GGUF e importando modelo...";
-      try {
+    bindAsync(
+      "btn-import-local-gguf",
+      async () => {
+        const ruta = ($("local-gguf-path")?.value || "").trim();
+        const nombre_legible = ($("local-gguf-name")?.value || "").trim();
+        const categoria = $("local-gguf-cat")?.value || "chat";
+        const copiar = Boolean($("local-gguf-copy")?.checked);
+        const statusEl = $("local-gguf-status");
+        if (!ruta) {
+          showToast("Selecciona o escribe la ruta del archivo .gguf.", "err");
+          return;
+        }
+        if (statusEl) statusEl.textContent = "Validando cabecera GGUF e importando modelo...";
         const res = await api("/api/models/import-local", {
           method: "POST",
           body: JSON.stringify({ ruta, nombre_legible, categoria, copiar }),
@@ -2154,50 +2155,36 @@
         }
         showToast(`Modelo '${mod.nombre_legible || mod.id}' importado correctamente.`, "ok");
         await Promise.all([loadCatalog(), refreshStatus()]);
-      } catch (err) {
-        if (statusEl) statusEl.textContent = `Error: ${err.message}`;
-        showToast(err.message, "err");
-      } finally {
-        btn.disabled = false;
+      },
+      {
+        onError: (err) => {
+          const statusEl = $("local-gguf-status");
+          if (statusEl) statusEl.textContent = `Error: ${err.message}`;
+        },
       }
-    });
+    );
 
-    $("btn-download-selected-models")?.addEventListener("click", async () => {
-      const btn = $("btn-download-selected-models");
+    bindAsync("btn-download-selected-models", async () => {
       const pendingSel = getPendingSelectedModels();
       if (!pendingSel.length) {
         showToast("Todos tus modelos seleccionados ya están en disco.", "ok");
         return;
       }
-      btn.disabled = true;
       showToast(`Descargando ${pendingSel.length} modelo(s) seleccionado(s)...`, "info");
-      try {
-        await api("/api/models/download-selected", {
-          method: "POST",
-          body: JSON.stringify({ modelos: pendingSel, async: true }),
-        });
-        startDownloadPolling();
-      } catch (err) {
-        showToast(err.message, "err");
-        btn.disabled = false;
-      }
+      await api("/api/models/download-selected", {
+        method: "POST",
+        body: JSON.stringify({ modelos: pendingSel, async: true }),
+      });
+      startDownloadPolling();
     });
 
-    $("btn-download-all-embeddings")?.addEventListener("click", async () => {
-      const btn = $("btn-download-all-embeddings");
-      btn.disabled = true;
+    bindAsync("btn-download-all-embeddings", async () => {
       showToast("Descargando todos los embeddings conformes...", "info");
-      try {
-        await api("/api/models/download-compliant-embeddings", {
-          method: "POST",
-          body: JSON.stringify({ async: true }),
-        });
-        startDownloadPolling();
-      } catch (err) {
-        showToast(err.message, "err");
-      } finally {
-        btn.disabled = false;
-      }
+      await api("/api/models/download-compliant-embeddings", {
+        method: "POST",
+        body: JSON.stringify({ async: true }),
+      });
+      startDownloadPolling();
     });
 
     $("phase3-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
@@ -2212,71 +2199,53 @@
       });
     });
 
-    $("btn-calibrate-all-phase4")?.addEventListener("click", async () => {
-      const btn = $("btn-calibrate-all-phase4");
+    bindAsync("btn-calibrate-all-phase4", async () => {
       const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
       if (!locales.length) {
         showToast("No hay modelos descargados para probar.", "info");
         return;
       }
-      btn.disabled = true;
       showToast(`Iniciando Auto (4 en 1) de ${locales.length} modelo(s) en disco (Barrido -> Tests -> CAM -> 16 Especialidades)...`, "info");
-      try {
-        setRightActivityVisible(true, false);
-        const nivel = $("phase4-benchmark-level")?.value || "quick";
-        const modoEval = $("phase4-eval-profile")?.value || "auto";
-        for (const m of locales) {
-          await api("/api/models/auto-calibrate", {
-            method: "POST",
-            body: JSON.stringify({
-              modelo_id: m.id,
-              perfil: "rapido",
-              nivel,
-              modo_evaluacion: modoEval,
-              modo_cam: "rapido",
-              async: true,
-            }),
-          });
-        }
-        startCalibrationPolling();
-      } catch (err) {
-        showToast(err.message, "err");
-        btn.disabled = false;
+      setRightActivityVisible(true, false);
+      const nivel = $("phase4-benchmark-level")?.value || "quick";
+      const modoEval = $("phase4-eval-profile")?.value || "auto";
+      for (const m of locales) {
+        await api("/api/models/auto-calibrate", {
+          method: "POST",
+          body: JSON.stringify({
+            modelo_id: m.id,
+            perfil: "rapido",
+            nivel,
+            modo_evaluacion: modoEval,
+            modo_cam: "rapido",
+            async: true,
+          }),
+        });
       }
+      startCalibrationPolling();
     });
 
-    $("btn-calibrate-embeddings-phase4")?.addEventListener("click", async () => {
-      const btn = $("btn-calibrate-embeddings-phase4");
+    bindAsync("btn-calibrate-embeddings-phase4", async () => {
       const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding");
       if (!embs.length) {
         showToast("No hay motores de embeddings descargados para probar.", "info");
         return;
       }
-      btn.disabled = true;
       showToast(`Iniciando Auto 2-en-1 (Barrido -> Tests RAG) de ${embs.length} embedding(s)...`, "info");
-      try {
-        setRightActivityVisible(true, false);
-        const nivel = $("phase4-benchmark-level")?.value || "quick";
-        await api("/api/embeddings/calibrate", {
-          method: "POST",
-          body: JSON.stringify({ todos: true, async: true, auto: true, nivel }),
-        });
-        startCalibrationPolling();
-      } catch (err) {
-        showToast(err.message, "err");
-        btn.disabled = false;
-      }
+      setRightActivityVisible(true, false);
+      const nivel = $("phase4-benchmark-level")?.value || "quick";
+      await api("/api/embeddings/calibrate", {
+        method: "POST",
+        body: JSON.stringify({ todos: true, async: true, auto: true, nivel }),
+      });
+      startCalibrationPolling();
     });
 
-    $("btn-tune-all-main")?.addEventListener("click", async () => {
+    bindAsync("btn-tune-all-main", async () => {
       showToast("Ajustando parámetros hardware...", "info");
-      try {
-        const res = await api("/api/models/tune", { method: "POST", body: "{}" });
-        showToast(`${(res.afinados || []).length} modelo(s) ajustado(s)`, "ok");
-        await Promise.all([loadCatalog(), refreshStatus()]);
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+      const res = await api("/api/models/tune", { method: "POST", body: "{}" });
+      showToast(`${(res.afinados || []).length} modelo(s) ajustado(s)`, "ok");
+      await Promise.all([loadCatalog(), refreshStatus()]);
     });
 
     $("ft-temp")?.addEventListener("input", (ev) => {
@@ -2299,21 +2268,18 @@
         showToast(err.message, "err");
       }
     });
-    $("btn-reset-finetune")?.addEventListener("click", async () => {
-      try {
+    bindAsync(
+      "btn-reset-finetune",
+      async () => {
         const res = await api("/api/settings/fine-tuning", {
           method: "POST",
           body: JSON.stringify({ restaurar_defecto: true }),
         });
         state.fineTuning = res;
         await loadFineTuning();
-        showToast("Valores calibrados restaurados", "ok");
-      } catch (err) {
-        showToast(err.message, "err");
-      }
-    });
-
-    $("btn-go-tune-models")?.addEventListener("click", () => openPhase(2, false));
+      },
+      { okMessage: "Valores calibrados restaurados" }
+    );
 
     $("pair-select")?.addEventListener("change", (ev) => {
       const sel = ev.currentTarget;
@@ -2364,30 +2330,19 @@
       }
     }
 
-    $("btn-bunker-toggle-top")?.addEventListener("click", toggleBunkerMode);
-    $("btn-bunker-toggle-phase7")?.addEventListener("click", toggleBunkerMode);
-
-    $("btn-idle-shutdown-toggle")?.addEventListener("click", async () => {
-      const btn = $("btn-idle-shutdown-toggle");
+    bindAsync("btn-idle-shutdown-toggle", async () => {
       const current = state.status?.cierre_inactividad_activo !== false;
-      if (btn) btn.disabled = true;
-      try {
-        const res = await api("/api/system/idle-shutdown", {
-          method: "POST",
-          body: JSON.stringify({ activo: !current }),
-        });
-        showToast(
-          res.cierre_inactividad_activo
-            ? "Cierre automático por inactividad activado (30 min)."
-            : "Cierre automático por inactividad desactivado (permanece abierto).",
-          "info"
-        );
-        await refreshStatus();
-      } catch (err) {
-        showToast(err.message, "err");
-      } finally {
-        if (btn) btn.disabled = false;
-      }
+      const res = await api("/api/system/idle-shutdown", {
+        method: "POST",
+        body: JSON.stringify({ activo: !current }),
+      });
+      showToast(
+        res.cierre_inactividad_activo
+          ? "Cierre automático por inactividad activado (30 min)."
+          : "Cierre automático por inactividad desactivado (permanece abierto).",
+        "info"
+      );
+      await refreshStatus();
     });
 
     async function askPhaseCopilot() {
@@ -2431,7 +2386,6 @@
       }
     }
 
-    $("btn-phase-copilot-ask")?.addEventListener("click", askPhaseCopilot);
     document.querySelectorAll("[data-copilot-q]").forEach((chip) => {
       chip.addEventListener("click", () => {
         const inp = $("phase-copilot-input");
@@ -2448,25 +2402,12 @@
       }
     });
 
-    $("btn-privacy-toggle")?.addEventListener("click", async () => {
+    bindAsync("btn-privacy-toggle", async () => {
       const current = $("privacy-mode-label").textContent.trim();
       const nextMode = current === "rgpd_estricto" ? "estandar" : "rgpd_estricto";
-      try {
-        await api("/api/privacy", { method: "POST", body: JSON.stringify({ modo: nextMode }) });
-        showToast(`Privacidad cambiada a '${nextMode}'`, "ok");
-        await Promise.all([refreshStatus(), loadBook(false)]);
-      } catch (err) {
-        showToast(err.message, "err");
-      }
-    });
-
-    $("btn-pick-folder")?.addEventListener("click", () => pickNativePath("folder"));
-    $("btn-pick-files")?.addEventListener("click", () => pickNativePath("files"));
-    $("btn-toggle-new-project")?.addEventListener("click", () => {
-      $("form-new-project").classList.toggle("hidden");
-    });
-    $("btn-cancel-new-project")?.addEventListener("click", () => {
-      $("form-new-project").classList.add("hidden");
+      await api("/api/privacy", { method: "POST", body: JSON.stringify({ modo: nextMode }) });
+      showToast(`Privacidad cambiada a '${nextMode}'`, "ok");
+      await Promise.all([refreshStatus(), loadBook(false)]);
     });
 
     $("form-new-project")?.addEventListener("submit", async (ev) => {
@@ -2516,36 +2457,28 @@
       updateRagSelectionStatus();
     });
 
-    $("btn-reindex-active")?.addEventListener("click", async () => {
+    bindAsync("btn-reindex-active", async () => {
       if (!state.activeProjectId) return;
       showToast("Reindexando proyecto...", "info");
-      try {
-        const res = await api("/api/projects/index", {
-          method: "POST",
-          body: JSON.stringify({ proyecto_id: state.activeProjectId }),
-        });
-        const r = res.resumen || {};
-        showToast(`Indexados ${r.archivos_procesados ?? 0} archivos, ${r.nodos_ast ?? 0} nodos AST`, "ok");
-        await loadProjects();
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+      const res = await api("/api/projects/index", {
+        method: "POST",
+        body: JSON.stringify({ proyecto_id: state.activeProjectId }),
+      });
+      const r = res.resumen || {};
+      showToast(`Indexados ${r.archivos_procesados ?? 0} archivos, ${r.nodos_ast ?? 0} nodos AST`, "ok");
+      await loadProjects();
     });
 
-    $("btn-new-session")?.addEventListener("click", async () => {
-      try {
-        const res = await api("/api/sessions", {
-          method: "POST",
-          body: JSON.stringify({
-            proyecto_id: state.activeProjectId,
-            modelo_id: $("pair-select")?.value || null,
-          }),
-        });
-        await openSession(res.sesion.id);
-        await loadSessions();
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+    bindAsync("btn-new-session", async () => {
+      const res = await api("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({
+          proyecto_id: state.activeProjectId,
+          modelo_id: $("pair-select")?.value || null,
+        }),
+      });
+      await openSession(res.sesion.id);
+      await loadSessions();
     });
 
     $("chk-show-superseded")?.addEventListener("change", loadMemory);
@@ -2570,19 +2503,6 @@
       }
     });
 
-    $("btn-expand-ast")?.addEventListener("click", () => {
-      if (state.activeProjectId) {
-        loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
-      } else {
-        showToast("Indexa o selecciona primero un proyecto en Fase 4.", "info");
-      }
-    });
-    $("btn-clear-ast-seed")?.addEventListener("click", () => {
-      if ($("ast-seed-input")) $("ast-seed-input").value = "";
-      if (state.activeProjectId) {
-        loadProjectFilesAndAst(state.activeProjectId, "");
-      }
-    });
     $("ast-project-select")?.addEventListener("change", (ev) => {
       const pid = ev.currentTarget.value;
       if (pid) selectProject(pid);
@@ -2652,12 +2572,11 @@
         renderPhase3Tools();
       }
     });
-    $("btn-download-all-tools")?.addEventListener("click", async () => {
-      const btn = $("btn-download-all-tools");
-      btn.disabled = true;
-      showToast("Descargando herramientas faltantes...", "info");
-      startDownloadPolling();
-      try {
+    bindAsync(
+      "btn-download-all-tools",
+      async () => {
+        showToast("Descargando herramientas faltantes...", "info");
+        startDownloadPolling();
         const res = await api("/api/tools/download", {
           method: "POST",
           body: JSON.stringify({ herramienta_id: "all" }),
@@ -2665,13 +2584,9 @@
         state.tools = res.herramientas || [];
         renderPhase3Tools();
         await loadBook(false);
-        showToast("Herramientas actualizadas", "ok");
-      } catch (err) {
-        showToast(err.message, "err");
-      } finally {
-        btn.disabled = false;
-      }
-    });
+      },
+      { okMessage: "Herramientas actualizadas" }
+    );
 
     document.querySelectorAll(".chip-btn[data-prompt], .starter-card[data-prompt]").forEach((btn) => {
       btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
@@ -2684,24 +2599,7 @@
       });
     });
 
-    $("btn-stop-chat")?.addEventListener("click", stopCurrentChat);
-
-    function syncWebAuthUI() {
-      const chkWeb = $("chk-web-search");
-      const webPill = $("btn-web-auth-pill");
-      const activoWeb = Boolean(chkWeb?.checked);
-      if (webPill) {
-        webPill.textContent = activoWeb ? "🌐 Web: ON" : "🌐 Web: OFF";
-        webPill.classList.toggle("pill-active", activoWeb);
-      }
-    }
     $("chk-web-search")?.addEventListener("change", syncWebAuthUI);
-    $("btn-web-auth-pill")?.addEventListener("click", () => {
-      const chkWeb = $("chk-web-search");
-      if (!chkWeb || chkWeb.disabled) return;
-      chkWeb.checked = !chkWeb.checked;
-      syncWebAuthUI();
-    });
 
     $("chat-form")?.addEventListener("submit", (ev) => {
       ev.preventDefault();

@@ -377,8 +377,8 @@ def check_http_smoke() -> dict[str, Any]:
                                     errores.append("/api/models: lista de modelos vacia o invalida")
                             elif ruta == "/api/metrics/specialties/catalog":
                                 esps = data.get("especialidades") if isinstance(data, dict) else data
-                                if not isinstance(esps, (list, dict)) or len(esps) != 16:
-                                    errores.append(f"/api/metrics/specialties/catalog: esperadas 16 especialidades, obtenidas {len(esps) if hasattr(esps, '__len__') else 'N/A'}")
+                                if not isinstance(esps, (list, dict)) or len(esps) != 26:
+                                    errores.append(f"/api/metrics/specialties/catalog: esperadas 26 especialidades, obtenidas {len(esps) if hasattr(esps, '__len__') else 'N/A'}")
                             elif ruta in ("/api/calibration/progress", "/api/downloads/progress"):
                                 if not isinstance(data, dict) or "trabajos" not in data:
                                     errores.append(f"{ruta}: falta clave 'trabajos'")

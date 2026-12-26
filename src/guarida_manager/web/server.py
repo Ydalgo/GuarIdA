@@ -546,110 +546,16 @@ class ControladorWebGuarida:
         categoria: str = "chat",
         copiar: bool = True,
     ) -> dict[str, Any]:
-        """Valida e importa manualmente un archivo .gguf descargado en el equipo al catálogo local."""
-        import re
-        import shutil
-        from guarida_manager.downloader.models import validar_integridad_gguf_estricta
-        from guarida_manager import (
-            resolver_directorio_embeddings_guarida,
-            resolver_directorio_modelos_guarida,
+        """Delega la importación local de archivos .gguf en `web.servicios.catalogo`."""
+        from guarida_manager.web.servicios.catalogo import importar_modelo_gguf_local_ctrl
+
+        return importar_modelo_gguf_local_ctrl(
+            self,
+            ruta_origen=ruta_origen,
+            nombre_legible=nombre_legible,
+            categoria=categoria,
+            copiar=copiar,
         )
-
-        raw_ruta = str(ruta_origen or "").strip().strip('"').strip("'")
-        if not raw_ruta:
-            raise ValueError("Debes indicar o seleccionar la ruta del archivo .gguf.")
-        src = Path(raw_ruta).expanduser()
-        if not src.exists() or not src.is_file():
-            raise ValueError(f"No se encontró el archivo '{raw_ruta}'.")
-        if src.suffix.lower() != ".gguf":
-            raise ValueError("Solo se admiten archivos con extensión .gguf.")
-
-        nombre_arch = src.name
-        nombre_low = nombre_arch.lower()
-        if nombre_low.startswith(("mmproj", "imatrix", "mtp-", "dflash")):
-            raise ValueError(
-                f"'{nombre_arch}' es un archivo auxiliar (mmproj/imatrix/mtp/dflash) y no puede importarse como modelo independiente."
-            )
-
-        es_valido, motivo = validar_integridad_gguf_estricta(src)
-        if not es_valido:
-            raise ValueError(f"El archivo .gguf no es válido o está incompleto: {motivo}")
-
-        cat_norm = str(categoria or "chat").strip().lower()
-        if cat_norm not in ("chat", "coder", "reasoning", "redaccion", "uncensored", "embedding", "clinico", "vision"):
-            cat_norm = "chat"
-
-        dir_destino_mod = (
-            resolver_directorio_embeddings_guarida()
-            if cat_norm == "embedding"
-            else resolver_directorio_modelos_guarida()
-        )
-        dir_destino_mod.mkdir(parents=True, exist_ok=True)
-        src_res = src.resolve()
-        dir_mods_res = dir_destino_mod.resolve()
-        ya_en_bunker = src_res.parent == dir_mods_res
-
-        if copiar and not ya_en_bunker:
-            destino = dir_mods_res / nombre_arch
-            tam_bytes = src_res.stat().st_size
-            libre_bytes = shutil.disk_usage(dir_mods_res).free
-            if libre_bytes < tam_bytes + 100 * 1024 * 1024:
-                raise ValueError(
-                    f"Espacio insuficiente en '{dir_mods_res}': disponibles {libre_bytes / (1024**3):.2f} GB, "
-                    f"necesarios {(tam_bytes / (1024**3)) + 0.1:.2f} GB. Desmarca 'Copiar a datos/models/' para vincularlo sin duplicar."
-                )
-            if destino.exists() and destino.resolve() != src_res:
-                slug_extra = re.sub(r"[^a-z0-9_-]+", "-", src.stem.lower()).strip("-") or "modelo"
-                destino = dir_mods_res / f"{slug_extra}_{int(time.time())}.gguf"
-            shutil.copy2(src_res, destino)
-            ruta_final = destino.resolve()
-        else:
-            ruta_final = src_res
-
-        slug = re.sub(r"[^a-z0-9._-]+", "-", src.stem.lower()).strip("-.") or "modelo-gguf"
-        mod_id = slug if slug.startswith("local-") else f"local-{slug}"
-        if mod_id in CatalogoModelos.MODELOS:
-            mod_existente = CatalogoModelos.MODELOS[mod_id]
-            if Path(getattr(mod_existente, "filename", "")).name != ruta_final.name:
-                mod_id = f"{mod_id}-{int(time.time()) % 10000}"
-
-        tam_mb = round(ruta_final.stat().st_size / (1024.0 * 1024.0), 2)
-        tam_gb = round(tam_mb / 1024.0, 2)
-        nombre_final = str(nombre_legible or "").strip() or src.stem
-
-        with self.cache.sesion() as conn:
-            conn.execute(
-                """
-                INSERT INTO modelos (id, repo_hf, filename, ruta_local, estado)
-                VALUES (?, ?, ?, ?, 'descargado')
-                ON CONFLICT(id) DO UPDATE SET
-                    ruta_local = excluded.ruta_local,
-                    filename = excluded.filename,
-                    estado = 'descargado',
-                    motivo_descarte = NULL;
-                """,
-                (mod_id, f"local/{nombre_final}", ruta_final.name, str(ruta_final)),
-            )
-
-        locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
-        self._hidratar_modelos_locales_en_catalogo(locales)
-        if mod_id in CatalogoModelos.MODELOS:
-            from dataclasses import replace
-            CatalogoModelos.MODELOS[mod_id] = replace(
-                CatalogoModelos.MODELOS[mod_id],
-                nombre_legible=nombre_final,
-                categoria=cat_norm,
-                tamano_gb=tam_gb or 0.1,
-            )
-        self._invalidar_caches_modelos()
-        self._consola(f"Modelo GGUF '{mod_id}' ({tam_gb:.2f} GB) importado desde {ruta_final}", "DESCARGA")
-        return {
-            "id": mod_id,
-            "nombre_legible": nombre_final,
-            "categoria": cat_norm,
-            "ruta_local": str(ruta_final),
-            "tamano_gb": tam_gb,
-        }
 
     def registrar_modelo_remoto(self, item: dict[str, Any]) -> dict[str, Any]:
         """Registra en el catalogo local y SQLite un modelo descubierto en el buscador remoto."""
@@ -1651,62 +1557,18 @@ class ControladorWebGuarida:
         intentos_carga: int = 60,
         persistir_cache: bool = False,
     ) -> bool:
-        """Reinicia llama-server en modo seguro CPU puro (-ngl 0 -dev none --no-repack -nkvo)."""
-        cfg_obj = cfg or getattr(self.gestor_server, "config_activa", None)
-        if cfg_obj is None:
-            return False
-        if hasattr(cfg_obj, "esta_en_modo_seguro_cpu") and cfg_obj.esta_en_modo_seguro_cpu():
-            return False
+        """Delega el reinicio en modo seguro CPU puro en `web.servicios.motor_web`."""
+        from guarida_manager.web.servicios.motor_web import reiniciar_motor_modo_seguro_cpu_ctrl
 
-        self._consola(
-            f"{motivo}; reintentando en modo seguro CPU puro (-dev none --no-repack)...",
-            "MOTOR",
+        return reiniciar_motor_modo_seguro_cpu_ctrl(
+            self,
+            modelo_id=modelo_id,
+            motivo=motivo,
+            cfg=cfg,
+            ruta_log_srv=ruta_log_srv,
+            intentos_carga=intentos_carga,
+            persistir_cache=persistir_cache,
         )
-        self.gestor_server.detener_servidor()
-        time.sleep(0.5)
-        host_cfg = cfg_obj.host if isinstance(getattr(cfg_obj, "host", None), str) else "127.0.0.1"
-        port_cfg = (
-            cfg_obj.port
-            if isinstance(getattr(cfg_obj, "port", None), int) and not isinstance(cfg_obj.port, bool)
-            else PUERTO_LLAMA_DEFECTO
-        )
-        port_cfg = asegurar_puerto_disponible(host_cfg, port_cfg)
-        _sincronizar_puerto(cfg_obj, self.cliente, host_cfg, port_cfg)
-        if hasattr(cfg_obj, "aplicar_modo_seguro_cpu"):
-            cfg_obj.aplicar_modo_seguro_cpu()
-        ruta_log = ruta_log_srv or (DIRECTORIO_LOGS / "llama-server.log")
-        self.gestor_server.iniciar_servidor(cfg_obj, ruta_log=ruta_log)
-        arranco_ok = _esperar_servidor_chat(
-            self.gestor_server, self.cliente, intentos=intentos_carga
-        )
-        if arranco_ok and persistir_cache and modelo_id:
-            try:
-                from datetime import datetime, timezone
-                from guarida_manager.cache import ConfiguracionOptimaRegistro
-
-                hw = self._obtener_hw()
-                self.cache.guardar_configuracion_optima(
-                    ConfiguracionOptimaRegistro(
-                        modelo_id=modelo_id,
-                        hash_hardware=hw.hash_hardware,
-                        n_gpu_layers=0,
-                        ctx_size=int(getattr(cfg_obj, "ctx_size", 2048) or 2048),
-                        batch_size=int(getattr(cfg_obj, "batch_size", 256) or 256),
-                        kv_cache_tipo=str(getattr(cfg_obj, "kv_cache_type", "f16") or "f16"),
-                        tok_s_medido=0.0,
-                        gtt_pico_mb=0.0,
-                        fecha_afinamiento=datetime.now(timezone.utc).isoformat(),
-                        motivo_descarte_o_nota="Fallback automatico a modo seguro CPU tras ErrorDeviceLost en Vulkan",
-                        es_recomendada=True,
-                        threads=getattr(cfg_obj, "threads", None),
-                        ubatch_size=getattr(cfg_obj, "ubatch_size", None),
-                        flash_attn=0,
-                        extra_args_json=json.dumps(list(getattr(cfg_obj, "extra_args", []) or [])),
-                    )
-                )
-            except Exception as _exc_ign:
-                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-        return arranco_ok
 
     def _completar_chat_con_recuperacion_vulkan(self, **kwargs: Any) -> dict[str, Any]:
         """Ejecuta completar_chat con recuperación automática a CPU si Vulkan pierde el dispositivo."""
@@ -1777,156 +1639,23 @@ class ControladorWebGuarida:
         error: Optional[str] = None,
         reiniciar_si_inactivo: bool = False,
     ) -> None:
-        ahora = time.monotonic()
-        hora_str = time.strftime("%H:%M:%S")
-        historial_a_guardar: Optional[list[dict[str, Any]]] = None
-        entrada_hist_pendiente: Optional[dict[str, Any]] = None
+        """Delega la actualización de progreso e historial de calibración en `web.servicios.calibracion`."""
+        from guarida_manager.web.servicios.calibracion import actualizar_progreso_calibracion_ctrl
 
-        with self._lock_calibracion:
-            if reiniciar_si_inactivo:
-                hay_activos = any(
-                    t.get("estado") in ("probando", "en_cola")
-                    for t in self._calibracion_trabajos.values()
-                )
-                if not hay_activos:
-                    self._calibracion_trabajos.clear()
-                    self._calibracion_lote_inicio_ts = ahora
-                    self._calibracion_lote_inicio_hora = hora_str
-                    self._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
-                    self._calibracion_eventos.clear()
-
-            if self._calibracion_lote_inicio_ts is None:
-                self._calibracion_lote_inicio_ts = ahora
-                self._calibracion_lote_inicio_hora = hora_str
-                self._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
-
-            auto_ctx = self._auto_contexto.get(modelo_id)
-            es_subetapa_auto = bool(auto_ctx and nombre != auto_ctx.get("nombre"))
-            if es_subetapa_auto and auto_ctx is not None:
-                nombre = str(auto_ctx["nombre"])
-                if estado == "ok":
-                    estado = "probando"
-
-            prev = self._calibracion_trabajos.get(modelo_id)
-            if prev:
-                orden = prev.get("orden", 0)
-                iniciado_ts = prev.get("iniciado_ts")
-                inicio_hora = prev.get("inicio_hora") or hora_str
-                pausa_base_s = float(prev.get("pausa_termica_base_s") or 0.0)
-                eventos_job = list(prev.get("eventos_job") or [])
-                hist_reg = bool(prev.get("historial_registrado"))
-            else:
-                self._calibracion_orden += 1
-                orden = self._calibracion_orden
-                iniciado_ts = None
-                inicio_hora = hora_str
-                pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
-                eventos_job = []
-                hist_reg = False
-
-            if estado == "probando" and (iniciado_ts is None or (prev and prev.get("estado") == "en_cola")):
-                iniciado_ts = ahora
-                inicio_hora = hora_str
-                pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
-                hist_reg = False
-
-            dur_job: Optional[float] = None
-            if estado in ("ok", "error") and iniciado_ts is not None:
-                pausa_job_s = max(0.0, MonitorTelemetriaHardware.obtener_segundos_pausa_termica() - pausa_base_s)
-                dur_job = round(max(1.0, (ahora - float(iniciado_ts)) - pausa_job_s), 1)
-                if estado == "ok":
-                    self._calibracion_duraciones_ok.append(dur_job)
-                    if len(self._calibracion_duraciones_ok) > 12:
-                        self._calibracion_duraciones_ok = self._calibracion_duraciones_ok[-12:]
-
-            if paso_texto:
-                ultimo = self._calibracion_eventos[-1] if self._calibracion_eventos else ""
-                linea_ev = f"[{hora_str}] {paso_texto}"
-                if not ultimo.endswith(paso_texto):
-                    self._calibracion_eventos.append(linea_ev)
-                if not eventos_job or not eventos_job[-1].endswith(paso_texto):
-                    eventos_job.append(linea_ev)
-                    if len(eventos_job) > 40:
-                        eventos_job = eventos_job[-40:]
-
-            etapa_actual = int(auto_ctx["etapa_actual"]) if auto_ctx else None
-            total_etapas = int(auto_ctx["total_etapas"]) if auto_ctx else None
-            etapa_nombre = str(auto_ctx.get("etapa_nombre") or "") if auto_ctx else None
-
-            if estado == "ok":
-                pct = 100.0
-            elif auto_ctx and total_etapas and total_etapas > 1 and etapa_actual:
-                sub_frac = min(1.0, max(0.0, paso / max(1, total_pasos)))
-                pct = round(min(99.5, ((etapa_actual - 1 + sub_frac) / total_etapas) * 100.0), 1)
-            else:
-                pct = round((paso / max(1, total_pasos)) * 100.0, 1)
-            es_nuevo_terminal = estado in ("ok", "error") and (
-                not hist_reg
-                or (prev and (prev.get("estado") != estado or prev.get("nombre") != (nombre or modelo_id)))
-            )
-            if es_nuevo_terminal:
-                hist_reg = True
-                nom_low = str(nombre or modelo_id).lower()
-                tipo_proc = (
-                    "auto_3_en_1"
-                    if "auto 3-en-1" in nom_low
-                    else ("barrido" if ("barrido" in nom_low or "sweep" in nom_low) else ("cam" if "cam" in nom_low else "precision"))
-                )
-                entrada_hist_pendiente = {
-                    "id": f"{modelo_id}_{int(time.time())}",
-                    "modelo_id": modelo_id,
-                    "nombre": nombre or modelo_id,
-                    "tipo_proceso": tipo_proc,
-                    "estado": estado,
-                    "fecha_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "inicio_hora": inicio_hora,
-                    "fin_hora": hora_str,
-                    "duracion_s": dur_job,
-                    "pasos_totales": int(total_pasos),
-                    "paso_texto": paso_texto,
-                    "precision_pct": precision_pct,
-                    "score_general": score_general,
-                    "tg_mediana": tg_mediana,
-                    "error": error,
-                    "eventos": list(eventos_job),
-                    "configuracion_ganadora": {},
-                }
-
-            self._calibracion_trabajos[modelo_id] = {
-                "modelo_id": modelo_id,
-                "nombre": nombre or modelo_id,
-                "estado": estado,
-                "paso": int(paso),
-                "total_pasos": int(total_pasos),
-                "etapa_actual": etapa_actual,
-                "total_etapas": total_etapas,
-                "etapa_nombre": etapa_nombre,
-                "pct": pct,
-                "paso_texto": paso_texto,
-                "precision_pct": precision_pct,
-                "score_general": score_general,
-                "tg_mediana": tg_mediana,
-                "error": error,
-                "orden": orden,
-                "iniciado_ts": iniciado_ts,
-                "inicio_hora": inicio_hora,
-                "pausa_termica_base_s": pausa_base_s,
-                "eventos_job": eventos_job,
-                "historial_registrado": hist_reg,
-            }
-
-        if entrada_hist_pendiente is not None:
-            entrada_hist_pendiente["configuracion_ganadora"] = self._construir_resumen_config_ganadora(modelo_id)
-            with self._lock_calibracion:
-                self._calibracion_historial.append(entrada_hist_pendiente)
-                if len(self._calibracion_historial) > 30:
-                    self._calibracion_historial = self._calibracion_historial[-30:]
-                historial_a_guardar = list(self._calibracion_historial)
-            if historial_a_guardar is not None:
-                try:
-                    self.cache.guardar_preferencia("calibracion_historial_cola", historial_a_guardar)
-                except Exception as _exc_ign:
-                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
+        actualizar_progreso_calibracion_ctrl(
+            self,
+            modelo_id=modelo_id,
+            nombre=nombre,
+            estado=estado,
+            paso=paso,
+            total_pasos=total_pasos,
+            paso_texto=paso_texto,
+            precision_pct=precision_pct,
+            score_general=score_general,
+            tg_mediana=tg_mediana,
+            error=error,
+            reiniciar_si_inactivo=reiniciar_si_inactivo,
+        )
 
     def obtener_progreso_calibracion(self) -> dict[str, Any]:
         """Devuelve el progreso en vivo de los tests de precisión en Fase 4 y su tiempo restante."""
@@ -2530,60 +2259,10 @@ class ControladorWebGuarida:
     def archivar_modelo_descartado(
         self, modelo_id: str, motivo: str = ""
     ) -> dict[str, Any]:
-        """Guarda métricas/configuración en SQLite y elimina el .gguf del disco para liberar espacio."""
-        mid = str(modelo_id or "").strip()
-        if not mid:
-            raise ValueError("Se requiere 'modelo_id'.")
+        """Delega el archivado de modelos descartados en `web.servicios.catalogo`."""
+        from guarida_manager.web.servicios.catalogo import archivar_modelo_descartado_ctrl
 
-        if self.modelo_activo_id == mid:
-            self.detener_motor()
-
-        locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(self.cache)}
-        mb_liberados = 0.0
-        ruta_loc = ""
-        if mid in locales:
-            ruta_loc = str(locales[mid].get("ruta_local") or "")
-            mb_liberados = float(locales[mid].get("tamano_mb") or 0.0)
-            if not self.cache.obtener_modelo(mid):
-                from guarida_manager.cache import ModeloRegistro
-
-                def_m = CatalogoModelos.obtener_modelo(mid)
-                self.cache.guardar_modelo(
-                    ModeloRegistro(
-                        id=mid,
-                        repo_hf=def_m.repo_hf if def_m else "local",
-                        filename=def_m.filename if def_m else Path(ruta_loc).name,
-                        ruta_local=ruta_loc,
-                        estado="descargado",
-                        motivo_descarte=motivo or None,
-                    )
-                )
-
-        if motivo and self.cache.obtener_modelo(mid):
-            with self.cache.sesion() as conn:
-                conn.execute("UPDATE modelos SET motivo_descarte = ? WHERE id = ?;", (motivo, mid))
-
-        ok = DescargadorModelos(gestor_cache=self.cache).archivar_modelo_sin_archivo(mid)
-        if not ok and ruta_loc:
-            p = Path(ruta_loc)
-            if p.is_file():
-                try:
-                    p.unlink()
-                    ok = True
-                except OSError:
-                    pass
-
-        self._invalidar_caches_modelos()
-        self._consola(
-            f"Modelo '{mid}' archivado en SQLite ({round(mb_liberados, 1)} MB liberados del disco).",
-            "LIMPIEZA",
-        )
-        return {
-            "ok": bool(ok),
-            "modelo_id": mid,
-            "mb_liberados": round(mb_liberados, 1),
-            "estado": "archivado_sin_archivo",
-        }
+        return archivar_modelo_descartado_ctrl(self, modelo_id=modelo_id, motivo=motivo)
 
     def seleccionar_ruta_nativa(self, modo: str = "folder") -> dict[str, Any]:
         """Abre el explorador nativo de Windows (carpeta, archivos o modelo .gguf) sin ventana de consola."""
@@ -2821,79 +2500,21 @@ class ControladorWebGuarida:
         descargado_mb: Optional[float] = None,
         reiniciar_si_inactivo: bool = False,
     ) -> None:
-        ahora = time.monotonic()
-        with self._lock_descargas:
-            if reiniciar_si_inactivo:
-                hay_activos = any(
-                    t.get("estado") in ("descargando", "en_cola")
-                    for t in self._descargas_activas.values()
-                )
-                if not hay_activos:
-                    self._descargas_activas.clear()
-                    self._lote_descarga_inicio_ts = ahora
+        """Delega el registro en la cola de descargas en `web.servicios.descargas`."""
+        from guarida_manager.web.servicios.descargas import registrar_trabajo_descarga_ctrl
 
-            if self._lote_descarga_inicio_ts is None:
-                self._lote_descarga_inicio_ts = ahora
-
-            prev = self._descargas_activas.get(job_id)
-            if prev:
-                orden = prev.get("orden", 0)
-                iniciado_ts = prev.get("iniciado_ts")
-            else:
-                self._orden_descarga += 1
-                orden = self._orden_descarga
-                iniciado_ts = None
-
-            if estado == "descargando" and iniciado_ts is None:
-                iniciado_ts = ahora
-            elif estado == "descargando" and prev and prev.get("estado") == "en_cola":
-                iniciado_ts = ahora
-
-            total_mb = float(tamano_total_mb or 0.0)
-            if total_mb <= 0.0 and prev:
-                total_mb = float(prev.get("tamano_total_mb") or 0.0)
-            if total_mb <= 0.0 and tipo == "modelo":
-                mod_def = CatalogoModelos.obtener_modelo(job_id)
-                if mod_def and mod_def.tamano_gb > 0:
-                    total_mb = round(float(mod_def.tamano_gb) * 1024.0, 1)
-
-            pct_limpio = round(max(0.0, min(100.0, float(pct or 0.0))), 1)
-            if estado == "ok":
-                pct_limpio = 100.0
-                desc_mb = round(total_mb, 1) if total_mb > 0 else float(prev.get("descargado_mb") or 0.0 if prev else 0.0)
-            elif descargado_mb is not None:
-                desc_mb = round(float(descargado_mb), 1)
-            elif total_mb > 0 and pct_limpio > 0:
-                desc_mb = round(total_mb * (pct_limpio / 100.0), 1)
-            else:
-                desc_mb = float(prev.get("descargado_mb") or 0.0) if prev else 0.0
-
-            vel_mb_s = float(prev.get("velocidad_mb_s") or 0.0) if prev else 0.0
-            if estado == "descargando" and iniciado_ts is not None and desc_mb > 0:
-                elapsed = max(0.0, ahora - float(iniciado_ts))
-                if elapsed >= 0.3:
-                    vel_mb_s = round(desc_mb / elapsed, 2)
-
-            eta_s: Optional[float] = None
-            if estado == "ok":
-                eta_s = 0.0
-            elif estado == "descargando" and total_mb > desc_mb and vel_mb_s > 0.01:
-                eta_s = round((total_mb - desc_mb) / vel_mb_s, 1)
-
-            self._descargas_activas[job_id] = {
-                "modelo_id": job_id,
-                "nombre": nombre or job_id,
-                "tipo": tipo,
-                "estado": estado,
-                "pct": pct_limpio,
-                "mensaje": str(mensaje or ""),
-                "descargado_mb": desc_mb,
-                "tamano_total_mb": round(total_mb, 1),
-                "velocidad_mb_s": vel_mb_s,
-                "eta_segundos": eta_s,
-                "orden": orden,
-                "iniciado_ts": iniciado_ts,
-            }
+        registrar_trabajo_descarga_ctrl(
+            self,
+            job_id=job_id,
+            nombre=nombre,
+            tipo=tipo,
+            estado=estado,
+            pct=pct,
+            mensaje=mensaje,
+            tamano_total_mb=tamano_total_mb,
+            descargado_mb=descargado_mb,
+            reiniciar_si_inactivo=reiniciar_si_inactivo,
+        )
 
     def obtener_progreso_descargas(self) -> dict[str, Any]:
         """Devuelve el progreso en vivo de las descargas de modelos/herramientas y su ETA."""
@@ -2966,149 +2587,24 @@ class ControladorWebGuarida:
         return self._ejecutar_descarga_modelo_sync(modelo_id)
 
     def descargar_embeddings_conformes(self, en_segundo_plano: bool = False) -> dict[str, Any]:
-        """Descarga todos los modelos de embeddings conformes con la normativa de la región activa."""
-        loc_cfg = self.obtener_config_idioma_normativa()
-        region_str = loc_cfg["region_normativa"]
-        conformes = [
-            mod.id
-            for mod in list(CatalogoModelos.MODELOS.values())
-            if mod.categoria == "embedding"
-            and self._evaluar_cumplimiento_modelo(mod, region_str)["estado"] == EstadoCumplimiento.CONFORME.value
-        ]
+        """Delega la descarga de embeddings conformes en `web.servicios.descargas`."""
+        from guarida_manager.web.servicios.descargas import descargar_embeddings_conformes_ctrl
 
-        def _lote() -> list[str]:
-            ok_ids: list[str] = []
-            for mid in conformes:
-                try:
-                    self._ejecutar_descarga_modelo_sync(mid)
-                    ok_ids.append(mid)
-                except Exception as _exc_ign:
-                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-            return ok_ids
-
-        if en_segundo_plano:
-            with self._lock_descargas:
-                ya_activos = {
-                    mid
-                    for mid, job in self._descargas_activas.items()
-                    if job.get("estado") in ("descargando", "en_cola")
-                } | set(self._descargas_en_ejecucion)
-            conformes = [mid for mid in conformes if mid not in ya_activos]
-            if not conformes:
-                return {
-                    "ok": True,
-                    "iniciado": False,
-                    "region": region_str,
-                    "modelos": [],
-                }
-            self._consola(
-                f"Encolando {len(conformes)} embedding(s) conformes ({region_str}): {', '.join(conformes)}",
-                "DESCARGA",
-            )
-            for idx, mid in enumerate(conformes):
-                mod_def = CatalogoModelos.obtener_modelo(mid)
-                self._registrar_trabajo_descarga(
-                    job_id=mid,
-                    nombre=mod_def.nombre_legible if mod_def else mid,
-                    tipo="modelo",
-                    estado="en_cola",
-                    pct=0.0,
-                    mensaje="En cola...",
-                    reiniciar_si_inactivo=(idx == 0),
-                )
-            threading.Thread(target=_lote, daemon=True).start()
-            return {
-                "ok": True,
-                "iniciado": True,
-                "region": region_str,
-                "modelos": conformes,
-            }
-        descargados = _lote()
-        return {
-            "ok": True,
-            "iniciado": False,
-            "region": region_str,
-            "modelos": descargados,
-        }
+        return descargar_embeddings_conformes_ctrl(self, en_segundo_plano=en_segundo_plano)
 
     def descargar_modelos_seleccionados(
         self,
         modelos_ids: Optional[list[str]] = None,
         en_segundo_plano: bool = False,
     ) -> dict[str, Any]:
-        """Descarga únicamente los modelos seleccionados que aún no están en disco."""
-        if modelos_ids is not None:
-            objetivo = [str(m) for m in modelos_ids if str(m) in CatalogoModelos.MODELOS]
-        else:
-            af = self.obtener_ajuste_fino()
-            objetivo = [
-                str(m)
-                for m in (af.get("modelos_preseleccionados") or [])
-                if str(m) in CatalogoModelos.MODELOS
-            ]
+        """Delega la descarga por lotes de modelos seleccionados en `web.servicios.descargas`."""
+        from guarida_manager.web.servicios.descargas import descargar_modelos_seleccionados_ctrl
 
-        locales_ids = {m["id"] for m in menu_actions.obtener_modelos_locales(self.cache)}
-        with self._lock_descargas:
-            ya_activos = {
-                mid
-                for mid, job in self._descargas_activas.items()
-                if job.get("estado") in ("descargando", "en_cola")
-            } | set(self._descargas_en_ejecucion)
-        pendientes = [
-            mid
-            for mid in dict.fromkeys(objetivo)
-            if mid not in locales_ids and mid not in ya_activos
-        ]
-
-        if not pendientes:
-            self._consola("Todos los modelos seleccionados ya están en disco.", "DESCARGA")
-            return {
-                "ok": True,
-                "iniciado": False,
-                "modelos": [],
-                "omitidos_en_disco": [mid for mid in dict.fromkeys(objetivo) if mid in locales_ids],
-                "mensaje": "Todos los modelos seleccionados ya están en disco.",
-            }
-
-        self._consola(
-            f"Encolando {len(pendientes)} modelo(s) seleccionado(s) para descarga: {', '.join(pendientes)}",
-            "DESCARGA",
+        return descargar_modelos_seleccionados_ctrl(
+            self,
+            modelos_ids=modelos_ids,
+            en_segundo_plano=en_segundo_plano,
         )
-
-        def _lote() -> list[str]:
-            ok_ids: list[str] = []
-            for mid in pendientes:
-                try:
-                    self._ejecutar_descarga_modelo_sync(mid)
-                    ok_ids.append(mid)
-                except Exception as _exc_ign:
-                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-            return ok_ids
-
-        if en_segundo_plano:
-            for idx, mid in enumerate(pendientes):
-                mod_def = CatalogoModelos.obtener_modelo(mid)
-                self._registrar_trabajo_descarga(
-                    job_id=mid,
-                    nombre=mod_def.nombre_legible if mod_def else mid,
-                    tipo="modelo",
-                    estado="en_cola",
-                    pct=0.0,
-                    mensaje="En cola...",
-                    reiniciar_si_inactivo=(idx == 0),
-                )
-            threading.Thread(target=_lote, daemon=True).start()
-            return {
-                "ok": True,
-                "iniciado": True,
-                "modelos": pendientes,
-            }
-        descargados = _lote()
-        return {
-            "ok": True,
-            "iniciado": False,
-            "modelos": descargados,
-        }
 
     def iniciar_motor(
         self,
@@ -3919,74 +3415,10 @@ class ControladorWebGuarida:
         prep: dict[str, Any],
         segmentos_hib: list[dict[str, Any]],
     ) -> tuple[dict[str, Any], str]:
-        """Resuelve cada segmento de una consulta hibrida con su temperatura optima y reunifica la respuesta."""
-        mensajes_base = list(prep["mensajes_envio"])
-        respuestas_parciales: list[dict[str, Any]] = []
-        ultimo_resp: dict[str, Any] = {}
-        max_tok_seg = max(256, int(prep["max_tokens"]) // max(1, len(segmentos_hib)))
+        """Delega la ejecución híbrida CAM multisegmento en `web.servicios.turno_chat`."""
+        from guarida_manager.web.servicios.turno_chat import ejecutar_turno_hibrido_cam_ctrl
 
-        self._consola(
-            f"Consulta híbrida CAM detectada ({len(segmentos_hib)} segmentos): "
-            + ", ".join(f"{s['categoria']}@T={s['temperature']}" for s in segmentos_hib),
-            "CHAT",
-        )
-        for seg in segmentos_hib:
-            mensajes_seg = [dict(m) for m in mensajes_base]
-            if mensajes_seg and mensajes_seg[-1].get("role") == "user":
-                mensajes_seg[-1]["content"] = seg["texto"]
-            if seg.get("prompt_texto") and mensajes_seg and mensajes_seg[0].get("role") == "system":
-                mensajes_seg[0]["content"] = f"{seg['prompt_texto']}\n\n{mensajes_seg[0]['content']}"
-            r_seg = self.cliente.completar_chat(
-                mensajes=mensajes_seg,
-                temperatura=float(seg.get("temperature", 0.3)),
-                max_tokens=max_tok_seg,
-                timeout=300.0,
-                id_slot=0,
-                cache_prompt=True,
-            )
-            ultimo_resp = r_seg
-            el = r_seg.get("choices", [])
-            txt_seg = (el[0].get("message", {}).get("content", "") if el else "").strip()
-            respuestas_parciales.append({
-                "categoria": seg["categoria"],
-                "etiqueta": seg.get("etiqueta") or seg["categoria"],
-                "temperature": seg.get("temperature"),
-                "contenido": txt_seg,
-            })
-
-        bloques_validos = [p for p in respuestas_parciales if p["contenido"]]
-        if len(bloques_validos) <= 1:
-            return ultimo_resp, (bloques_validos[0]["contenido"] if bloques_validos else "")
-
-        resumen_bloques = "\n\n".join(
-            f"### Parte {i + 1} ({p['etiqueta']}, T={p['temperature']})\n{p['contenido']}"
-            for i, p in enumerate(bloques_validos)
-        )
-        try:
-            r_sint = self.cliente.completar_chat(
-                mensajes=[
-                    {
-                        "role": "system",
-                        "content": "Integra y unifica las respuestas parciales en una sola respuesta coherente, ordenada y con buen formato, sin perder datos ni código.",
-                    },
-                    {
-                        "role": "user",
-                        "content": f"Consulta original:\n{prep['msg']}\n\nRespuestas parciales a integrar:\n{resumen_bloques}",
-                    },
-                ],
-                temperatura=0.25,
-                max_tokens=prep["max_tokens"],
-                timeout=300.0,
-                id_slot=0,
-                cache_prompt=False,
-            )
-            el_s = r_sint.get("choices", [])
-            txt_s = (el_s[0].get("message", {}).get("content", "") if el_s else "").strip()
-            if txt_s:
-                return r_sint, txt_s
-        except Exception as _exc_ign:
-            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-        return ultimo_resp, resumen_bloques
+        return ejecutar_turno_hibrido_cam_ctrl(self, prep=prep, segmentos_hib=segmentos_hib)
 
     def procesar_turno_chat(
         self,

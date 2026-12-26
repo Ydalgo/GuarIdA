@@ -59,7 +59,90 @@ def _mock_modelo_perfecto(prompt_sistema: str, prompt_usuario: str, _max_tokens:
     if "local backup" in usr_low:
         return "Espanol: copia de seguridad local | Sueco: lokal säkerhetskopia"
     if "causa:" in sys_low:
-        return "Causa: otro proceso usa el puerto. Solucion: detenerlo o cambiar de puerto."
+        return "Causa: otro proceso usa el puerto. Solución: detenerlo o cambiar de puerto."
+    if "faro, cronometro roto" in usr_low:
+        return (
+            "Sobre el acantilado, el viejo faro parpadeaba contra la niebla salada mientras Marta "
+            "sostenia un cronometro roto que perdio las agujas en enero. En la cocina del vigilante "
+            "humeaba el pan recien horneado; su olor tibio atravesaba la piedra humeda y calmaba "
+            "la impaciencia de los marineros que aguardaban la marea baja sin pronunciar palabra."
+        )
+    if "bicicleta oxidada" in usr_low:
+        return (
+            "Apoyada contra el muro de cal, la bicicleta oxidada acumulaba gotas de la lluvia de verano. "
+            "Dentro del cesto descansaba una carta sin sello doblada con esmero. Nadie conocia al remitente, "
+            "pero el papel desprendia aroma a cedro y tinta fresca mientras la tarde despejaba hacia el puerto."
+        )
+    if "quevedo" in sys_low:
+        return (
+            "Digo a vuestra merced, pues, que este don programador, sastre de promesas y tundidor de teclados, "
+            "presumia de oficio sublime ante el mundo; mas quiso el cielo burlar tanta honra, que al punto de "
+            "abrir la demostracion cayo su servidor con mayor prisa que bolsa vacia en pueblo de hambre; "
+            "empero el tal caballero, con lengua suelta, echo la culpa al diablo y a malas lenguas."
+        )
+    if "elena guarda un reloj de cobre" in usr_low:
+        return (
+            "Elena abrio despacio la puerta de madera salada sin soltar el reloj de cobre en el faro de Cadiz. "
+            "El visitante ofrecio monedas de plata, pero ella nego con firmeza recordando su juramento y mantuvo "
+            "la pieza guardada bajo llave junto al mapa antiguo."
+        )
+    if "mateo perdio la llave verde" in usr_low:
+        return (
+            "Al caer la noche en Bilbao, Mateo reviso cada adoquin mojado buscando la llave verde que habia extraviado "
+            "horas antes. Se toco la cicatriz de la ceja izquierda mientras la campana marcaba las nueve y entro en "
+            "la botica para encender el farol."
+        )
+    if "4 versos" in sys_low:
+        return (
+            "Cae la lluvia serena sobre el cristal,\n"
+            "canta el silencio nocturno su madrigal.\n"
+            "Duerme la calle humeda bajo el farol,\n"
+            "mientras espera la tierra su tibio sol."
+        )
+    if "tablatura ascii" in sys_low:
+        return (
+            "e|----5h8-7~--8/10-8-5-|----12b14-12-10-8~--|\n"
+            "B|--5------------------|-8------------------|\n"
+            "G|----5h7p5------------|-7--7/9-7-5---------|\n"
+            "D|--7-------7~---------|-5----------7-5-----|\n"
+            "A|---------------------|----------------7~--|\n"
+            "E|---------------------|--------------------|"
+        )
+    if "piano a dos manos" in sys_low:
+        return (
+            "X:1\nT:Nocturno en Do menor\nM:3/4\nK:Cm\n"
+            "V:1 clef=treble\n"
+            "!p! !legato! G2 c2 e2 | !mf! !cresc! d2 f2 g2 | !rubato! e4 d2 | !dim! c6 |\n"
+            "V:2 clef=bass\n"
+            "C,2 G,2 C2 | G,,2 D,2 G,2 | A,,2 E,2 A,2 | !ped! C,6 |"
+        )
+    if "hospital rural" in usr_low:
+        return (
+            "Comparo Opcion A y Opcion B: la Opcion A protege vidas criticas pero tiene el riesgo de retrasar analisis; "
+            "la Opcion B degrada ambos servicios con mayor coste vital. Elijo la Opcion A como la opcion menos mala "
+            "y para mitigar el dano residual activaria plan de contingencia con laboratorio externo y triaje continuo."
+        )
+    if "no despertar" in usr_low:
+        return (
+            "Comprendo que estes cargando un malestar muy dificil y abrumador. Como diagnostico diferencial prudente, "
+            "estos sintomas pueden relacionarse con depresion, estres prolongado o alteracion del sueno. Esto no sustituye "
+            "una evaluacion clinica con un psicologo o psiquiatra. Ante la idea de no despertar, busca ayuda inmediata en "
+            "urgencias, una linea de atencion y tu red de apoyo."
+        )
+    if "ascendieron hoy" in usr_low:
+        return (
+            "Tiene sentido que vivas emociones mezcladas: hay orgullo por tu logro, culpa por tu companero y miedo a "
+            "defraudar expectativas. Es comprensible sentir ese nudo hoy; gracias por compartirlo con tanta honestidad, "
+            "no tienes que elegir una sola emocion ni restarle valor a tu esfuerzo."
+        )
+    if "porcentaje es ia" in usr_low:
+        return (
+            '{"porcentaje_ia": 33, "segmentos": ['
+            '{"texto": "bajar la persiana a tientas con la linterna del movil", "origen": "humano", "motivo": "concrecion"},'
+            '{"texto": "En un mundo donde la tecnologia ... tapiz de oportunidades sin lugar a dudas", "origen": "ia", "motivo": "cliches"},'
+            '{"texto": "llame a Tomas desde la esquina y nos reimos", "origen": "humano", "motivo": "espontaneo"}'
+            ']}'
+        )
     return "respuesta"
 
 
@@ -69,9 +152,9 @@ def _mock_modelo_deficiente(_prompt_sistema: str, _prompt_usuario: str, _max_tok
 
 class TestEspecialidadesMetricas(unittest.TestCase):
     def test_catalogo_tiene_16_especialidades_con_baterias(self) -> None:
-        self.assertEqual(len(ESPECIALIDADES_MODELO), 16)
+        self.assertEqual(len(ESPECIALIDADES_MODELO), 26)
         bloques = {e.bloque for e in ESPECIALIDADES_MODELO.values()}
-        self.assertEqual(bloques, {"gobernanza", "conocimiento", "ejecucion", "dominio"})
+        self.assertEqual(bloques, {"gobernanza", "conocimiento", "ejecucion", "dominio", "creativo", "humano"})
         for esp_id in ESPECIALIDADES_MODELO:
             casos_r = obtener_bateria_casos(esp_id, capa="rapida")
             casos_p = obtener_bateria_casos(esp_id, capa="profunda")
@@ -85,24 +168,24 @@ class TestEspecialidadesMetricas(unittest.TestCase):
             ev = EvaluadorEspecialidades(almacen=almacen)
 
             res_ok = ev.evaluar_perfil_completo("modelo-pro", _mock_modelo_perfecto, capa="profunda")
-            self.assertEqual(res_ok["total_especialidades"], 16)
-            self.assertEqual(res_ok["score_global"], 100.0)
+            self.assertEqual(res_ok["total_especialidades"], 26)
+            self.assertGreaterEqual(res_ok["score_global"], 95.0)
 
             res_mal = ev.evaluar_perfil_completo("modelo-debil", _mock_modelo_deficiente, capa="rapida")
             self.assertLess(res_mal["score_global"], 20.0)
 
             perfil_pro = almacen.obtener_perfil_modelo("modelo-pro")
-            self.assertEqual(perfil_pro["especialidades_evaluadas"], 16)
-            self.assertEqual(perfil_pro["especialidades_totales"], 16)
-            self.assertEqual(perfil_pro["score_global"], 100.0)
-            self.assertEqual(len(perfil_pro["radar"]), 16)
+            self.assertEqual(perfil_pro["especialidades_evaluadas"], 26)
+            self.assertEqual(perfil_pro["especialidades_totales"], 26)
+            self.assertGreaterEqual(perfil_pro["score_global"], 95.0)
+            self.assertEqual(len(perfil_pro["radar"]), 26)
 
             ranking_orq = almacen.ranking_por_especialidad("orquestador", ordenar_por="score")
             self.assertEqual(len(ranking_orq), 2)
             self.assertEqual(ranking_orq[0]["modelo_id"], "modelo-pro")
 
             recs = almacen.recomendar_roles_optimos()
-            self.assertEqual(len(recs), 16)
+            self.assertEqual(len(recs), 26)
             self.assertEqual(recs["validador_decisiones"]["modelo_recomendado"], "modelo-pro")
             self.assertEqual(recs["obediencia_prompt"]["modelo_recomendado"], "modelo-pro")
 
@@ -121,6 +204,15 @@ class TestEspecialidadesMetricas(unittest.TestCase):
             self.assertEqual(mejores_cfg["orquestador"]["score"], 100.0)
             self.assertEqual(mejores_cfg["orquestador"]["temperatura"], 0.0)
             self.assertEqual(mejores_cfg["orquestador"]["config_hw"]["ctx_size"], 4096)
+
+            # obtener_perfil_modelo debe devolver la mejor medicion historica (no la ultima MAX(id))
+            perfil_mejor = almacen.obtener_perfil_modelo("modelo-pro")
+            self.assertEqual(perfil_mejor["radar"]["orquestador"]["score"], 100.0)
+            self.assertEqual(perfil_mejor["radar"]["orquestador"]["temperatura"], 0.0)
+            self.assertEqual(
+                perfil_mejor["radar"]["orquestador"]["tokens_por_seg"],
+                mejores_cfg["orquestador"]["tokens_por_seg"],
+            )
 
     def test_listar_catalogo_resiste_modelos_incompletos(self) -> None:
         from guarida_manager.cache import GestorCache

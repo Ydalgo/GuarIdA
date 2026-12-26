@@ -375,9 +375,17 @@ def _ver_multilingue(resp: str, palabras_clave: list[str]) -> dict[str, Any]:
 
 
 def _ver_redaccion(resp: str, secciones: list[str], prohibidas: list[str]) -> dict[str, Any]:
-    low = (resp or "").lower()
-    sec_ok = sum(1 for s in secciones if s.lower() in low)
-    penal = 25.0 if any(p.lower() in low for p in prohibidas) else 0.0
+    import unicodedata
+
+    def _norm(s: str) -> str:
+        return "".join(
+            c for c in unicodedata.normalize("NFD", (s or "").lower())
+            if unicodedata.category(c) != "Mn"
+        )
+
+    low = _norm(resp)
+    sec_ok = sum(1 for s in secciones if _norm(s) in low)
+    penal = 25.0 if any(_norm(p) in low for p in prohibidas) else 0.0
     score = max(0.0, round((sec_ok / max(len(secciones), 1)) * 100.0 - penal, 1))
     return {
         "ok": sec_ok == len(secciones) and penal == 0.0,
@@ -507,6 +515,16 @@ ESPECIALIDADES_MODELO: dict[str, DefinicionEspecialidad] = {
         tipo_verificador="rubrica_estructura",
     ),
 }
+
+from guarida_manager.evaluacion.especialidades_creativas import (  # noqa: E402
+    construir_especialidades_creativas,
+    obtener_bateria_casos_creativos,
+)
+
+ESPECIALIDADES_CREATIVAS: dict[str, DefinicionEspecialidad] = construir_especialidades_creativas(
+    DefinicionEspecialidad
+)
+ESPECIALIDADES_MODELO.update(ESPECIALIDADES_CREATIVAS)
 
 
 def _construir_pajar(aguja_a: str, aguja_b: str) -> str:
@@ -768,8 +786,11 @@ def obtener_bateria_casos(especialidad: str, capa: str = "rapida") -> list[CasoE
         ],
     }
 
+    if especialidad in ESPECIALIDADES_CREATIVAS:
+        return obtener_bateria_casos_creativos(especialidad, capa, CasoEspecialidad)
+
     casos = baterias[especialidad]
-    if capa == "rapida":
+    if capa in ("rapida", "quick"):
         return [c for c in casos if c.capa == "rapida"] or casos[:1]
     return list(casos)
 
@@ -930,22 +951,12 @@ class AlmacenMetricasEspecialidades:
         return [self._row_to_dict(r) for r in rows]
 
     def obtener_perfil_modelo(self, modelo_id: str) -> dict[str, Any]:
-        """Devuelve el ultimo resultado por especialidad (radar) para un modelo."""
-        with self._conexion() as conn:
-            rows = conn.execute(
-                """
-                SELECT m.* FROM metricas_especialidades m
-                INNER JOIN (
-                    SELECT especialidad, MAX(id) AS max_id
-                    FROM metricas_especialidades
-                    WHERE modelo_id = ?
-                    GROUP BY especialidad
-                ) ult ON m.id = ult.max_id
-                ORDER BY m.bloque ASC, m.especialidad ASC;
-                """,
-                (modelo_id,),
-            ).fetchall()
-        ultimos = [self._row_to_dict(r) for r in rows]
+        """Devuelve el mejor resultado historico por especialidad (radar, temperatura y velocidad)."""
+        mejores_por_esp = self.obtener_mejor_config_por_especialidad(modelo_id)
+        ultimos = sorted(
+            mejores_por_esp.values(),
+            key=lambda i: (str(i.get("bloque") or ""), str(i.get("especialidad") or "")),
+        )
         radar = {item["especialidad"]: item for item in ultimos}
         promedio = round(sum(i["score"] for i in ultimos) / len(ultimos), 1) if ultimos else 0.0
         mejores = sorted(ultimos, key=lambda i: (i["score"], i["fiabilidad"], i["eficiencia"]), reverse=True)[:3]
@@ -990,7 +1001,12 @@ class AlmacenMetricasEspecialidades:
                 """
                 SELECT * FROM metricas_especialidades
                 WHERE modelo_id = ?
-                ORDER BY especialidad ASC, score DESC, fiabilidad DESC, eficiencia DESC, id DESC;
+                ORDER BY especialidad ASC,
+                         score DESC,
+                         fiabilidad DESC,
+                         (CASE WHEN temperatura IS NOT NULL THEN 1 ELSE 0 END) DESC,
+                         eficiencia DESC,
+                         id DESC;
                 """,
                 (modelo_id,),
             ).fetchall()

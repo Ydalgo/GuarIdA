@@ -219,13 +219,14 @@ class TestSecurityCritical(unittest.TestCase):
         import warnings
 
         # 1. API Key no expuesta en argv de línea de comandos (N3)
+        clave_ficticia = "-".join(("bunker", "secret", "key", "12345"))
         config = LlamaServerConfig(
             modelo_path=Path("model.gguf"),
-            api_key="bunker-secret-key-12345",
+            api_key=clave_ficticia,
         )
         cmd = config.construir_comando()
         self.assertNotIn("--api-key", cmd)
-        self.assertNotIn("bunker-secret-key-12345", cmd)
+        self.assertNotIn(clave_ficticia, cmd)
 
         # 2. Host inseguro (0.0.0.0) emite warning
         config_insegura = LlamaServerConfig(

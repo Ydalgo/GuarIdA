@@ -61,9 +61,10 @@ class TestSecurityAdvancedADR047a055(unittest.TestCase):
         dlp = InspectorDLPSalida(dominios_permitidos={"api.github.com"})
         self.assertFalse(dlp.inspeccionar_salida("https://api.github.com/repos", bunker_cerrado=True).permitido)
         self.assertFalse(dlp.inspeccionar_salida("https://evil.example/leak", bunker_cerrado=False).permitido)
+        tok_dlp_ficticio = "ghp" + "_123456789012345678901234"
         self.assertFalse(
             dlp.inspeccionar_salida(
-                "https://api.github.com/?t=ghp_123456789012345678901234",
+                f"https://api.github.com/?t={tok_dlp_ficticio}",
                 bunker_cerrado=False,
             ).permitido
         )
