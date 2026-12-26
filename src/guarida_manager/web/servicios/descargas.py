@@ -595,3 +595,117 @@ def registrar_trabajo_descarga_ctrl(
             "orden": orden,
             "iniciado_ts": iniciado_ts,
         }
+
+
+def actualizar_llama_server_ctrl(
+    ctrl: Any,
+    build_tag: Optional[str] = None,
+    sha256_esperado: Optional[str] = None,
+) -> dict[str, Any]:
+    """Actualiza el binario de llama-server a la ultima release verificada o a un tag concreto."""
+    from guarida_manager.downloader.binaries import GestorBinariosLlama
+
+    if ctrl.modo_bunker_cerrado:
+        raise ValueError(
+            "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente desde la barra superior o Fase 7 para actualizar llama-server."
+        )
+    tag = str(build_tag or "").strip()
+    sha = sha256_esperado
+    if not tag:
+        comp = ctrl.comprobar_actualizaciones_sistema()
+        llama_info = next(
+            (h for h in (comp.get("herramientas") or []) if h.get("herramienta") == "llama-server"),
+            None,
+        )
+        if not llama_info or not llama_info.get("version_remota"):
+            raise ValueError("No se pudo obtener la ultima version remota de llama-server.")
+        tag = str(llama_info["version_remota"])
+        sha = sha or llama_info.get("sha256_remoto")
+    modelo_previo = ctrl._liberar_binarios_llama_en_uso()
+    try:
+        res = GestorBinariosLlama.actualizar_con_validacion_y_rollback(
+            build_tag=tag,
+            sha256_esperado=sha,
+            gestor_cache=ctrl.cache,
+            callback_progreso=lambda msg, pct: ctrl._consola(f"[{pct:.0f}%] {msg}", "SISTEMA"),
+        )
+    finally:
+        if modelo_previo:
+            try:
+                ctrl.iniciar_motor(modelo_previo)
+            except Exception as exc_rec:
+                ctrl._consola(
+                    f"Aviso: no se pudo reiniciar automáticamente '{modelo_previo}' tras actualizar: {exc_rec}",
+                    "SISTEMA",
+                )
+    if res.get("promovida"):
+        ctrl._consola(
+            f"llama-server actualizado a '{res.get('version_nueva')}' "
+            f"(flags nuevos: {len(res.get('flags_nuevos') or [])}, "
+            f"reafinamiento: {'recomendado' if res.get('requiere_reafinamiento') else 'no requerido'})",
+            "SISTEMA",
+        )
+        try:
+            ctrl.comprobar_actualizaciones_sistema()
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en descargas.py: %s", _exc_ign)
+    else:
+        ctrl._consola(
+            f"Actualizacion de llama-server revertida (rollback={res.get('rollback_ejecutado')}): "
+            f"{res.get('motivo_rollback')}",
+            "ERROR",
+        )
+    return res
+
+
+def comprobar_actualizaciones_sistema_ctrl(
+    ctrl: Any,
+    fetch_json: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Comprueba actualizaciones online de llama-server y herramientas instaladas."""
+    from guarida_manager.downloader.self_updater import GestorActualizacionGuarida
+
+    if ctrl.modo_bunker_cerrado and fetch_json is None:
+        return {
+            "herramientas": [],
+            "comprobado": False,
+            "motivo": "bunker_cerrado",
+            "hay_actualizacion": False,
+        }
+    res = GestorHerramientasBunker.comprobar_actualizaciones_herramientas(
+        timeout_s=4.0,
+        fetch_json=fetch_json,
+    )
+    res_guarida = GestorActualizacionGuarida.comprobar_actualizacion(
+        timeout_s=4.0,
+        fetch_json=fetch_json,
+    )
+    res["guarida"] = res_guarida
+    if res_guarida.get("hay_actualizacion"):
+        res["hay_actualizacion"] = True
+        ctrl._consola(
+            f"Actualizacion disponible para GuarIdA: "
+            f"{res_guarida.get('version_actual')} -> {res_guarida.get('version_remota')} "
+            f"({len(res_guarida.get('archivos_cambiados') or [])} archivo(s) nuevos/modificados)",
+            "SISTEMA",
+        )
+    ctrl._ultimas_actualizaciones = res
+    try:
+        ctrl.cache.guardar_preferencia("ultimas_actualizaciones_sistema", res)
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en descargas.py: %s", _exc_ign)
+    for h in res.get("herramientas") or []:
+        if h.get("hay_actualizacion"):
+            ctrl._consola(
+                f"Actualizacion disponible para '{h['herramienta']}': "
+                f"{h.get('version_actual')} -> {h.get('version_remota')} ({h.get('url_release')})",
+                "SISTEMA",
+            )
+    novedades = res.get("novedades_tecnologicas") or []
+    if novedades:
+        resumen_rad = ", ".join(f"{n['nombre']} ({n['idea_ref']})" for n in novedades[:4])
+        ctrl._consola(
+            f"Radar tecnologico online ({len(novedades)}): {resumen_rad}.",
+            "SISTEMA",
+        )
+    return res

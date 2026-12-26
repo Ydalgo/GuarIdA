@@ -7,6 +7,53 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Refactorizacion y Calidad
+- **Nuevo modulo `js/layout_ui.js` y cierre del objetivo `IDEA-102` para `app.js` (`1,745` lin., `-75.8%`):**
+  - Creado [`static/js/layout_ui.js`](../../src/guarida_manager/web/static/js/layout_ui.js) (`224` lin., fabrica `GuarIdALayoutUI.crear(ctx)`) con `formatHumanError`, `showToast`, `applyTheme`, `setLeftRailVisible`, `setRightActivityVisible`, `refreshAiMilestoneTicker`, `syncRightActivityState`, `initWorkbenchSplitters`, `updateConfigToggleButton` y `setPhasesRailVisible`.
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrado en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - [`static/app.js`](../../src/guarida_manager/web/static/app.js) baja de `1,938` a **`1,745` lineas** (**`-193` lineas netas**; **`-75.8%`** desde `7,213` — **dentro del objetivo `~1,500–1,800` de `IDEA-102`**).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `8.92s`**).
+- **Nuevos modulos `js/fases_ui.js` y `js/busqueda_modelos_ui.js` en frontend (`IDEA-102`, continuacion `U3`):**
+  - Creado [`static/js/fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js) (`350` lin., fabrica `GuarIdAFasesUI.crear(ctx)`) con el libro de 5 fases, cumplimiento, recomendaciones y catalogo.
+  - Creado [`static/js/busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js) (`130` lin., fabrica `GuarIdABusquedaModelosUI.crear(ctx)`) con el buscador remoto Hugging Face / Ollama y puntuacion de fiabilidad.
+  - Ambos enlazados en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrados en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - [`static/app.js`](../../src/guarida_manager/web/static/app.js) baja de `2,319` a **`1,938` lineas** (**`-381` lineas netas**; rompe la barrera de `2,000` y alcanza **`-73.1%`** desde `7,213`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `8.87s`**).
+- **Nuevo modulo `js/cuadernos_ui.js` en frontend (`IDEA-102`, continuacion `U3`):**
+  - Creado [`static/js/cuadernos_ui.js`](../../src/guarida_manager/web/static/js/cuadernos_ui.js) (`428` lin., fabrica `GuarIdACuadernosUI.crear(ctx)`) extrayendo las 16 funciones de cuadernos, seleccion de fuentes RAG, RAGs guardados, vistas AST vacias/select, sesiones y selector nativo.
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrado en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - [`static/app.js`](../../src/guarida_manager/web/static/app.js) baja de `2,699` a **`2,319` lineas** (**`-380` lineas netas**; **`-67.8%`** desde `7,213`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `8.71s`**).
+- **Nuevo modulo `js/calibracion_vista.js` en frontend (`IDEA-102`, continuacion `U3`):**
+  - Creado [`static/js/calibracion_vista.js`](../../src/guarida_manager/web/static/js/calibracion_vista.js) (`238` lin., fabrica `GuarIdACalibracionVista.crear(ctx)`) con las 11 funciones de guia, resumen ganador, historial, clasificadores de velocidad/score/precision/seguridad/TTFT y cierre del inspector (simplificando `explicarParametroPaso` a tabla declarativa).
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrado en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - [`static/app.js`](../../src/guarida_manager/web/static/app.js) baja de `2,962` a **`2,699` lineas** (**`-263` lineas netas**; **`-62.6%`** desde `7,213`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `8.78s`**).
+- **Nuevo modulo `js/integraciones_ui.js` en frontend (`IDEA-102`, continuacion `U3`):**
+  - Creado [`static/js/integraciones_ui.js`](../../src/guarida_manager/web/static/js/integraciones_ui.js) (`388` lin., fabrica `GuarIdAIntegracionesUI.crear(ctx)`) extrayendo 18 funciones de Agentes, Coordinador CPU, OpenCode, Tunel, Temporales, Local Worker, OAuth y Lineas Rojas.
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrado en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - [`static/app.js`](../../src/guarida_manager/web/static/app.js) baja de `3,286` a **`2,962` lineas** (**`-324` lineas netas**; rompe la barrera de `3,000` y alcanza **`-58.9%`** desde `7,213`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `17.54s`**).
+- **Nuevo modulo `web/servicios/orquestacion_agentes.py` y cierre del objetivo `IDEA-102` para `web/server.py` (`3,579` lin., `-55.6%`):**
+  - Creado [`web/servicios/orquestacion_agentes.py`](../../src/guarida_manager/web/servicios/orquestacion_agentes.py) (`97` lin.) con `obtener_trazas_agentes_ctrl()` y `ejecutar_orquestador_agentes_ctrl()`.
+  - Movidos `_construir_resumen_config_ganadora()` (`38` lin.), `obtener_progreso_calibracion()` (`48` lin.) y `evaluar_agentico_b3()` (`37` lin.) -> [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (`1,730` lin.).
+  - Ampliado [`tests/test_web_servicios_modulos.py`](../../tests/test_web_servicios_modulos.py) con cobertura directa de `orquestacion_agentes.py` (`4/4 OK`, `0.006s`).
+  - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `3,717` a **`3,579` lineas** (**`-138` lineas netas**; **`-55.6%`** desde `8,055` — **dentro del objetivo `~3,200–3,600` de `IDEA-102`**).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `13.33s`**), `test_web_servicios_modulos.py` (`4/4 OK`, `0.006s`), `test_orquestador_agentes.py` (`5/5 OK`, `4.689s`) y `test_cam.py` (`9/9 OK`, `53.070s`).
+- **Nuevo modulo `web/servicios/telemetria_estado.py`, extraccion adicional y test directo `test_web_servicios_modulos.py` (`IDEA-102`, continuacion `U4`):**
+  - Creado [`web/servicios/telemetria_estado.py`](../../src/guarida_manager/web/servicios/telemetria_estado.py) (`126` lin.) con `capturar_telemetria_rapida()` y `obtener_estado_sistema_ctrl()`.
+  - Movidos `comprobar_actualizaciones_sistema()` (`49` lin.) -> [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`711` lin.) y `_hidratar_modelos_locales_en_catalogo()` (`46` lin.) -> [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`615` lin.).
+  - Creado [`tests/test_web_servicios_modulos.py`](../../tests/test_web_servicios_modulos.py) cubriendo `sistema_so.py`, `demo_ast.py` y `telemetria_estado.py` (`3/3 OK`, `0.004s`).
+  - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `3,886` a **`3,717` lineas** (**`-169` lineas netas**; **`-53.9%`** desde `8,055`). Ningun metodo de logica de negocio supera ya las `57` lineas.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**), `test_web_servicios_modulos.py` (`3/3 OK`, `0.004s`) y `test_actualizaciones.py` (`12/12 OK`, `9.358s`).
+- **Creacion de los nuevos modulos `web/servicios/sistema_so.py` y `web/servicios/demo_ast.py` (`IDEA-102`, continuacion `U4`):**
+  - Creado [`web/servicios/sistema_so.py`](../../src/guarida_manager/web/servicios/sistema_so.py) (`185` lin.) con `seleccionar_ruta_nativa_ctrl()` (mas helper `_construir_script_selector_windows()`) y `obtener_libro_fases_ctrl()`.
+  - Creado [`web/servicios/demo_ast.py`](../../src/guarida_manager/web/servicios/demo_ast.py) (`111` lin.) con `ejecutar_demo_ast_ctrl()`.
+  - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `4,118` a **`3,886` lineas** (**`-232` lineas netas**; rompe la barrera de `4,000` lineas y alcanza **`-51.8%`** desde `8,055`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.72s`**), `test_especialidades_metricas.py` (`3/3 OK`, `3.752s`) y `test_comun_librerias.py` (`4/4 OK`, `0.096s`).
+- **Tercera extraccion de 5 metodos de `web/server.py` a `web/servicios/` (`IDEA-102`, continuacion `U4`):**
+  - Movidos `_obtener_precision_modelo_activo()` (`62` lin.) y `obtener_analitica_laboratorio()` (`58` lin.) -> [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`565` lin.), `actualizar_llama_server()` (`57` lin.) -> [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`658` lin.), y `evaluar_matriz_b2()` (`55` lin.) + `evaluar_funcional_b4()` (`54` lin.) -> [`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py) (`1,594` lin.).
+  - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `4,332` a **`4,118` lineas** (`-214` lineas netas en esta tanda; **`-48.9%`** desde `8,055`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `12.50s`**), `test_actualizaciones.py` (`12/12 OK`, `9.609s`), `test_especialidades_metricas.py` (`3/3 OK`, `3.720s`) y `test_comun_librerias.py` (`4/4 OK`, `0.092s`).
 - **Segunda extraccion de 4 metodos de `web/server.py` a `web/servicios/` (`IDEA-102`, continuacion `U4`):**
   - Movidos `_reiniciar_motor_modo_seguro_cpu()` (`65` lin.) -> [`web/servicios/motor_web.py`](../../src/guarida_manager/web/servicios/motor_web.py) (`299` lin.), `archivar_modelo_descartado()` (`57` lin.) -> [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py) (`437` lin.), `_registrar_trabajo_descarga()` (`85` lin.) -> [`web/servicios/descargas.py`](../../src/guarida_manager/web/servicios/descargas.py) (`597` lin.) y `_ejecutar_turno_hibrido_cam()` (`73` lin.) -> [`web/servicios/turno_chat.py`](../../src/guarida_manager/web/servicios/turno_chat.py) (`936` lin.).
   - [`web/server.py`](../../src/guarida_manager/web/server.py) baja de `4,548` a **`4,332` lineas** (`-216` lineas netas en esta tanda; **`-46.2%`** desde `8,055`).

@@ -208,8 +208,8 @@ for (const lib of ["config_ui.js", "formato.js", "markdown.js", "dom.js", "api_u
 }
 for (const mod of [
   "estado_ui.js", "herramientas_ui.js", "descargas_ui.js", "actualizaciones_ui.js",
-  "calibracion_ui.js", "afinamiento.js", "archivo.js", "metricas_chat_ui.js",
-  "chat_ui.js", "proyectos_ui.js", "permisos_so_ui.js", "feedback_ui.js", "navegacion_ui.js"
+  "calibracion_vista.js", "calibracion_ui.js", "afinamiento.js", "archivo.js", "metricas_chat_ui.js",
+  "chat_ui.js", "proyectos_ui.js", "cuadernos_ui.js", "permisos_so_ui.js", "feedback_ui.js", "integraciones_ui.js", "navegacion_ui.js", "fases_ui.js", "busqueda_modelos_ui.js", "layout_ui.js"
 ]) {
   req(path.join("js", mod));
 }
@@ -235,9 +235,9 @@ const ctx = new Proxy({
 
 const factories = [
   "GuarIdAEstadoUI", "GuarIdAHerramientasUI", "GuarIdADescargasUI",
-  "GuarIdAActualizacionesUI", "GuarIdACalibracionUI", "GuarIdAAfinamiento",
+  "GuarIdAActualizacionesUI", "GuarIdACalibracionVista", "GuarIdACalibracionUI", "GuarIdAAfinamiento",
   "GuarIdAArchivo", "GuarIdAMetricasChatUI", "GuarIdAChatUI",
-  "GuarIdAProyectosUI", "GuarIdAPermisosSoUI", "GuarIdAFeedbackUI", "GuarIdANavegacionUI",
+  "GuarIdAProyectosUI", "GuarIdACuadernosUI", "GuarIdAPermisosSoUI", "GuarIdAFeedbackUI", "GuarIdAIntegracionesUI", "GuarIdANavegacionUI", "GuarIdAFasesUI", "GuarIdABusquedaModelosUI", "GuarIdALayoutUI",
 ];
 for (const name of factories) {
   if (!window[name] || typeof window[name].crear !== "function") {

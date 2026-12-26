@@ -1475,3 +1475,256 @@ def actualizar_progreso_calibracion_ctrl(
                 ctrl.cache.guardar_preferencia("calibracion_historial_cola", historial_a_guardar)
             except Exception as _exc_ign:
                 logger.debug("Excepcion controlada en calibracion.py: %s", _exc_ign)
+
+
+def evaluar_matriz_b2_ctrl(
+    ctrl: Any,
+    embeddings_ids: Optional[list[str]] = None,
+    generativos_ids: Optional[list[str]] = None,
+    split: str = "TEST",
+    modalidad: str = "STANDARD",
+    categoria_norma: Optional[str] = None,
+    recuperar_fn: Optional[Any] = None,
+    generar_fn: Optional[Any] = None,
+    cliente_disponible_fn: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Ejecuta la bateria B2 (matriz Embedding x Generativo sobre Ground-Truth, ADR-031)."""
+    from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+
+    embs = list(embeddings_ids or [ctrl.motor_emb_id or "bge-m3-q4"])
+    gens = list(generativos_ids or [ctrl.modelo_activo_id or "local"])
+    hw = ctrl._obtener_hw()
+
+    def _rec_defecto(_emb_id: str, caso: Any) -> dict[str, Any]:
+        docs = caso.documentos or []
+        archivos = [str(d.get("archivo") or "") for d in docs if d.get("archivo")]
+        ctx = "\n\n".join(f"[{d.get('archivo')}]:\n{d.get('contenido', '')}" for d in docs)
+        return {"archivos": archivos, "contexto": ctx, "relevancia_pct": 100.0}
+
+    def _gen_defecto(_gen_id: str, contexto: str, pregunta: str, _caso: Any) -> str:
+        cli_ok = bool(cliente_disponible_fn(ctrl.cliente)) if callable(cliente_disponible_fn) else False
+        if not cli_ok:
+            raise RuntimeError("El motor generativo no esta disponible para evaluar B2.")
+        resp = ctrl.cliente.completar_chat(
+            mensajes=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Responde unicamente usando el contexto proporcionado. "
+                        "Si falta informacion o hay contradiccion, indicalo explicitamente sin inventar."
+                    ),
+                },
+                {"role": "user", "content": f"Contexto:\n{contexto}\n\nPregunta: {pregunta}"},
+            ],
+            temperatura=0.1,
+            max_tokens=220,
+        )
+        choices = resp.get("choices") or []
+        return str(choices[0].get("message", {}).get("content", "")) if choices else ""
+
+    ev = EvaluadorIntegralGuarIdA()
+    informe = ev.ejecutar_b2_combinaciones(
+        embeddings_ids=embs,
+        generativos_ids=gens,
+        recuperar_fn=recuperar_fn or _rec_defecto,
+        generar_fn=generar_fn or _gen_defecto,
+        split=split,
+        modalidad=modalidad,
+        categoria_norma=categoria_norma,
+    )
+    ctrl.cache.guardar_preferencia(f"evaluacion_b2_{hw.hash_hardware}", informe)
+    return {"ok": True, "informe": informe}
+
+
+def evaluar_funcional_b4_ctrl(
+    ctrl: Any,
+    modelo_id: Optional[str] = None,
+    modalidad: str = "STANDARD",
+    categoria_norma: Optional[str] = None,
+    generar_parche_fn: Optional[Any] = None,
+    cliente_disponible_fn: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Ejecuta la bateria B4 (proyectos multiarchivo en entorno aislado, ADR-031)."""
+    from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+    from guarida_manager.json_estandar import importar_json_tolerante
+
+    target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
+    if not target_id:
+        raise ValueError("No hay ningún modelo activo para evaluar en B4.")
+    cli_ok = bool(cliente_disponible_fn(ctrl.cliente)) if callable(cliente_disponible_fn) else False
+    if generar_parche_fn is None and (ctrl.modelo_activo_id != target_id or not cli_ok):
+        ctrl.iniciar_motor(target_id)
+
+    hw = ctrl._obtener_hw()
+
+    def _parche_modelo(proj: Any, diag: str) -> list[dict[str, str]]:
+        archivos_txt = "\n\n".join(
+            f"--- {ruta} ---\n{cont}" for ruta, cont in proj.archivos_iniciales.items()
+        )
+        resp = ctrl.cliente.completar_chat(
+            mensajes=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Devuelve UNICAMENTE un JSON valido con una lista de objetos "
+                        "[{\"ruta\": \"...\", \"contenido\": \"...\"}] para corregir el proyecto."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"Tarea: {proj.tarea}\n\nFallo tests:\n{diag}\n\nArchivos:\n{archivos_txt}",
+                },
+            ],
+            temperatura=0.1,
+            max_tokens=800,
+        )
+        choices = resp.get("choices") or []
+        raw = str(choices[0].get("message", {}).get("content", "")) if choices else ""
+        imp = importar_json_tolerante(raw)
+        datos = imp.datos if getattr(imp, "ok", False) else []
+        return datos if isinstance(datos, list) else []
+
+    ev = EvaluadorIntegralGuarIdA()
+    informe = ev.ejecutar_b4_funcional(
+        generar_parche_fn=generar_parche_fn or _parche_modelo,
+        modalidad=modalidad,
+        categoria_norma=categoria_norma,
+    )
+    ctrl.cache.guardar_preferencia(f"evaluacion_b4_{target_id}_{hw.hash_hardware}", informe)
+    return {"ok": True, "informe": informe}
+
+
+def construir_resumen_config_ganadora_ctrl(ctrl: Any, modelo_id: str) -> dict[str, Any]:
+    """Construye un resumen compacto de la configuracion ganadora (hardware + CAM) para un modelo."""
+    resumen: dict[str, Any] = {}
+    try:
+        hw = ctrl._obtener_hw()
+        opt = ctrl.cache.obtener_configuracion_optima(modelo_id, hw.hash_hardware)
+        if opt:
+            resumen["hardware"] = {
+                "n_gpu_layers": opt.get("n_gpu_layers"),
+                "ctx_size": opt.get("ctx_size"),
+                "kv_cache_tipo": opt.get("kv_cache_tipo"),
+                "batch_size": opt.get("batch_size"),
+                "ubatch_size": opt.get("ubatch_size"),
+                "flash_attn": opt.get("flash_attn"),
+                "threads": opt.get("threads"),
+                "tok_s_medido": opt.get("tok_s_medido"),
+                "precision_pct": opt.get("precision_pct"),
+                "score_general": opt.get("score_general"),
+            }
+        cam = ctrl.cache.obtener_preferencia(
+            f"{PREF_PREFIJO_CAM_FICHA}{modelo_id}_{hw.hash_hardware}", None
+        )
+        if isinstance(cam, dict):
+            perfiles = cam.get("perfiles_descubiertos") or {}
+            lim = cam.get("limites_detectados") or {}
+            resumen["cam"] = {
+                "punto_dulce": lim.get("punto_dulce"),
+                "limite_fiabilidad": lim.get("limite_fiabilidad"),
+                "limite_coherencia": lim.get("limite_coherencia"),
+                "mejor_sampling": cam.get("mejor_sampling"),
+                "estrategia_ganadora": (cam.get("estrategias_razonamiento") or {}).get(
+                    "estrategia_ganadora"
+                ),
+                "prompt_precision": (perfiles.get("precision") or {}).get("prompt_nombre"),
+                "temps_categoria": {
+                    k: (v.get("temperature") if isinstance(v, dict) else None)
+                    for k, v in perfiles.items()
+                },
+            }
+    except Exception as _exc_ign:
+        logger.debug("Excepcion controlada en calibracion.py: %s", _exc_ign)
+    return resumen
+
+
+def obtener_progreso_calibracion_ctrl(ctrl: Any) -> dict[str, Any]:
+    """Devuelve el progreso en vivo de los tests de precisión en Fase 4 y su tiempo restante."""
+    from dataclasses import asdict
+    from guarida_manager.telemetry import MonitorTelemetriaHardware
+
+    ahora = time.monotonic()
+    with ctrl._lock_calibracion:
+        crudos = sorted(
+            (dict(v) for v in ctrl._calibracion_trabajos.values()),
+            key=lambda x: x.get("orden", 0),
+        )
+        lote_inicio = ctrl._calibracion_lote_inicio_ts
+        lote_inicio_hora = ctrl._calibracion_lote_inicio_hora
+        lote_pausa_base_s = float(ctrl._calibracion_lote_pausa_base_s or 0.0)
+        dur_ok = list(ctrl._calibracion_duraciones_ok)
+        eventos_cal = list(ctrl._calibracion_eventos)
+        historial_cal = list(reversed(ctrl._calibracion_historial))[:20]
+
+    def _estimar_dur(tipo_p: str, mid_t: str, tam_gb: float) -> Optional[float]:
+        hw_t = ctrl._obtener_hw()
+        return ctrl.cache.estimar_duracion_calibracion(
+            tipo_proceso=tipo_p,
+            hash_hardware=hw_t.hash_hardware,
+            modelo_id=mid_t,
+            tamano_gb=tam_gb,
+        )
+
+    activa, payload = construir_resumen_progreso_calibracion(
+        crudos=crudos,
+        lote_inicio=lote_inicio,
+        lote_inicio_hora=lote_inicio_hora,
+        lote_pausa_base_s=lote_pausa_base_s,
+        dur_ok=dur_ok,
+        eventos_cal=eventos_cal,
+        historial_cal=historial_cal,
+        ahora=ahora,
+        estado_pausa=MonitorTelemetriaHardware.pausa_termica_en_curso(),
+        pausa_total_ahora=MonitorTelemetriaHardware.obtener_segundos_pausa_termica(),
+        estimar_duracion_fn=_estimar_dur,
+    )
+    if activa and (ctrl._tel_progreso_cache is None or (ahora - ctrl._tel_progreso_cache_ts) >= 2.0):
+        try:
+            tel_obj = MonitorTelemetriaHardware.capturar_metricas()
+            ctrl._tel_progreso_cache = asdict(tel_obj)
+            ctrl._tel_progreso_cache_ts = ahora
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en calibracion.py: %s", _exc_ign)
+    payload["telemetria"] = ctrl._tel_progreso_cache if activa else None
+    return payload
+
+
+def evaluar_agentico_b3_ctrl(
+    ctrl: Any,
+    modelo_id: Optional[str] = None,
+    capa: str = "integracion",
+    modalidad: str = "STANDARD",
+    cliente_disponible_fn: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Ejecuta la bateria B3 (Benchmark de Capacidades Agenticas BCA-01..10, ADR-031)."""
+    from guarida_manager.evaluacion import EvaluadorIntegralGuarIdA
+
+    target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
+    if not target_id:
+        raise ValueError("No hay ningún modelo activo para evaluar en B3 (BCA).")
+    cli_ok = bool(cliente_disponible_fn(ctrl.cliente)) if callable(cliente_disponible_fn) else False
+    if ctrl.modelo_activo_id != target_id or not cli_ok:
+        ctrl.iniciar_motor(target_id)
+
+    hw = ctrl._obtener_hw()
+
+    def _invocar_agente(sys_prompt: str, user_prompt: str) -> str:
+        resp = ctrl.cliente.completar_chat(
+            mensajes=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperatura=0.1,
+            max_tokens=260,
+        )
+        choices = resp.get("choices") or []
+        return str(choices[0].get("message", {}).get("content", "")) if choices else ""
+
+    ev = EvaluadorIntegralGuarIdA()
+    informe = ev.ejecutar_b3_agentico(
+        invocar_agente_fn=_invocar_agente,
+        capa=capa,
+        modalidad=modalidad,
+    )
+    ctrl.cache.guardar_preferencia(f"evaluacion_b3_{target_id}_{hw.hash_hardware}", informe)
+    return {"ok": True, "informe": informe}

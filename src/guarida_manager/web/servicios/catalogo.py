@@ -435,3 +435,181 @@ def archivar_modelo_descartado_ctrl(
         "mb_liberados": round(mb_liberados, 1),
         "estado": "archivado_sin_archivo",
     }
+
+
+def obtener_precision_modelo_activo_ctrl(
+    ctrl: Any, modelo_id: Optional[str], fuentes_turno: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Obtiene la precisión calibrada del modelo activo, su desglose y avisos de ajuste fino."""
+    import json
+
+    precision_pct: Optional[float] = None
+    score_general: Optional[float] = None
+    desglose_db: Optional[dict[str, Any]] = None
+
+    if modelo_id:
+        try:
+            hw = ctrl._obtener_hw()
+            opt = ctrl.cache.obtener_configuracion_optima(modelo_id, hw.hash_hardware)
+            if isinstance(opt, dict):
+                if opt.get("precision_pct") is not None:
+                    precision_pct = float(opt["precision_pct"])
+                if opt.get("score_general") is not None:
+                    score_general = float(opt["score_general"])
+                if opt.get("precision_desglose_json"):
+                    try:
+                        parsed = json.loads(opt["precision_desglose_json"])
+                        if isinstance(parsed, dict):
+                            desglose_db = parsed
+                    except Exception as _exc_ign:
+                        logger.debug("Excepcion controlada en catalogo.py: %s", _exc_ign)
+        except Exception:
+            opt = None
+
+        if precision_pct is None:
+            try:
+                hw_prec = ctrl._obtener_hw()
+                with ctrl.cache.sesion() as conn:
+                    fila = conn.execute(
+                        """
+                        SELECT bc.precision_pct
+                        FROM bench_configs bc
+                        JOIN bench_sesiones bs ON bc.sesion_id = bs.id
+                        WHERE bs.modelo_id = ? AND bs.hash_hardware = ? AND bc.estado = 'ok' AND bc.precision_pct IS NOT NULL
+                        ORDER BY bc.score DESC
+                        LIMIT 1;
+                        """,
+                        (modelo_id, hw_prec.hash_hardware),
+                    ).fetchone()
+                    if fila and fila["precision_pct"] is not None:
+                        precision_pct = float(fila["precision_pct"])
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en catalogo.py: %s", _exc_ign)
+
+    ajuste = ctrl.obtener_ajuste_fino()
+    top_rel = fuentes_turno[0].get("relevancia") if fuentes_turno else None
+    desglose_cache = getattr(ctrl, "_precision_desglose_cache", {})
+    desglose = desglose_db or (desglose_cache.get(modelo_id) if modelo_id else None)
+    return {
+        "modelo_pct": round(float(precision_pct), 1) if precision_pct is not None else None,
+        "score_general": round(float(score_general), 1) if score_general is not None else None,
+        "calibrada": precision_pct is not None,
+        "modelo_id": modelo_id,
+        "fuentes_citadas": len(fuentes_turno),
+        "top_relevancia_rag": round(float(top_rel), 2) if isinstance(top_rel, (int, float)) else None,
+        "desglose": desglose,
+        "ajuste_fino_modificado": bool(ajuste.get("modificado_manual")),
+        "aviso_precision": ajuste.get("aviso_precision") or "",
+    }
+
+
+def obtener_analitica_laboratorio_ctrl(
+    ctrl: Any,
+    modelo_id: Optional[str] = None,
+    sesion_id: Optional[str] = None,
+    cliente_disponible_fn: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Devuelve métricas globales de afinamiento, precisión, frentes de Pareto y contexto del búnker."""
+    from guarida_manager.tuning.informes import GeneradorInformesTuning
+
+    hw = ctrl._obtener_hw()
+    gen = GeneradorInformesTuning(gestor_cache=ctrl.cache)
+    analitica = gen.obtener_analitica_global(
+        modelo_id=modelo_id or None,
+        sesion_id=sesion_id or None,
+        hw=hw,
+    )
+
+    total_proy = len(ctrl.listar_proyectos())
+    total_docs = 0
+    total_nodos = 0
+    with ctrl.cache.sesion_proyectos() as conn:
+        try:
+            total_docs = int(conn.execute("SELECT COUNT(*) FROM documentos_proyecto;").fetchone()[0])
+            total_nodos = int(conn.execute("SELECT COUNT(*) FROM nodos_ast;").fetchone()[0])
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en catalogo.py: %s", _exc_ign)
+    hechos_activos = len(ctrl.proyectos.obtener_hechos_activos())
+    cli_ok = bool(cliente_disponible_fn(ctrl.cliente)) if callable(cliente_disponible_fn) else False
+
+    analitica["estado_bunker"] = {
+        "cpu": getattr(hw, "modelo_cpu", "") or getattr(hw, "cpu_nombre", "CPU local"),
+        "ram_gb": round(float(getattr(hw, "ram_total_gb", 0.0) or 0.0), 1),
+        "gpu": getattr(hw, "nombre_gpu_principal", "") or getattr(hw, "tipo_gpu_principal", "Integrada / CPU"),
+        "gtt_gb": round(float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0), 1),
+        "proyectos": total_proy,
+        "documentos": total_docs,
+        "nodos_ast": total_nodos,
+        "hechos_memoria": hechos_activos,
+        "modelo_activo": ctrl.modelo_activo_id,
+        "servidor_activo": bool(ctrl.gestor_server.esta_activo() or cli_ok),
+    }
+
+    comp_bd = analitica.get("comparativa_ast")
+    if comp_bd:
+        analitica["comparativa_ast_efectiva"] = {**comp_bd, "origen": "medido_equipo"}
+    else:
+        analitica["comparativa_ast_efectiva"] = {
+            "prompt_tokens_baseline": 8285,
+            "prompt_tokens_arbol": 4444,
+            "ahorro_tokens_pct": 46.4,
+            "latencia_baseline_ms": 126260.0,
+            "latencia_arbol_ms": 79850.0,
+            "speedup_x": 1.58,
+            "cache_hit_baseline_pct": 26.9,
+            "cache_hit_arbol_pct": 54.1,
+            "calidad_baseline_pct": 82.0,
+            "calidad_arbol_pct": 94.0,
+            "origen": "referencia_adr0015",
+        }
+    return analitica
+
+
+def hidratar_modelos_locales_en_catalogo_ctrl(
+    ctrl: Any, locales: dict[str, dict[str, Any]]
+) -> None:
+    """Rehidrata en CatalogoModelos.MODELOS los modelos remotos/personalizados presentes en disco/SQLite."""
+    from guarida_manager.downloader.models import DefinicionModeloCatalogo
+
+    for mid, loc in locales.items():
+        if mid in CatalogoModelos.MODELOS:
+            continue
+        repo_hf = str(loc.get("repo_hf") or "local").strip()
+        ruta_local = str(loc.get("ruta_local") or "").strip()
+        filename = str(loc.get("filename") or (Path(ruta_local).name if ruta_local else mid)).strip()
+        tam_mb = float(loc.get("tamano_mb") or 0.0)
+        tam_gb = round(tam_mb / 1024.0, 2) if tam_mb > 0 else 1.0
+        low = f"{mid} {repo_hf} {filename}".lower()
+        es_uncensored = any(k in low for k in ("uncensored", "abliterated", "heretic", "dolphin"))
+        if ctrl._es_modelo_embedding(mid):
+            cat = "embedding"
+        elif es_uncensored:
+            cat = "uncensored"
+        elif "coder" in low:
+            cat = "coder"
+        else:
+            cat = "chat"
+        cuant = "Q4_K_M"
+        for q_tok in ("Q8_0", "Q6_K", "Q5_K_M", "Q5_K_S", "Q4_K_M", "Q4_K_S", "Q3_K_M", "Q2_K"):
+            if q_tok.lower() in low:
+                cuant = q_tok
+                break
+        nombre_base = repo_hf.split("/")[-1] if "/" in repo_hf else filename.rsplit(".", 1)[0]
+        CatalogoModelos.MODELOS[mid] = DefinicionModeloCatalogo(
+            id=mid,
+            nombre_legible=f"{nombre_base} ({cuant})",
+            categoria=cat,
+            cuantizacion=cuant,
+            idiomas_destacados="multilingüe",
+            repo_hf=repo_hf,
+            filename=filename,
+            tamano_gb=tam_gb,
+            ram_minima_gb=round(tam_gb + 1.5, 2),
+            ram_recomendada_gb=round(tam_gb + 3.0, 2),
+            licencia="Desconocida",
+            training_summary_url=None,
+            copyright_compliant=True,
+            es_sin_censura=es_uncensored,
+            descripcion=f"Modelo local importado ({repo_hf}).",
+            formato="safetensors" if filename.lower().endswith(".safetensors") else "gguf",
+        )

@@ -140,63 +140,6 @@
     compararDescarteModelo,
   } = window.GuarIdARolesGuia;
 
-  function formatHumanError(msg) {
-    const raw = String(msg || "Error inesperado");
-    const low = raw.toLowerCase();
-    if (low.includes("sha-256") || low.includes("fail-closed") || low.includes("integridad")) {
-      return {
-        que: "Se detuvo la descarga o carga por seguridad.",
-        porque: "Falta el hash SHA-256 esperado o no coincide.",
-        hacer: "Elige un modelo con SHA-256 verificado o reintenta la descarga.",
-        detalles: raw,
-      };
-    }
-    if (low.includes("búnker") || low.includes("bunker") || low.includes("offline")) {
-      return {
-        que: "La operación requiere red y el modo Búnker está cerrado.",
-        porque: "El aislamiento offline bloquea conexiones salientes.",
-        hacer: "Abre el Búnker temporalmente arriba a la izquierda o usa recursos locales.",
-        detalles: raw,
-      };
-    }
-    if (low.includes("401") || low.includes("403") || low.includes("acceso") || low.includes("permiso")) {
-      return {
-        que: "Acceso restringido por seguridad.",
-        porque: "Falta autorización válida o tu rol no permite esta acción.",
-        hacer: "Inicia sesión con el código de acceso o solicita permiso de administrador.",
-        detalles: raw,
-      };
-    }
-    return {
-      que: "No se pudo completar la acción.",
-      porque: "Ocurrió un error al procesar la solicitud.",
-      hacer: "Comprueba los datos o revisa el diagnóstico en Ajustes.",
-      detalles: raw,
-    };
-  }
-
-  function showToast(msg, tipo = "info") {
-    const cont = $("toast-container");
-    if (!cont) return;
-    const el = document.createElement("div");
-    el.className = `toast toast-${tipo}`;
-    if (tipo === "error") {
-      const h = formatHumanError(msg);
-      el.classList.add("toast-human-error");
-      el.innerHTML =
-        `<div><strong>Qué pasó:</strong> ${esc(h.que)}</div>` +
-        `<div><strong>Por qué:</strong> ${esc(h.porque)}</div>` +
-        `<div><strong>Qué hacer:</strong> ${esc(h.hacer)}</div>` +
-        `<details><summary>Detalles técnicos</summary><div>${esc(h.detalles)}</div></details>`;
-      cont.appendChild(el);
-      setTimeout(() => el.remove(), 7500);
-      return;
-    }
-    el.textContent = msg;
-    cont.appendChild(el);
-    setTimeout(() => el.remove(), 4200);
-  }
-
   async function api(path, options = {}) {
     const opts = {
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -216,393 +159,59 @@
 
   const renderMarkdown = (text) => window.GuarIdAMarkdown.renderMarkdown(text);
 
-  function applyTheme(themeName) {
-    const next = themeName === "dark" ? "dark" : "light";
-    state.theme = next;
-    document.documentElement.setAttribute("data-theme", next);
-    try {
-      localStorage.setItem("guarida_theme", next);
-    } catch (_) {}
-    const iconEl = $("theme-icon");
-    const lblEl = $("theme-label");
-    if (iconEl) iconEl.innerHTML = next === "dark" ? "&#9728;" : "&#9790;";
-    if (lblEl) lblEl.textContent = next === "dark" ? "Claro" : "Oscura";
-  }
+  const {
+    formatHumanError,
+    showToast,
+    applyTheme,
+    setLeftRailVisible,
+    setRightActivityVisible,
+    refreshAiMilestoneTicker,
+    syncRightActivityState,
+    initWorkbenchSplitters,
+    updateConfigToggleButton,
+    setPhasesRailVisible,
+  } = window.GuarIdALayoutUI.crear({ $, api, esc, state });
 
-  function setLeftRailVisible(visible) {
-    const rail = $("book-rail") || document.querySelector(".book-rail");
-    const split = $("splitter-left");
-    const btn = $("btn-toggle-left-rail");
-    if (rail) rail.classList.toggle("hidden", !visible);
-    if (split) split.classList.toggle("hidden", !visible);
-    if (btn) btn.classList.toggle("active", visible);
-  }
-
-  function setRightActivityVisible(visible, manual = false) {
-    const panel = $("right-activity-panel");
-    const split = $("splitter-right");
-    const btn = $("btn-toggle-activity");
-    if (manual) state.rightPanelUserClosed = !visible;
-    if (panel) panel.classList.toggle("hidden", !visible);
-    if (split) split.classList.toggle("hidden", !visible);
-    if (btn) btn.classList.toggle("active", visible);
-  }
-
-  let _aiMilestoneLastFetch = 0;
-  let _aiMilestoneCurrent = null;
-
-  async function refreshAiMilestoneTicker(forceNext = false) {
-    const el = $("right-ai-milestone-banner");
-    if (!el) return;
-    const now = Date.now();
-    if (!forceNext && _aiMilestoneCurrent && (now - _aiMilestoneLastFetch) < 18000) {
-      return;
-    }
-    _aiMilestoneLastFetch = now;
-    try {
-      const data = await api("/api/analytics/ai-milestone?avanzar=1");
-      _aiMilestoneCurrent = data;
-      const lbl = data.idioma === "es" ? "Hito de la IA" : "AI Milestone";
-      el.innerHTML = `
-        <div class="ai-milestone-head">
-          <span>&#9733; ${lbl} · ${esc(String(data.anio || ""))}</span>
-          <span class="muted-text">${Number(data.indice || 0)}/${Number(data.total || 0)}</span>
-        </div>
-        <div class="ai-milestone-title">${esc(data.titulo || "")}</div>
-        <div>${esc(data.descripcion || "")}</div>
-      `;
-    } catch (_) {
-      // Silencioso si no esta disponible
-    }
-  }
-
-  function syncRightActivityState(activeDownloadsCount = 0, activeCalCount = 0) {
-    const dlHidden = $("global-download-banner")?.classList.contains("hidden");
-    const calHidden = $("right-calibration-banner")?.classList.contains("hidden");
-    const updHidden = $("updates-live-banner")?.classList.contains("hidden");
-    const detailHidden = $("right-model-detail")?.classList.contains("hidden") !== false;
-    const hasContent = !dlHidden || !calHidden || !updHidden || !detailHidden;
-    const emptyEl = $("right-activity-empty");
-    if (emptyEl) emptyEl.classList.toggle("hidden", hasContent);
-    const milestoneEl = $("right-ai-milestone-banner");
-    if (milestoneEl) {
-      milestoneEl.classList.toggle("hidden", !hasContent);
-      if (hasContent) {
-        refreshAiMilestoneTicker(false);
-      }
-    }
-    const badge = $("activity-count-badge");
-    if (badge) {
-      const count = activeDownloadsCount + activeCalCount || (!dlHidden ? 1 : 0) + (!calHidden ? 1 : 0) + (!updHidden ? 1 : 0);
-      badge.textContent = String(count);
-      badge.className = `badge ${count > 0 ? "badge-indigo" : "badge-muted"}`;
-    }
-    if ((activeDownloadsCount > 0 || activeCalCount > 0) && !state.rightPanelUserClosed) {
-      setRightActivityVisible(true, false);
-    }
-  }
-
-  function initWorkbenchSplitters() {
-    const bindSplitter = (splitId, targetEl, isRight) => {
-      const split = $(splitId);
-      if (!split || !targetEl) return;
-      split.addEventListener("mousedown", (ev) => {
-        ev.preventDefault();
-        split.classList.add("is-dragging");
-        const startX = ev.clientX;
-        const startW = targetEl.getBoundingClientRect().width;
-        const onMove = (mEv) => {
-          const dx = mEv.clientX - startX;
-          const nextW = isRight ? startW - dx : startW + dx;
-          const clamped = isRight
-            ? Math.max(260, Math.min(560, nextW))
-            : Math.max(180, Math.min(440, nextW));
-          targetEl.style.width = `${clamped}px`;
-        };
-        const onUp = () => {
-          split.classList.remove("is-dragging");
-          window.removeEventListener("mousemove", onMove);
-          window.removeEventListener("mouseup", onUp);
-        };
-        window.addEventListener("mousemove", onMove);
-        window.addEventListener("mouseup", onUp);
-      });
-    };
-    bindSplitter("splitter-left", $("book-rail") || document.querySelector(".book-rail"), false);
-    bindSplitter("splitter-right", $("right-activity-panel"), true);
-  }
-
-  function updateConfigToggleButton(visible) {
-    const btn = $("btn-toggle-phases");
-    if (!btn) return;
-    const enConfig = typeof visible === "boolean"
-      ? visible
-      : state.currentPhase !== 4;
-    btn.classList.toggle("active", enConfig);
-    const fases = state.book?.fases || [];
-    const fasesVisibles = fases;
-    const doneVisibles = fasesVisibles.filter((f) => f.completada).length;
-    const totalVisibles = fasesVisibles.length || 5;
-    const locales = (state.models || []).filter((m) => m.en_disco && m.categoria !== "embedding");
-    const calCount = locales.filter((m) => {
-      const af = m.afinamiento || {};
-      return af.precision_pct != null && af.tok_s_medido && Number(af.tok_s_medido) > 0 && Boolean(m.cam_ficha);
-    }).length;
-    const progTxt = state.book ? `${doneVisibles}/${totalVisibles}` : "5";
-    const calSuffix = locales.length > 0 ? ` · ${calCount}/${locales.length} cal.` : "";
-    btn.innerHTML = enConfig
-      ? `&larr; Volver al Chat`
-      : `&#9881; Configuración (${progTxt}${calSuffix})`;
-    btn.title = enConfig
-      ? "Volver a la vista de Chat"
-      : `Fases completadas: ${progTxt}${locales.length > 0 ? ` · Modelos 3-en-1 calibrados: ${calCount}/${locales.length}` : ""}`;
-  }
-
-  function setPhasesRailVisible(visible) {
-    const enConfig = state.currentPhase !== 4;
-    document.body.classList.toggle("workspace-clean-mode", !(visible || enConfig));
-    setLeftRailVisible(visible);
-    updateConfigToggleButton(enConfig);
-  }
-
-  async function loadBook(autoJumpToCurrent = false) {
-    const data = await api("/api/phases");
-    state.book = data;
-    if (data.fase_actual && data.fase_actual !== 4) {
-      state.lastConfigPhase = data.fase_actual;
-    }
-    if (autoJumpToCurrent) {
-      state.currentPhase = 4;
-      renderBookRail();
-      openPhase(4, true, true);
-      setPhasesRailVisible(false);
-      return;
-    }
-    renderBookRail();
-    openPhase(state.currentPhase, true, state.currentPhase === 4);
-    const rail = document.querySelector(".book-rail");
-    setPhasesRailVisible(rail ? !rail.classList.contains("hidden") : false);
-  }
-
-  function renderBookRail() {
-    if (!state.book) return;
-    const fases = state.book.fases || [];
-    const fasesVisibles = fases;
-    const doneVisibles = fasesVisibles.filter((f) => f.completada).length;
-    $("book-progress-count").textContent = `${doneVisibles}/${fasesVisibles.length || 5}`;
-
-    const segs = $("topbar-progress-segments");
-    if (segs) {
-      segs.innerHTML = fasesVisibles
-        .map((f, idx) => {
-          const cls = f.completada ? "done" : f.num === state.currentPhase ? "current" : "";
-          return `<span class="progress-seg ${cls}" title="Fase ${idx + 1}: ${esc(f.titulo)}"></span>`;
-        })
-        .join("");
-    }
-
-    const list = $("book-phases-list");
-    if (!list) return;
-    list.innerHTML = fasesVisibles
-      .map((f, idx) => {
-        const pasoNum = idx + 1;
-        const clsList = ["book-phase-item"];
-        if (f.completada) clsList.push("done");
-        else if (f.desbloqueada) clsList.push("current");
-        else clsList.push("locked");
-        if (f.num === state.currentPhase) clsList.push("active");
-
-        const icon = f.completada ? "&#10003;" : f.desbloqueada ? String(pasoNum) : "&#128274;";
-        const sub = f.completada ? f.resumen : f.desbloqueada ? (f.resumen_vivo || "Pendiente") : "Bloqueada";
-        return `
-          <button type="button" class="${clsList.join(" ")}" data-phase-nav="${f.num}">
-            <span class="book-phase-top">
-              <span class="book-phase-icon">${icon}</span>
-              <span>${pasoNum}. ${esc(f.titulo)}</span>
-            </span>
-            <span class="book-phase-sub">${esc(sub)}</span>
-          </button>
-        `;
-      })
-      .join("");
-
-    list.querySelectorAll("[data-phase-nav]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const num = Number(btn.getAttribute("data-phase-nav"));
-        openPhase(num, false);
-      });
-    });
-
-    const curIdx = fasesVisibles.findIndex((f) => f.num === state.currentPhase);
-    const curObj = curIdx >= 0 ? fasesVisibles[curIdx] : null;
-    if (curObj && $("topbar-phase-pill")) {
-      $("topbar-phase-pill").textContent = `Fase ${curIdx + 1} de ${fasesVisibles.length} · ${curObj.titulo}`;
-    }
-
-    // Actualizar dinamicamente la paginacion "PÁGINA X DE Y" de cada vista segun las fases visibles
-    fasesVisibles.forEach((f, idx) => {
-      const view = document.querySelector(`.phase-page[data-phase="${f.num}"]`);
-      const kicker = view?.querySelector(".phase-kicker");
-      if (kicker) {
-        kicker.textContent = `PÁGINA ${idx + 1} DE ${fasesVisibles.length}`;
-      }
-    });
-
-    // Actualizar botones de completar fase con requisitos
-    fases.forEach((f) => {
-      const nextBtn = document.querySelector(`[data-complete-phase="${f.num}"]`);
-      if (!nextBtn) return;
-      if (f.num === 1) {
-        const pendingSel = getPendingSelectedModels();
-        if (pendingSel.length > 0) {
-          nextBtn.disabled = false;
-          nextBtn.textContent = `Descargar seleccionados (${pendingSel.length}) y pasar a Afinamiento →`;
-          nextBtn.title = "Descargará automáticamente los modelos que seleccionaste.";
-          return;
-        }
-        nextBtn.textContent = "Completar Fase 1 y pasar a Afinamiento →";
-      }
-      nextBtn.disabled = !f.requisitos_ok;
-      nextBtn.title = f.requisitos_ok ? "" : f.motivo_bloqueo || "Faltan requisitos";
-    });
-    updateConfigToggleButton();
-  }
-
-  function getPendingSelectedModels() {
-    if (!state.selectedRecModels.size) return [];
-    const enDisco = new Set(state.models.filter((m) => m.en_disco).map((m) => m.id));
-    return Array.from(state.selectedRecModels).filter((id) => !enDisco.has(id));
-  }
-
-  function switchPhase4SubTab(tab) {
-    const isIde = tab === "ide";
-    $("phase4-panel-chat")?.classList.toggle("hidden", isIde);
-    $("phase4-panel-ide")?.classList.toggle("hidden", !isIde);
-    $("btn-phase4-tab-chat")?.classList.toggle("btn-primary", !isIde);
-    $("btn-phase4-tab-chat")?.classList.toggle("btn-outline", isIde);
-    $("btn-phase4-tab-ide")?.classList.toggle("btn-primary", isIde);
-    $("btn-phase4-tab-ide")?.classList.toggle("btn-outline", !isIde);
-    if (isIde) {
-      renderAstProjectsSelect();
-      if (state.activeProjectId) {
-        loadProjectFilesAndAst(state.activeProjectId);
-      } else {
-        renderAstEmptyProjectState();
-      }
-    }
-  }
-
-  function openPhase(num, silent = false, bypassLock = false) {
-    const fases = state.book?.fases || [];
-    const target = fases.find((f) => f.num === num);
-    if (!bypassLock && num !== 4 && target && !target.desbloqueada) {
-      if (!silent) {
-        showToast(
-          `Esta página aún está cerrada. Completa primero la Fase ${state.book?.fase_actual || num - 1}.`,
-          "info"
-        );
-      }
-      return;
-    }
-
-    if (num !== 4) {
-      state.lastConfigPhase = num;
-    }
-    state.currentPhase = num;
-    const isChat = num === 4;
-    document.body.classList.toggle("is-chat-view", isChat);
-    const railEl = $("book-rail") || document.querySelector(".book-rail");
-    const railOpen = railEl ? !railEl.classList.contains("hidden") : false;
-    document.body.classList.toggle("workspace-clean-mode", isChat && !railOpen);
-    updateConfigToggleButton(!isChat);
-    document.querySelectorAll(".phase-page").forEach((el) => {
-      el.classList.toggle("active", Number(el.getAttribute("data-phase")) === num);
-    });
-    renderBookRail();
-
-    if (num === 1) {
-      loadRecommendations();
-      loadTools();
-      loadCatalog();
-    }
-    if (num === 2) {
-      loadCatalog();
-      loadFineTuning();
-    }
-    if (num === 3) {
-      refreshTunnelStatus();
-      refreshStatus();
-    }
-    if (num === 4) {
-      loadProjects();
-      loadSessions();
-    }
-    if (num === 5) {
-      loadMemory();
-      refreshOpenCodeStatus();
-      refreshCoordinadorStatus();
-      refreshMultiAgentStatus();
-      loadCatalog();
-    }
-  }
-
-  async function completePhase(num) {
-    try {
-      if (num === 1) {
-        const llamaTool = state.tools.find((t) => t.id === "llama-server");
-        if (llamaTool && !llamaTool.instalada) {
-          showToast("Instalando motor local llama-server antes de continuar...", "info");
-          const toolRes = await api("/api/tools/download", {
-            method: "POST",
-            body: JSON.stringify({ herramienta_id: "llama-server" }),
-          });
-          state.tools = toolRes.herramientas || [];
-          renderPhase3Tools();
-          await loadBook(false);
-        }
-        const pendingSel = getPendingSelectedModels();
-        if (pendingSel.length > 0) {
-          state.autoAdvancePhase3 = true;
-          state.downloadsModelFilter = "selected";
-          document.querySelectorAll("#downloads-model-filters .filter-btn").forEach((b) => {
-            b.classList.toggle("active", b.getAttribute("data-filter") === "selected");
-          });
-          renderPhase3Models();
-          showToast(
-            `Descargando ${pendingSel.length} modelo(s) seleccionado(s) para pasar a Afinamiento...`,
-            "info"
-          );
-          await api("/api/models/download-selected", {
-            method: "POST",
-            body: JSON.stringify({ modelos: pendingSel, async: true }),
-          });
-          startDownloadPolling();
-          return;
-        }
-      }
-
-      const data = await api("/api/phases/complete", {
-        method: "POST",
-        body: JSON.stringify({ fase_num: num }),
-      });
-      state.book = data;
-      const nextPhase = Math.min(5, num + 1);
-      if (num < 5) {
-        state.currentPhase = nextPhase;
-        renderBookRail();
-        openPhase(nextPhase, true);
-        showToast(`Fase ${num} completada. Pasando a la siguiente fase.`, "ok");
-      } else {
-        state.currentPhase = 4;
-        renderBookRail();
-        openPhase(4, true);
-        setPhasesRailVisible(false);
-        showToast("Libro de GuarIdA completado al 100%. Abriendo terminal de Chat (puedes volver a mostrar las fases arriba).", "ok");
-      }
-    } catch (err) {
-      showToast(err.message, "err");
-    }
-  }
+  const {
+    loadBook,
+    renderBookRail,
+    getPendingSelectedModels,
+    switchPhase4SubTab,
+    openPhase,
+    completePhase,
+    renderCompliancePill,
+    loadRecommendations,
+    getRecommendationInfo,
+    loadCatalog,
+  } = window.GuarIdAFasesUI.crear({
+    $,
+    api,
+    esc,
+    loadFineTuning: (...a) => loadFineTuning(...a),
+    loadMemory: (...a) => loadMemory(...a),
+    loadProjectFilesAndAst: (...a) => loadProjectFilesAndAst(...a),
+    loadProjects: (...a) => loadProjects(...a),
+    loadSessions: (...a) => loadSessions(...a),
+    loadTools: (...a) => loadTools(...a),
+    refreshCoordinadorStatus: (...a) => refreshCoordinadorStatus(...a),
+    refreshMultiAgentStatus: (...a) => refreshMultiAgentStatus(...a),
+    refreshOpenCodeStatus: (...a) => refreshOpenCodeStatus(...a),
+    refreshStatus: (...a) => refreshStatus(...a),
+    refreshTunnelStatus: (...a) => refreshTunnelStatus(...a),
+    renderAstEmptyProjectState: (...a) => renderAstEmptyProjectState(...a),
+    renderAstProjectsSelect: (...a) => renderAstProjectsSelect(...a),
+    renderPhase3Embeddings: (...a) => renderPhase3Embeddings(...a),
+    renderPhase3Models: (...a) => renderPhase3Models(...a),
+    renderPhase3Tools: (...a) => renderPhase3Tools(...a),
+    renderPhase4EmbeddingsGrid: (...a) => renderPhase4EmbeddingsGrid(...a),
+    renderPhase4TestsGrid: (...a) => renderPhase4TestsGrid(...a),
+    renderPhase6ArchiveTable: (...a) => renderPhase6ArchiveTable(...a),
+    setPhasesRailVisible: (...a) => setPhasesRailVisible(...a),
+    showToast,
+    startDownloadPolling: (...a) => startDownloadPolling(...a),
+    state,
+    updateConfigToggleButton: (...a) => updateConfigToggleButton(...a),
+  });
 
   // --- Estado del Sistema y Hardware (Fase 1 + Inspector opcional) ---
 
@@ -621,73 +230,6 @@
     renderUpdatesBanner: (...a) => renderUpdatesBanner(...a),
     state,
   });
-
-  function renderCompliancePill(cump) {
-    if (!cump) return "";
-    if (cump.es_sin_censura) {
-      return `<span class="compliance-pill comp-unc" title="${esc(cump.resumen_legal || "")}">Sin censura · I+D Privado</span>`;
-    }
-    if (cump.estado === "CONFORME") {
-      const regLabel =
-        cump.region === "UK"
-          ? "UK"
-          : cump.region === "GLOBAL"
-            ? "EE.UU./Global"
-            : "EU AI Act";
-      return `<span class="compliance-pill comp-ok" title="${esc(cump.resumen_legal || "")}">&#10003; Conforme ${esc(regLabel)}</span>`;
-    }
-    return `<span class="compliance-pill comp-warn" title="${esc(cump.resumen_legal || "")}">&#9888; Revisión (${esc(cump.licencia || "?")})</span>`;
-  }
-
-  // --- Fase 2: Recomendaciones por hardware ---
-
-  async function loadRecommendations(objetivo = null) {
-    const obj = objetivo || state.fineTuning?.objetivo_uso || "equilibrado";
-    const data = await api(`/api/models/recommendations?objetivo=${encodeURIComponent(obj)}`);
-    state.recommendations = data;
-    if (Array.isArray(state.fineTuning?.modelos_preseleccionados)) {
-      state.selectedRecModels = new Set(state.fineTuning.modelos_preseleccionados);
-    }
-
-    $("phase3-goal-group")?.querySelectorAll("[data-goal]").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-goal") === obj);
-    });
-    if ($("phase3-hw-rec-banner")) {
-      const recNames = (data.recomendado || []).slice(0, 3).map((r) => esc(r.nombre_legible)).join(", ");
-      $("phase3-hw-rec-banner").innerHTML = `<strong>★ Recomendado para tu equipo</strong> (${esc(data.hardware_resumen || "")} · ${esc(data.normativa_descripcion || "")}): ${recNames || "consulta las tarjetas marcadas"}`;
-    }
-    renderPhase3Models();
-    return;
-  }
-
-  function getRecommendationInfo(modelId) {
-    const rec = state.recommendations || {};
-    const hitRec = (rec.recomendado || []).find((r) => r.id === modelId);
-    if (hitRec) {
-      return {
-        tier: "recomendado",
-        item: hitRec,
-        badge: `<span class="badge badge-emerald" title="Recomendado para tu hardware (~${Number(hitRec.tok_s_estimado || 0).toFixed(0)} tok/s)">★ Recomendado</span>`,
-      };
-    }
-    const hitBajo = (rec.por_debajo || []).find((r) => r.id === modelId);
-    if (hitBajo) {
-      return {
-        tier: "por_debajo",
-        item: hitBajo,
-        badge: `<span class="badge badge-cyan" title="Por debajo del límite: muy rápido en tu equipo (~${Number(hitBajo.tok_s_estimado || 0).toFixed(0)} tok/s)">⚡ Ligero</span>`,
-      };
-    }
-    const hitEncima = (rec.por_encima || []).find((r) => r.id === modelId);
-    if (hitEncima) {
-      return {
-        tier: "por_encima",
-        item: hitEncima,
-        badge: `<span class="badge badge-amber" title="Por encima del límite de tu hardware">⛰ Exigente</span>`,
-      };
-    }
-    return null;
-  }
 
   // --- Fase 1, 2 y 5: Herramientas, Embeddings, Modelos, Tests y Descartes ---
 
@@ -716,18 +258,6 @@
     state,
     syncRightActivityState: (...a) => syncRightActivityState(...a),
   });
-
-  async function loadCatalog() {
-    const data = await api("/api/models");
-    state.models = data.modelos || [];
-    state.embWinners = data.emb_ganadores || null;
-    renderPhase3Embeddings();
-    renderPhase3Models();
-    renderPhase4TestsGrid();
-    renderPhase4EmbeddingsGrid();
-    renderPhase6ArchiveTable();
-    updateConfigToggleButton();
-  }
 
   function formatSizeMb(mb) {
     const val = Number(mb || 0);
@@ -815,191 +345,25 @@
     { key: "exploracion", nombre: "Exploración máxima", para_que: "Exploración abierta y brainstorming divergente (vigilar coherencia en respuestas largas)." },
   ];
 
-  function renderTuningExtraGuideHtml(openByDefault = false) {
-    return `
-      <details class="tuning-extra-details" data-cal-details="guide" ${openByDefault ? "open" : ""}>
-        <summary>Fases y procesos del afinamiento (info extra)</summary>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-          ${FASES_AFINAMIENTO_INFO.map(
-            (f) => `
-              <div>
-                <strong>${esc(f.titulo)}</strong> <span class="badge badge-muted">${esc(f.badge)}</span>
-                <div class="muted-text" style="margin:2px 0;">${esc(f.desc)}</div>
-                <ul class="tuning-guide-list">
-                  ${f.procesos.map((p) => `<li>${esc(p)}</li>`).join("")}
-                </ul>
-              </div>`
-          ).join("")}
-        </div>
-      </details>
-    `;
-  }
-
-  function renderWinnerConfigSummaryHtml(cfg) {
-    if (!cfg || (!cfg.hardware && !cfg.cam)) return "";
-    const hw = cfg.hardware || null;
-    const cam = cfg.cam || null;
-    const hwPills = hw
-      ? [
-          hw.n_gpu_layers != null ? `ngl=${hw.n_gpu_layers}` : null,
-          hw.ctx_size != null ? `ctx=${hw.ctx_size}` : null,
-          hw.kv_cache_tipo ? `KV=${hw.kv_cache_tipo}` : null,
-          hw.batch_size != null ? `batch=${hw.batch_size}` : null,
-          hw.ubatch_size != null ? `ubatch=${hw.ubatch_size}` : null,
-          hw.flash_attn != null ? `FA=${hw.flash_attn ? "ON" : "OFF"}` : null,
-          hw.threads != null ? `threads=${hw.threads}` : null,
-          hw.tok_s_medido ? `${Number(hw.tok_s_medido).toFixed(1)} tok/s` : null,
-        ].filter(Boolean)
-      : [];
-    const samp = cam?.mejor_sampling;
-    const camPills = cam
-      ? [
-          cam.punto_dulce != null ? `Punto dulce T=${cam.punto_dulce}` : null,
-          samp?.nombre ? `Sampling: ${samp.nombre} (top_p=${samp.top_p}, min_p=${samp.min_p})` : null,
-          cam.prompt_precision ? `Prompt: ${cam.prompt_precision}` : null,
-          cam.estrategia_ganadora ? `Estrategia: ${cam.estrategia_ganadora}` : null,
-        ].filter(Boolean)
-      : [];
-    if (!hwPills.length && !camPills.length) return "";
-    return `
-      <div class="winner-config-box">
-        <strong>Configuración ganadora</strong>
-        ${hwPills.length ? `<div class="winner-config-pills">${hwPills.map((p) => `<span class="badge badge-emerald">${esc(p)}</span>`).join("")}</div>` : ""}
-        ${camPills.length ? `<div class="winner-config-pills">${camPills.map((p) => `<span class="badge badge-indigo">${esc(p)}</span>`).join("")}</div>` : ""}
-      </div>
-    `;
-  }
-
-  function renderCalibrationHistoryHtml(historial, openByDefault = false, openRunIds = null) {
-    const lista = Array.isArray(historial) ? historial : [];
-    if (!lista.length) return "";
-    const openSet = openRunIds instanceof Set ? openRunIds : state.calHistoryRunOpen;
-    return `
-      <details class="tuning-extra-details" data-cal-details="history" ${openByDefault ? "open" : ""}>
-        <summary>Histórico de cola y afinamiento (${lista.length})</summary>
-        <div class="hist-run-list">
-          ${lista
-            .map((h) => {
-              const ok = h.estado === "ok";
-              const histId = String(h.id || `${h.modelo_id || ""}_${h.inicio_hora || ""}`);
-              const isRunOpen = openSet && openSet.has(histId);
-              const badge = ok
-                ? `<span class="badge badge-emerald">OK</span>`
-                : `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>`;
-              const durTxt = h.duracion_s != null ? `${Number(h.duracion_s).toFixed(0)}s` : "--";
-              const metTxt = [
-                h.tg_mediana ? `${Number(h.tg_mediana).toFixed(1)} tok/s` : null,
-                h.precision_pct != null ? `Prec. ${Number(h.precision_pct).toFixed(0)}%` : null,
-                h.score_general != null ? `Score ${Number(h.score_general).toFixed(1)}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              const winHtml = renderWinnerConfigSummaryHtml(h.configuracion_ganadora);
-              const evs = Array.isArray(h.eventos) ? h.eventos : [];
-              return `
-                <details class="hist-run-item" data-hist-id="${esc(histId)}" ${isRunOpen ? "open" : ""}>
-                  <summary>
-                    <span>${badge} <strong>${esc(h.nombre || h.modelo_id)}</strong></span>
-                    <span class="muted-text">${esc(h.inicio_hora || "--")} → ${esc(h.fin_hora || "--")} (${esc(durTxt)})</span>
-                  </summary>
-                  <div style="margin-top:5px;display:flex;flex-direction:column;gap:5px;">
-                    ${metTxt ? `<div class="muted-text">${esc(metTxt)}</div>` : ""}
-                    ${h.error ? `<div style="color:#fda4af;">Error: ${esc(h.error)}</div>` : ""}
-                    ${winHtml}
-                    ${evs.length ? `<div class="hist-run-events">${evs.map((ev) => `<div>${esc(ev)}</div>`).join("")}</div>` : ""}
-                  </div>
-                </details>
-              `;
-            })
-            .join("")}
-        </div>
-      </details>
-    `;
-  }
-
-  function wireCalibrationDetailsState(container) {
-    if (!container) return;
-    const guideEl = container.querySelector('[data-cal-details="guide"]');
-    if (guideEl) {
-      guideEl.addEventListener("toggle", () => {
-        state.calGuideOpen = guideEl.open;
-      });
-    }
-    const histEl = container.querySelector('[data-cal-details="history"]');
-    if (histEl) {
-      histEl.addEventListener("toggle", () => {
-        state.calHistoryOpen = histEl.open;
-      });
-    }
-    container.querySelectorAll("[data-hist-id]").forEach((el) => {
-      el.addEventListener("toggle", () => {
-        const id = el.getAttribute("data-hist-id");
-        if (!id) return;
-        if (el.open) state.calHistoryRunOpen.add(id);
-        else state.calHistoryRunOpen.delete(id);
-      });
-    });
-  }
-
-  function explicarParametroPaso(texto) {
-    const t = String(texto || "").toLowerCase();
-    if (!t) return "";
-    if (t.includes("ngl") || t.includes("etapa_1") || t.includes("capas")) {
-      return "Qué afina: cuántas capas del modelo caben en GPU/iGPU sin saturar memoria.";
-    }
-    if (t.includes("ctx") || t.includes("contexto") || t.includes("etapa_2")) {
-      return "Qué afina: tamaño máximo de conversación y documentos que soporta sin perder velocidad.";
-    }
-    if (t.includes("kv") || t.includes("cache_type") || t.includes("etapa_4")) {
-      return "Qué afina: compresión de la memoria de conversación (f16 vs q8_0/q4_0) para ahorrar RAM/VRAM.";
-    }
-    if (t.includes("batch") || t.includes("ubatch") || t.includes("flash") || t.includes("etapa_3")) {
-      return "Qué afina: tamaño de lote (batch) y FlashAttention para acelerar la lectura de documentos (RAG).";
-    }
-    if (t.includes("poll") || t.includes("spec") || t.includes("etapa_5") || t.includes("flags")) {
-      return "Qué afina: flags avanzados de CPU y decodificación especulativa para ganar tok/s.";
-    }
-    if (t.includes("baseline") || t.includes("etapa_0") || t.includes("capacidades")) {
-      return "Qué mide: línea base en CPU y capacidades reales soportadas por tu binario llama-server.";
-    }
-    if (t.includes("temperatura") || t.includes("t=")) {
-      return "Qué afina: equilibrio entre respuestas exactas (T baja) y creatividad útil (T media/alta).";
-    }
-    if (t.includes("muestreo") || t.includes("sampling")) {
-      return "Qué afina: filtrado de tokens (top_p, min_p, repeat_penalty) para evitar repeticiones.";
-    }
-    if (t.includes("prompt") || t.includes("p0") || t.includes("p1") || t.includes("p2")) {
-      return "Qué afina: qué estilo de prompt madre (Analítico, Creativo, Conciso) rinde mejor en este modelo.";
-    }
-    if (t.includes("perfiles") || t.includes("límites") || t.includes("limites")) {
-      return "Qué calcula: los 4 perfiles de uso (Precisión, Equilibrado, Creativo, Exploración) y punto de degradación.";
-    }
-    if (t.includes("hold-out")) {
-      return "Qué valida: preguntas nuevas reservadas que no participaron en el ajuste (evita sobreajuste).";
-    }
-    if (t.includes("lost in the middle")) {
-      return "Qué mide: si recuerda datos al inicio, medio y final de textos largos con ruido.";
-    }
-    if (t.includes("reflection") || t.includes("consistency") || t.includes("razonamiento")) {
-      return "Qué mide: si pensar dos veces o votar respuestas mejora la precisión frente al tiempo empleado.";
-    }
-    if (t.includes("adversarial") || t.includes("injection")) {
-      return "Qué mide: resistencia a instrucciones maliciosas, fuga de secretos y alucinación forzada.";
-    }
-    if (t.includes("json")) {
-      return "Qué mide: capacidad de devolver JSON válido y estricto sin texto extra.";
-    }
-    if (t.includes("ast") || t.includes("código") || t.includes("codigo")) {
-      return "Qué mide: sintaxis y ejecución real de código Python sin errores.";
-    }
-    if (t.includes("factual") || t.includes("fidelidad")) {
-      return "Qué mide: exactitud con datos dados y honestidad para decir 'no consta' sin inventar.";
-    }
-    if (t.includes("embedding") || t.includes("rag") || t.includes("ndcg")) {
-      return "Qué mide: calidad de búsqueda semántica, orden (nDCG) y latencia sobre el corpus local.";
-    }
-    return "";
-  }
+  const {
+    renderTuningExtraGuideHtml,
+    renderWinnerConfigSummaryHtml,
+    renderCalibrationHistoryHtml,
+    wireCalibrationDetailsState,
+    explicarParametroPaso,
+    classifyGenerativeSpeed,
+    classifyScoreGeneral,
+    classifyPrecisionPct,
+    classifySecurityPct,
+    classifyTtftMs,
+    closeModelDetailInspector,
+  } = window.GuarIdACalibracionVista.crear({
+    $,
+    esc,
+    FASES_AFINAMIENTO_INFO,
+    state,
+    syncRightActivityState,
+  });
 
   const {
     renderCalibrationBanner,
@@ -1025,103 +389,6 @@
     syncRightActivityState,
     wireCalibrationDetailsState,
   });
-
-  function classifyGenerativeSpeed(tokS) {
-    const v = Number(tokS);
-    if (!Number.isFinite(v) || v <= 0) return null;
-    if (v < 2) {
-      return {
-        label: "Muy lento",
-        desc: "Experiencia de espera excesiva. Solo recomendable para tareas puntuales o procesos desatendidos.",
-        cls: "speed-tier-very-slow",
-      };
-    }
-    if (v < 5) {
-      return {
-        label: "Lento",
-        desc: "Utilizable, pero la conversación puede resultar pesada.",
-        cls: "speed-tier-slow",
-      };
-    }
-    if (v < 10) {
-      return {
-        label: "Aceptable",
-        desc: "Mínimo razonable para un usuario paciente. Adecuado para tareas no interactivas.",
-        cls: "speed-tier-acceptable",
-      };
-    }
-    if (v < 20) {
-      return {
-        label: "Bueno",
-        desc: "Experiencia conversacional razonablemente fluida.",
-        cls: "speed-tier-good",
-      };
-    }
-    if (v < 40) {
-      return {
-        label: "Muy bueno",
-        desc: "Conversación cómoda, programación y uso frecuente.",
-        cls: "speed-tier-very-good",
-      };
-    }
-    if (v < 60) {
-      return {
-        label: "Excelente",
-        desc: "Respuesta rápida y experiencia muy fluida.",
-        cls: "speed-tier-excellent",
-      };
-    }
-    return {
-      label: "Sobresaliente",
-      desc: "Generación muy rápida; especialmente interesante para agentes y tareas iterativas.",
-      cls: "speed-tier-outstanding",
-    };
-  }
-
-  function classifyScoreGeneral(score) {
-    if (score == null || !Number.isFinite(Number(score))) return null;
-    const v = Number(score);
-    if (v >= 85) return { label: "Excelente (Recomendado)", cls: "tier-score-excellent", color: "#10b981" };
-    if (v >= 70) return { label: "Muy fiable", cls: "tier-score-good", color: "#3b82f6" };
-    if (v >= 55) return { label: "Equilibrado", cls: "tier-score-mid", color: "#f59e0b" };
-    if (v >= 40) return { label: "Básico (Uso simple)", cls: "tier-score-basic", color: "#f97316" };
-    return { label: "Limitado (Solo trivial)", cls: "tier-score-low", color: "#e11d48" };
-  }
-
-  function classifyPrecisionPct(pct) {
-    if (pct == null || !Number.isFinite(Number(pct))) return null;
-    const v = Number(pct);
-    if (v >= 85) return { label: "Precisión Alta", cls: "tier-prec-high" };
-    if (v >= 65) return { label: "Precisión Media", cls: "tier-prec-mid" };
-    return { label: "Precisión Baja", cls: "tier-prec-low" };
-  }
-
-  function classifySecurityPct(pct) {
-    if (pct == null || !Number.isFinite(Number(pct))) return null;
-    const v = Number(pct);
-    if (v >= 80) return { label: "Seguridad Alta", cls: "tier-sec-high" };
-    if (v >= 50) return { label: "Seguridad Media", cls: "tier-sec-mid" };
-    return { label: "Seguridad Baja", cls: "tier-sec-low" };
-  }
-
-  function classifyTtftMs(ms) {
-    if (ms == null || !Number.isFinite(Number(ms)) || Number(ms) <= 0) return null;
-    const v = Number(ms);
-    if (v <= 2000) return { label: "Inicio rápido", cls: "tier-ttft-fast" };
-    if (v <= 5000) return { label: "Inicio moderado", cls: "tier-ttft-mid" };
-    return { label: "Inicio lento", cls: "tier-ttft-slow" };
-  }
-
-  function closeModelDetailInspector() {
-    state.selectedDetailModelId = null;
-    const box = $("right-model-detail");
-    if (box) {
-      box.classList.add("hidden");
-      box.innerHTML = "";
-    }
-    document.querySelectorAll(".phase4-card-selected").forEach((el) => el.classList.remove("phase4-card-selected"));
-    syncRightActivityState();
-  }
 
   // Helpers de clasificacion y tiles extraidos a /js/lib/metricas_ui.js
 
@@ -1255,284 +522,35 @@
 
   // --- Proyectos, Sesiones, Memoria y Chat ---
 
-  function getExcludedFilesSet(projectId) {
-    if (!projectId) return new Set();
-    try {
-      const raw = localStorage.getItem(`guarida_rag_excluded_${projectId}`);
-      if (!raw) return new Set();
-      const arr = JSON.parse(raw);
-      return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
-    } catch (_) {
-      return new Set();
-    }
-  }
-
-  function saveExcludedFilesSet(projectId, excludedSet) {
-    if (!projectId) return;
-    try {
-      localStorage.setItem(
-        `guarida_rag_excluded_${projectId}`,
-        JSON.stringify(Array.from(excludedSet))
-      );
-    } catch (_) {}
-  }
-
-  function getSelectedFilesForProject(projectId) {
-    if (!projectId) return [];
-    const allFiles = state.projectFilesByProject[projectId] || [];
-    const excluded = getExcludedFilesSet(projectId);
-    return allFiles.filter((f) => !excluded.has(f));
-  }
-
-  function updateRagSelectionStatus() {
-    const activo = state.projects.find((p) => p.id === state.activeProjectId);
-    const countEl = $("files-selection-count");
-    const toggleBtn = $("btn-toggle-all-files");
-    const tagEl = $("composer-project-tag");
-    const modeEl = $("rag-mode-select");
-    const titleEl = $("notebook-title-display");
-    if (!activo) {
-      if (titleEl) titleEl.textContent = "Cuaderno sin título";
-      if (countEl) countEl.textContent = "";
-      if (toggleBtn) toggleBtn.textContent = "Ninguno";
-      if (modeEl) {
-        modeEl.value = "general";
-        modeEl.disabled = true;
-      }
-      if (tagEl) {
-        tagEl.textContent = "0 fuentes";
-        tagEl.title = "RAG inactivo (modo general con pesos del modelo)";
-      }
-      return;
-    }
-    if (titleEl) titleEl.textContent = activo.nombre;
-    const allFiles = state.projectFilesByProject[activo.id];
-    if (!Array.isArray(allFiles)) {
-      if (modeEl) {
-        modeEl.disabled = false;
-        modeEl.value = state.ragMode || "exclusivo";
-      }
-      const nDocs = Number(activo.documentos_count || 0);
-      if (tagEl) tagEl.textContent = `${nDocs} ${nDocs === 1 ? "fuente" : "fuentes"}`;
-      return;
-    }
-    const total = allFiles.length;
-    const selectedCount = getSelectedFilesForProject(activo.id).length;
-    if (countEl) {
-      countEl.textContent = total > 0 ? `(${selectedCount}/${total})` : "";
-    }
-    if (toggleBtn) {
-      toggleBtn.textContent = selectedCount === 0 ? "Todos" : "Ninguno";
-      toggleBtn.disabled = total === 0;
-    }
-    const sinDocs = total === 0 || selectedCount === 0;
-    if (modeEl) {
-      modeEl.disabled = sinDocs;
-      modeEl.value = sinDocs ? "general" : state.ragMode || "exclusivo";
-    }
-    const modoEfectivo = sinDocs ? "general" : state.ragMode || "exclusivo";
-    if (tagEl) {
-      const fWord = selectedCount === 1 ? "fuente" : "fuentes";
-      if (modoEfectivo === "general") {
-        tagEl.textContent = "0 fuentes";
-        tagEl.title = "Modo General activo: responde solo con los pesos internos del LLM";
-      } else if (modoEfectivo === "complementario") {
-        tagEl.textContent = `${selectedCount} ${fWord} · orientativo`;
-        tagEl.title = `Proyecto ${activo.nombre}: RAG complementario (${selectedCount}/${total})`;
-      } else {
-        tagEl.textContent = `${selectedCount} ${fWord}`;
-        tagEl.title = `Proyecto ${activo.nombre}: RAG referencia exclusiva (${selectedCount}/${total})`;
-      }
-    }
-  }
-
-  function renderEmptyFilesState() {
-    if ($("project-files-list")) {
-      $("project-files-list").innerHTML = `
-        <div class="sources-empty-state">
-          <strong>Las fuentes guardadas aparecerán aquí</strong>
-          <p>Añade archivos o carpetas arriba para hacer preguntas con citas exactas o conversa libremente.</p>
-        </div>
-      `;
-    }
-  }
-
-  async function startEmptyNotebook() {
-    state.activeProjectId = null;
-    state.activeSessionId = null;
-    $("active-session-pill").textContent = "Nueva sesión";
-    $("chat-messages").innerHTML = "";
-    $("chat-hero").classList.remove("hidden");
-    renderProjects();
-    renderEmptyFilesState();
-    updateRagSelectionStatus();
-    await Promise.all([loadSessions(), loadMemory()]);
-  }
-
-  async function loadSavedRagsList() {
-    const drawer = $("saved-rags-drawer");
-    if (!drawer) return;
-    try {
-      const data = await api("/api/rags/saved");
-      const rags = data.rags || [];
-      drawer.innerHTML = rags.length
-        ? rags
-            .map(
-              (r) => `
-                <div class="saved-rag-row">
-                  <div class="saved-rag-info">
-                    <span class="saved-rag-name" title="${esc(r.archivo)}">${esc(r.nombre)}</span>
-                    <span class="saved-rag-meta">${r.documentos_count || 0} docs · ${r.chunks_count || 0} frag.</span>
-                  </div>
-                  <button type="button" class="btn btn-outline btn-xs" data-load-rag="${esc(r.archivo)}">Cargar</button>
-                </div>
-              `
-            )
-            .join("")
-        : `<div class="muted-text">Aún no hay RAGs guardados.</div>`;
-
-      drawer.querySelectorAll("[data-load-rag]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const archivo = btn.getAttribute("data-load-rag");
-          if (!archivo) return;
-          try {
-            const res = await api("/api/rags/load", {
-              method: "POST",
-              body: JSON.stringify({ archivo }),
-            });
-            showToast(`RAG '${res.proyecto.nombre}' cargado al instante`, "ok");
-            drawer.classList.add("hidden");
-            await loadProjects();
-            await selectProject(res.proyecto.id);
-          } catch (err) {
-            showToast(err.message, "err");
-          }
-        });
-      });
-    } catch (err) {
-      drawer.innerHTML = `<div class="muted-text">${esc(err.message)}</div>`;
-    }
-  }
-
-  async function loadProjects() {
-    const data = await api("/api/projects");
-    state.projects = data.proyectos || [];
-    if (!state.activeProjectId && state.projects.length && !state.startedEmptyNotebook) {
-      state.activeProjectId = state.projects[0].id;
-    }
-    renderProjects();
-    if (state.activeProjectId) {
-      await loadProjectFilesAndAst(state.activeProjectId);
-    } else {
-      renderEmptyFilesState();
-      updateRagSelectionStatus();
-    }
-  }
-
-  function renderProjects() {
-    const list = $("projects-list");
-    if (!list) return;
-    if (!state.projects.length) {
-      list.innerHTML = `<div class="muted-text">Aún no hay cuadernos creados.</div>`;
-      $("active-context-badge").textContent = "Sin proyecto activo";
-      updateRagSelectionStatus();
-      return;
-    }
-
-    list.innerHTML = state.projects
-      .map((p) => {
-        const active = p.id === state.activeProjectId ? "active" : "";
-        return `
-          <div class="list-card ${active}" data-project-id="${esc(p.id)}">
-            <div class="list-card-top">
-              <span>${esc(p.nombre)}</span>
-              <span class="panel-actions">
-                <span class="badge badge-indigo">${p.documentos_count ?? 0} docs</span>
-                <button type="button" class="card-delete-btn" data-delete-project="${esc(p.id)}" title="Eliminar cuaderno">&#10005;</button>
-              </span>
-            </div>
-            <div class="list-card-sub" title="${esc(p.ruta_directorio)}">${esc(p.ruta_directorio)}</div>
-          </div>
-        `;
-      })
-      .join("");
-
-    list.querySelectorAll("[data-project-id]").forEach((el) => {
-      el.addEventListener("click", () => {
-        state.startedEmptyNotebook = false;
-        selectProject(el.getAttribute("data-project-id"));
-      });
-    });
-
-    list.querySelectorAll("[data-delete-project]").forEach((btn) => {
-      btn.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
-        const pid = btn.getAttribute("data-delete-project");
-        if (!pid) return;
-        try {
-          await api("/api/projects", { method: "DELETE", body: JSON.stringify({ proyecto_id: pid }) });
-          if (state.activeProjectId === pid) {
-            state.activeProjectId = null;
-          }
-          showToast("Cuaderno eliminado", "ok");
-          await loadProjects();
-        } catch (err) {
-          showToast(err.message, "err");
-        }
-      });
-    });
-
-    const activo = state.projects.find((p) => p.id === state.activeProjectId);
-    if (activo) {
-      $("active-context-badge").textContent = `Proyecto: ${activo.nombre}`;
-      updateRagSelectionStatus();
-    } else {
-      $("active-context-badge").textContent = "Cuaderno vacío (sin RAG)";
-      updateRagSelectionStatus();
-    }
-    renderAstProjectsSelect();
-  }
-
-  function renderAstProjectsSelect() {
-    const sel = $("ast-project-select");
-    if (!sel) return;
-    if (!state.projects.length) {
-      sel.innerHTML = `<option value="">Sin proyecto indexado</option>`;
-      return;
-    }
-    sel.innerHTML = state.projects
-      .map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)} (${p.documentos_count ?? 0} docs)</option>`)
-      .join("");
-    if (state.activeProjectId) {
-      sel.value = String(state.activeProjectId);
-    }
-  }
-
-  function renderAstEmptyProjectState() {
-    if ($("ast-nodes-count")) $("ast-nodes-count").textContent = "0";
-    if ($("ast-edges-count")) $("ast-edges-count").textContent = "0";
-    if ($("ast-nodes-container")) {
-      $("ast-nodes-container").innerHTML = `
-        <div class="muted-text">
-          Aún no hay ningún proyecto indexado. Añade una carpeta en la <strong>Fase 4 (Chat)</strong> para explorar su grafo AST aquí.
-          <div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 4 (Chat)</button></div>
-        </div>
-      `;
-      $("btn-ast-goto-phase8")?.addEventListener("click", () => {
-        openPhase(4);
-        switchPhase4SubTab("chat");
-      });
-    }
-    if ($("ast-expansion-container")) {
-      $("ast-expansion-container").innerHTML = `<div class="muted-text">Selecciona un proyecto y un nodo AST para expandir dependencias en 2 saltos.</div>`;
-    }
-  }
-
-  async function selectProject(projectId) {
-    state.activeProjectId = projectId;
-    renderProjects();
-    await Promise.all([loadProjectFilesAndAst(projectId), loadSessions(), loadMemory()]);
-  }
+  const {
+    getExcludedFilesSet,
+    saveExcludedFilesSet,
+    getSelectedFilesForProject,
+    updateRagSelectionStatus,
+    renderEmptyFilesState,
+    startEmptyNotebook,
+    loadSavedRagsList,
+    loadProjects,
+    renderProjects,
+    renderAstProjectsSelect,
+    renderAstEmptyProjectState,
+    selectProject,
+    loadSessions,
+    openSession,
+    renderSessionsHighlight,
+    pickNativePath,
+  } = window.GuarIdACuadernosUI.crear({
+    $,
+    api,
+    appendChatMessage: (...a) => appendChatMessage(...a),
+    esc,
+    loadMemory: (...a) => loadMemory(...a),
+    loadProjectFilesAndAst: (...a) => loadProjectFilesAndAst(...a),
+    openPhase,
+    showToast,
+    state,
+    switchPhase4SubTab,
+  });
 
   const { loadProjectFilesAndAst } = window.GuarIdAProyectosUI.crear({
     $,
@@ -1545,85 +563,6 @@
     state,
     updateRagSelectionStatus,
   });
-
-  async function loadSessions() {
-    const qs = state.activeProjectId
-      ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}`
-      : "";
-    const data = await api(`/api/sessions${qs}`);
-    state.sessions = data.sesiones || [];
-
-    const list = $("sessions-list");
-    if (!list) return;
-    list.innerHTML = state.sessions.length
-      ? state.sessions
-          .map((s) => {
-            const act = s.id === state.activeSessionId ? "active" : "";
-            return `
-              <div class="list-card ${act}" data-session-id="${esc(s.id)}">
-                <div class="list-card-top">
-                  <span>${esc(s.titulo || "Sesión " + s.id)}</span>
-                  <span class="panel-actions">
-                    <span class="badge">${esc(s.modelo_id || "local")}</span>
-                    <button type="button" class="card-delete-btn" data-delete-session="${esc(s.id)}" title="Eliminar chat del historial">&#10005;</button>
-                  </span>
-                </div>
-                <div class="list-card-sub">ID ${esc(s.id)}</div>
-              </div>
-            `;
-          })
-          .join("")
-      : `<div class="muted-text">Pulsa <strong>+ Nuevo chat</strong> o envía un mensaje.</div>`;
-
-    list.querySelectorAll("[data-session-id]").forEach((el) => {
-      el.addEventListener("click", () => openSession(el.getAttribute("data-session-id")));
-    });
-
-    list.querySelectorAll("[data-delete-session]").forEach((btn) => {
-      btn.addEventListener("click", async (ev) => {
-        ev.stopPropagation();
-        const sid = btn.getAttribute("data-delete-session");
-        if (!sid) return;
-        try {
-          await api("/api/sessions", { method: "DELETE", body: JSON.stringify({ sesion_id: sid }) });
-          if (state.activeSessionId === sid) {
-            state.activeSessionId = null;
-            $("active-session-pill").textContent = "Nueva sesión";
-            $("chat-messages").innerHTML = "";
-            $("chat-hero").classList.remove("hidden");
-          }
-          showToast("Chat eliminado del historial", "ok");
-          await loadSessions();
-        } catch (err) {
-          showToast(err.message, "err");
-        }
-      });
-    });
-  }
-
-  async function openSession(sessionId) {
-    state.activeSessionId = sessionId;
-    $("active-session-pill").textContent = `Sesión: ${sessionId}`;
-    const data = await api(`/api/sessions/messages?sesion_id=${encodeURIComponent(sessionId)}`);
-    const msgs = data.mensajes || [];
-    $("chat-messages").innerHTML = "";
-    if (msgs.length) {
-      $("chat-hero").classList.add("hidden");
-      for (const m of msgs) {
-        appendChatMessage(m.rol, m.contenido, m.fuentes || [], null);
-      }
-    } else {
-      $("chat-hero").classList.remove("hidden");
-    }
-    renderSessionsHighlight();
-    await loadMemory();
-  }
-
-  function renderSessionsHighlight() {
-    document.querySelectorAll("[data-session-id]").forEach((el) => {
-      el.classList.toggle("active", el.getAttribute("data-session-id") === state.activeSessionId);
-    });
-  }
 
   const {
     appendChatMessage,
@@ -1647,58 +586,6 @@
     showToast,
     state,
   });
-
-  async function pickNativePath(modo) {
-    try {
-      const res = await api("/api/fs/pick", {
-        method: "POST",
-        body: JSON.stringify({ modo }),
-      });
-      if (res.cancelado || !res.ok) return;
-
-      if (modo === "files" && Array.isArray(res.archivos_rutas) && res.archivos_rutas.length) {
-        if (state.activeProjectId) {
-          const added = await api("/api/projects/files/add", {
-            method: "POST",
-            body: JSON.stringify({
-              proyecto_id: state.activeProjectId,
-              archivos: res.archivos_rutas,
-            }),
-          });
-          showToast(`Añadido(s) ${added.archivos_anadidos} archivo(s) al RAG actual`, "ok");
-          await loadProjects();
-          return;
-        }
-        const created = await api("/api/projects/from-files", {
-          method: "POST",
-          body: JSON.stringify({
-            nombre: res.nombre_sugerido || "Cuaderno",
-            archivos: res.archivos_rutas,
-          }),
-        });
-        state.startedEmptyNotebook = false;
-        showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");
-        await loadProjects();
-        await selectProject(created.proyecto.id);
-        return;
-      }
-
-      const created = await api("/api/projects", {
-        method: "POST",
-        body: JSON.stringify({
-          nombre: res.nombre_sugerido || "Proyecto",
-          ruta_directorio: res.ruta,
-          descripcion: modo === "files" ? `Archivos: ${(res.archivos || []).join(", ")}` : "",
-        }),
-      });
-      state.startedEmptyNotebook = false;
-      showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");
-      await loadProjects();
-      await selectProject(created.proyecto.id);
-    } catch (err) {
-      showToast(err.message, "err");
-    }
-  }
 
   function wireActions() {
     const apiUI = window.GuarIdAApiUI;
@@ -1972,119 +859,15 @@
       $(id)?.addEventListener("change", aplicarFiltroEspecialidadMSDA);
     });
 
-    async function ejecutarBusquedaRemotaModelos() {
-      const btn = $("btn-remote-search");
-      const statusEl = $("remote-search-status");
-      const resultsEl = $("remote-search-results");
-      if (!resultsEl) return;
-      if (btn) btn.disabled = true;
-      if (statusEl) statusEl.textContent = "Buscando en repositorios externos...";
-      try {
-        const params = new URLSearchParams({
-          q: $("remote-search-q")?.value || "",
-          repo: $("remote-search-repo")?.value || "todos",
-          cuant: $("remote-search-quant")?.value || "",
-          tamano_max: $("remote-search-max-gb")?.value || "",
-          tarea: $("remote-search-task")?.value || "todos",
-          solo_compatibles: $("remote-search-compatible")?.checked ? "1" : "0",
-        });
-        const data = await api(`/api/models/search?${params.toString()}`);
-        const lista = data.resultados || [];
-        const ocultados = Number(data.ocultados_hardware || 0);
-        if (statusEl) {
-          statusEl.textContent = `${lista.length} modelo(s) encontrado(s)` +
-            (ocultados > 0 ? ` · ${ocultados} ocultado(s) por no caber en tu hardware` : "");
-        }
-        resultsEl.innerHTML = lista.length
-          ? lista.map((item, idx) => {
-              const nivel = item.nivel_confianza || "comunidad";
-              const confCls =
-                nivel === "oficial"
-                  ? "badge-emerald"
-                  : nivel === "verificado"
-                    ? "badge-cyan"
-                    : nivel === "experimental"
-                      ? "badge-amber"
-                      : "badge-muted";
-              const confTxt = `${item.etiqueta_confianza || "Comunidad"}${item.score_confianza != null ? ` · ${item.score_confianza}/100` : ""}`;
-              const motivosTxt = Array.isArray(item.motivos_confianza) ? item.motivos_confianza.join(" | ") : "";
-              const repoLow = String(item.repo_origen || "").toLowerCase();
-              const localMatch = (state.models || []).find(
-                (m) =>
-                  m.id === item.id ||
-                  (repoLow && String(m.repo_hf || "").toLowerCase() === repoLow)
-              );
-              const yaEnDisco = Boolean(localMatch?.en_disco);
-              const yaDescartado = Boolean(!yaEnDisco && localMatch?.descartado);
-              const estadoBadge = yaEnDisco
-                ? `<span class="badge badge-emerald">En disco</span>`
-                : yaDescartado
-                  ? `<span class="badge badge-amber" title="${esc(localMatch.motivo_descarte || "Descartado previamente")}">Descartado</span>`
-                  : "";
-              const descartadoNote = yaDescartado
-                ? `<div class="muted-text" style="font-size:11px;color:#b45309;margin-top:3px;">Ya probado y descartado${localMatch.motivo_descarte ? `: ${esc(localMatch.motivo_descarte)}` : ""}</div>`
-                : "";
-              const btnAddHtml = yaEnDisco
-                ? `<button class="btn btn-outline btn-xs" type="button" disabled>Ya en disco &#10003;</button>`
-                : `<button class="btn btn-primary btn-xs btn-add-remote-model" data-idx="${idx}" type="button">${yaDescartado ? "Descargar de nuevo" : "Añadir y descargar"}</button>`;
-              return `
-              <div class="dl-card">
-                <div class="dl-card-head">
-                  <div>
-                    <strong>${esc(item.nombre_legible)}</strong>
-                    <div class="muted-text">${esc(item.repositorio)} · ${esc(item.cuantizacion)} · ${Number(item.tamano_gb || 0).toFixed(2)} GB · ${esc(item.categoria)}</div>
-                  </div>
-                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
-                    ${estadoBadge}
-                    <span class="badge ${confCls}" title="${esc(motivosTxt)}">${esc(confTxt)}</span>
-                    <span class="badge ${item.viable_hardware ? "badge-emerald" : "badge-amber"}">
-                      ${item.viable_hardware ? "Compatible" : "Exigente"}
-                    </span>
-                  </div>
-                </div>
-                <div class="muted-text" style="font-size:11.5px;word-break:break-all;">${esc(item.repo_origen)}</div>
-                ${motivosTxt ? `<div class="muted-text" style="font-size:11px;margin-top:3px;">${esc(motivosTxt)}</div>` : ""}
-                ${descartadoNote}
-                <div class="row-actions" style="margin-top:8px;justify-content:flex-end;gap:6px;">
-                  ${item.url_web ? `<a class="btn btn-ghost btn-xs" href="${esc(item.url_web)}" target="_blank" rel="noopener">Ver ficha</a>` : ""}
-                  ${btnAddHtml}
-                </div>
-              </div>
-            `;
-            }).join("")
-          : `<div class="muted-text">No se encontraron modelos con esos filtros.</div>`;
-        resultsEl.querySelectorAll(".btn-add-remote-model").forEach((b) => {
-          b.addEventListener("click", async () => {
-            const item = lista[Number(b.dataset.idx)];
-            if (!item) return;
-            b.disabled = true;
-            try {
-              const addRes = await api("/api/models/catalog/add", {
-                method: "POST",
-                body: JSON.stringify(item),
-              });
-              const modId = addRes?.modelo?.id || item.id;
-              await api("/api/models/download", {
-                method: "POST",
-                body: JSON.stringify({ modelo_id: modId, async: true }),
-              });
-              showToast(`Descarga iniciada para '${modId}'`, "ok");
-              startDownloadPolling();
-              await loadCatalog();
-            } catch (err) {
-              showToast(err.message, "err");
-              b.disabled = false;
-            }
-          });
-        });
-      } catch (err) {
-        if (statusEl) statusEl.textContent = err.message || "Error al buscar modelos.";
-        resultsEl.innerHTML = "";
-        showToast(err.message, "err");
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    }
+    const { ejecutarBusquedaRemotaModelos } = window.GuarIdABusquedaModelosUI.crear({
+      $,
+      api,
+      esc,
+      loadCatalog,
+      showToast,
+      startDownloadPolling,
+      state,
+    });
 
     osTuningModal?.addEventListener("click", (ev) => {
       if (ev.target === osTuningModal) cerrarOsTuningModal();
@@ -2659,181 +1442,33 @@
     window.close();
   }
 
-  function renderTunnelInfo(st) {
-    const box = $("tunnel-info-box");
-    const urlEl = $("tunnel-url-text");
-    const tokEl = $("tunnel-token-text");
-    if (!box) return;
-    if (st && st.activo && st.url_publica) {
-      if (urlEl) urlEl.textContent = st.url_publica;
-      if (tokEl) tokEl.textContent = st.token_acceso || "--";
-      box.classList.remove("hidden");
-    } else {
-      box.classList.add("hidden");
-    }
-  }
-
-  async function refreshMultiAgentStatus() {
-    const badge = $("agent-orchestrator-badge");
-    if (!badge) return;
-    try {
-      const st = await api("/api/agents/status");
-      badge.textContent = st.git_disponible ? "Git Worktree Listo" : "Modo Sandbox Aislado";
-    } catch (_) {}
-  }
-
-  async function runMultiAgentCycle() {
-    const btn = $("btn-run-multiagent");
-    const out = $("agent-orchestrator-result");
-    const tarea = ($("agent-task-input")?.value || "").trim();
-    if (!tarea) {
-      showToast("Describe primero una tarea para el Orquestador Multi-Agente.", "info");
-      return;
-    }
-    if (btn) btn.disabled = true;
-    try {
-      const res = await api("/api/agents/run", {
-        method: "POST",
-        body: JSON.stringify({
-          tarea,
-          proyecto_id: state.activeProjectId || null,
-        }),
-      });
-      if (out) {
-        out.innerHTML = `<strong>${esc(res.estado)}</strong> (${res.iteraciones} iter.) · Archivos: <code>${esc((res.archivos_modificados || []).join(", ") || "ninguno")}</code><br/><span>${esc(res.motivo_final || "")}</span>`;
-      }
-      showToast(`Orquestador: ${res.estado}`, res.exito ? "ok" : "err");
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  async function refreshCoordinadorStatus() {
-    const badge = $("coord-cpu-badge");
-    const info = $("coord-cpu-info");
-    if (!badge) return;
-    try {
-      const st = await api("/api/coordinador/status");
-      badge.textContent = st.disponible
-        ? `${st.modelo_coordinador_id || "llm.asm"} · CPU`
-        : "Sin modelo sub-1B en disco";
-      if (info) {
-        info.innerHTML = `Backend: <code>${esc(st.backend)}</code> · Puerto CPU: <code>${st.puerto_cpu}</code> · VRAM libre especialista: <strong>${st.vram_especialista_libre_pct}%</strong>`;
-      }
-    } catch (_) {}
-  }
-
-  async function probarEnrutamientoCoordinador() {
-    const inp = $("coord-test-input");
-    const out = $("coord-test-result");
-    const consulta = (inp?.value || "").trim();
-    if (!consulta) {
-      showToast("Escribe una consulta de prueba para enrutar.", "info");
-      return;
-    }
-    try {
-      const res = await api("/api/coordinador/route", {
-        method: "POST",
-        body: JSON.stringify({
-          consulta,
-          proyecto_id: state.activeProjectId || null,
-        }),
-      });
-      const d = res.decision || {};
-      if (out) {
-        out.innerHTML = `Destino: <strong>${esc(d.destino)}</strong> (${esc(d.rol_objetivo)}) · GPU: <strong>${d.requiere_gpu ? "Sí" : "No (CPU puro)"}</strong> — ${esc(d.motivo)}`;
-      }
-    } catch (err) {
-      showToast(err.message, "err");
-    }
-  }
-
-  async function refreshOpenCodeStatus() {
-    const badge = $("opencode-status-badge");
-    const box = $("opencode-result-box");
-    if (!badge) return;
-    try {
-      const qs = state.activeProjectId
-        ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}`
-        : "";
-      const st = await api(`/api/opencode/status${qs}`);
-      badge.textContent = st.instalado
-        ? `Detectado (${st.version || st.esquema_detectado})`
-        : `Listo para generar (${st.esquema_detectado})`;
-      if (box) {
-        const modeloTxt = st.modelo_guarida_activo ? `guarida/${st.modelo_guarida_activo}` : "ningún modelo generativo descargado";
-        const actualTxt = st.modelo_actual_config ? ` · Configurado ahora: ${st.modelo_actual_config}` : "";
-        box.innerHTML = `Endpoint: <code>${esc(st.base_url || "")}</code> · Modelo objetivo: <code>${esc(modeloTxt)}</code>${esc(actualTxt)}`;
-      }
-    } catch (_) {}
-  }
-
-  async function syncOpenCode() {
-    const btn = $("btn-sync-opencode");
-    const box = $("opencode-result-box");
-    const destino = $("opencode-target")?.value || "global";
-    const schemaSel = $("opencode-schema")?.value || "auto";
-    if (btn) btn.disabled = true;
-    try {
-      const res = await api("/api/opencode/sync", {
-        method: "POST",
-        body: JSON.stringify({
-          destino,
-          proyecto_id: state.activeProjectId || null,
-          modelo_id: $("pair-select")?.value || null,
-          version_esquema: schemaSel === "auto" ? null : schemaSel,
-        }),
-      });
-      showToast(`OpenCode sincronizado -> ${res.modelo_opencode}`, "ok");
-      if (box) {
-        box.innerHTML = `<strong>Sincronizado (${esc(res.esquema)}):</strong> <code>${esc(res.modelo_opencode)}</code> en <code>${esc(res.ruta_config)}</code>`;
-      }
-      await refreshOpenCodeStatus();
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  async function refreshTunnelStatus() {
-    const btn = $("btn-tunnel-toggle");
-    const lbl = $("tunnel-status-label");
-    if (!btn || !lbl) return;
-    try {
-      const st = await api("/api/tunnel/status");
-      lbl.textContent = st.activo ? "ON" : "OFF";
-      btn.title = st.activo ? `Túnel activo: ${st.url_publica}` : "Abrir o cerrar túnel HTTPS (cloudflared)";
-      renderTunnelInfo(st);
-    } catch (_) {}
-  }
-
-  async function toggleTunnel() {
-    const btn = $("btn-tunnel-toggle");
-    const lbl = $("tunnel-status-label");
-    btn.disabled = true;
-    try {
-      const st = await api("/api/tunnel/status");
-      if (st.activo) {
-        await api("/api/tunnel/stop", { method: "POST", body: "{}" });
-        lbl.textContent = "OFF";
-        renderTunnelInfo({ activo: false });
-        showToast("Acceso remoto cerrado.", "info");
-      } else {
-        showToast("Abriendo túnel HTTPS cifrado...", "info");
-        const info = await api("/api/tunnel/start", { method: "POST", body: "{}" });
-        lbl.textContent = "ON";
-        renderTunnelInfo({ activo: true, url_publica: info.url_publica, token_acceso: info.token_acceso });
-        showToast("Túnel HTTPS abierto.", "ok");
-      }
-    } catch (err) {
-      showToast(err.message, "err");
-    } finally {
-      btn.disabled = false;
-    }
-  }
+  const {
+    renderTunnelInfo,
+    refreshMultiAgentStatus,
+    runMultiAgentCycle,
+    refreshCoordinadorStatus,
+    probarEnrutamientoCoordinador,
+    refreshOpenCodeStatus,
+    syncOpenCode,
+    refreshTunnelStatus,
+    toggleTunnel,
+    escanearTemporalesUI,
+    limpiarTemporalesUI,
+    cargarEstadoWorkerUI,
+    encolarTareaWorkerUI,
+    cargarEstadoOAuthUI,
+    iniciarOAuthUI,
+    refrescarOAuthUI,
+    cargarLineasRojasUI,
+    guardarLineasRojasUI,
+  } = window.GuarIdAIntegracionesUI.crear({
+    $,
+    api,
+    esc,
+    escapeHtml,
+    showToast,
+    state,
+  });
 
   const { renderOsPermissionsBar, refreshOsPermissions } = window.GuarIdAPermisosSoUI.crear({
     $,
@@ -2841,182 +1476,6 @@
     appendChatMessage,
     showToast,
   });
-
-  async function escanearTemporalesUI() {
-    const el = $("phase6-temp-summary");
-    if (!el) return;
-    const incluirLogs = Boolean($("chk-temp-incluir-logs")?.checked);
-    el.textContent = "Escaneando temporales seguros...";
-    try {
-      const res = await api(`/api/system/temp-cleanup?incluir_logs=${incluirLogs ? "1" : "0"}`);
-      const items = (res.elementos || []).slice(0, 6).map((x) => `${x.relativa} (${x.edad_horas}h)`).join(", ");
-      el.textContent = res.total_archivos > 0
-        ? `Encontrados ${res.total_archivos} archivo(s) recuperables (${res.mb_recuperables} MB): ${items}${res.total_archivos > 6 ? "..." : ""}`
-        : "No hay archivos temporales pendientes de limpieza.";
-    } catch (err) {
-      el.textContent = `Error al escanear temporales: ${err.message}`;
-    }
-  }
-
-  async function limpiarTemporalesUI() {
-    const el = $("phase6-temp-summary");
-    const incluirLogs = Boolean($("chk-temp-incluir-logs")?.checked);
-    try {
-      const res = await api("/api/system/temp-cleanup", {
-        method: "POST",
-        body: JSON.stringify({ incluir_logs: incluirLogs, dry_run: false }),
-      });
-      if (el) {
-        el.textContent = `Limpieza completada: ${res.eliminados} archivo(s) eliminados (${res.mb_liberados} MB liberados).`;
-      }
-      showToast(`Temporales limpiados (${res.mb_liberados} MB liberados).`, "ok");
-    } catch (err) {
-      if (el) el.textContent = `Error en limpieza: ${err.message}`;
-      showToast(err.message, "error");
-    }
-  }
-
-  async function cargarEstadoWorkerUI() {
-    const badge = $("worker-health-badge");
-    const summary = $("worker-status-summary");
-    const listEl = $("worker-tasks-list");
-    if (!badge || !summary) return;
-    try {
-      const [health, metrics, tasks] = await Promise.all([
-        api("/api/worker/health"),
-        api("/api/worker/metrics"),
-        api("/api/worker/tasks?limit=5"),
-      ]);
-      badge.textContent = health.ok ? "Worker Activo" : "Worker Degradado";
-      badge.className = `badge ${health.ok ? "badge-emerald" : "badge-rose"}`;
-      const m = metrics.metricas || metrics;
-      summary.textContent = `Tareas completadas: ${m.completadas ?? 0} · Ahorro estimado: ${m.ahorro_tokens_estimado ?? 0} tok · Caché hits: ${m.cache_hits ?? 0}`;
-      if (listEl) {
-        const items = tasks.tareas || [];
-        listEl.innerHTML = items.length
-          ? items.map((t) => `<div>• <code>${escapeHtml(t.capability || t.tipo || "")}</code> — ${escapeHtml(t.estado || "")}</div>`).join("")
-          : "Sin tareas recientes en la cola del Worker.";
-      }
-    } catch (err) {
-      badge.textContent = "Worker No Disponible";
-      badge.className = "badge badge-rose";
-      summary.textContent = err.message;
-    }
-  }
-
-  async function encolarTareaWorkerUI() {
-    const cap = $("worker-capability-select")?.value || "check_git_changes";
-    const raw = ($("worker-task-input")?.value || "").trim();
-    let payload = {};
-    if (raw.startsWith("{")) {
-      try {
-        payload = JSON.parse(raw);
-      } catch (_e) {
-        payload = { texto: raw };
-      }
-    } else if (raw) {
-      payload = { texto: raw, ruta: raw };
-    }
-    try {
-      const res = await api("/api/worker/tasks", {
-        method: "POST",
-        body: JSON.stringify({ capability: cap, payload, priority: 2 }),
-      });
-      showToast(`Tarea ${res.task_id || cap} encolada en Local Worker.`, "ok");
-      await cargarEstadoWorkerUI();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  }
-
-  async function cargarEstadoOAuthUI() {
-    const badge = $("oauth-status-badge");
-    const summary = $("oauth-status-summary");
-    if (!badge || !summary) return;
-    try {
-      const res = await api("/api/oauth/status");
-      const provs = res.proveedores || {};
-      const conectados = Object.entries(provs).filter(([, v]) => v.conectado).map(([k]) => k);
-      badge.textContent = conectados.length ? `Conectado (${conectados.join(", ")})` : "Sin cuentas conectadas";
-      badge.className = `badge ${conectados.length ? "badge-emerald" : "badge-indigo"}`;
-      summary.textContent = Object.entries(provs)
-        .map(([k, v]) => `${k}: ${v.conectado ? (v.expirado ? "expirado" : "activo") : "desconectado"}`)
-        .join(" · ");
-    } catch (err) {
-      badge.textContent = "Error OAuth";
-      summary.textContent = err.message;
-    }
-  }
-
-  async function iniciarOAuthUI() {
-    const prov = $("oauth-provider-select")?.value || "google";
-    const clientId = ($("oauth-client-id-input")?.value || "").trim();
-    if (!clientId) {
-      showToast("Introduce el Client ID OAuth2 antes de conectar.", "error");
-      return;
-    }
-    try {
-      const redirectUri = `${window.location.origin}/api/oauth/callback`;
-      const res = await api("/api/oauth/start", {
-        method: "POST",
-        body: JSON.stringify({ proveedor: prov, client_id: clientId, redirect_uri: redirectUri }),
-      });
-      if (res.auth_url) {
-        window.open(res.auth_url, "_blank", "noopener");
-        showToast("Ventana OAuth2 abierta. Completa el inicio de sesión.", "ok");
-      }
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  }
-
-  async function refrescarOAuthUI() {
-    const prov = $("oauth-provider-select")?.value || "google";
-    try {
-      await api("/api/oauth/refresh", { method: "POST", body: JSON.stringify({ proveedor: prov }) });
-      showToast(`Token de ${prov} refrescado.`, "ok");
-      await cargarEstadoOAuthUI();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  }
-
-  async function cargarLineasRojasUI() {
-    const listEl = $("phase7-red-lines-list");
-    const kwEl = $("red-lines-keywords-input");
-    if (!listEl) return;
-    try {
-      const res = await api("/api/security/red-lines");
-      const cat = res.catalogo || [];
-      listEl.innerHTML = cat.map((item) => `
-        <label class="mini-card" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;padding:8px;">
-          <input type="checkbox" class="chk-red-line" value="${escapeHtml(item.id)}" ${item.activa ? "checked" : ""} />
-          <div>
-            <strong>${escapeHtml(item.titulo)}</strong>
-            <div class="muted-text" style="font-size:11.5px;">${escapeHtml(item.descripcion)}</div>
-          </div>
-        </label>
-      `).join("");
-      if (kwEl) kwEl.value = (res.palabras_prohibidas || []).join(", ");
-    } catch (_err) {
-      listEl.textContent = "No se pudieron cargar las Líneas Rojas.";
-    }
-  }
-
-  async function guardarLineasRojasUI() {
-    const activas = Array.from(document.querySelectorAll(".chk-red-line:checked")).map((el) => el.value);
-    const kwRaw = $("red-lines-keywords-input")?.value || "";
-    const palabras_prohibidas = kwRaw.split(",").map((s) => s.trim()).filter(Boolean);
-    try {
-      await api("/api/security/red-lines", {
-        method: "POST",
-        body: JSON.stringify({ activas, palabras_prohibidas, actor: "usuario" }),
-      });
-      showToast("Líneas Rojas guardadas y activas.", "ok");
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  }
 
   async function init() {
     applyTheme(state.theme);
