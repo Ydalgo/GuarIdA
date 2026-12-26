@@ -3185,63 +3185,56 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             with ctrl._lock_web:
                 ctrl.peticiones_activas = max(0, ctrl.peticiones_activas - 1)
 
-    def do_POST(self) -> None:
-        parsed = urllib.parse.urlparse(self.path)
-        ruta = parsed.path
-        ctrl = self.controlador
+    def _drenar_body_pequeno(self) -> None:
+        try:
+            cl = int(self.headers.get("Content-Length") or 0)
+            if 0 < cl <= 4096:
+                self.rfile.read(cl)
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
+    def _responder_no_autenticado_post(self) -> None:
+        self._drenar_body_pequeno()
+        if getattr(self, "_auth_rate_limited", False):
+            self._enviar_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
+            )
+        else:
+            self._enviar_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Acceso remoto protegido. Se requiere código de acceso."},
+            )
+
+    def _despachar_post_autenticado(self, ruta: str) -> None:
+        body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
+        for router in _ROUTERS_HTTP:
+            if router.manejar_post(self, ruta, body):
+                return
+        self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+
+    def do_POST(self) -> None:
+        ruta = urllib.parse.urlparse(self.path).path
+        ctrl = self.controlador
         with ctrl._lock_web:
             ctrl.peticiones_activas += 1
         try:
-            def _drenar_si_pequeno() -> None:
-                try:
-                    cl = int(self.headers.get("Content-Length") or 0)
-                    if 0 < cl <= 4096:
-                        self.rfile.read(cl)
-                except Exception as _exc_ign:
-                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-
             if not self._validar_origen_csrf():
-                _drenar_si_pequeno()
-                self._enviar_json(
-                    HTTPStatus.FORBIDDEN,
-                    {"error": "Origen CSRF no autorizado."},
-                )
+                self._drenar_body_pequeno()
+                self._enviar_json(HTTPStatus.FORBIDDEN, {"error": "Origen CSRF no autorizado."})
                 return
-
             if ruta == "/api/auth/login":
-                routes_auth.manejar_login_post(self, _drenar_si_pequeno)
+                routes_auth.manejar_login_post(self, self._drenar_body_pequeno)
                 return
-
             autenticado, _, rol_sesion = self._resolver_autenticacion_y_rol({}, permitir_qs=False)
             if not autenticado:
-                _drenar_si_pequeno()
-                if getattr(self, "_auth_rate_limited", False):
-                    self._enviar_json(
-                        HTTPStatus.TOO_MANY_REQUESTS,
-                        {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
-                    )
-                else:
-                    self._enviar_json(
-                        HTTPStatus.UNAUTHORIZED,
-                        {"error": "Acceso remoto protegido. Se requiere código de acceso."},
-                    )
+                self._responder_no_autenticado_post()
                 return
-
             if not autorizar_ruta("POST", ruta, rol_sesion):
-                _drenar_si_pequeno()
-                self._enviar_json(
-                    HTTPStatus.FORBIDDEN,
-                    {"error": f"Permiso insuficiente para el rol '{rol_sesion}' en {ruta}."},
-                )
+                self._drenar_body_pequeno()
+                self._enviar_json(HTTPStatus.FORBIDDEN, {"error": f"Permiso insuficiente para el rol '{rol_sesion}' en {ruta}."})
                 return
-
-            body = self._leer_json_body(max_bytes=12_000_000 if ruta == "/api/feedback" else 2_000_000)
-
-            for router in _ROUTERS_HTTP:
-                if router.manejar_post(self, ruta, body):
-                    return
-            self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+            self._despachar_post_autenticado(ruta)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             return
         except (ValueError, FileNotFoundError) as exc:

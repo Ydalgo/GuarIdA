@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Septima pasada en [`engine/server.py`](../../src/guarida_manager/engine/server.py) (`iniciar_servidor`), [`web/server.py`](../../src/guarida_manager/web/server.py) (`do_POST`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`wireNavigationAndLayoutActions`):**
+  - Extraidos `_preparar_streams_log` y `_cerrar_archivo_log` (`engine/server.py`, `-12` netas), `_drenar_body_pequeno`, `_responder_no_autenticado_post` y `_despachar_post_autenticado` (`web/server.py`, `-7` netas), y `crearMapaClicksPaneles` + `crearMapaClicksAccionesNav` (`static/app.js`, `-14` netas).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.61s`**).
 - **Sexta pasada en [`cli.py`](../../src/guarida_manager/cli.py) (`cli_parser.py`) y [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) (`_mapa_herramientas`):**
   - Extraida la construccion del parser CLI a [`src/guarida_manager/cli_parser.py`](../../src/guarida_manager/cli_parser.py) (`cli.py`: **`496 -> 412` lin.**).
   - Dividido `_mapa_herramientas` en `mcp/server.py` en `_mapa_contexto_y_memoria` y `_mapa_so_y_worker` (cero metodos largos restantes en `mcp/server.py`).

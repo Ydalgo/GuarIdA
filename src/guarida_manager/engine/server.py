@@ -728,6 +728,25 @@ class GestorLlamaServer:
         ret = self._proceso.poll()
         return ret is None
 
+    def _preparar_streams_log(self, stdout: Any, stderr: Any, ruta_log: Optional[Path]) -> tuple[Any, Any]:
+        if ruta_log is not None:
+            ruta_log.parent.mkdir(parents=True, exist_ok=True)
+            self._archivo_log = open(ruta_log, "a", encoding="utf-8")
+            return self._archivo_log, self._archivo_log
+        return (
+            stdout if stdout is not None else subprocess.DEVNULL,
+            stderr if stderr is not None else subprocess.DEVNULL,
+        )
+
+    def _cerrar_archivo_log(self) -> None:
+        if not self._archivo_log:
+            return
+        try:
+            self._archivo_log.close()
+        except Exception as _exc_ign:
+            _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
+        self._archivo_log = None
+
     def iniciar_servidor(
         self,
         config: LlamaServerConfig,
@@ -740,49 +759,23 @@ class GestorLlamaServer:
             raise RuntimeError(
                 f"El servidor ya esta en ejecucion (PID: {self._proceso.pid}, Puerto: {self._config_activa.port})"
             )
-
         cmd = config.construir_comando()
-
-        # En Windows evitamos ventana emergente de consola y priorizamos inferencia (sin admin)
-        creationflags = 0
-        if platform.system() == "Windows":
-            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | 0x00008000
-
-        if ruta_log is not None:
-            ruta_log.parent.mkdir(parents=True, exist_ok=True)
-            self._archivo_log = open(ruta_log, "a", encoding="utf-8")
-            stdout_stream = self._archivo_log
-            stderr_stream = self._archivo_log
-        else:
-            stdout_stream = stdout if stdout is not None else subprocess.DEVNULL
-            stderr_stream = stderr if stderr is not None else subprocess.DEVNULL
-
-        # Filtrar variables LLAMA_ARG_* previas del entorno (N9) e inyectar rutas de librerias compartidas (.so/.dylib)
+        creationflags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | 0x00008000
+            if platform.system() == "Windows"
+            else 0
+        )
+        stdout_stream, stderr_stream = self._preparar_streams_log(stdout, stderr, ruta_log)
         env = construir_entorno_binario_llama(cmd[0])
         if config.api_key:
             env["LLAMA_ARG_API_KEY"] = config.api_key
             env["LLAMA_API_KEY"] = config.api_key
-
         try:
-            proceso = subprocess.Popen(
-                cmd,
-                stdout=stdout_stream,
-                stderr=stderr_stream,
-                creationflags=creationflags,
-                env=env,
-            )
+            proceso = subprocess.Popen(cmd, stdout=stdout_stream, stderr=stderr_stream, creationflags=creationflags, env=env)
         except Exception:
-            if self._archivo_log:
-                try:
-                    self._archivo_log.close()
-                except Exception as _exc_ign:
-                    _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
-                self._archivo_log = None
+            self._cerrar_archivo_log()
             raise
-
-        self._proceso = proceso
-        self._config_activa = config
-        self._timestamp_inicio = time.time()
+        self._proceso, self._config_activa, self._timestamp_inicio = proceso, config, time.time()
         _SERVIDORES_ACTIVOS.add(self)
         try:
             from guarida_manager.os_optimizer import optimizar_proceso_hijo
@@ -790,14 +783,9 @@ class GestorLlamaServer:
             optimizar_proceso_hijo(proceso.pid, prioridad_alta=True)
         except Exception as _exc_ign:
             _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
-
         return {
-            "pid": proceso.pid,
-            "host": config.host,
-            "port": config.port,
-            "modelo": str(config.modelo_path),
-            "comando": cmd,
-            "api_key_configurada": bool(config.api_key),
+            "pid": proceso.pid, "host": config.host, "port": config.port,
+            "modelo": str(config.modelo_path), "comando": cmd, "api_key_configurada": bool(config.api_key),
         }
 
     @staticmethod

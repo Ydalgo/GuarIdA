@@ -736,6 +736,77 @@
     renderPhase3Models();
   }
 
+  function crearMapaClicksPaneles(osTuningModal, cerrarOsTuningModal) {
+    return {
+      "btn-phase4-tab-chat": () => switchPhase4SubTab("chat"),
+      "btn-phase4-tab-ide": () => switchPhase4SubTab("ide"),
+      "btn-toggle-phases": () => {
+        if (state.currentPhase === 4) {
+          const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 4
+            ? state.lastConfigPhase
+            : (state.book?.fase_actual && state.book.fase_actual !== 4 ? state.book.fase_actual : 1);
+          openPhase(faseCfg, true); setPhasesRailVisible(true);
+        } else {
+          openPhase(4, true, true); setPhasesRailVisible(false);
+        }
+      },
+      "btn-toggle-left-rail": () => {
+        const rail = $("book-rail") || document.querySelector(".book-rail");
+        setPhasesRailVisible(rail ? rail.classList.contains("hidden") : true);
+      },
+      "btn-collapse-left-rail": () => setPhasesRailVisible(false),
+      "btn-phase6-reset-cols": () => {
+        state.discardColsOrder = [...DISCARD_COLS_DEFAULT];
+        saveDiscardColsOrder(state.discardColsOrder);
+        state.discardColSort = { key: null, dir: "desc" };
+        state.discardColFilters = { modelo: "", calidad: "", velocidad: "", config: "", recomendacion: "", estado: "" };
+        renderPhase6ArchiveTable(true);
+      },
+      "btn-collapse-right-panel": () => setRightActivityVisible(false, true),
+      "btn-toggle-assistant": () => toggleAssistantPanel(),
+      "btn-toggle-copilot": () => toggleAssistantPanel(false),
+      "btn-toggle-theme": () => applyTheme(state.theme === "dark" ? "light" : "dark"),
+      "btn-collapse-sources": () => { $("chat-sidebar")?.classList.add("hidden"); $("btn-expand-sources")?.classList.remove("hidden"); },
+      "btn-expand-sources": () => { $("chat-sidebar")?.classList.remove("hidden"); $("btn-expand-sources")?.classList.add("hidden"); },
+      "btn-toggle-composer-tools": () => {
+        const drawer = $("composer-tools-drawer");
+        if (drawer) $("btn-toggle-composer-tools")?.classList.toggle("active", !drawer.classList.toggle("hidden"));
+      },
+      "btn-toggle-inspector": () => { $("inspector-panel")?.classList.toggle("hidden"); $("btn-toggle-inspector").classList.toggle("active"); },
+      "btn-open-os-tuning-modal": () => { loadOsTuningStatus(); osTuningModal?.classList.remove("hidden"); },
+      "btn-close-os-tuning-modal": cerrarOsTuningModal,
+      "btn-cancel-os-tuning-modal": cerrarOsTuningModal,
+    };
+  }
+
+  function crearMapaClicksAccionesNav(ejecutarBusquedaRemotaModelos) {
+    return {
+      "btn-remote-search": ejecutarBusquedaRemotaModelos,
+      "btn-go-tune-models": () => openPhase(2, false),
+      "btn-bunker-toggle-top": toggleBunkerMode,
+      "btn-bunker-toggle-phase7": toggleBunkerMode,
+      "btn-phase-copilot-ask": askPhaseCopilot,
+      "btn-pick-folder": () => pickNativePath("folder"),
+      "btn-pick-files": () => pickNativePath("files"),
+      "btn-toggle-new-project": () => $("form-new-project").classList.toggle("hidden"),
+      "btn-cancel-new-project": () => $("form-new-project").classList.add("hidden"),
+      "btn-expand-ast": () => {
+        if (state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
+        else showToast("Indexa o selecciona primero un proyecto en Fase 4.", "info");
+      },
+      "btn-clear-ast-seed": () => {
+        if ($("ast-seed-input")) $("ast-seed-input").value = "";
+        if (state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId, "");
+      },
+      "btn-stop-chat": stopCurrentChat,
+      "btn-web-auth-pill": () => {
+        const chkWeb = $("chk-web-search");
+        if (!chkWeb || chkWeb.disabled) return;
+        chkWeb.checked = !chkWeb.checked; syncWebAuthUI();
+      },
+    };
+  }
+
   function wireNavigationAndLayoutActions(apiUI, ejecutarBusquedaRemotaModelos) {
     const osTuningModal = $("os-tuning-modal");
     const cerrarOsTuningModal = () => osTuningModal?.classList.add("hidden");
@@ -746,103 +817,18 @@
       btn.addEventListener("click", () => openPhase(Number(btn.getAttribute("data-go-phase")), false));
     });
     apiUI.bindClickMap(
-      {
-        "btn-phase4-tab-chat": () => switchPhase4SubTab("chat"),
-        "btn-phase4-tab-ide": () => switchPhase4SubTab("ide"),
-        "btn-toggle-phases": () => {
-          if (state.currentPhase === 4) {
-            const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 4
-              ? state.lastConfigPhase
-              : (state.book?.fase_actual && state.book.fase_actual !== 4 ? state.book.fase_actual : 1);
-            openPhase(faseCfg, true);
-            setPhasesRailVisible(true);
-          } else {
-            openPhase(4, true, true);
-            setPhasesRailVisible(false);
-          }
-        },
-        "btn-toggle-left-rail": () => {
-          const rail = $("book-rail") || document.querySelector(".book-rail");
-          setPhasesRailVisible(rail ? rail.classList.contains("hidden") : true);
-        },
-        "btn-collapse-left-rail": () => setPhasesRailVisible(false),
-        "btn-phase6-reset-cols": () => {
-          state.discardColsOrder = [...DISCARD_COLS_DEFAULT];
-          saveDiscardColsOrder(state.discardColsOrder);
-          state.discardColSort = { key: null, dir: "desc" };
-          state.discardColFilters = { modelo: "", calidad: "", velocidad: "", config: "", recomendacion: "", estado: "" };
-          renderPhase6ArchiveTable(true);
-        },
-        "btn-collapse-right-panel": () => setRightActivityVisible(false, true),
-        "btn-toggle-assistant": () => toggleAssistantPanel(),
-        "btn-toggle-copilot": () => toggleAssistantPanel(false),
-        "btn-toggle-theme": () => applyTheme(state.theme === "dark" ? "light" : "dark"),
-        "btn-collapse-sources": () => {
-          $("chat-sidebar")?.classList.add("hidden");
-          $("btn-expand-sources")?.classList.remove("hidden");
-        },
-        "btn-expand-sources": () => {
-          $("chat-sidebar")?.classList.remove("hidden");
-          $("btn-expand-sources")?.classList.add("hidden");
-        },
-        "btn-toggle-composer-tools": () => {
-          const drawer = $("composer-tools-drawer");
-          if (drawer) $("btn-toggle-composer-tools")?.classList.toggle("active", !drawer.classList.toggle("hidden"));
-        },
-        "btn-toggle-inspector": () => {
-          $("inspector-panel")?.classList.toggle("hidden");
-          $("btn-toggle-inspector").classList.toggle("active");
-        },
-        "btn-open-os-tuning-modal": () => {
-          loadOsTuningStatus();
-          osTuningModal?.classList.remove("hidden");
-        },
-        "btn-close-os-tuning-modal": cerrarOsTuningModal,
-        "btn-cancel-os-tuning-modal": cerrarOsTuningModal,
-        "btn-remote-search": ejecutarBusquedaRemotaModelos,
-        "btn-go-tune-models": () => openPhase(2, false),
-        "btn-bunker-toggle-top": toggleBunkerMode,
-        "btn-bunker-toggle-phase7": toggleBunkerMode,
-        "btn-phase-copilot-ask": askPhaseCopilot,
-        "btn-pick-folder": () => pickNativePath("folder"),
-        "btn-pick-files": () => pickNativePath("files"),
-        "btn-toggle-new-project": () => $("form-new-project").classList.toggle("hidden"),
-        "btn-cancel-new-project": () => $("form-new-project").classList.add("hidden"),
-        "btn-expand-ast": () => {
-          if (state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId, $("ast-seed-input").value.trim());
-          else showToast("Indexa o selecciona primero un proyecto en Fase 4.", "info");
-        },
-        "btn-clear-ast-seed": () => {
-          if ($("ast-seed-input")) $("ast-seed-input").value = "";
-          if (state.activeProjectId) loadProjectFilesAndAst(state.activeProjectId, "");
-        },
-        "btn-stop-chat": stopCurrentChat,
-        "btn-web-auth-pill": () => {
-          const chkWeb = $("chk-web-search");
-          if (!chkWeb || chkWeb.disabled) return;
-          chkWeb.checked = !chkWeb.checked;
-          syncWebAuthUI();
-        },
-      },
+      { ...crearMapaClicksPaneles(osTuningModal, cerrarOsTuningModal), ...crearMapaClicksAccionesNav(ejecutarBusquedaRemotaModelos) },
       $
     );
     $("phase6-sort-select")?.addEventListener("change", () => {
-      state.discardColSort = { key: null, dir: "desc" };
-      renderPhase6ArchiveTable(true);
+      state.discardColSort = { key: null, dir: "desc" }; renderPhase6ArchiveTable(true);
     });
     $("btn-toggle-activity")?.addEventListener("click", async () => {
-      const panel = $("right-activity-panel");
-      const opening = panel ? panel.classList.contains("hidden") : true;
+      const panel = $("right-activity-panel"), opening = panel ? panel.classList.contains("hidden") : true;
       setRightActivityVisible(opening, true);
-      if (opening) {
-        try {
-          renderCalibrationBanner(await api("/api/calibration/progress"));
-        } catch (_) {}
-      }
+      if (opening) { try { renderCalibrationBanner(await api("/api/calibration/progress")); } catch (_) {} }
     });
-    osTuningModal?.addEventListener("click", (ev) => {
-      if (ev.target === osTuningModal) cerrarOsTuningModal();
-    });
+    osTuningModal?.addEventListener("click", (ev) => { if (ev.target === osTuningModal) cerrarOsTuningModal(); });
     initWorkbenchSplitters();
   }
 
