@@ -6,6 +6,11 @@
 
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
+### Cohesion de Entrypoints (`norma verificar`)
+- **Descomposicion de `wireActions()` en [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`810 -> 12` lin., `-239` lin. netas en `app.js`):**
+  - Extraidas a ambito de modulo las funciones de dominio `wireNavigationAndLayoutActions`, `wireModelsAndCatalogActions`, `wireSystemAndToolsActions`, `wireNotebookAndChatActions`, `toggleBunkerMode`, `askPhaseCopilot`, `aplicarFiltroEspecialidadMSDA`, `toggleAssistantPanel` y `syncWebAuthUI`.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `15.54s`**).
+
 ### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
 - **Septima y ultima tanda `crear(ctx)` en [`descargas_ui.js`](../../src/guarida_manager/web/static/js/descargas_ui.js) e [`integraciones_ui.js`](../../src/guarida_manager/web/static/js/integraciones_ui.js):**
   - Extraidos `formatEta`, `construirChipsDescarga`, `renderDownloadBanner`, `renderDownloadCard`, `filtrarModelosFase3` y los 17 helpers async de integraciones (agentes, coordinador CPU, OpenCode, tunel, temporales, Worker, OAuth y Lineas Rojas) a ambito de modulo.
