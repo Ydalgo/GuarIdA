@@ -6,6 +6,16 @@
 
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
+### Refactorizacion de Rutas HTTP (`norma verificar`)
+- **Completada la migracion declarativa en [`web/routes/easy.py`](../../src/guarida_manager/web/routes/easy.py), [`memory.py`](../../src/guarida_manager/web/routes/memory.py), [`msda.py`](../../src/guarida_manager/web/routes/msda.py) y [`projects.py`](../../src/guarida_manager/web/routes/projects.py):**
+  - Sustituidos los `if/elif` por tablas `_GET_ROUTES`, `_POST_ROUTES` y `_DELETE_ROUTES` con helpers cohesionados (incluyendo SSE en `_post_chat_stream`).
+  - Todo el paquete `web/routes/` sigue ahora el mismo patron declarativo uniforme.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.61s`**, incluido `http_smoke`).
+- **Tablas declarativas de rutas en [`web/routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py) y [`web/routes/models.py`](../../src/guarida_manager/web/routes/models.py):**
+  - Sustituidas las cadenas monoliticas `if/elif` en `manejar_get` y `manejar_post` (senyaladas por `norma verificar` por `max_lineas_funcion`) por diccionarios declarativos `_GET_ROUTES` y `_POST_ROUTES` con manejadores cohesionados de responsabilidad unica.
+  - `manejar_get` y `manejar_post` quedan reducidas a **5 lineas** cada una en ambos modulos, preservando intactos todos los endpoints y codigos HTTP.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.65s`**, incluido `http_smoke`) y `test_web_servicios_modulos.py` (`4/4 OK`, `0.004s`).
+
 ### Versionado NORMA (`X.Y.Z`)
 - **Incremento de version parche `0.2.0 -> 0.2.1` y regeneracion de SBOM:**
   - Ejecutado `norma versionar parche` actualizando de forma sincronizada [`configuracion/pyproject.toml`](../../configuracion/pyproject.toml), [`src/guarida_manager/comun/dependencias.py`](../../src/guarida_manager/comun/dependencias.py) y [`src/guarida_manager/__init__.py`](../../src/guarida_manager/__init__.py).
