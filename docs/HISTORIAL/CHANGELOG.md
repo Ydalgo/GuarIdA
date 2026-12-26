@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
+- **Sexta tanda `crear(ctx)` en [`archivo.js`](../../src/guarida_manager/web/static/js/archivo.js), [`chat_ui.js`](../../src/guarida_manager/web/static/js/chat_ui.js) y [`cuadernos_ui.js`](../../src/guarida_manager/web/static/js/cuadernos_ui.js):**
+  - Extraidos helpers cohesionados (`evaluarRecomendacionModelo`, `filtrarCandidatos`, `ordenarCandidatos`, `renderFilaModeloArchivo`, `renderPhase6ArchiveThead`, `appendChatMessage`, `loadMemory`, `renderChatQueue`, `consumirStreamChat`, `updateRagSelectionStatus`, `renderAstProjectsSelect`, `renderAstEmptyProjectState`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
 - **Quinta tanda `crear(ctx)` en [`analytics_charts.js`](../../src/guarida_manager/web/static/js/analytics_charts.js), [`afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js) y [`afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js):**
   - Extraidos `SCATTER_MODES`, `STAGES_ORDER`, `renderGanadorEmbeddings`, `renderTarjetaEmbedding`, `construirItemsEmbedding`, `construirItemsGenerativo`, `construirBloqueTemperaturasCam`, `construirBloquesRolesYDescarte` y `cargarPerfilEspecialidades` a ambito de modulo.
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
