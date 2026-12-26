@@ -373,14 +373,7 @@ def _cmd_serve(args: argparse.Namespace, cache: GestorCache) -> int:
     )
 
 
-def construir_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="guarida",
-        description="GuarIdA CLI/TUI — IA local segura, offline-first y verificable.",
-    )
-    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {VERSION_GUARIDA}")
-    sub = parser.add_subparsers(dest="subcomando")
-
+def _registrar_subcomandos_entorno(sub: argparse._SubParsersAction[Any]) -> None:
     p_setup = sub.add_parser("setup", help="Verifica o aprovisiona el entorno local.")
     p_setup.add_argument("--auto", action="store_true", help="Ejecuta el modo automatico de hardware y modelos.")
     _anadir_flags_salida(p_setup)
@@ -402,6 +395,8 @@ def construir_parser() -> argparse.ArgumentParser:
     p_proj.add_argument("--nombre", type=str, default=None, help="Nombre opcional del proyecto.")
     _anadir_flags_salida(p_proj)
 
+
+def _registrar_subcomandos_ciclo_vida(sub: argparse._SubParsersAction[Any]) -> None:
     p_web = sub.add_parser("web", help="Inicia la interfaz web autoalojada de GuarIdA.")
     p_web.add_argument("--host", type=str, default=None)
     p_web.add_argument("--port", type=int, default=None)
@@ -422,14 +417,29 @@ def construir_parser() -> argparse.ArgumentParser:
     p_uninst.add_argument("--keep-package", action="store_true", help="No desinstala el paquete pip global.")
     _anadir_flags_salida(p_uninst)
 
+    p_serve = sub.add_parser("serve", help="Arranca el modo servidor de inferencia ligero (ADR-033).")
+    p_serve.add_argument("--host", type=str, default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8083)
+    p_serve.add_argument("--solo-modo", type=str, default=None, help="Limita a un unico modo (guarida-rapido|guarida-chat|guarida-potente).")
+    p_serve.add_argument("--with-mcp", action="store_true", help="Habilita servidor MCP stdio.")
+    p_serve.add_argument("--with-rag", action="store_true", help="Carga embeddings para RAG externo.")
+    p_serve.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    sub.add_parser("tui", help="Abre el menu interactivo simplificado.")
+
+
+def _registrar_subcomandos_worker(sub: argparse._SubParsersAction[Any]) -> None:
     p_worker = sub.add_parser("worker", help="Gestiona el subsistema GuarIdA Local Worker.")
     w_sub = p_worker.add_subparsers(dest="worker_cmd")
-    w_start = w_sub.add_parser("start", help="Procesa la cola del Local Worker.")
-    w_start.add_argument("--daemon", action="store_true", help="Mantiene el bucle continuo.")
-    w_start.add_argument("--json", action="store_true", help="Salida en formato JSON.")
-
-    w_status = w_sub.add_parser("status", help="Estado de colas y salud del Local Worker.")
-    w_status.add_argument("--json", action="store_true", help="Salida en formato JSON.")
+    for nombre, ayuda in (
+        ("start", "Procesa la cola del Local Worker."),
+        ("status", "Estado de colas y salud del Local Worker."),
+        ("capabilities", "Lista capacidades registradas del Local Worker."),
+        ("metrics", "Muestra metricas de economia de inteligencia."),
+    ):
+        wp = w_sub.add_parser(nombre, help=ayuda)
+        if nombre == "start":
+            wp.add_argument("--daemon", action="store_true", help="Mantiene el bucle continuo.")
+        wp.add_argument("--json", action="store_true", help="Salida en formato JSON.")
 
     w_submit = w_sub.add_parser("submit", help="Encola o ejecuta una tarea en el Local Worker.")
     w_submit.add_argument("--type", required=True, type=str, help="Tipo de tarea determinista.")
@@ -439,21 +449,17 @@ def construir_parser() -> argparse.ArgumentParser:
     w_submit.add_argument("--wait", action="store_true", help="Ejecuta inmediatamente y espera resultado.")
     w_submit.add_argument("--json", action="store_true", help="Salida en formato JSON.")
 
-    w_caps = w_sub.add_parser("capabilities", help="Lista capacidades registradas del Local Worker.")
-    w_caps.add_argument("--json", action="store_true", help="Salida en formato JSON.")
 
-    w_met = w_sub.add_parser("metrics", help="Muestra metricas de economia de inteligencia.")
-    w_met.add_argument("--json", action="store_true", help="Salida en formato JSON.")
-
-    p_serve = sub.add_parser("serve", help="Arranca el modo servidor de inferencia ligero (ADR-033).")
-    p_serve.add_argument("--host", type=str, default="127.0.0.1")
-    p_serve.add_argument("--port", type=int, default=8083)
-    p_serve.add_argument("--solo-modo", type=str, default=None, help="Limita a un unico modo (guarida-rapido|guarida-chat|guarida-potente).")
-    p_serve.add_argument("--with-mcp", action="store_true", help="Habilita servidor MCP stdio.")
-    p_serve.add_argument("--with-rag", action="store_true", help="Carga embeddings para RAG externo.")
-    p_serve.add_argument("--json", action="store_true", help="Salida en formato JSON.")
-
-    sub.add_parser("tui", help="Abre el menu interactivo simplificado.")
+def construir_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="guarida",
+        description="GuarIdA CLI/TUI — IA local segura, offline-first y verificable.",
+    )
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {VERSION_GUARIDA}")
+    sub = parser.add_subparsers(dest="subcomando")
+    _registrar_subcomandos_entorno(sub)
+    _registrar_subcomandos_ciclo_vida(sub)
+    _registrar_subcomandos_worker(sub)
     return parser
 
 

@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Descomposicion de [`cli.py`](../../src/guarida_manager/cli.py) (`construir_parser`) y [`engine/server.py`](../../src/guarida_manager/engine/server.py) (`construir_comando`):**
+  - En `cli.py`, `construir_parser` (`82 -> 10` lin.) delega en `_registrar_subcomandos_entorno`, `_registrar_subcomandos_ciclo_vida` y `_registrar_subcomandos_worker`.
+  - En `engine/server.py`, `construir_comando` (`173 -> 22` lin., `-40` netas) delega en `_agregar_flags_rendimiento`, `_agregar_flags_especulacion_y_moe`, `_agregar_flags_memoria_y_kv` y `_validar_y_agregar_extra_args`.
+  - Verificado con `cli --help` (`OK`) y `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
 - **Descomposicion de `wireActions()` en [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`810 -> 12` lin., `-239` lin. netas en `app.js`):**
   - Extraidas a ambito de modulo las funciones de dominio `wireNavigationAndLayoutActions`, `wireModelsAndCatalogActions`, `wireSystemAndToolsActions`, `wireNotebookAndChatActions`, `toggleBunkerMode`, `askPhaseCopilot`, `aplicarFiltroEspecialidadMSDA`, `toggleAssistantPanel` y `syncWebAuthUI`.
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `15.54s`**).

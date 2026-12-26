@@ -407,6 +407,111 @@ class LlamaServerConfig:
         self.extra_args = extra_safe
         return self
 
+    def _agregar_flags_rendimiento(self, cmd: list[str], ayuda: str) -> None:
+        pares = (
+            (self.threads and self.threads > 0, "-t", self.threads),
+            (self.threads_batch and self.threads_batch > 0, "-tb", self.threads_batch),
+            (self.ubatch_size and self.ubatch_size > 0, "-ub", self.ubatch_size),
+            (self.parallel and self.parallel > 0, "-np", self.parallel),
+            (bool(self.device), "--device", self.device),
+        )
+        for cond, flag, val in pares:
+            if cond:
+                cmd.extend([flag, str(val)])
+
+        fa_enum = bool(ayuda and ("on|off|auto" in ayuda or "{on,off,auto}" in ayuda))
+        if self.flash_attn:
+            cmd.extend(["-fa", "on"] if fa_enum else ["-fa"])
+        elif not self.embedding and fa_enum:
+            cmd.extend(["-fa", "off"])
+
+        opcionales = (
+            (self.fit_mode and (not ayuda or "-fit" in ayuda or "--fit" in ayuda), "-fit", self.fit_mode),
+            (self.fit_target_mib is not None and (not ayuda or "--fit-target" in ayuda or "-fitt" in ayuda), "--fit-target", self.fit_target_mib),
+            (self.fit_ctx is not None and self.fit_ctx > 0 and (not ayuda or "--fit-ctx" in ayuda or "-fitc" in ayuda), "--fit-ctx", self.fit_ctx),
+            (self.reasoning_mode and (not ayuda or "--reasoning" in ayuda or "-rea" in ayuda), "--reasoning", self.reasoning_mode),
+            (self.reasoning_budget is not None and (not ayuda or "--reasoning-budget" in ayuda), "--reasoning-budget", self.reasoning_budget),
+            (self.poll is not None and 0 <= self.poll <= 100 and (not ayuda or "--poll" in ayuda), "--poll", self.poll),
+            (self.cache_reuse and self.cache_reuse > 0, "--cache-reuse", self.cache_reuse),
+            (self.cache_ram_mib is not None and self.cache_ram_mib >= 0 and (not ayuda or "--cache-ram" in ayuda or "-cram" in ayuda), "--cache-ram", self.cache_ram_mib),
+        )
+        if self.ctx_shift:
+            cmd.append("--ctx-shift")
+        for cond, flag, val in opcionales:
+            if cond:
+                cmd.extend([flag, str(val)])
+
+    def _agregar_flags_especulacion_y_moe(self, cmd: list[str], ayuda: str) -> None:
+        spec_emitido = False
+        if self.spec_type and str(self.spec_type).lower() != "none":
+            cmd.extend(["--spec-type", str(self.spec_type)])
+            spec_emitido = True
+        if self.lookup_cache and self.lookup_cache > 0:
+            if ayuda and "--lookup-cache " not in ayuda and "--spec-type" in ayuda:
+                if not spec_emitido:
+                    cmd.extend(["--spec-type", "ngram-mod"])
+            else:
+                cmd.extend(["--lookup-cache", str(self.lookup_cache)])
+        if self.model_draft_path:
+            cmd.extend(["-md", str(self.model_draft_path)])
+            if self.draft_max and self.draft_max > 0:
+                flag_draft = "--spec-draft-n-max" if (ayuda and "--spec-draft-n-max" in ayuda) else "--draft-max"
+                cmd.extend([flag_draft, str(self.draft_max)])
+        if self.slot_save_path is not None:
+            cmd.extend(["--slot-save-path", str(self.slot_save_path)])
+        if self.cpu_moe and (not ayuda or "-cmoe" in ayuda or "--cpu-moe" in ayuda):
+            cmd.append("-cmoe")
+        for cond, flag, val in (
+            (self.n_cpu_moe is not None and self.n_cpu_moe > 0 and (not ayuda or "--n-cpu-moe" in ayuda or "-ncmoe" in ayuda), "--n-cpu-moe", self.n_cpu_moe),
+            (self.moe_cache_mib is not None and self.moe_cache_mib > 0 and (not ayuda or "--moe-cache-mib" in ayuda), "--moe-cache-mib", self.moe_cache_mib),
+            (self.moe_cache_cpu_share is not None and 0.0 <= self.moe_cache_cpu_share <= 1.0 and (not ayuda or "--moe-cache-cpu-share" in ayuda), "--moe-cache-cpu-share", self.moe_cache_cpu_share),
+        ):
+            if cond:
+                cmd.extend([flag, str(val)])
+
+    def _agregar_flags_memoria_y_kv(self, cmd: list[str], ayuda: str) -> None:
+        if self.mlock:
+            if ayuda and "--mlock" not in ayuda:
+                warnings.warn(
+                    "El binario de llama-server no soporta --mlock; se omite para evitar fallo de arranque.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+            else:
+                cmd.append("--mlock")
+        if self.load_mode:
+            cmd.extend(["-lm", str(self.load_mode)])
+        elif self.no_mmap:
+            if ayuda and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda) and "--no-mmap" not in ayuda:
+                cmd.extend(["-lm", "none"])
+            else:
+                cmd.append("--no-mmap")
+        kv_k = self.kv_cache_type or "f16"
+        kv_v = self.kv_cache_type_v or kv_k
+        if kv_k != "f16" or kv_v != "f16":
+            cmd.extend(["--cache-type-k", kv_k, "--cache-type-v", kv_v])
+        if self.alias:
+            cmd.extend(["-a", str(self.alias)])
+        if self.embedding:
+            cmd.append("--embedding")
+        if self.no_webui:
+            cmd.append("--no-ui" if (ayuda and "--no-ui" in ayuda) else "--no-webui")
+
+    def _validar_y_agregar_extra_args(self, cmd: list[str]) -> None:
+        if not self.extra_args:
+            return
+        for arg in self.extra_args:
+            if arg.startswith("-"):
+                flag = arg.split("=")[0].strip()
+                if flag not in FLAGS_PERMITIDOS_EXTRA_ARGS:
+                    raise ValueError(
+                        f"Argumento extra no seguro detectado en extra_args (S-A1): '{arg}'. "
+                        f"Solo se autorizan banderas de la lista blanca: {sorted(FLAGS_PERMITIDOS_EXTRA_ARGS)}"
+                    )
+            elif any(c in arg for c in (";", "&", "|", "`", "$", "\n", "\r", ">", "<")):
+                raise ValueError(f"Argumento extra no seguro detectado: '{arg}'")
+        cmd.extend(self.extra_args)
+
     def construir_comando(self) -> list[str]:
         if self.host not in ("127.0.0.1", "localhost", "::1"):
             warnings.warn(
@@ -418,11 +523,9 @@ class LlamaServerConfig:
 
         binario = self.binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
         if not binario:
-            binario_nombre = "llama-server.exe" if platform.system() == "Windows" else "llama-server"
-            binario = Path(binario_nombre)
+            binario = Path("llama-server.exe" if platform.system() == "Windows" else "llama-server")
 
         ayuda = obtener_ayuda_binario(Path(binario) if binario else None)
-
         cmd = [
             str(binario),
             "-m", str(self.modelo_path),
@@ -432,153 +535,10 @@ class LlamaServerConfig:
             "-c", str(self.ctx_size),
             "-b", str(self.batch_size),
         ]
-
-        if self.threads and self.threads > 0:
-            cmd.extend(["-t", str(self.threads)])
-
-        if self.threads_batch and self.threads_batch > 0:
-            cmd.extend(["-tb", str(self.threads_batch)])
-
-        if self.ubatch_size and self.ubatch_size > 0:
-            cmd.extend(["-ub", str(self.ubatch_size)])
-
-        if self.parallel and self.parallel > 0:
-            cmd.extend(["-np", str(self.parallel)])
-
-        if self.device:
-            cmd.extend(["--device", str(self.device)])
-
-        fa_enum = bool(ayuda and ("on|off|auto" in ayuda or "{on,off,auto}" in ayuda))
-        if self.flash_attn:
-            if fa_enum:
-                cmd.extend(["-fa", "on"])
-            else:
-                cmd.append("-fa")
-        elif not self.embedding and fa_enum:
-            cmd.extend(["-fa", "off"])
-
-        if self.fit_mode and (not ayuda or "-fit" in ayuda or "--fit" in ayuda):
-            cmd.extend(["-fit", str(self.fit_mode)])
-
-        if self.fit_target_mib is not None and (not ayuda or "--fit-target" in ayuda or "-fitt" in ayuda):
-            cmd.extend(["--fit-target", str(self.fit_target_mib)])
-
-        if self.fit_ctx is not None and self.fit_ctx > 0 and (not ayuda or "--fit-ctx" in ayuda or "-fitc" in ayuda):
-            cmd.extend(["--fit-ctx", str(self.fit_ctx)])
-
-        if self.reasoning_mode and (not ayuda or "--reasoning" in ayuda or "-rea" in ayuda):
-            cmd.extend(["--reasoning", str(self.reasoning_mode)])
-
-        if self.reasoning_budget is not None and (not ayuda or "--reasoning-budget" in ayuda):
-            cmd.extend(["--reasoning-budget", str(self.reasoning_budget)])
-
-        if self.poll is not None and 0 <= self.poll <= 100 and (not ayuda or "--poll" in ayuda):
-            cmd.extend(["--poll", str(self.poll)])
-
-        if self.ctx_shift:
-            cmd.append("--ctx-shift")
-
-        if self.cache_reuse and self.cache_reuse > 0:
-            cmd.extend(["--cache-reuse", str(self.cache_reuse)])
-
-        if (
-            self.cache_ram_mib is not None
-            and self.cache_ram_mib >= 0
-            and (not ayuda or "--cache-ram" in ayuda or "-cram" in ayuda)
-        ):
-            cmd.extend(["--cache-ram", str(self.cache_ram_mib)])
-
-        spec_emitido = False
-        if self.spec_type and str(self.spec_type).lower() != "none":
-            cmd.extend(["--spec-type", str(self.spec_type)])
-            spec_emitido = True
-
-        if self.lookup_cache and self.lookup_cache > 0:
-            if ayuda and "--lookup-cache " not in ayuda and "--spec-type" in ayuda:
-                if not spec_emitido:
-                    cmd.extend(["--spec-type", "ngram-mod"])
-                    spec_emitido = True
-            else:
-                cmd.extend(["--lookup-cache", str(self.lookup_cache)])
-
-        if self.model_draft_path:
-            cmd.extend(["-md", str(self.model_draft_path)])
-            if self.draft_max and self.draft_max > 0:
-                flag_draft = "--spec-draft-n-max" if (ayuda and "--spec-draft-n-max" in ayuda) else "--draft-max"
-                cmd.extend([flag_draft, str(self.draft_max)])
-
-        if self.slot_save_path is not None:
-            cmd.extend(["--slot-save-path", str(self.slot_save_path)])
-
-        if self.cpu_moe and (not ayuda or "-cmoe" in ayuda or "--cpu-moe" in ayuda):
-            cmd.append("-cmoe")
-
-        if self.n_cpu_moe is not None and self.n_cpu_moe > 0 and (
-            not ayuda or "--n-cpu-moe" in ayuda or "-ncmoe" in ayuda
-        ):
-            cmd.extend(["--n-cpu-moe", str(self.n_cpu_moe)])
-
-        if self.moe_cache_mib is not None and self.moe_cache_mib > 0 and (
-            not ayuda or "--moe-cache-mib" in ayuda
-        ):
-            cmd.extend(["--moe-cache-mib", str(self.moe_cache_mib)])
-
-        if (
-            self.moe_cache_cpu_share is not None
-            and 0.0 <= self.moe_cache_cpu_share <= 1.0
-            and (not ayuda or "--moe-cache-cpu-share" in ayuda)
-        ):
-            cmd.extend(["--moe-cache-cpu-share", str(self.moe_cache_cpu_share)])
-
-        if self.mlock:
-            if ayuda and "--mlock" not in ayuda:
-                warnings.warn(
-                    "El binario de llama-server no soporta --mlock; se omite para evitar fallo de arranque.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            else:
-                cmd.append("--mlock")
-
-        if self.load_mode:
-            cmd.extend(["-lm", str(self.load_mode)])
-        elif self.no_mmap:
-            if ayuda and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda) and "--no-mmap" not in ayuda:
-                cmd.extend(["-lm", "none"])
-            else:
-                cmd.append("--no-mmap")
-
-        kv_k = self.kv_cache_type or "f16"
-        kv_v = self.kv_cache_type_v or kv_k
-        if kv_k != "f16" or kv_v != "f16":
-            # Formatos de kv cache soportados en llama.cpp: q8_0, q4_0, etc.
-            cmd.extend(["--cache-type-k", kv_k, "--cache-type-v", kv_v])
-
-        if self.alias:
-            cmd.extend(["-a", str(self.alias)])
-
-        if self.embedding:
-            cmd.append("--embedding")
-
-        if self.no_webui:
-            if ayuda and "--no-ui" in ayuda:
-                cmd.append("--no-ui")
-            else:
-                cmd.append("--no-webui")
-
-        if self.extra_args:
-            for arg in self.extra_args:
-                if arg.startswith("-"):
-                    flag = arg.split("=")[0].strip()
-                    if flag not in FLAGS_PERMITIDOS_EXTRA_ARGS:
-                        raise ValueError(
-                            f"Argumento extra no seguro detectado en extra_args (S-A1): '{arg}'. "
-                            f"Solo se autorizan banderas de la lista blanca: {sorted(FLAGS_PERMITIDOS_EXTRA_ARGS)}"
-                        )
-                elif any(c in arg for c in (";", "&", "|", "`", "$", "\n", "\r", ">", "<")):
-                    raise ValueError(f"Argumento extra no seguro detectado: '{arg}'")
-            cmd.extend(self.extra_args)
-
+        self._agregar_flags_rendimiento(cmd, ayuda)
+        self._agregar_flags_especulacion_y_moe(cmd, ayuda)
+        self._agregar_flags_memoria_y_kv(cmd, ayuda)
+        self._validar_y_agregar_extra_args(cmd)
         return cmd
 
     @classmethod
