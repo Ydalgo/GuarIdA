@@ -3124,66 +3124,53 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         mime = _MIME_TYPES.get(archivo.suffix.lower(), "application/octet-stream")
         self._enviar_bytes(HTTPStatus.OK, mime, archivo.read_bytes())
 
+    _RUTAS_LATIDO_GET = frozenset({
+        "/", "/facil", "/setup", "/app.js", "/facil.js",
+        "/styles.css", "/facil.css", "/api/status", "/api/easy/status", "/api/easy/progress",
+    })
+
+    def _responder_no_autenticado_get(self, ruta: str) -> None:
+        if getattr(self, "_auth_rate_limited", False):
+            self._enviar_json(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
+            )
+        elif ruta.startswith("/api/"):
+            self._enviar_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "Acceso remoto protegido. Se requiere código de acceso."},
+            )
+        else:
+            self._servir_login_remoto()
+
+    def _despachar_get_autenticado(self, ruta: str, qs: dict[str, list[str]]) -> None:
+        if ruta in self._RUTAS_LATIDO_GET:
+            self.controlador.registrar_latido_web()
+        if not ruta.startswith("/api/"):
+            self._servir_estatico(ruta)
+            return
+        for router in _ROUTERS_HTTP:
+            if router.manejar_get(self, ruta, qs):
+                return
+        self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
-        ruta = parsed.path
-        qs = urllib.parse.parse_qs(parsed.query)
-        ctrl = self.controlador
-
+        ruta, qs, ctrl = parsed.path, urllib.parse.parse_qs(parsed.query), self.controlador
         with ctrl._lock_web:
             ctrl.peticiones_activas += 1
         try:
-            autenticado, cookie_nueva, rol_sesion = self._resolver_autenticacion_y_rol(
-                qs,
-                permitir_qs=(ruta == "/"),
-            )
+            autenticado, cookie_nueva, _rol = self._resolver_autenticacion_y_rol(qs, permitir_qs=(ruta == "/"))
             if cookie_nueva and ruta == "/":
                 self.send_response(HTTPStatus.FOUND)
-                self.send_header(
-                    "Set-Cookie",
-                    self._construir_cookie_auth(cookie_nueva),
-                )
+                self.send_header("Set-Cookie", self._construir_cookie_auth(cookie_nueva))
                 self.send_header("Location", "/")
                 self.end_headers()
                 return
-
             if not autenticado:
-                if getattr(self, "_auth_rate_limited", False):
-                    self._enviar_json(
-                        HTTPStatus.TOO_MANY_REQUESTS,
-                        {"error": "Demasiados intentos fallidos de autenticacion. Espera unos segundos."},
-                    )
-                elif ruta.startswith("/api/"):
-                    self._enviar_json(
-                        HTTPStatus.UNAUTHORIZED,
-                        {"error": "Acceso remoto protegido. Se requiere código de acceso."},
-                    )
-                else:
-                    self._servir_login_remoto()
+                self._responder_no_autenticado_get(ruta)
                 return
-
-            if ruta in (
-                "/",
-                "/facil",
-                "/setup",
-                "/app.js",
-                "/facil.js",
-                "/styles.css",
-                "/facil.css",
-                "/api/status",
-                "/api/easy/status",
-                "/api/easy/progress",
-            ):
-                ctrl.registrar_latido_web()
-
-            if not ruta.startswith("/api/"):
-                self._servir_estatico(ruta)
-                return
-
-            for router in _ROUTERS_HTTP:
-                if router.manejar_get(self, ruta, qs):
-                    return
-            self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+            self._despachar_get_autenticado(ruta, qs)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             return
         except (ValueError, FileNotFoundError) as exc:
@@ -3482,16 +3469,7 @@ def ejecutar_web_hasta_cierre(
             _relanzar_proceso_guarida()
 
 
-def iniciar_servidor_web(
-    host: str = "127.0.0.1",
-    port: int = PUERTO_WEB_DEFECTO,
-    abrir_navegador: bool = True,
-    gestor_cache: Optional[GestorCache] = None,
-    remoto: bool = False,
-    ruta_inicial: str = "/",
-) -> None:
-    """Arranca el servidor web autoalojado de GuarIdA y abre opcionalmente el navegador."""
-    inicializar_logging()
+def _aplicar_diagnostico_so_arranque() -> None:
     try:
         from guarida_manager.os_optimizer import diagnosticar_gpu_y_tdr, optimizar_proceso_actual
 
@@ -3509,24 +3487,30 @@ def iniciar_servidor_web(
             )
     except Exception as _exc_ign:
         logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-    ctrl = ControladorWebGuarida(gestor_cache=gestor_cache)
-    ctrl.expuesto_en_red = host not in ("127.0.0.1", "localhost", "::1")
-    ctrl.iniciar_comprobacion_actualizaciones_asincrona()
-    servidor = crear_servidor_web(host=host, port=port, controlador=ctrl)
-    ctrl._callback_shutdown = servidor.shutdown
-    puerto_real = int(servidor.server_address[1])
-    url = f"http://127.0.0.1:{puerto_real}" if host == "0.0.0.0" else f"http://{host}:{puerto_real}"
-    ip_lan = None
-    if host == "0.0.0.0":
-        import socket
 
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect(("8.8.8.8", 80))
-                ip_lan = s.getsockname()[0]
-        except Exception:
-            ip_lan = None
 
+def _detectar_ip_lan(host: str) -> Optional[str]:
+    if host != "0.0.0.0":
+        return None
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return str(s.getsockname()[0])
+    except Exception:
+        return None
+
+
+def _imprimir_banner_servidor(
+    ctrl: ControladorWebGuarida,
+    *,
+    host: str,
+    puerto_real: int,
+    url: str,
+    remoto: bool,
+) -> None:
+    ip_lan = _detectar_ip_lan(host)
     print("=" * 75, flush=True)
     print("  GUARIDA // INTERFAZ WEB AUTOALOJADA (ESTILO ANTIGRAVITY IDE)", flush=True)
     print("=" * 75, flush=True)
@@ -3535,11 +3519,8 @@ def iniciar_servidor_web(
         tok_lan_mask = f"{ctrl._token_acceso_lan[:4]}****" if ctrl._token_acceso_lan else "****"
         print(f"  URL red local (LAN): http://{ip_lan}:{puerto_real}", flush=True)
         print(f"  Código acceso LAN:   {tok_lan_mask} (usa /api/auth/login)", flush=True)
-    print(
-        "  Modo:                "
-        + ("Servicio LAN (0.0.0.0)" if host == "0.0.0.0" else "100% offline / loopback local"),
-        flush=True,
-    )
+    modo_txt = "Servicio LAN (0.0.0.0)" if host == "0.0.0.0" else "100% offline / loopback local"
+    print(f"  Modo:                {modo_txt}", flush=True)
     if remoto:
         print("  Iniciando túnel HTTPS (cloudflared)...", flush=True)
         try:
@@ -3552,29 +3533,49 @@ def iniciar_servidor_web(
             print(f"  [AVISO] No se pudo abrir el túnel remoto: {exc}", flush=True)
     print("  Detener servidor:    Ctrl+C", flush=True)
     print("=" * 75, flush=True)
-    _registrar_resumen_arranque(ctrl)
 
+
+def _apagar_servidor_web(ctrl: ControladorWebGuarida, servidor: Any) -> None:
+    for fn in (ctrl.detener_tunel_remoto, ctrl.detener_motor):
+        try:
+            fn()
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
+    servidor.server_close()
+    if getattr(ctrl, "pendiente_reinicio_completo", False):
+        _relanzar_proceso_guarida()
+
+
+def iniciar_servidor_web(
+    host: str = "127.0.0.1",
+    port: int = PUERTO_WEB_DEFECTO,
+    abrir_navegador: bool = True,
+    gestor_cache: Optional[GestorCache] = None,
+    remoto: bool = False,
+    ruta_inicial: str = "/",
+) -> None:
+    """Arranca el servidor web autoalojado de GuarIdA y abre opcionalmente el navegador."""
+    inicializar_logging()
+    _aplicar_diagnostico_so_arranque()
+    ctrl = ControladorWebGuarida(gestor_cache=gestor_cache)
+    ctrl.expuesto_en_red = host not in ("127.0.0.1", "localhost", "::1")
+    ctrl.iniciar_comprobacion_actualizaciones_asincrona()
+    servidor = crear_servidor_web(host=host, port=port, controlador=ctrl)
+    ctrl._callback_shutdown = servidor.shutdown
+    puerto_real = int(servidor.server_address[1])
+    url = f"http://127.0.0.1:{puerto_real}" if host == "0.0.0.0" else f"http://{host}:{puerto_real}"
+    _imprimir_banner_servidor(ctrl, host=host, puerto_real=puerto_real, url=url, remoto=remoto)
+    _registrar_resumen_arranque(ctrl)
     if abrir_navegador:
         sufijo = ruta_inicial if ruta_inicial.startswith("/") else f"/{ruta_inicial}"
         destino_nav = url if sufijo == "/" else f"{url}{sufijo}"
         threading.Timer(0.6, lambda: webbrowser.open(destino_nav)).start()
-
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:
         print("\nDeteniendo servidor web GuarIdA...")
     finally:
-        try:
-            ctrl.detener_tunel_remoto()
-        except Exception as _exc_ign:
-            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-        try:
-            ctrl.detener_motor()
-        except Exception as _exc_ign:
-            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-        servidor.server_close()
-        if getattr(ctrl, "pendiente_reinicio_completo", False):
-            _relanzar_proceso_guarida()
+        _apagar_servidor_web(ctrl, servidor)
 
 
 def _relanzar_proceso_guarida() -> None:

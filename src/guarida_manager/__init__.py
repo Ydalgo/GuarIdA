@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Optional
 
-__version__ = "0.2.12"
+__version__ = "0.2.13"
 
 
 def _resolver_raiz_proyecto() -> Path:

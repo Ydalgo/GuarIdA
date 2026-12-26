@@ -191,26 +191,17 @@ def _cmd_update(args: argparse.Namespace, _cache: GestorCache) -> int:
         return _imprimir_error_humano(exc, contexto="Actualizacion de GuarIdA")
 
 
-def _cmd_uninstall(
-    args: argparse.Namespace,
-    _cache: GestorCache,
+def _ejecutar_acciones_desinstalacion(
     *,
-    dir_datos: Optional[Path] = None,
-    archivo_rutas: Optional[Path] = None,
-    pip_runner: Optional[Any] = None,
-) -> int:
-    from guarida_manager.services.diagnostic_service import _detectar_modo_instalacion
-
-    dry_run = bool(getattr(args, "dry_run", False))
-    purge = bool(getattr(args, "purge", False))
-    keep_package = bool(getattr(args, "keep_package", False))
-
-    datos_ruta = Path(dir_datos) if dir_datos is not None else DIRECTORIO_RAIZ_GUARIDA
-    rutas_cfg = Path(archivo_rutas) if archivo_rutas is not None else _ruta_archivo_rutas_usuario()
-    inst = _detectar_modo_instalacion()
-
+    dry_run: bool,
+    purge: bool,
+    keep_package: bool,
+    datos_ruta: Path,
+    rutas_cfg: Path,
+    inst: dict[str, Any],
+    pip_runner: Optional[Any],
+) -> list[dict[str, Any]]:
     acciones: list[dict[str, Any]] = []
-
     if rutas_cfg.exists():
         accion = {"tipo": "eliminar_rutas_cfg", "ruta": str(rutas_cfg), "ejecutado": False}
         if not dry_run:
@@ -227,17 +218,42 @@ def _cmd_uninstall(
     elif datos_ruta.exists():
         acciones.append({"tipo": "preservar_datos", "ruta": str(datos_ruta), "ejecutado": False})
 
-    debe_desinstalar_pkg = (not keep_package) and inst.get("modo") == "global_no_editable"
-    if debe_desinstalar_pkg:
+    if (not keep_package) and inst.get("modo") == "global_no_editable":
         cmd_pip = [sys.executable, "-m", "pip", "uninstall", "-y", "guarida-manager"]
         accion = {"tipo": "pip_uninstall", "comando": cmd_pip, "ejecutado": False}
         if not dry_run:
-            runner = pip_runner or subprocess.run
-            proc = runner(cmd_pip, capture_output=True, text=True, check=False)
+            proc = (pip_runner or subprocess.run)(cmd_pip, capture_output=True, text=True, check=False)
             accion["ejecutado"] = proc.returncode == 0
             accion["returncode"] = proc.returncode
         acciones.append(accion)
+    return acciones
 
+
+def _cmd_uninstall(
+    args: argparse.Namespace,
+    _cache: GestorCache,
+    *,
+    dir_datos: Optional[Path] = None,
+    archivo_rutas: Optional[Path] = None,
+    pip_runner: Optional[Any] = None,
+) -> int:
+    from guarida_manager.services.diagnostic_service import _detectar_modo_instalacion
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    purge = bool(getattr(args, "purge", False))
+    keep_package = bool(getattr(args, "keep_package", False))
+    datos_ruta = Path(dir_datos) if dir_datos is not None else DIRECTORIO_RAIZ_GUARIDA
+    rutas_cfg = Path(archivo_rutas) if archivo_rutas is not None else _ruta_archivo_rutas_usuario()
+    inst = _detectar_modo_instalacion()
+    acciones = _ejecutar_acciones_desinstalacion(
+        dry_run=dry_run,
+        purge=purge,
+        keep_package=keep_package,
+        datos_ruta=datos_ruta,
+        rutas_cfg=rutas_cfg,
+        inst=inst,
+        pip_runner=pip_runner,
+    )
     res = {
         "schema": "guarida/v1",
         "ok": True,
@@ -250,7 +266,6 @@ def _cmd_uninstall(
     if _debe_emitir_json(args):
         _emitir_json(res, args)
         return 0
-
     etiqueta = "[DRY-RUN]" if dry_run else "[OK]"
     print(f"{etiqueta} Desinstalacion de GuarIdA ({len(acciones)} accion(es)):")
     for a in acciones:
@@ -278,70 +293,52 @@ def _cmd_web(args: argparse.Namespace, _cache: GestorCache) -> int:
     return 0
 
 
+def _worker_start(svc: Any, args: argparse.Namespace) -> int:
+    procesadas = svc.start_loop(poll_interval_s=0.5) if getattr(args, "daemon", False) else len(svc.run_until_idle())
+    res = {"ok": True, "processed_tasks": procesadas, "health": svc.get_health()}
+    print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else f"[OK] Worker proceso {procesadas} tarea(s).")
+    return 0
+
+
+def _worker_submit(svc: Any, args: argparse.Namespace) -> int:
+    if not args.type:
+        raise ValueError("El parametro --type es obligatorio para 'guarida worker submit'.")
+    payload = json.loads(args.input) if args.input else {}
+    if not isinstance(payload, dict):
+        raise ValueError("El parametro --input debe ser un objeto JSON.")
+    tarea = svc.submit_task(
+        task_type=args.type, payload=payload, project_id=args.project,
+        requester_agent="cli", idempotency_key=args.idempotency_key, execute_now=bool(args.wait),
+    )
+    print(json.dumps(tarea, ensure_ascii=False, indent=2) if args.json else f"[OK] Tarea {tarea['task_id']} ({tarea['task_type']}): {tarea['status']}")
+    return 0
+
+
+def _worker_capabilities(svc: Any, args: argparse.Namespace) -> int:
+    caps = svc.list_capabilities()
+    if args.json:
+        print(json.dumps({"capabilities": caps}, ensure_ascii=False, indent=2))
+    else:
+        print(f"\nCapacidades del Local Worker ({len(caps)}):")
+        for c in caps:
+            print(f"  * {c['capability_id']:<26} v{c['version']} [{c['state']}] Dom-{c['risk_domain']}")
+    return 0
+
+
 def _cmd_worker(args: argparse.Namespace, cache: GestorCache) -> int:
     from guarida_manager.worker.service import WorkerService
 
     svc = WorkerService(db_path=cache.ruta_db_config.parent / "worker.db")
     accion = getattr(args, "worker_cmd", None) or "status"
-
-    if accion == "start":
-        if getattr(args, "daemon", False):
-            procesadas = svc.start_loop(poll_interval_s=0.5)
-        else:
-            procesadas = len(svc.run_until_idle())
-        res = {"ok": True, "processed_tasks": procesadas, "health": svc.get_health()}
-        if args.json:
-            print(json.dumps(res, ensure_ascii=False, indent=2))
-        else:
-            print(f"[OK] Worker proceso {procesadas} tarea(s).")
-        return 0
-
-    if accion == "submit":
-        if not args.type:
-            raise ValueError("El parametro --type es obligatorio para 'guarida worker submit'.")
-        payload = json.loads(args.input) if args.input else {}
-        if not isinstance(payload, dict):
-            raise ValueError("El parametro --input debe ser un objeto JSON.")
-        tarea = svc.submit_task(
-            task_type=args.type,
-            payload=payload,
-            project_id=args.project,
-            requester_agent="cli",
-            idempotency_key=args.idempotency_key,
-            execute_now=bool(args.wait),
-        )
-        if args.json:
-            print(json.dumps(tarea, ensure_ascii=False, indent=2))
-        else:
-            print(f"[OK] Tarea {tarea['task_id']} ({tarea['task_type']}): {tarea['status']}")
-        return 0
-
-    if accion == "capabilities":
-        caps = svc.list_capabilities()
-        if args.json:
-            print(json.dumps({"capabilities": caps}, ensure_ascii=False, indent=2))
-        else:
-            print(f"\nCapacidades del Local Worker ({len(caps)}):")
-            for c in caps:
-                print(f"  * {c['capability_id']:<26} v{c['version']} [{c['state']}] Dom-{c['risk_domain']}")
-        return 0
-
+    handlers = {"start": _worker_start, "submit": _worker_submit, "capabilities": _worker_capabilities}
+    if accion in handlers:
+        return handlers[accion](svc, args)
     if accion == "metrics":
         met = svc.get_metrics()
-        if args.json:
-            print(json.dumps(met, ensure_ascii=False, indent=2))
-        else:
-            print(f"\nMetricas Local Worker: total={met['total_tasks']} ahorro_llm={met['deterministic_or_cached_pct']}%")
+        print(json.dumps(met, ensure_ascii=False, indent=2) if args.json else f"\nMetricas Local Worker: total={met['total_tasks']} ahorro_llm={met['deterministic_or_cached_pct']}%")
         return 0
-
     health = svc.get_health()
-    if args.json:
-        print(json.dumps(health, ensure_ascii=False, indent=2))
-    else:
-        print(
-            f"\nLocal Worker: {health['status']} | en_cola={health['queued_tasks']} "
-            f"| activas={health['active_capabilities']}"
-        )
+    print(json.dumps(health, ensure_ascii=False, indent=2) if args.json else f"\nLocal Worker: {health['status']} | en_cola={health['queued_tasks']} | activas={health['active_capabilities']}")
     return 0
 
 

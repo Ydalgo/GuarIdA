@@ -846,7 +846,7 @@
     initWorkbenchSplitters();
   }
 
-  function wireModelsAndCatalogActions(bindAsync, ejecutarBusquedaRemotaModelos) {
+  function wireLocaleAndFilterActions(bindAsync, ejecutarBusquedaRemotaModelos) {
     bindAsync(
       "btn-refresh-hw",
       async () => {
@@ -865,9 +865,7 @@
         applyLocaleUI(cfg.idioma);
         await Promise.all([loadFineTuning(), loadCatalog()]);
         showToast(`Idioma actualizado: ${cfg.nombre_idioma}`, "ok");
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+      } catch (err) { showToast(err.message, "err"); }
     });
     $("locale-region-select")?.addEventListener("change", async (ev) => {
       try {
@@ -877,9 +875,7 @@
         if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion;
         await loadCatalog();
         showToast(`Normativa actualizada: ${cfg.region_normativa}`, "ok");
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+      } catch (err) { showToast(err.message, "err"); }
     });
     $("chk-show-incompatible-models")?.addEventListener("change", () => renderPhase3Models());
     $("phase3-domain-select")?.addEventListener("change", aplicarFiltroEspecialidadMSDA);
@@ -889,6 +885,17 @@
     $("remote-search-q")?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") { ev.preventDefault(); ejecutarBusquedaRemotaModelos(); }
     });
+    $("downloads-model-filters")?.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("downloads-model-filters").querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.downloadsModelFilter = btn.getAttribute("data-filter");
+        renderPhase3Models();
+      });
+    });
+  }
+
+  function wireImportAndDownloadActions(bindAsync) {
     bindAsync("btn-pick-local-gguf", async () => {
       const res = await api("/api/fs/pick", { method: "POST", body: JSON.stringify({ modo: "gguf" }) });
       if (res.cancelado) return;
@@ -933,14 +940,9 @@
         await loadRecommendations(obj);
       });
     });
-    $("downloads-model-filters")?.querySelectorAll(".filter-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        $("downloads-model-filters").querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.downloadsModelFilter = btn.getAttribute("data-filter");
-        renderPhase3Models();
-      });
-    });
+  }
+
+  function wireCalibrationAndTuningActions(bindAsync) {
     bindAsync("btn-calibrate-all-phase4", async () => {
       const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
       if (!locales.length) { showToast("No hay modelos descargados para probar.", "info"); return; }
@@ -975,9 +977,7 @@
         state.fineTuning = res;
         updateFineTuneWarningUI(res);
         showToast("Ajuste fino guardado", res.modificado_manual ? "info" : "ok");
-      } catch (err) {
-        showToast(err.message, "err");
-      }
+      } catch (err) { showToast(err.message, "err"); }
     });
     bindAsync(
       "btn-reset-finetune",
@@ -987,6 +987,12 @@
       },
       { okMessage: "Valores calibrados restaurados" }
     );
+  }
+
+  function wireModelsAndCatalogActions(bindAsync, ejecutarBusquedaRemotaModelos) {
+    wireLocaleAndFilterActions(bindAsync, ejecutarBusquedaRemotaModelos);
+    wireImportAndDownloadActions(bindAsync);
+    wireCalibrationAndTuningActions(bindAsync);
   }
 
   function wireSystemAndToolsActions(bindAsync) {

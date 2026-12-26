@@ -22,7 +22,7 @@ import sys
 from dataclasses import asdict, dataclass
 from typing import Any
 
-APP_VERSION: str = "0.2.12"
+APP_VERSION: str = "0.2.13"
 
 
 @dataclass(frozen=True)

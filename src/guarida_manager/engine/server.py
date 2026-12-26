@@ -269,32 +269,13 @@ class LlamaServerConfig:
     cache_ram_mib: Optional[int] = None
     extra_args: list[str] = field(default_factory=list)
 
-    def aplicar_optimizaciones_seguras(
+    def _aplicar_cache_y_hilos(
         self,
-        hilos_logicos: Optional[int] = None,
-        modo_codigo: bool = True,
-        ram_libre_gb: Optional[float] = None,
-        desactivar_razonamiento_rapido: bool = False,
-        nucleos_fisicos: Optional[int] = None,
-    ) -> "LlamaServerConfig":
-        """Activa la Base Universal empírica solo si el binario la anuncia y no fue fijada por el afinador.
-
-        - `--cache-reuse 256`: reutiliza fragmentos de KV entre turnos (prefijos estables).
-        - `--cache-ram`: mantiene prefijos en RAM al alternar proyectos (E4: ~46x speedup en vuelta).
-        - `--poll 0`: evita contención CPU/Vulkan durante prefill en iGPU/GPU (E5: +81% PP).
-        - `-tb`: hilos dedicados al prefill (PP).
-        - `-np 1`: reserva 1 slot en local monousuario (evita 4 slots por defecto).
-        - `--spec-type ngram-simple` (con fallback a `ngram-mod`): aceleración sin VRAM extra (E1: +108% en código).
-        - `-lm none`: carga directa en Windows con GPU/GTT (T1).
-        - `--reasoning off`: opt-in para respuestas directas en modelos híbridos (E3).
-        Las opciones de mayor riesgo (`-md`, `--ctx-shift`) quedan solo bajo petición explícita.
-        """
-        if self.embedding:
-            return self
-        binario = self.binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
-        ayuda = obtener_ayuda_binario(Path(binario) if binario else None)
-        if not ayuda:
-            return self
+        ayuda: str,
+        hilos_logicos: Optional[int],
+        ram_libre_gb: Optional[float],
+        nucleos_fisicos: Optional[int],
+    ) -> None:
         if self.cache_reuse is None and "--cache-reuse" in ayuda:
             self.cache_reuse = 256
         if self.cache_ram_mib is None and ("--cache-ram" in ayuda or "-cram" in ayuda):
@@ -305,66 +286,66 @@ class LlamaServerConfig:
             else:
                 self.cache_ram_mib = 1024
         if self.poll is None and "--poll" in ayuda:
-            # GPU/Vulkan prefiere 0 para evitar contención; CPU pura usa spin-wait moderado (50) estilo llm.asm (ADR-017)
             self.poll = 0 if self.n_gpu_layers > 0 else 50
         if (
-            self.threads is None
-            and self.n_gpu_layers == 0
-            and isinstance(nucleos_fisicos, int)
-            and not isinstance(nucleos_fisicos, bool)
-            and nucleos_fisicos > 0
+            self.threads is None and self.n_gpu_layers == 0
+            and isinstance(nucleos_fisicos, int) and not isinstance(nucleos_fisicos, bool) and nucleos_fisicos > 0
         ):
             self.threads = nucleos_fisicos
         if (
-            not self.mlock
-            and self.n_gpu_layers == 0
-            and "--mlock" in ayuda
-            and isinstance(ram_libre_gb, (int, float))
-            and not isinstance(ram_libre_gb, bool)
+            not self.mlock and self.n_gpu_layers == 0 and "--mlock" in ayuda
+            and isinstance(ram_libre_gb, (int, float)) and not isinstance(ram_libre_gb, bool)
         ):
             try:
-                if self.modelo_path.is_file():
-                    modelo_gb = self.modelo_path.stat().st_size / (1024**3)
-                    if float(ram_libre_gb) >= modelo_gb + 4.0:
-                        self.mlock = True
+                if self.modelo_path.is_file() and float(ram_libre_gb) >= (self.modelo_path.stat().st_size / (1024**3)) + 4.0:
+                    self.mlock = True
             except OSError:
                 pass
-        if self.threads_batch is None and isinstance(hilos_logicos, int) and hilos_logicos > 0 and (
-            "--threads-batch" in ayuda or "-tb," in ayuda or "-tb " in ayuda
+        if (
+            self.threads_batch is None and isinstance(hilos_logicos, int) and hilos_logicos > 0
+            and ("--threads-batch" in ayuda or "-tb," in ayuda or "-tb " in ayuda)
         ):
             self.threads_batch = hilos_logicos
-        if (
-            self.parallel is None
-            and self.host in ("127.0.0.1", "localhost", "::1")
-            and ("--parallel" in ayuda or "-np," in ayuda or "-np " in ayuda)
-        ):
+
+    def _aplicar_especulacion_y_carga(
+        self,
+        ayuda: str,
+        modo_codigo: bool,
+        desactivar_razonamiento_rapido: bool,
+    ) -> None:
+        if self.parallel is None and self.host in ("127.0.0.1", "localhost", "::1") and ("--parallel" in ayuda or "-np," in ayuda or "-np " in ayuda):
             self.parallel = 1
+        if modo_codigo and self.spec_type is None and self.model_draft_path is None and self.lookup_cache is None and "--spec-type" in ayuda:
+            self.spec_type = "ngram-simple" if "ngram-simple" in ayuda else ("ngram-mod" if "ngram-mod" in ayuda else None)
         if (
-            modo_codigo
-            and self.spec_type is None
-            and self.model_draft_path is None
-            and self.lookup_cache is None
-            and "--spec-type" in ayuda
-        ):
-            if "ngram-simple" in ayuda:
-                self.spec_type = "ngram-simple"
-            elif "ngram-mod" in ayuda:
-                self.spec_type = "ngram-mod"
-        if (
-            desactivar_razonamiento_rapido
-            and self.reasoning_mode is None
+            desactivar_razonamiento_rapido and self.reasoning_mode is None
             and ("--reasoning" in ayuda or "-rea" in ayuda)
             and es_modelo_razonamiento_hibrido(f"{self.alias or ''} {self.modelo_path.name}")
         ):
             self.reasoning_mode = "off"
         if (
-            self.load_mode is None
-            and not self.no_mmap
-            and platform.system() == "Windows"
-            and self.n_gpu_layers > 0
-            and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda)
+            self.load_mode is None and not self.no_mmap and platform.system() == "Windows"
+            and self.n_gpu_layers > 0 and ("--load-mode" in ayuda or "-lm," in ayuda or "-lm " in ayuda)
         ):
             self.load_mode = "none"
+
+    def aplicar_optimizaciones_seguras(
+        self,
+        hilos_logicos: Optional[int] = None,
+        modo_codigo: bool = True,
+        ram_libre_gb: Optional[float] = None,
+        desactivar_razonamiento_rapido: bool = False,
+        nucleos_fisicos: Optional[int] = None,
+    ) -> "LlamaServerConfig":
+        """Activa la Base Universal empírica solo si el binario la anuncia y no fue fijada por el afinador."""
+        if self.embedding:
+            return self
+        binario = self.binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+        ayuda = obtener_ayuda_binario(Path(binario) if binario else None)
+        if not ayuda:
+            return self
+        self._aplicar_cache_y_hilos(ayuda, hilos_logicos, ram_libre_gb, nucleos_fisicos)
+        self._aplicar_especulacion_y_carga(ayuda, modo_codigo, desactivar_razonamiento_rapido)
         return self
 
     def esta_en_modo_seguro_cpu(self) -> bool:
@@ -541,6 +522,145 @@ class LlamaServerConfig:
         self._validar_y_agregar_extra_args(cmd)
         return cmd
 
+    @staticmethod
+    def _resolver_slot_dir(ayuda_ref: str) -> Optional[Path]:
+        if not ayuda_ref or "--slot-save-path" not in ayuda_ref:
+            return None
+        slot_dir = DIRECTORIO_RAIZ_GUARIDA / "kv_slots"
+        try:
+            slot_dir.mkdir(parents=True, exist_ok=True)
+            return slot_dir
+        except Exception:
+            return None
+
+    @staticmethod
+    def _parsear_extra_args_optima(optima: dict[str, Any]) -> dict[str, Any]:
+        datos: dict[str, Any] = {"extra": [], "kv_cache_type_v": None, "spec_type": None, "poll": None, "cache_ram_mib": None, "reasoning_mode": None}
+        if not optima.get("extra_args_json"):
+            return datos
+        try:
+            import json
+
+            parsed = json.loads(optima["extra_args_json"])
+            if isinstance(parsed, list):
+                datos["extra"] = parsed
+            elif isinstance(parsed, dict):
+                for clave in ("kv_cache_type_v", "spec_type", "poll", "cache_ram_mib", "reasoning_mode"):
+                    datos[clave] = parsed.get(clave)
+                if isinstance(parsed.get("extra_args"), list):
+                    datos["extra"] = parsed["extra_args"]
+        except Exception as _exc_ign:
+            _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
+        return datos
+
+    @classmethod
+    def _construir_desde_optima(
+        cls,
+        *,
+        optima: dict[str, Any],
+        info_hw: Any,
+        hilos: int,
+        modelo_path: Path,
+        modelo_id: str,
+        binario_path: Optional[Path],
+        port: int,
+        host: str,
+        api_key: Optional[str],
+    ) -> "LlamaServerConfig":
+        kv_opt = optima.get("kv_cache_tipo", "f16")
+        fa = bool(optima.get("flash_attn", 0))
+        if kv_opt != "f16" and info_hw.tiene_aceleracion_gpu:
+            fa = True
+        if not info_hw.tiene_aceleracion_gpu and kv_opt == "f16":
+            fa = False
+        bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+        ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
+        if fa and ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
+            fa = False
+        parsed = cls._parsear_extra_args_optima(optima)
+        return cls(
+            modelo_path=modelo_path,
+            binario_path=binario_path,
+            host=host,
+            port=port,
+            n_gpu_layers=optima.get("n_gpu_layers", 0),
+            ctx_size=optima.get("ctx_size", 4096),
+            batch_size=optima.get("batch_size", 512),
+            threads=optima.get("threads") or hilos,
+            kv_cache_type=kv_opt,
+            kv_cache_type_v=parsed["kv_cache_type_v"],
+            alias=modelo_id,
+            api_key=api_key,
+            ubatch_size=optima.get("ubatch_size"),
+            flash_attn=fa,
+            spec_type=parsed["spec_type"],
+            poll=parsed["poll"],
+            cache_ram_mib=parsed["cache_ram_mib"],
+            reasoning_mode=parsed["reasoning_mode"],
+            slot_save_path=cls._resolver_slot_dir(ayuda_ref),
+            extra_args=parsed["extra"],
+        ).aplicar_optimizaciones_seguras(
+            getattr(info_hw, "nucleos_logicos", None),
+            ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
+            nucleos_fisicos=getattr(info_hw, "nucleos_fisicos", None),
+        )
+
+    @classmethod
+    def _construir_fallback_hardware(
+        cls,
+        *,
+        info_hw: Any,
+        hilos: int,
+        tamano_gb: float,
+        debe_forzar_cpu: bool,
+        modelo_path: Path,
+        modelo_id: str,
+        binario_path: Optional[Path],
+        port: int,
+        host: str,
+        api_key: Optional[str],
+    ) -> "LlamaServerConfig":
+        vram_util_gb = max(0.0, info_hw.gtt_disponible_gb - 1.5)
+        extra_fallback: list[str] = []
+        if not info_hw.tiene_aceleracion_gpu:
+            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 0, 2048, 256, 256, "q8_0"
+        elif debe_forzar_cpu:
+            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 0, 2048, 256, 128, "q8_0"
+            extra_fallback = ["-nkvo", "--no-repack", "-dev", "none"]
+        elif tamano_gb > 0 and tamano_gb > vram_util_gb:
+            proporcion = max(0.15, min(0.85, vram_util_gb / tamano_gb))
+            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = max(4, int(32 * proporcion)), 2048, 256, 256, "q8_0"
+        else:
+            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 33, 4096, 512, 512, "f16"
+        bin_ref_fb = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
+        ayuda_ref_fb = obtener_ayuda_binario(Path(bin_ref_fb) if bin_ref_fb else None)
+        fa_fallback = (
+            kv_def != "f16"
+            and info_hw.tiene_aceleracion_gpu
+            and (not ayuda_ref_fb or "-fa" in ayuda_ref_fb or "--flash-attn" in ayuda_ref_fb)
+        )
+        return cls(
+            modelo_path=modelo_path,
+            binario_path=binario_path,
+            host=host,
+            port=port,
+            n_gpu_layers=ngl_def,
+            ctx_size=ctx_def,
+            batch_size=batch_def,
+            ubatch_size=ubatch_def,
+            threads=hilos,
+            kv_cache_type=kv_def,
+            flash_attn=fa_fallback,
+            alias=modelo_id,
+            api_key=api_key,
+            slot_save_path=cls._resolver_slot_dir(ayuda_ref_fb),
+            extra_args=extra_fallback,
+        ).aplicar_optimizaciones_seguras(
+            getattr(info_hw, "nucleos_logicos", None),
+            ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
+            nucleos_fisicos=getattr(info_hw, "nucleos_fisicos", None),
+        )
+
     @classmethod
     def desde_afinamiento(
         cls,
@@ -555,150 +675,25 @@ class LlamaServerConfig:
         """Construye la configuracion cargando los parametros optimos afinados en SQLite si existen."""
         cache = gestor_cache or GestorCache()
         info_hw = obtener_informacion_hardware()
-        hash_hw = info_hw.hash_hardware
-
-        optima = cache.obtener_configuracion_optima(modelo_id=modelo_id, hash_hardware=hash_hw)
-
-        # Hilos por defecto: nucleos fisicos si estan disponibles
+        optima = cache.obtener_configuracion_optima(modelo_id=modelo_id, hash_hardware=info_hw.hash_hardware)
         hilos = info_hw.nucleos_fisicos if info_hw.nucleos_fisicos > 0 else 4
-
-        # Calcular tamaño físico del modelo para proteger contra OOM en Vulkan/iGPU
-        tamano_gb = 0.0
         try:
-            if modelo_path.exists() and modelo_path.is_file():
-                tamano_gb = modelo_path.stat().st_size / (1024**3)
+            tamano_gb = modelo_path.stat().st_size / (1024**3) if modelo_path.is_file() else 0.0
         except OSError:
             tamano_gb = 0.0
-
-        es_igpu = info_hw.tipo_gpu_principal in ("Intel", "CPU") or not info_hw.tiene_aceleracion_gpu or (
-            bool(info_hw.gpus) and all(g.tipo == "Integrada" or g.vram_dedicada_gb == 0 for g in info_hw.gpus)
+        es_igpu = (
+            info_hw.tipo_gpu_principal in ("Intel", "CPU")
+            or not info_hw.tiene_aceleracion_gpu
+            or (bool(info_hw.gpus) and all(g.tipo == "Integrada" or g.vram_dedicada_gb == 0 for g in info_hw.gpus))
         )
-        excede_vram_gpu = tamano_gb > 0 and tamano_gb > info_hw.gtt_disponible_gb
-        debe_forzar_cpu = excede_vram_gpu or (es_igpu and tamano_gb >= 6.0)
-
+        debe_forzar_cpu = (tamano_gb > 0 and tamano_gb > info_hw.gtt_disponible_gb) or (es_igpu and tamano_gb >= 6.0)
+        kwargs = dict(
+            info_hw=info_hw, hilos=hilos, modelo_path=modelo_path, modelo_id=modelo_id,
+            binario_path=binario_path, port=port, host=host, api_key=api_key,
+        )
         if optima and not debe_forzar_cpu:
-            hilos_opt = optima.get("threads") or hilos
-            ubatch = optima.get("ubatch_size")
-            kv_opt = optima.get("kv_cache_tipo", "f16")
-            fa = bool(optima.get("flash_attn", 0))
-            if kv_opt != "f16" and info_hw.tiene_aceleracion_gpu:
-                fa = True
-            if not info_hw.tiene_aceleracion_gpu and kv_opt == "f16":
-                fa = False
-            bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
-            ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
-            if fa and ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
-                fa = False
-            slot_dir_opt: Optional[Path] = None
-            if ayuda_ref and "--slot-save-path" in ayuda_ref:
-                slot_dir_opt = DIRECTORIO_RAIZ_GUARIDA / "kv_slots"
-                try:
-                    slot_dir_opt.mkdir(parents=True, exist_ok=True)
-                except Exception:
-                    slot_dir_opt = None
-            extra: list[str] = []
-            kv_v_opt: Optional[str] = None
-            spec_opt: Optional[str] = None
-            poll_opt: Optional[int] = None
-            cache_ram_opt: Optional[int] = None
-            reasoning_opt: Optional[str] = None
-            if optima.get("extra_args_json"):
-                try:
-                    import json
-                    parsed_extra = json.loads(optima["extra_args_json"])
-                    if isinstance(parsed_extra, list):
-                        extra = parsed_extra
-                    elif isinstance(parsed_extra, dict):
-                        kv_v_opt = parsed_extra.get("kv_cache_type_v")
-                        spec_opt = parsed_extra.get("spec_type")
-                        poll_opt = parsed_extra.get("poll")
-                        cache_ram_opt = parsed_extra.get("cache_ram_mib")
-                        reasoning_opt = parsed_extra.get("reasoning_mode")
-                        if isinstance(parsed_extra.get("extra_args"), list):
-                            extra = parsed_extra["extra_args"]
-                except Exception as _exc_ign:
-                    _logger_srv.debug("Excepcion controlada en engine/server.py: %s", _exc_ign)
-            return cls(
-                modelo_path=modelo_path,
-                binario_path=binario_path,
-                host=host,
-                port=port,
-                n_gpu_layers=optima.get("n_gpu_layers", 0),
-                ctx_size=optima.get("ctx_size", 4096),
-                batch_size=optima.get("batch_size", 512),
-                threads=hilos_opt,
-                kv_cache_type=optima.get("kv_cache_tipo", "f16"),
-                kv_cache_type_v=kv_v_opt,
-                alias=modelo_id,
-                api_key=api_key,
-                ubatch_size=ubatch,
-                flash_attn=fa,
-                spec_type=spec_opt,
-                poll=poll_opt,
-                cache_ram_mib=cache_ram_opt,
-                reasoning_mode=reasoning_opt,
-                slot_save_path=slot_dir_opt,
-                extra_args=extra,
-            ).aplicar_optimizaciones_seguras(
-                getattr(info_hw, "nucleos_logicos", None),
-                ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
-                nucleos_fisicos=getattr(info_hw, "nucleos_fisicos", None),
-            )
-
-        vram_util_gb = max(0.0, info_hw.gtt_disponible_gb - 1.5)
-        extra_fallback: list[str] = []
-        if not info_hw.tiene_aceleracion_gpu:
-            ngl_por_defecto = 0
-            ctx_def, batch_def, ubatch_def, kv_def = 2048, 256, 256, "q8_0"
-        elif debe_forzar_cpu:
-            # Modelo que excede VRAM o grande en iGPU (ej. 14B-15B de 9+ GB en Intel Iris Xe):
-            # forzar CPU puro (-ngl 0 -dev none --no-repack -nkvo) para evitar que Vulkan0 inicialice buffers
-            ngl_por_defecto = 0
-            ctx_def, batch_def, ubatch_def, kv_def = 2048, 256, 128, "q8_0"
-            extra_fallback = ["-nkvo", "--no-repack", "-dev", "none"]
-        elif tamano_gb > 0 and tamano_gb > vram_util_gb:
-            proporcion = max(0.15, min(0.85, vram_util_gb / tamano_gb))
-            ngl_por_defecto = max(4, int(32 * proporcion))
-            ctx_def, batch_def, ubatch_def, kv_def = 2048, 256, 256, "q8_0"
-        else:
-            ngl_por_defecto = 33
-            ctx_def, batch_def, ubatch_def, kv_def = 4096, 512, 512, "f16"
-
-        fa_fallback = False
-        bin_ref_fb = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
-        ayuda_ref_fb = obtener_ayuda_binario(Path(bin_ref_fb) if bin_ref_fb else None)
-        if kv_def != "f16" and info_hw.tiene_aceleracion_gpu:
-            if not ayuda_ref_fb or "-fa" in ayuda_ref_fb or "--flash-attn" in ayuda_ref_fb:
-                fa_fallback = True
-        slot_dir_fb: Optional[Path] = None
-        if ayuda_ref_fb and "--slot-save-path" in ayuda_ref_fb:
-            slot_dir_fb = DIRECTORIO_RAIZ_GUARIDA / "kv_slots"
-            try:
-                slot_dir_fb.mkdir(parents=True, exist_ok=True)
-            except Exception:
-                slot_dir_fb = None
-
-        return cls(
-            modelo_path=modelo_path,
-            binario_path=binario_path,
-            host=host,
-            port=port,
-            n_gpu_layers=ngl_por_defecto,
-            ctx_size=ctx_def,
-            batch_size=batch_def,
-            ubatch_size=ubatch_def,
-            threads=hilos,
-            kv_cache_type=kv_def,
-            flash_attn=fa_fallback,
-            alias=modelo_id,
-            api_key=api_key,
-            slot_save_path=slot_dir_fb,
-            extra_args=extra_fallback,
-        ).aplicar_optimizaciones_seguras(
-            getattr(info_hw, "nucleos_logicos", None),
-            ram_libre_gb=getattr(info_hw, "ram_libre_gb", None),
-            nucleos_fisicos=getattr(info_hw, "nucleos_fisicos", None),
-        )
+            return cls._construir_desde_optima(optima=optima, **kwargs)
+        return cls._construir_fallback_hardware(tamano_gb=tamano_gb, debe_forzar_cpu=debe_forzar_cpu, **kwargs)
 
 
 class GestorLlamaServer:

@@ -7,6 +7,16 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Quinta pasada en [`web/server.py`](../../src/guarida_manager/web/server.py) (`do_GET`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`wireModelsAndCatalogActions`):**
+  - En `web/server.py`, `do_GET` (`73 -> 25` lin., `-13` netas) delega en `_responder_no_autenticado_get` y `_despachar_get_autenticado` con `_RUTAS_LATIDO_GET`.
+  - En `static/app.js`, `wireModelsAndCatalogActions` (`142 -> 5` lin.) delega en `wireLocaleAndFilterActions`, `wireImportAndDownloadActions` y `wireCalibrationAndTuningActions`.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.72s`**).
+- **Cuarta pasada en [`cli.py`](../../src/guarida_manager/cli.py) (`_cmd_worker`), [`engine/server.py`](../../src/guarida_manager/engine/server.py) (`aplicar_optimizaciones_seguras`) y [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) (`_ejecutar_herramienta`):**
+  - Extraidos `_worker_start`, `_worker_submit`, `_worker_capabilities` (`cli.py`, `-18` netas), `_aplicar_cache_y_hilos` y `_aplicar_especulacion_y_carga` (`engine/server.py`, `-19` netas), y `_mapa_herramientas` (`mcp/server.py`, `-20` netas).
+  - Verificado con `cli worker status --json` (`ok: true`, `9` capacidades activas) y `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.53s`**).
+- **Tercera pasada en [`cli.py`](../../src/guarida_manager/cli.py) (`_cmd_uninstall`), [`engine/server.py`](../../src/guarida_manager/engine/server.py) (`desde_afinamiento`) y [`web/server.py`](../../src/guarida_manager/web/server.py) (`iniciar_servidor_web`):**
+  - Extraidos `_ejecutar_acciones_desinstalacion` (`cli.py`), `_resolver_slot_dir`, `_parsear_extra_args_optima`, `_construir_desde_optima` y `_construir_fallback_hardware` (`engine/server.py`, `157 -> 28` lin.), y `_aplicar_diagnostico_so_arranque`, `_detectar_ip_lan`, `_imprimir_banner_servidor` y `_apagar_servidor_web` (`web/server.py`, `93 -> 28` lin.).
+  - Verificado con `cli uninstall --dry-run --json` (`ok: true`) y `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.71s`**).
 - **Segunda pasada en [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) (`_ejecutar_herramienta`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`init`):**
   - Convertido `_ejecutar_herramienta` en `mcp/server.py` (`507 -> 440` lin., `-49.0%` vs `863` iniciales) en despacho declarativo con `_asegurar_proyecto_indexado` deduplicado y 10 helpers `_tool_*`.
   - Descompuesto `init()` en `static/app.js` (`250 -> 18` lin.; archivo `1,537 -> 1,454` lin., `-79.8%` vs `7,213` iniciales) en `wireIntegrationButtons`, `wireStoragePathsActions`, `wireCommunityShareActions` y `cargarEstadoInicialYTimers`.

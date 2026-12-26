@@ -252,9 +252,9 @@ class ServidorMCPGuarida:
             raise ValueError(f"Tarea no encontrada: {args['task_id']}")
         return res
 
-    def _ejecutar_herramienta(self, nombre: str, args: dict[str, Any]) -> dict[str, Any]:
-        despacho = {
-            "guarida_listar_proyectos": lambda a: {"proyectos": self.proyectos.listar_proyectos()},
+    def _mapa_herramientas(self) -> dict[str, Any]:
+        return {
+            "guarida_listar_proyectos": lambda _a: {"proyectos": self.proyectos.listar_proyectos()},
             "guarida_buscar_contexto": self._tool_buscar_contexto,
             "guarida_prefetch_contexto": self._tool_prefetch_contexto,
             "guarida_recuperar_jit": self._tool_recuperar_jit,
@@ -268,12 +268,8 @@ class ServidorMCPGuarida:
             },
             "guarida_registrar_hecho": lambda a: {
                 "id": self.proyectos.registrar_hecho(
-                    sujeto=str(a["sujeto"]),
-                    predicado=str(a["predicado"]),
-                    objeto=str(a["objeto"]),
-                    proyecto_id=a.get("proyecto_id"),
-                    sesion_id=a.get("sesion_id"),
-                    origen_tipo="mcp",
+                    sujeto=str(a["sujeto"]), predicado=str(a["predicado"]), objeto=str(a["objeto"]),
+                    proyecto_id=a.get("proyecto_id"), sesion_id=a.get("sesion_id"), origen_tipo="mcp",
                 ),
                 "estado": "activo",
             },
@@ -288,54 +284,36 @@ class ServidorMCPGuarida:
             "guarida_analizar_patron_clinico": self._tool_analizar_patron_clinico,
             "guarida_registrar_sesion_clinica": self._tool_registrar_sesion_clinica,
             "guarida_obtener_historial_clinico": lambda a: {
-                "paciente_id": str(a["paciente_id"]),
-                "sesiones": self.clinica.obtener_historial_paciente(str(a["paciente_id"])),
+                "paciente_id": str(a["paciente_id"]), "sesiones": self.clinica.obtener_historial_paciente(str(a["paciente_id"])),
             },
             "guarida_consultar_rag_especialidad": lambda a: self.rag_especialidades.consultar_rag_especialidad(
                 especialidad=str(a["especialidad"]), consulta=str(a["consulta"]), top_k=int(a.get("top_k", 4))
             ),
             "guarida_normalizar_json": lambda a: importar_json_tolerante(
-                texto_raw=str(a.get("texto") or ""),
-                campos_requeridos=a.get("campos_requeridos"),
-                compacto_salida=bool(a.get("compacto", True)),
+                texto_raw=str(a.get("texto") or ""), campos_requeridos=a.get("campos_requeridos"), compacto_salida=bool(a.get("compacto", True)),
             ).a_dict(),
             "guarida_solicitar_accion_so": lambda a: self.acciones_so.solicitar_accion(
-                accion=str(a["accion"]),
-                objetivo=str(a["objetivo"]),
-                motivo=str(a.get("motivo") or ""),
-                proyecto_id=a.get("proyecto_id"),
-                editor=str(a.get("editor") or "vscode"),
-                elevado=bool(a.get("elevado", False)),
+                accion=str(a["accion"]), objetivo=str(a["objetivo"]), motivo=str(a.get("motivo") or ""),
+                proyecto_id=a.get("proyecto_id"), editor=str(a.get("editor") or "vscode"), elevado=bool(a.get("elevado", False)),
             ),
             "guarida_ejecutar_comando_so": lambda a: self.acciones_so.solicitar_accion(
-                accion="ejecutar_comando",
-                objetivo=str(a["comando"]),
-                motivo=str(a.get("motivo") or ""),
-                proyecto_id=a.get("proyecto_id"),
-                elevado=bool(a.get("elevado", False)),
+                accion="ejecutar_comando", objetivo=str(a["comando"]), motivo=str(a.get("motivo") or ""),
+                proyecto_id=a.get("proyecto_id"), elevado=bool(a.get("elevado", False)),
             ),
-            "guarida_listar_permisos_so": lambda a: {
-                "solicitudes": self.acciones_so.listar_solicitudes(solo_pendientes=bool(a.get("solo_pendientes", False)))
-            },
+            "guarida_listar_permisos_so": lambda a: {"solicitudes": self.acciones_so.listar_solicitudes(solo_pendientes=bool(a.get("solo_pendientes", False)))},
             "guarida_explorar": self._tool_explorar,
             "guarida_analizar_impacto": self._tool_analizar_impacto,
             "guarida_buscar_patron_ast": self._tool_buscar_patron_ast,
             "guarida_inspeccionar_lineas": self._tool_inspeccionar_lineas,
             "guarida_calcular_expresion": lambda a: evaluar_calculo_seguro(str(a["expresion"])),
             "guarida_verificar_respuesta": lambda a: verificar_anclas_respuesta(
-                respuesta_modelo=str(a["respuesta_modelo"]),
-                contexto_fuentes=str(a["contexto_fuentes"]),
-                archivos_validos=a.get("archivos_validos"),
+                respuesta_modelo=str(a["respuesta_modelo"]), contexto_fuentes=str(a["contexto_fuentes"]), archivos_validos=a.get("archivos_validos"),
             ),
             "guarida_worker_submit_task": lambda a: self.worker.submit_task(
-                task_type=str(a["task_type"]),
-                payload=a.get("payload") if isinstance(a.get("payload"), dict) else {},
-                queue_type=str(a.get("queue_type") or "reactive"),
-                priority=int(a.get("priority") or 50),
-                requester_agent=str(a.get("requester_agent") or "mcp"),
-                project_id=a.get("project_id"),
-                idempotency_key=a.get("idempotency_key"),
-                execute_now=bool(a.get("execute_now", False)),
+                task_type=str(a["task_type"]), payload=a.get("payload") if isinstance(a.get("payload"), dict) else {},
+                queue_type=str(a.get("queue_type") or "reactive"), priority=int(a.get("priority") or 50),
+                requester_agent=str(a.get("requester_agent") or "mcp"), project_id=a.get("project_id"),
+                idempotency_key=a.get("idempotency_key"), execute_now=bool(a.get("execute_now", False)),
             ),
             "guarida_worker_get_task_status": lambda a: self._tool_worker_get_task(a, resultado=False),
             "guarida_worker_get_task_result": lambda a: self._tool_worker_get_task(a, resultado=True),
@@ -344,7 +322,9 @@ class ServidorMCPGuarida:
             "guarida_worker_get_project_changes": lambda a: self.worker.get_project_changes(project_id=a.get("project_id")),
             "guarida_worker_get_diagnostics": lambda _a: self.worker.get_diagnostics(),
         }
-        fn = despacho.get(nombre)
+
+    def _ejecutar_herramienta(self, nombre: str, args: dict[str, Any]) -> dict[str, Any]:
+        fn = self._mapa_herramientas().get(nombre)
         if fn is None:
             raise KeyError(f"Herramienta MCP desconocida: '{nombre}'")
         return fn(args)
