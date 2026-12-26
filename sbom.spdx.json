@@ -3,9 +3,9 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "sbom-guarida-manager",
-  "documentNamespace": "https://spdx.org/spdxdocs/guarida-manager-0.2.13",
+  "documentNamespace": "https://spdx.org/spdxdocs/guarida-manager-0.2.14",
   "creationInfo": {
-    "created": "2026-12-26T22:27:43Z",
+    "created": "2026-12-26T22:30:27Z",
     "creators": [
       "Tool: norma-sbom 0.1.2"
     ]
@@ -24,7 +24,7 @@
       "licenseDeclared": "EUPL-1.2 OR AGPL-3.0-only",
       "licenseConcluded": "EUPL-1.2 OR AGPL-3.0-only",
       "comment": "Paquete raiz del arbol analizado (manifiesto: configuracion/pyproject.toml)",
-      "versionInfo": "0.2.13"
+      "versionInfo": "0.2.14"
     },
     {
       "name": "cryptography",
@@ -214,7 +214,7 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "value": "7020a4aac0ff3385e511b556e86397ad6dff8f5a2e8498579a63a23748a1a4ec"
+          "value": "190f481103c19d12f7d7a00ae62dcaa72727ed9a9dbfd1d5c11e60ddfb749dec"
         }
       ]
     }

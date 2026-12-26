@@ -281,6 +281,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.81 | 2026-12-26 | `cli uninstall --dry-run --json` (`ok: true`), `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.71s`**) | Descomposicion de `_cmd_uninstall` (`cli.py`), `desde_afinamiento` (`engine/server.py` `157 -> 28` lin.) e `iniciar_servidor_web` (`web/server.py` `93 -> 28` lin.) | Cierra la tercera pasada de cohesion en entrypoints Python |
 | 1.82 | 2026-12-26 | `cli worker status --json` (`ok: true`, `9` caps), `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.53s`**) | Descomposicion de `_cmd_worker` (`cli.py`), `aplicar_optimizaciones_seguras` (`engine/server.py`) y `_ejecutar_herramienta` (`mcp/server.py`) | **`-57` lin. netas** adicionales; listo para versionar y commitear cuando el usuario indique |
 | 1.83 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.72s`**) | Descomposicion de `do_GET` (`web/server.py` `73 -> 25` lin.) y `wireModelsAndCatalogActions` (`static/app.js` `142 -> 5` lin.) | Cierra las 5 funciones de `cohesion_entrypoints` de la ronda actual |
+| 1.84 | 2026-12-26 | `cli --help` (`OK`), `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**) | Extraccion de `cli_parser.py` (`cli.py` `496 -> 412` lin.) y division de `_mapa_herramientas` en `mcp/server.py` | Despeja ambos entrypoints de metodos extensos |
 
 ## 10. Referencias y trazabilidad
 

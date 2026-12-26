@@ -252,7 +252,7 @@ class ServidorMCPGuarida:
             raise ValueError(f"Tarea no encontrada: {args['task_id']}")
         return res
 
-    def _mapa_herramientas(self) -> dict[str, Any]:
+    def _mapa_contexto_y_memoria(self) -> dict[str, Any]:
         return {
             "guarida_listar_proyectos": lambda _a: {"proyectos": self.proyectos.listar_proyectos()},
             "guarida_buscar_contexto": self._tool_buscar_contexto,
@@ -292,6 +292,10 @@ class ServidorMCPGuarida:
             "guarida_normalizar_json": lambda a: importar_json_tolerante(
                 texto_raw=str(a.get("texto") or ""), campos_requeridos=a.get("campos_requeridos"), compacto_salida=bool(a.get("compacto", True)),
             ).a_dict(),
+        }
+
+    def _mapa_so_y_worker(self) -> dict[str, Any]:
+        return {
             "guarida_solicitar_accion_so": lambda a: self.acciones_so.solicitar_accion(
                 accion=str(a["accion"]), objetivo=str(a["objetivo"]), motivo=str(a.get("motivo") or ""),
                 proyecto_id=a.get("proyecto_id"), editor=str(a.get("editor") or "vscode"), elevado=bool(a.get("elevado", False)),
@@ -322,6 +326,9 @@ class ServidorMCPGuarida:
             "guarida_worker_get_project_changes": lambda a: self.worker.get_project_changes(project_id=a.get("project_id")),
             "guarida_worker_get_diagnostics": lambda _a: self.worker.get_diagnostics(),
         }
+
+    def _mapa_herramientas(self) -> dict[str, Any]:
+        return {**self._mapa_contexto_y_memoria(), **self._mapa_so_y_worker()}
 
     def _ejecutar_herramienta(self, nombre: str, args: dict[str, Any]) -> dict[str, Any]:
         fn = self._mapa_herramientas().get(nombre)

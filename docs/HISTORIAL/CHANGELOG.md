@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Sexta pasada en [`cli.py`](../../src/guarida_manager/cli.py) (`cli_parser.py`) y [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) (`_mapa_herramientas`):**
+  - Extraida la construccion del parser CLI a [`src/guarida_manager/cli_parser.py`](../../src/guarida_manager/cli_parser.py) (`cli.py`: **`496 -> 412` lin.**).
+  - Dividido `_mapa_herramientas` en `mcp/server.py` en `_mapa_contexto_y_memoria` y `_mapa_so_y_worker` (cero metodos largos restantes en `mcp/server.py`).
+  - Verificado con `cli --help` (`OK`) y `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
 - **Quinta pasada en [`web/server.py`](../../src/guarida_manager/web/server.py) (`do_GET`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`wireModelsAndCatalogActions`):**
   - En `web/server.py`, `do_GET` (`73 -> 25` lin., `-13` netas) delega en `_responder_no_autenticado_get` y `_despachar_get_autenticado` con `_RUTAS_LATIDO_GET`.
   - En `static/app.js`, `wireModelsAndCatalogActions` (`142 -> 5` lin.) delega en `wireLocaleAndFilterActions`, `wireImportAndDownloadActions` y `wireCalibrationAndTuningActions`.
