@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
+- **Tercera tanda `crear(ctx)` en 3 modulos UI medianos:**
+  - Modularizados [`navegacion_ui.js`](../../src/guarida_manager/web/static/js/navegacion_ui.js), [`estado_ui.js`](../../src/guarida_manager/web/static/js/estado_ui.js) y [`calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js) con tablas declarativas (`PASOS_WIZARD`, `MAPA_SIMPLE`, `PASOS_LABELS_MAP`) y helpers internos a ambito de modulo.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.73s`**).
 - **Segunda tanda `crear(ctx)` en 5 modulos UI:**
   - Modularizados [`feedback_ui.js`](../../src/guarida_manager/web/static/js/feedback_ui.js), [`metricas_chat_ui.js`](../../src/guarida_manager/web/static/js/metricas_chat_ui.js), [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js), [`calibracion_vista.js`](../../src/guarida_manager/web/static/js/calibracion_vista.js) y [`layout_ui.js`](../../src/guarida_manager/web/static/js/layout_ui.js) extrayendo tablas declarativas (`CONF_BADGE_MAP`, `REGLAS_PARAMETRO_PASO`) y helpers internos a ambito de modulo.
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.67s`**).

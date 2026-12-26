@@ -269,6 +269,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.69 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.61s`**) | Migracion declarativa de `web/routes/easy.py`, `memory.py`, `msda.py` y `projects.py` a `_GET_ROUTES` / `_POST_ROUTES` / `_DELETE_ROUTES` | Todo `web/routes/` queda unificado bajo tablas declarativas de rutas |
 | 1.70 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.75s`**) | Descomposicion de `crear(ctx)` en `actualizaciones_ui.js`, `herramientas_ui.js`, `permisos_so_ui.js` y `proyectos_ui.js` | Elimina 4 incidencias `max_lineas_funcion` en `crear()` sin alterar API publica |
 | 1.71 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.67s`**) | Descomposicion de `crear(ctx)` en `feedback_ui.js`, `metricas_chat_ui.js`, `busqueda_modelos_ui.js`, `calibracion_vista.js` y `layout_ui.js` | 9 modulos JS ya con factoria `crear(ctx)` compacta y sin cambios de API publica |
+| 1.72 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.73s`**) | Descomposicion de `crear(ctx)` en `navegacion_ui.js`, `estado_ui.js` y `calibracion_ui.js` | 12 modulos JS ya con factoria `crear(ctx)` compacta y helpers cohesionados |
 
 ## 10. Referencias y trazabilidad
 

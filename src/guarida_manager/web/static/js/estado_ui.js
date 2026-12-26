@@ -6,31 +6,7 @@
 (function (global) {
   "use strict";
 
-  function crear(ctx) {
-    const {
-      $,
-      api,
-      applyLocaleUI,
-      esc,
-      renderPhase3Tools,
-      renderUpdatesBanner,
-      state,
-    } = ctx;
-
-  function updateStatusUI(status) {
-    state.status = status;
-    const hw = status.hardware || {};
-    const tel = status.telemetria || {};
-    const srv = status.servidor || {};
-    const tier = status.tier || {};
-    const priv = status.privacidad || {};
-
-    if ($("privacy-mode-label")) {
-      $("privacy-mode-label").textContent = priv.modo || "estandar";
-    }
-
-    const bunker = status.bunker || { cerrado: true };
-    const bunkerCerrado = bunker.cerrado !== false;
+  function actualizarControlesBunker($, status, bunkerCerrado) {
     const topBunkerBtn = $("btn-bunker-toggle-top");
     if (topBunkerBtn) {
       topBunkerBtn.className = bunkerCerrado
@@ -46,20 +22,14 @@
     const p7Badge = $("phase7-bunker-badge");
     if (p7Badge) {
       p7Badge.className = bunkerCerrado ? "badge badge-emerald" : "badge badge-amber";
-      p7Badge.textContent = bunkerCerrado
-        ? "Búnker cerrado · 100% Offline"
-        : "Búnker abierto · Desarrollo / Red";
+      p7Badge.textContent = bunkerCerrado ? "Búnker cerrado · 100% Offline" : "Búnker abierto · Desarrollo / Red";
     }
     if ($("bunker-mode-label")) {
-      $("bunker-mode-label").textContent = bunkerCerrado
-        ? "Cerrado (Offline)"
-        : "Abierto (Desarrollo)";
+      $("bunker-mode-label").textContent = bunkerCerrado ? "Cerrado (Offline)" : "Abierto (Desarrollo)";
     }
-    const idleShutdownOn = status.cierre_inactividad_activo !== false;
     if ($("idle-shutdown-label")) {
-      $("idle-shutdown-label").textContent = idleShutdownOn
-        ? "Activo (30 min)"
-        : "Desactivado (Siempre abierto)";
+      $("idle-shutdown-label").textContent =
+        status.cierre_inactividad_activo !== false ? "Activo (30 min)" : "Desactivado (Siempre abierto)";
     }
     const chkWeb = $("chk-web-search");
     if (chkWeb) {
@@ -82,90 +52,64 @@
         ? "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. No se podrá consultar a internet mientras el búnker esté activo."
         : "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. Búnker abierto: puedes autorizar consultas a internet desde las opciones del chat o con /web.";
     }
+  }
 
-    renderUpdatesBanner(status.actualizaciones, bunkerCerrado);
-    renderPhase3Tools();
-
+  function actualizarTelemetriaYMotor($, esc, srv, tel, hw) {
     const activo = Boolean(srv.activo || srv.disponible_http);
     const pill = $("server-status-pill");
     const inspBadge = $("inspector-srv-badge");
     const modNombre = srv.modelo_activo_id || (srv.modelo ? srv.modelo.split(/[\\/]/).pop() : "");
     if (pill) {
-      if (activo) {
-        pill.className = "pill pill-active";
-        pill.innerHTML = `<span class="dot dot-emerald"></span> ${esc(modNombre || "MOTOR ACTIVO")}`;
-      } else {
-        pill.className = "pill pill-muted";
-        pill.innerHTML = `<span class="dot dot-muted"></span> MOTOR EN ESPERA`;
-      }
+      pill.className = activo ? "pill pill-active" : "pill pill-muted";
+      pill.innerHTML = activo
+        ? `<span class="dot dot-emerald"></span> ${esc(modNombre || "MOTOR ACTIVO")}`
+        : `<span class="dot dot-muted"></span> MOTOR EN ESPERA`;
     }
     if (inspBadge) {
       inspBadge.className = activo ? "badge badge-emerald" : "badge badge-muted";
       inspBadge.textContent = activo ? "ACTIVO" : "DETENIDO";
     }
-
     $("srv-model").textContent = modNombre || "--";
     $("srv-endpoint").textContent = srv.base_url || "--";
     $("srv-pid").textContent = srv.pid ? `${srv.pid} (${srv.uptime_segundos || 0}s)` : "--";
-    $("srv-ngl-ctx").textContent =
-      srv.n_gpu_layers != null ? `ngl=${srv.n_gpu_layers} | c=${srv.ctx_size || "--"}` : "--";
-
+    $("srv-ngl-ctx").textContent = srv.n_gpu_layers != null ? `ngl=${srv.n_gpu_layers} | c=${srv.ctx_size || "--"}` : "--";
     $("tel-cpu-cores").textContent = tel.nucleos_cpu ? `(${tel.nucleos_cpu})` : "";
     $("tel-cpu-val").textContent = `${(tel.cpu_pct ?? 0).toFixed(1)}%`;
     $("bar-cpu").style.width = `${Math.min(100, Math.max(0, tel.cpu_pct ?? 0))}%`;
-
     $("tel-ram-val").textContent = `${(tel.ram_usada_gb ?? 0).toFixed(1)} / ${(tel.ram_total_gb ?? 0).toFixed(1)} GB`;
     $("bar-ram").style.width = `${Math.min(100, Math.max(0, tel.ram_pct ?? 0))}%`;
-
     const vramTot = tel.vram_total_gb || 0;
     const vramPct = vramTot > 0 ? ((tel.vram_usada_gb || 0) / vramTot) * 100 : 0;
-    $("tel-vram-val").textContent = vramTot > 0
-      ? `${(tel.vram_usada_gb ?? 0).toFixed(1)} / ${vramTot.toFixed(1)} GB`
-      : "CPU Pura";
+    $("tel-vram-val").textContent = vramTot > 0 ? `${(tel.vram_usada_gb ?? 0).toFixed(1)} / ${vramTot.toFixed(1)} GB` : "CPU Pura";
     $("bar-vram").style.width = `${Math.min(100, Math.max(0, vramPct))}%`;
-
     $("tel-disk-val").textContent = `${(tel.disco_libre_gb ?? 0).toFixed(1)} GB libres`;
     $("bar-disk").style.width = `${Math.min(100, Math.max(0, tel.disco_pct ?? 0))}%`;
-
     $("inspector-temp-badge").textContent = tel.temperatura_c != null ? `${tel.temperatura_c.toFixed(1)} °C` : "N/D";
     $("hw-gpu-name").textContent = `${hw.nombre_gpu_principal || "CPU"} (${hw.tipo_gpu_principal || "CPU"})`;
     $("hw-hash").textContent = `SHA: ${(hw.hash_hardware || "").slice(0, 16)}...`;
-
-    renderPhase1Hardware(hw, tel, tier, status.motores_recomendados);
-
-    const pairSel = $("pair-select");
-    if (pairSel) {
-      const prevVal = pairSel.value;
-      const parejas = status.parejas_recomendadas || [];
-      const nextOptionsHtml = parejas
-        .map((p) => {
-          const tag = p.descargado_gen ? "Listo" : "Descargar al enviar";
-          const vel = p.tok_s ? `~${Number(p.tok_s).toFixed(0)} tok/s` : "";
-          return `<option value="${esc(p.modelo_gen_id)}" data-emb="${esc(p.modelo_emb_id || "bge-m3-q4")}">${esc(p.modelo_gen_id)} · ${vel} (${tag})</option>`;
-        })
-        .join("");
-      if (pairSel.dataset.optionsHtml !== nextOptionsHtml) {
-        pairSel.innerHTML = nextOptionsHtml;
-        pairSel.dataset.optionsHtml = nextOptionsHtml;
-        if (prevVal && [...pairSel.options].some((o) => o.value === prevVal)) {
-          pairSel.value = prevVal;
-        } else if (srv.modelo_activo_id && [...pairSel.options].some((o) => o.value === srv.modelo_activo_id)) {
-          pairSel.value = srv.modelo_activo_id;
-        }
-      }
-      pairSel.title = pairSel.selectedOptions[0]?.textContent || "";
-    }
-
-    if ($("hero-tier-badges")) {
-      $("hero-tier-badges").innerHTML = [
-        `<span class="badge badge-indigo">Nivel: ${esc((tier.tier || "local").toUpperCase())}</span>`,
-        `<span class="badge badge-cyan">${esc(hw.nombre_gpu_principal || "CPU")}</span>`,
-        `<span class="badge badge-emerald">${(hw.ram_total_gb ?? 0).toFixed(0)} GB RAM</span>`,
-      ].join("");
-    }
   }
 
-  function renderPhase1Hardware(hw, tel, tier, motoresRec) {
+  function actualizarSelectorParejas($, esc, status, srv) {
+    const pairSel = $("pair-select");
+    if (!pairSel) return;
+    const prevVal = pairSel.value;
+    const nextOptionsHtml = (status.parejas_recomendadas || [])
+      .map((p) => {
+        const tag = p.descargado_gen ? "Listo" : "Descargar al enviar";
+        const vel = p.tok_s ? `~${Number(p.tok_s).toFixed(0)} tok/s` : "";
+        return `<option value="${esc(p.modelo_gen_id)}" data-emb="${esc(p.modelo_emb_id || "bge-m3-q4")}">${esc(p.modelo_gen_id)} · ${vel} (${tag})</option>`;
+      })
+      .join("");
+    if (pairSel.dataset.optionsHtml !== nextOptionsHtml) {
+      pairSel.innerHTML = nextOptionsHtml;
+      pairSel.dataset.optionsHtml = nextOptionsHtml;
+      if (prevVal && [...pairSel.options].some((o) => o.value === prevVal)) pairSel.value = prevVal;
+      else if (srv.modelo_activo_id && [...pairSel.options].some((o) => o.value === srv.modelo_activo_id)) pairSel.value = srv.modelo_activo_id;
+    }
+    pairSel.title = pairSel.selectedOptions[0]?.textContent || "";
+  }
+
+  function renderPhase1Hardware($, esc, hw, tel, tier, motoresRec) {
     const cards = $("phase1-hw-cards");
     const tierBox = $("phase1-tier-box");
     if (!cards || !tierBox) return;
@@ -210,40 +154,24 @@
     `;
   }
 
-  async function refreshStatus() {
-    const st = await api("/api/status");
-    updateStatusUI(st);
-    return st;
-  }
-
-  async function loadOsTuningStatus() {
+  async function loadOsTuningStatus(ctx) {
+    const { $, api } = ctx;
     const openBtn = $("btn-open-os-tuning-modal");
     try {
       const ost = await api("/api/system/os-tuning");
-      if (!ost || !ost.soportado) {
-        openBtn?.classList.add("hidden");
-        return;
-      }
+      if (!ost || !ost.soportado) { openBtn?.classList.add("hidden"); return; }
       openBtn?.classList.remove("hidden");
       const badge = $("phase1-os-tuning-badge");
       const btnApply = $("btn-phase1-os-tuning-apply");
       const btnRev = $("btn-phase1-os-tuning-revert");
-      const necesitaOpt = Boolean(
-        ost.requiere_optimizacion !== undefined ? ost.requiere_optimizacion : ost.tdr_bajo_para_ia
-      );
-      const planesOk = Boolean(ost.planes_energia_configurados);
+      const necesitaOpt = Boolean(ost.requiere_optimizacion !== undefined ? ost.requiere_optimizacion : ost.tdr_bajo_para_ia);
       if (necesitaOpt) {
         if (openBtn) {
           openBtn.className = "btn btn-primary btn-sm";
           openBtn.textContent = "Optimización SO";
           openBtn.title = "Opcional: optimiza Windows una sola vez (gráfica, antivirus y temperatura)";
         }
-        if (badge) {
-          badge.className = "badge badge-amber";
-          badge.textContent = ost.tdr_bajo_para_ia
-            ? "Pendiente"
-            : "Faltan perfiles térmicos";
-        }
+        if (badge) { badge.className = "badge badge-amber"; badge.textContent = ost.tdr_bajo_para_ia ? "Pendiente" : "Faltan perfiles térmicos"; }
         btnApply?.classList.remove("hidden");
         btnRev?.classList.add("hidden");
       } else {
@@ -252,36 +180,59 @@
           openBtn.textContent = "Optimización SO ✓";
           openBtn.title = "Windows optimizado (puedes ver detalles o revertir cuando quieras)";
         }
-        if (badge) {
-          badge.className = "badge badge-emerald";
-          badge.textContent = planesOk
-            ? "Aplicada (Turbo/Frío activos)"
-            : "Aplicada";
-        }
+        if (badge) { badge.className = "badge badge-emerald"; badge.textContent = ost.planes_energia_configurados ? "Aplicada (Turbo/Frío activos)" : "Aplicada"; }
         btnApply?.classList.add("hidden");
         btnRev?.classList.remove("hidden");
       }
     } catch (_) {}
   }
 
-  async function loadLocaleConfig() {
-    const cfg = await api("/api/settings/locale");
-    state.locale = cfg;
-    if ($("locale-lang-select")) $("locale-lang-select").value = cfg.idioma || "es";
-    if ($("locale-region-select")) $("locale-region-select").value = cfg.region_normativa || "ES_EU";
-    if ($("locale-norm-badge")) $("locale-norm-badge").textContent = cfg.region_normativa || "ES_EU";
-    loadOsTuningStatus();
-    if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion || "";
-    applyLocaleUI(cfg.idioma || "es");
-    return cfg;
-  }
+  function crear(ctx) {
+    const { $, api, applyLocaleUI, esc, renderPhase3Tools, renderUpdatesBanner, state } = ctx;
+
+    function updateStatusUI(status) {
+      state.status = status;
+      const hw = status.hardware || {};
+      const tel = status.telemetria || {};
+      const srv = status.servidor || {};
+      const tier = status.tier || {};
+      if ($("privacy-mode-label")) $("privacy-mode-label").textContent = (status.privacidad || {}).modo || "estandar";
+      const bunkerCerrado = (status.bunker || { cerrado: true }).cerrado !== false;
+      actualizarControlesBunker($, status, bunkerCerrado);
+      renderUpdatesBanner(status.actualizaciones, bunkerCerrado);
+      renderPhase3Tools();
+      actualizarTelemetriaYMotor($, esc, srv, tel, hw);
+      renderPhase1Hardware($, esc, hw, tel, tier, status.motores_recomendados);
+      actualizarSelectorParejas($, esc, status, srv);
+      if ($("hero-tier-badges")) {
+        $("hero-tier-badges").innerHTML = [
+          `<span class="badge badge-indigo">Nivel: ${esc((tier.tier || "local").toUpperCase())}</span>`,
+          `<span class="badge badge-cyan">${esc(hw.nombre_gpu_principal || "CPU")}</span>`,
+          `<span class="badge badge-emerald">${(hw.ram_total_gb ?? 0).toFixed(0)} GB RAM</span>`,
+        ].join("");
+      }
+    }
 
     return {
       updateStatusUI,
-      renderPhase1Hardware,
-      refreshStatus,
-      loadOsTuningStatus,
-      loadLocaleConfig,
+      renderPhase1Hardware: (hw, tel, tier, motoresRec) => renderPhase1Hardware($, esc, hw, tel, tier, motoresRec),
+      refreshStatus: async () => {
+        const st = await api("/api/status");
+        updateStatusUI(st);
+        return st;
+      },
+      loadOsTuningStatus: () => loadOsTuningStatus(ctx),
+      loadLocaleConfig: async () => {
+        const cfg = await api("/api/settings/locale");
+        state.locale = cfg;
+        if ($("locale-lang-select")) $("locale-lang-select").value = cfg.idioma || "es";
+        if ($("locale-region-select")) $("locale-region-select").value = cfg.region_normativa || "ES_EU";
+        if ($("locale-norm-badge")) $("locale-norm-badge").textContent = cfg.region_normativa || "ES_EU";
+        loadOsTuningStatus(ctx);
+        if ($("locale-norm-desc")) $("locale-norm-desc").textContent = cfg.normativa_descripcion || "";
+        applyLocaleUI(cfg.idioma || "es");
+        return cfg;
+      },
     };
   }
 
