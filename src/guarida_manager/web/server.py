@@ -287,6 +287,13 @@ class ControladorWebGuarida:
         self._parejas_cache: Optional[list[dict[str, Any]]] = None
         self._catalogo_cache: Optional[list[dict[str, Any]]] = None
         self._temp_cache: tuple[float, Optional[float]] = (0.0, None)
+        self._init_estado_web()
+        self._init_estado_descargas()
+        self._init_estado_calibracion()
+        self._init_subsistemas(gestor_clinico, gestor_rag_especialidades, gestor_acciones_so)
+        self.modo_bunker_cerrado = self._resolver_modo_bunker_inicial()
+
+    def _init_estado_web(self) -> None:
         self._lock_web = threading.Lock()
         self.cliente_web_conectado: bool = False
         self.ultimo_latido_web: float = 0.0
@@ -298,17 +305,33 @@ class ControladorWebGuarida:
         self.gestor_tunel = GestorTunelRemoto()
         self._auth = GestorAutenticacionWeb(lock=self._lock_web)
         self._secreto_cookie = self._auth.secreto_cookie
+        self._token_acceso_lan: str = self._auth.token_acceso_lan
+        self.expuesto_en_red: bool = False
+        self._auth_fallos_por_ip: dict[str, list[float]] = self._auth.fallos_por_ip
         self.puerto_web_activo: Optional[int] = None
         self._controlador_contexto = ControladorPresupuestoContexto()
         self._estados_cache_sesion: dict[str, EstadoCacheSesion] = {}
         self._slots_restaurados: set[str] = set()
         self._precision_desglose_cache: dict[str, dict[str, Any]] = {}
+        self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
+        try:
+            upd_raw = self.cache.obtener_preferencia("ultimas_actualizaciones_sistema", None)
+            self._ultimas_actualizaciones: Optional[dict[str, Any]] = (
+                dict(upd_raw) if isinstance(upd_raw, dict) else None
+            )
+        except Exception as exc_upd:
+            logger.debug(f"No se pudo cargar cache de actualizaciones: {exc_upd}")
+            self._ultimas_actualizaciones = None
+
+    def _init_estado_descargas(self) -> None:
         self._lock_descargas = threading.Lock()
         self._descargas_activas: dict[str, dict[str, Any]] = {}
         self._descargas_en_ejecucion: set[str] = set()
         self._descargas_canceladas: set[str] = set()
         self._orden_descarga = 0
         self._lote_descarga_inicio_ts: Optional[float] = None
+
+    def _init_estado_calibracion(self) -> None:
         self._lock_calibracion = threading.Lock()
         self._lock_ejecucion_calibracion = threading.RLock()
         self._calibracion_trabajos: dict[str, dict[str, Any]] = {}
@@ -329,18 +352,13 @@ class ControladorWebGuarida:
             self._calibracion_historial = []
         self._tel_progreso_cache_ts: float = 0.0
         self._tel_progreso_cache: Optional[dict[str, Any]] = None
-        self._token_acceso_lan: str = self._auth.token_acceso_lan
-        self.expuesto_en_red: bool = False
-        self._auth_fallos_por_ip: dict[str, list[float]] = self._auth.fallos_por_ip
-        self._ultimo_mantenimiento: Optional[dict[str, Any]] = None
-        try:
-            upd_raw = self.cache.obtener_preferencia("ultimas_actualizaciones_sistema", None)
-            self._ultimas_actualizaciones: Optional[dict[str, Any]] = (
-                dict(upd_raw) if isinstance(upd_raw, dict) else None
-            )
-        except Exception as exc_upd:
-            logger.debug(f"No se pudo cargar cache de actualizaciones: {exc_upd}")
-            self._ultimas_actualizaciones = None
+
+    def _init_subsistemas(
+        self,
+        gestor_clinico: Optional[GestorApoyoClinico],
+        gestor_rag_especialidades: Optional[GestorRagsEspecialidad],
+        gestor_acciones_so: Optional[GestorAccionesSO],
+    ) -> None:
         self.coordinador_cpu = CoordinadorCPU()
         self.orquestador_agentes = OrquestadorMultiAgente(coordinador=self.coordinador_cpu)
         from guarida_manager.worker.service import WorkerService
@@ -366,14 +384,14 @@ class ControladorWebGuarida:
         self.acciones_so = gestor_acciones_so or GestorAccionesSO(
             resolvedor_proyecto=self.proyectos.obtener_proyecto
         )
+
+    def _resolver_modo_bunker_inicial(self) -> bool:
         pref_bunker = self.cache.obtener_preferencia("modo_bunker", None)
         if pref_bunker in ("abierto", False):
-            self.modo_bunker_cerrado = False
-        elif pref_bunker in ("cerrado", True):
-            self.modo_bunker_cerrado = True
-        else:
-            env_off = os.environ.get("GUARIDA_MODO_OFFLINE", "").strip()
-            self.modo_bunker_cerrado = env_off != "0"
+            return False
+        if pref_bunker in ("cerrado", True):
+            return True
+        return os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() != "0"
 
     @staticmethod
     def _consola(msg: str, categoria: str = "INFO") -> None:

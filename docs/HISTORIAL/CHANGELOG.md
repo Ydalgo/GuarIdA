@@ -7,6 +7,10 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Cierre de cohesion en [`mcp/server.py`](../../src/guarida_manager/mcp/server.py) y [`web/server.py`](../../src/guarida_manager/web/server.py):**
+  - Extraido el catalogo declarativo `DEFINICIONES_HERRAMIENTAS_MCP` (`29` herramientas) a [`src/guarida_manager/mcp/herramientas.py`](../../src/guarida_manager/mcp/herramientas.py), reduciendo `mcp/server.py` (`863 -> 507` lin., `definiciones_herramientas` en 2 lin.).
+  - Descompuesto `ControladorWebGuarida.__init__` (`109 -> 27` lin.) en `_init_estado_web`, `_init_estado_descargas`, `_init_estado_calibracion`, `_init_subsistemas` y `_resolver_modo_bunker_inicial`.
+  - Verificado con conteo MCP (`29` herramientas) y `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.72s`**).
 - **Descomposicion de [`cli.py`](../../src/guarida_manager/cli.py) (`construir_parser`) y [`engine/server.py`](../../src/guarida_manager/engine/server.py) (`construir_comando`):**
   - En `cli.py`, `construir_parser` (`82 -> 10` lin.) delega en `_registrar_subcomandos_entorno`, `_registrar_subcomandos_ciclo_vida` y `_registrar_subcomandos_worker`.
   - En `engine/server.py`, `construir_comando` (`173 -> 22` lin., `-40` netas) delega en `_agregar_flags_rendimiento`, `_agregar_flags_especulacion_y_moe`, `_agregar_flags_memoria_y_kv` y `_validar_y_agregar_extra_args`.

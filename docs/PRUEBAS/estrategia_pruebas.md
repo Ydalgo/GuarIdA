@@ -276,6 +276,7 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 | 1.76 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `15.55s`**) | Descomposicion de `crear(ctx)` en `descargas_ui.js` e `integraciones_ui.js` | Cierra el bloque 1 con **22/22 modulos JS** `crear(ctx)` refactorizados |
 | 1.77 | 2026-12-26 | `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `15.54s`**) | Descomposicion de `wireActions()` (`810 -> 12` lin., `-239` netas en `static/app.js`) en 4 funciones de dominio | Elimina el unico aviso de cohesion de entrypoint frontend en `norma verificar` |
 | 1.78 | 2026-12-26 | `cli --help` (`OK`), `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**) | Descomposicion de `construir_parser` (`cli.py`, `82 -> 10` lin.) y `construir_comando` (`engine/server.py`, `173 -> 22` lin., `-40` netas) | Reduce la deuda de cohesion en 2 entrypoints Python clave |
+| 1.79 | 2026-12-26 | `MCP tools: 29`, `herramientas/verificar_todo.py --skip-tests` (**`8/8 OK`, `9.72s`**) | Extraccion de `mcp/herramientas.py` (`mcp/server.py` `863 -> 507` lin.) y descomposicion de `ControladorWebGuarida.__init__` (`109 -> 27` lin.) | **5/5 entrypoints** (frontend + Python) señalados por `norma verificar` ya descompuestos |
 
 ## 10. Referencias y trazabilidad
 
