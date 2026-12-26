@@ -9,6 +9,7 @@
   function crear(ctx) {
     const { $, api, esc, escapeHtml, showToast, state } = ctx;
     const escHtml = typeof escapeHtml === "function" ? escapeHtml : esc;
+    const sistemaApi = ctx.sistemaApi || global.GuarIdASistemaApi.createSistemaApi(api);
 
     function renderTunnelInfo(st) {
       const box = $("tunnel-info-box");
@@ -28,7 +29,7 @@
       const badge = $("agent-orchestrator-badge");
       if (!badge) return;
       try {
-        const st = await api("/api/agents/status");
+        const st = await sistemaApi.getAgentsStatus();
         badge.textContent = st.git_disponible ? "Git Worktree Listo" : "Modo Sandbox Aislado";
       } catch (_) {}
     }
@@ -43,12 +44,9 @@
       }
       if (btn) btn.disabled = true;
       try {
-        const res = await api("/api/agents/run", {
-          method: "POST",
-          body: JSON.stringify({
-            tarea,
-            proyecto_id: state.activeProjectId || null,
-          }),
+        const res = await sistemaApi.runAgents({
+          tarea,
+          proyecto_id: state.activeProjectId || null,
         });
         if (out) {
           out.innerHTML = `<strong>${esc(res.estado)}</strong> (${res.iteraciones} iter.) · Archivos: <code>${esc((res.archivos_modificados || []).join(", ") || "ninguno")}</code><br/><span>${esc(res.motivo_final || "")}</span>`;
@@ -66,7 +64,7 @@
       const info = $("coord-cpu-info");
       if (!badge) return;
       try {
-        const st = await api("/api/coordinador/status");
+        const st = await sistemaApi.getCoordinatorStatus();
         badge.textContent = st.disponible
           ? `${st.modelo_coordinador_id || "llm.asm"} · CPU`
           : "Sin modelo sub-1B en disco";
@@ -85,12 +83,9 @@
         return;
       }
       try {
-        const res = await api("/api/coordinador/route", {
-          method: "POST",
-          body: JSON.stringify({
-            consulta,
-            proyecto_id: state.activeProjectId || null,
-          }),
+        const res = await sistemaApi.routeCoordinator({
+          consulta,
+          proyecto_id: state.activeProjectId || null,
         });
         const d = res.decision || {};
         if (out) {
@@ -106,10 +101,7 @@
       const box = $("opencode-result-box");
       if (!badge) return;
       try {
-        const qs = state.activeProjectId
-          ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}`
-          : "";
-        const st = await api(`/api/opencode/status${qs}`);
+        const st = await sistemaApi.getOpenCodeStatus(state.activeProjectId || null);
         badge.textContent = st.instalado
           ? `Detectado (${st.version || st.esquema_detectado})`
           : `Listo para generar (${st.esquema_detectado})`;
@@ -128,14 +120,11 @@
       const schemaSel = $("opencode-schema")?.value || "auto";
       if (btn) btn.disabled = true;
       try {
-        const res = await api("/api/opencode/sync", {
-          method: "POST",
-          body: JSON.stringify({
-            destino,
-            proyecto_id: state.activeProjectId || null,
-            modelo_id: $("pair-select")?.value || null,
-            version_esquema: schemaSel === "auto" ? null : schemaSel,
-          }),
+        const res = await sistemaApi.syncOpenCode({
+          destino,
+          proyecto_id: state.activeProjectId || null,
+          modelo_id: $("pair-select")?.value || null,
+          version_esquema: schemaSel === "auto" ? null : schemaSel,
         });
         showToast(`OpenCode sincronizado -> ${res.modelo_opencode}`, "ok");
         if (box) {
@@ -154,7 +143,7 @@
       const lbl = $("tunnel-status-label");
       if (!btn || !lbl) return;
       try {
-        const st = await api("/api/tunnel/status");
+        const st = await sistemaApi.getTunnelStatus();
         lbl.textContent = st.activo ? "ON" : "OFF";
         btn.title = st.activo ? `Túnel activo: ${st.url_publica}` : "Abrir o cerrar túnel HTTPS (cloudflared)";
         renderTunnelInfo(st);
@@ -166,15 +155,15 @@
       const lbl = $("tunnel-status-label");
       btn.disabled = true;
       try {
-        const st = await api("/api/tunnel/status");
+        const st = await sistemaApi.getTunnelStatus();
         if (st.activo) {
-          await api("/api/tunnel/stop", { method: "POST", body: "{}" });
+          await sistemaApi.stopTunnel();
           lbl.textContent = "OFF";
           renderTunnelInfo({ activo: false });
           showToast("Acceso remoto cerrado.", "info");
         } else {
           showToast("Abriendo túnel HTTPS cifrado...", "info");
-          const info = await api("/api/tunnel/start", { method: "POST", body: "{}" });
+          const info = await sistemaApi.startTunnel();
           lbl.textContent = "ON";
           renderTunnelInfo({ activo: true, url_publica: info.url_publica, token_acceso: info.token_acceso });
           showToast("Túnel HTTPS abierto.", "ok");
@@ -192,7 +181,7 @@
       const incluirLogs = Boolean($("chk-temp-incluir-logs")?.checked);
       el.textContent = "Escaneando temporales seguros...";
       try {
-        const res = await api(`/api/system/temp-cleanup?incluir_logs=${incluirLogs ? "1" : "0"}`);
+        const res = await sistemaApi.scanTempFiles(incluirLogs);
         const items = (res.elementos || []).slice(0, 6).map((x) => `${x.relativa} (${x.edad_horas}h)`).join(", ");
         el.textContent = res.total_archivos > 0
           ? `Encontrados ${res.total_archivos} archivo(s) recuperables (${res.mb_recuperables} MB): ${items}${res.total_archivos > 6 ? "..." : ""}`
@@ -206,10 +195,7 @@
       const el = $("phase6-temp-summary");
       const incluirLogs = Boolean($("chk-temp-incluir-logs")?.checked);
       try {
-        const res = await api("/api/system/temp-cleanup", {
-          method: "POST",
-          body: JSON.stringify({ incluir_logs: incluirLogs, dry_run: false }),
-        });
+        const res = await sistemaApi.cleanTempFiles(incluirLogs);
         if (el) {
           el.textContent = `Limpieza completada: ${res.eliminados} archivo(s) eliminados (${res.mb_liberados} MB liberados).`;
         }
@@ -227,9 +213,9 @@
       if (!badge || !summary) return;
       try {
         const [health, metrics, tasks] = await Promise.all([
-          api("/api/worker/health"),
-          api("/api/worker/metrics"),
-          api("/api/worker/tasks?limit=5"),
+          sistemaApi.getWorkerHealth(),
+          sistemaApi.getWorkerMetrics(),
+          sistemaApi.getWorkerTasks(5),
         ]);
         badge.textContent = health.ok ? "Worker Activo" : "Worker Degradado";
         badge.className = `badge ${health.ok ? "badge-emerald" : "badge-rose"}`;
@@ -262,10 +248,7 @@
         payload = { texto: raw, ruta: raw };
       }
       try {
-        const res = await api("/api/worker/tasks", {
-          method: "POST",
-          body: JSON.stringify({ capability: cap, payload, priority: 2 }),
-        });
+        const res = await sistemaApi.enqueueWorkerTask({ capability: cap, payload, priority: 2 });
         showToast(`Tarea ${res.task_id || cap} encolada en Local Worker.`, "ok");
         await cargarEstadoWorkerUI();
       } catch (err) {
@@ -278,7 +261,7 @@
       const summary = $("oauth-status-summary");
       if (!badge || !summary) return;
       try {
-        const res = await api("/api/oauth/status");
+        const res = await sistemaApi.getOAuthStatus();
         const provs = res.proveedores || {};
         const conectados = Object.entries(provs).filter(([, v]) => v.conectado).map(([k]) => k);
         badge.textContent = conectados.length ? `Conectado (${conectados.join(", ")})` : "Sin cuentas conectadas";
@@ -301,10 +284,7 @@
       }
       try {
         const redirectUri = `${window.location.origin}/api/oauth/callback`;
-        const res = await api("/api/oauth/start", {
-          method: "POST",
-          body: JSON.stringify({ proveedor: prov, client_id: clientId, redirect_uri: redirectUri }),
-        });
+        const res = await sistemaApi.startOAuth({ proveedor: prov, client_id: clientId, redirect_uri: redirectUri });
         if (res.auth_url) {
           window.open(res.auth_url, "_blank", "noopener");
           showToast("Ventana OAuth2 abierta. Completa el inicio de sesión.", "ok");
@@ -317,7 +297,7 @@
     async function refrescarOAuthUI() {
       const prov = $("oauth-provider-select")?.value || "google";
       try {
-        await api("/api/oauth/refresh", { method: "POST", body: JSON.stringify({ proveedor: prov }) });
+        await sistemaApi.refreshOAuth(prov);
         showToast(`Token de ${prov} refrescado.`, "ok");
         await cargarEstadoOAuthUI();
       } catch (err) {
@@ -330,7 +310,7 @@
       const kwEl = $("red-lines-keywords-input");
       if (!listEl) return;
       try {
-        const res = await api("/api/security/red-lines");
+        const res = await sistemaApi.getRedLines();
         const cat = res.catalogo || [];
         listEl.innerHTML = cat.map((item) => `
           <label class="mini-card" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;padding:8px;">
@@ -352,10 +332,7 @@
       const kwRaw = $("red-lines-keywords-input")?.value || "";
       const palabras_prohibidas = kwRaw.split(",").map((s) => s.trim()).filter(Boolean);
       try {
-        await api("/api/security/red-lines", {
-          method: "POST",
-          body: JSON.stringify({ activas, palabras_prohibidas, actor: "usuario" }),
-        });
+        await sistemaApi.saveRedLines({ activas, palabras_prohibidas, actor: "usuario" });
         showToast("Líneas Rojas guardadas y activas.", "ok");
       } catch (err) {
         showToast(err.message, "error");

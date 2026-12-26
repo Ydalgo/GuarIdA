@@ -12,13 +12,14 @@
       api,
       appendChatMessage,
       esc,
-      loadMemory,
       loadProjectFilesAndAst,
       openPhase,
       showToast,
       state,
       switchPhase4SubTab,
     } = ctx;
+    const proyectosApi = ctx.proyectosApi || global.GuarIdAProyectosApi.createProyectosApi(api);
+    const bus = ctx.bus || global.GuarIdAEvents.bus;
 
     function getExcludedFilesSet(projectId) {
       if (!projectId) return new Set();
@@ -129,14 +130,15 @@
       renderProjects();
       renderEmptyFilesState();
       updateRagSelectionStatus();
-      await Promise.all([loadSessions(), loadMemory()]);
+      await loadSessions();
+      bus.emit("memory:reload");
     }
 
     async function loadSavedRagsList() {
       const drawer = $("saved-rags-drawer");
       if (!drawer) return;
       try {
-        const data = await api("/api/rags/saved");
+        const data = await proyectosApi.listSavedRags();
         const rags = data.rags || [];
         drawer.innerHTML = rags.length
           ? rags
@@ -159,10 +161,7 @@
             const archivo = btn.getAttribute("data-load-rag");
             if (!archivo) return;
             try {
-              const res = await api("/api/rags/load", {
-                method: "POST",
-                body: JSON.stringify({ archivo }),
-              });
+              const res = await proyectosApi.loadSavedRag(archivo);
               showToast(`RAG '${res.proyecto.nombre}' cargado al instante`, "ok");
               drawer.classList.add("hidden");
               await loadProjects();
@@ -178,7 +177,7 @@
     }
 
     async function loadProjects() {
-      const data = await api("/api/projects");
+      const data = await proyectosApi.listProjects();
       state.projects = data.proyectos || [];
       if (!state.activeProjectId && state.projects.length && !state.startedEmptyNotebook) {
         state.activeProjectId = state.projects[0].id;
@@ -233,7 +232,7 @@
           const pid = btn.getAttribute("data-delete-project");
           if (!pid) return;
           try {
-            await api("/api/projects", { method: "DELETE", body: JSON.stringify({ proyecto_id: pid }) });
+            await proyectosApi.deleteProject(pid);
             if (state.activeProjectId === pid) state.activeProjectId = null;
             showToast("Cuaderno eliminado", "ok");
             await loadProjects();
@@ -287,12 +286,12 @@
     async function selectProject(projectId) {
       state.activeProjectId = projectId;
       renderProjects();
-      await Promise.all([loadProjectFilesAndAst(projectId), loadSessions(), loadMemory()]);
+      await Promise.all([loadProjectFilesAndAst(projectId), loadSessions()]);
+      bus.emit("memory:reload");
     }
 
     async function loadSessions() {
-      const qs = state.activeProjectId ? `?proyecto_id=${encodeURIComponent(state.activeProjectId)}` : "";
-      const data = await api(`/api/sessions${qs}`);
+      const data = await proyectosApi.listSessions(state.activeProjectId);
       state.sessions = data.sesiones || [];
       const list = $("sessions-list");
       if (!list) return;
@@ -325,7 +324,7 @@
           const sid = btn.getAttribute("data-delete-session");
           if (!sid) return;
           try {
-            await api("/api/sessions", { method: "DELETE", body: JSON.stringify({ sesion_id: sid }) });
+            await proyectosApi.deleteSession(sid);
             if (state.activeSessionId === sid) {
               state.activeSessionId = null;
               $("active-session-pill").textContent = "Nueva sesión";
@@ -344,7 +343,7 @@
     async function openSession(sessionId) {
       state.activeSessionId = sessionId;
       $("active-session-pill").textContent = `Sesión: ${sessionId}`;
-      const data = await api(`/api/sessions/messages?sesion_id=${encodeURIComponent(sessionId)}`);
+      const data = await proyectosApi.getSessionMessages(sessionId);
       const msgs = data.mensajes || [];
       $("chat-messages").innerHTML = "";
       if (msgs.length) {
@@ -354,7 +353,7 @@
         $("chat-hero").classList.remove("hidden");
       }
       renderSessionsHighlight();
-      await loadMemory();
+      bus.emit("memory:reload");
     }
 
     function renderSessionsHighlight() {
@@ -365,35 +364,26 @@
 
     async function pickNativePath(modo) {
       try {
-        const res = await api("/api/fs/pick", { method: "POST", body: JSON.stringify({ modo }) });
+        const res = await proyectosApi.pickNativePath(modo);
         if (res.cancelado || !res.ok) return;
         if (modo === "files" && Array.isArray(res.archivos_rutas) && res.archivos_rutas.length) {
           if (state.activeProjectId) {
-            const added = await api("/api/projects/files/add", {
-              method: "POST",
-              body: JSON.stringify({ proyecto_id: state.activeProjectId, archivos: res.archivos_rutas }),
-            });
+            const added = await proyectosApi.addProjectFiles(state.activeProjectId, res.archivos_rutas);
             showToast(`Añadido(s) ${added.archivos_anadidos} archivo(s) al RAG actual`, "ok");
             await loadProjects();
             return;
           }
-          const created = await api("/api/projects/from-files", {
-            method: "POST",
-            body: JSON.stringify({ nombre: res.nombre_sugerido || "Cuaderno", archivos: res.archivos_rutas }),
-          });
+          const created = await proyectosApi.createProjectFromFiles(res.nombre_sugerido || "Cuaderno", res.archivos_rutas);
           state.startedEmptyNotebook = false;
           showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");
           await loadProjects();
           await selectProject(created.proyecto.id);
           return;
         }
-        const created = await api("/api/projects", {
-          method: "POST",
-          body: JSON.stringify({
-            nombre: res.nombre_sugerido || "Proyecto",
-            ruta_directorio: res.ruta,
-            descripcion: modo === "files" ? `Archivos: ${(res.archivos || []).join(", ")}` : "",
-          }),
+        const created = await proyectosApi.createProject({
+          nombre: res.nombre_sugerido || "Proyecto",
+          ruta_directorio: res.ruta,
+          descripcion: modo === "files" ? `Archivos: ${(res.archivos || []).join(", ")}` : "",
         });
         state.startedEmptyNotebook = false;
         showToast(`'${created.proyecto.nombre}' indexado correctamente`, "ok");

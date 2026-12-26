@@ -158,6 +158,16 @@
   }
 
   const renderMarkdown = (text) => window.GuarIdAMarkdown.renderMarkdown(text);
+  const bus = window.GuarIdAEvents.bus;
+  const modelosApi = window.GuarIdAModelosApi.createModelosApi(api);
+  const proyectosApi = window.GuarIdAProyectosApi.createProyectosApi(api);
+  bus.on("catalog:reload", () => loadCatalog());
+  bus.on("status:refresh", () => refreshStatus());
+  bus.on("calibration:poll", () => startCalibrationPolling());
+  bus.on("downloads:poll", () => startDownloadPolling());
+  bus.on("projects:reload", () => loadProjects());
+  bus.on("sessions:reload", () => loadSessions());
+  bus.on("memory:reload", () => loadMemory());
 
   const {
     formatHumanError,
@@ -861,11 +871,9 @@
 
     const { ejecutarBusquedaRemotaModelos } = window.GuarIdABusquedaModelosUI.crear({
       $,
-      api,
       esc,
-      loadCatalog,
+      modelosApi,
       showToast,
-      startDownloadPolling,
       state,
     });
 

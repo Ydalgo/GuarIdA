@@ -6,7 +6,43 @@
 
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
+### Arquitectura Modular Frontend (Core + Dominio + Delegacion)
+- **Capa de datos `js/services/sistema_api.js` y migracion completa de `integraciones_ui.js`:**
+  - Creado [`static/js/services/sistema_api.js`](../../src/guarida_manager/web/static/js/services/sistema_api.js) (`GuarIdASistemaApi.createSistemaApi`: agentes, coordinador CPU, OpenCode, tunel HTTPS, temporales, Local Worker, OAuth2 y Lineas Rojas — cero DOM, cero estado).
+  - Migradas las **19 llamadas `api("/api/...")`** en [`static/js/integraciones_ui.js`](../../src/guarida_manager/web/static/js/integraciones_ui.js) a `sistemaApi` (`-23` lin. netas).
+  - Anadidos tests unitarios en Node para `sistema_api.js` en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.61s`**).
+- **Capa de datos `js/services/proyectos_api.js` y desacoplamiento de `cuadernos_ui.js`:**
+  - Creado [`static/js/services/proyectos_api.js`](../../src/guarida_manager/web/static/js/services/proyectos_api.js) (`GuarIdAProyectosApi.createProyectosApi`: `listProjects`, `createProject`, `createProjectFromFiles`, `addProjectFiles`, `deleteProject`, `listSavedRags`, `loadSavedRag`, `listSessions`, `getSessionMessages`, `deleteSession`, `pickNativePath` — cero DOM, cero estado).
+  - Suscritos en [`static/app.js`](../../src/guarida_manager/web/static/app.js) los eventos `projects:reload`, `sessions:reload` y `memory:reload` sobre `GuarIdAEvents.bus`.
+  - Migrado [`static/js/cuadernos_ui.js`](../../src/guarida_manager/web/static/js/cuadernos_ui.js) a `proyectosApi` + `bus.emit("memory:reload")`, eliminando **11** llamadas `api("/api/...")` incrustadas y el callback `loadMemory` de su `ctx`.
+  - Anadidos tests unitarios en Node para `proyectos_api.js` en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.39s`**).
+- **Capa de datos `js/services/modelos_api.js` y desacoplamiento por `GuarIdAEvents.bus`:**
+  - Creado [`static/js/services/modelos_api.js`](../../src/guarida_manager/web/static/js/services/modelos_api.js) (`GuarIdAModelosApi.createModelosApi`: `listModels`, `archiveModel`, `autoCalibrate`, `calibrateEmbeddings`, `sweepModel`, `getSpecialtiesProfile`, `searchModels`, `addCatalogModel`, `downloadModel` — cero DOM, cero estado).
+  - Suscritos en [`static/app.js`](../../src/guarida_manager/web/static/app.js) los 4 eventos centrales (`catalog:reload`, `status:refresh`, `calibration:poll`, `downloads:poll`).
+  - Migrados [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js), [`afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js) y [`afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js) a `modelosApi` + `bus.emit(...)`, eliminando callbacks cruzados (`loadCatalog`, `refreshStatus`, `startCalibrationPolling`, `startDownloadPolling`) de sus `ctx`.
+  - Anadidos tests unitarios en Node para `modelos_api.js` en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.33s`**).
+- **Nucleo arquitectonico JS (`js/core/`, `js/domain/`) para desacoplar vistas, logica y eventos:**
+  - Creado [`static/js/core/events.js`](../../src/guarida_manager/web/static/js/core/events.js) (`GuarIdAEvents`: `createEventBus` + `bus` pub/sub con `on`/`off`/`once`/`emit`/`listenerCount`) para desacoplar modulos sin ciclos ni bolsas `ctx` gigantes.
+  - Creado [`static/js/core/actions.js`](../../src/guarida_manager/web/static/js/core/actions.js) (`GuarIdAActions.delegateActions` con `WeakMap` anti-doble-enlace, `data-action`, soporte `defaultHandler`, auto-disable y manejo de errores).
+  - Creado [`static/js/domain/afinamiento_reglas.js`](../../src/guarida_manager/web/static/js/domain/afinamiento_reglas.js) (`GuarIdAAfinamientoReglas`: `esModeloEmbedding` y `calcularVeredictoModelo` puros — cero DOM, cero HTTP).
+  - Migrado [`static/js/afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js) a la capa de dominio pura (`-25` lin. de reglas mezcladas en la vista) y migrado [`static/js/afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js) a delegacion unica por contenedor (`GuarIdAActions.delegateActions`).
+  - Anadidos tests unitarios reales en Node para `EventBus`, `delegateActions` y `afinamiento_reglas.js` dentro de `js_runtime` en [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - Enlazados en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.30s`**).
+
 ### Refactorizacion y Calidad
+- **Division en 3 de `js/afinamiento.js` (`1,068 -> 365` lin., `-65.8%`, `IDEA-102` continuacion `U3`):**
+  - Creado [`static/js/afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js) (`435` lin., fabrica `GuarIdAAfinamientoInspector.crear(ctx)`) con `openModelDetailInspector`.
+  - Creado [`static/js/afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js) (`279` lin., fabrica `GuarIdAAfinamientoEmbeddings.crear(ctx)`) con `renderPhase4EmbeddingsGrid` y helper `_bindEmbAction` para los 3 botones async de embeddings.
+  - Enlazados en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrados en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py); `GuarIdAAfinamiento` mantiene exactamente la misma API publica.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.14s`**).
+- **Nuevo modulo `js/analytics_charts.js` extraido de `analytics.js` (`IDEA-102`, continuacion `U3`):**
+  - Creado [`static/js/analytics_charts.js`](../../src/guarida_manager/web/static/js/analytics_charts.js) (`250` lin., fabrica `GuarIdAAnalyticsCharts.crear(ctx)`) con los 4 graficos SVG (`renderScatterChart`, `renderBarsChart`, `renderEvolutionChart`, `renderRadarChart`) y helper comun `_bindChartPoints`.
+  - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrado en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).
+  - [`static/analytics.js`](../../src/guarida_manager/web/static/analytics.js) baja de `1,107` a **`890` lineas** (**`-217` lineas netas**, `-19.6%`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.03s`**).
 - **Nuevo modulo `js/layout_ui.js` y cierre del objetivo `IDEA-102` para `app.js` (`1,745` lin., `-75.8%`):**
   - Creado [`static/js/layout_ui.js`](../../src/guarida_manager/web/static/js/layout_ui.js) (`224` lin., fabrica `GuarIdALayoutUI.crear(ctx)`) con `formatHumanError`, `showToast`, `applyTheme`, `setLeftRailVisible`, `setRightActivityVisible`, `refreshAiMilestoneTicker`, `syncRightActivityState`, `initWorkbenchSplitters`, `updateConfigToggleButton` y `setPhasesRailVisible`.
   - Enlazado en [`static/index.html`](../../src/guarida_manager/web/static/index.html) y registrado en `js_runtime` de [`herramientas/verificar_todo.py`](../../herramientas/verificar_todo.py).

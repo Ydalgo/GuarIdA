@@ -7,7 +7,9 @@
   "use strict";
 
   function crear(ctx) {
-    const { $, api, esc, loadCatalog, showToast, startDownloadPolling, state } = ctx;
+    const { $, esc, showToast, state } = ctx;
+    const modelosApi = ctx.modelosApi || global.GuarIdAModelosApi.createModelosApi(ctx.api);
+    const bus = ctx.bus || global.GuarIdAEvents.bus;
 
     async function ejecutarBusquedaRemotaModelos() {
       const btn = $("btn-remote-search");
@@ -25,7 +27,7 @@
           tarea: $("remote-search-task")?.value || "todos",
           solo_compatibles: $("remote-search-compatible")?.checked ? "1" : "0",
         });
-        const data = await api(`/api/models/search?${params.toString()}`);
+        const data = await modelosApi.searchModels(params);
         const lista = data.resultados || [];
         const ocultados = Number(data.ocultados_hardware || 0);
         if (statusEl) {
@@ -96,18 +98,12 @@
             if (!item) return;
             b.disabled = true;
             try {
-              const addRes = await api("/api/models/catalog/add", {
-                method: "POST",
-                body: JSON.stringify(item),
-              });
+              const addRes = await modelosApi.addCatalogModel(item);
               const modId = addRes?.modelo?.id || item.id;
-              await api("/api/models/download", {
-                method: "POST",
-                body: JSON.stringify({ modelo_id: modId, async: true }),
-              });
+              await modelosApi.downloadModel(modId, true);
               showToast(`Descarga iniciada para '${modId}'`, "ok");
-              startDownloadPolling();
-              await loadCatalog();
+              bus.emit("downloads:poll");
+              bus.emit("catalog:reload");
             } catch (err) {
               showToast(err.message, "err");
               b.disabled = false;

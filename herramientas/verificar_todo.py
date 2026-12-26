@@ -203,13 +203,20 @@ global.document = {
 };
 
 const req = (rel) => require(path.join(base, rel));
+for (const core of ["events.js", "actions.js"]) {
+  req(path.join("js", "core", core));
+}
+req(path.join("js", "services", "modelos_api.js"));
+req(path.join("js", "services", "proyectos_api.js"));
+req(path.join("js", "services", "sistema_api.js"));
+req(path.join("js", "domain", "afinamiento_reglas.js"));
 for (const lib of ["config_ui.js", "formato.js", "markdown.js", "dom.js", "api_ui.js", "metricas_ui.js", "roles_guia.js", "render_seguro.js"]) {
   req(path.join("js", "lib", lib));
 }
 for (const mod of [
   "estado_ui.js", "herramientas_ui.js", "descargas_ui.js", "actualizaciones_ui.js",
-  "calibracion_vista.js", "calibracion_ui.js", "afinamiento.js", "archivo.js", "metricas_chat_ui.js",
-  "chat_ui.js", "proyectos_ui.js", "cuadernos_ui.js", "permisos_so_ui.js", "feedback_ui.js", "integraciones_ui.js", "navegacion_ui.js", "fases_ui.js", "busqueda_modelos_ui.js", "layout_ui.js"
+  "calibracion_vista.js", "calibracion_ui.js", "afinamiento_inspector.js", "afinamiento_embeddings.js", "afinamiento.js", "archivo.js", "metricas_chat_ui.js",
+  "chat_ui.js", "proyectos_ui.js", "cuadernos_ui.js", "permisos_so_ui.js", "feedback_ui.js", "integraciones_ui.js", "navegacion_ui.js", "fases_ui.js", "busqueda_modelos_ui.js", "layout_ui.js", "analytics_charts.js"
 ]) {
   req(path.join("js", mod));
 }
@@ -235,9 +242,9 @@ const ctx = new Proxy({
 
 const factories = [
   "GuarIdAEstadoUI", "GuarIdAHerramientasUI", "GuarIdADescargasUI",
-  "GuarIdAActualizacionesUI", "GuarIdACalibracionVista", "GuarIdACalibracionUI", "GuarIdAAfinamiento",
+  "GuarIdAActualizacionesUI", "GuarIdACalibracionVista", "GuarIdACalibracionUI", "GuarIdAAfinamientoInspector", "GuarIdAAfinamientoEmbeddings", "GuarIdAAfinamiento",
   "GuarIdAArchivo", "GuarIdAMetricasChatUI", "GuarIdAChatUI",
-  "GuarIdAProyectosUI", "GuarIdACuadernosUI", "GuarIdAPermisosSoUI", "GuarIdAFeedbackUI", "GuarIdAIntegracionesUI", "GuarIdANavegacionUI", "GuarIdAFasesUI", "GuarIdABusquedaModelosUI", "GuarIdALayoutUI",
+  "GuarIdAProyectosUI", "GuarIdACuadernosUI", "GuarIdAPermisosSoUI", "GuarIdAFeedbackUI", "GuarIdAIntegracionesUI", "GuarIdANavegacionUI", "GuarIdAFasesUI", "GuarIdABusquedaModelosUI", "GuarIdALayoutUI", "GuarIdAAnalyticsCharts",
 ];
 for (const name of factories) {
   if (!window[name] || typeof window[name].crear !== "function") {
@@ -250,6 +257,75 @@ for (const name of factories) {
 }
 
 // Pruebas funcionales puras
+// Core EventBus (desacoplamiento sin ciclos)
+const bus = window.GuarIdAEvents.createEventBus();
+let evCount = 0;
+const offEv = bus.on("test:evt", (v) => { evCount += v; });
+bus.once("test:evt", (v) => { evCount += v * 10; });
+bus.emit("test:evt", 2);
+bus.emit("test:evt", 3);
+offEv();
+bus.emit("test:evt", 5);
+if (evCount !== 25) throw new Error("EventBus inesperado: " + evCount);
+
+// Core Actions (delegacion declarativa unica por contenedor)
+const fakeListeners = {};
+const fakeRoot = {
+  contains: () => true,
+  addEventListener: (ev, fn) => { fakeListeners[ev] = fn; },
+};
+let delegatedHit = 0;
+const bound1 = window.GuarIdAActions.delegateActions(fakeRoot, { ping: () => { delegatedHit += 1; } }, { key: "k1" });
+const bound2 = window.GuarIdAActions.delegateActions(fakeRoot, { ping: () => { delegatedHit += 99; } }, { key: "k1" });
+if (!bound1 || bound2) throw new Error("delegateActions no evito doble enlace");
+const fakeTarget = { disabled: false, getAttribute: (a) => (a === "data-action" ? "ping" : null), closest: () => fakeTarget };
+fakeListeners.click({ target: fakeTarget });
+if (delegatedHit !== 1) throw new Error("delegateActions no despacho ping: " + delegatedHit);
+
+// Services layer pura: modelos_api.js (sin DOM)
+const capturedCalls = [];
+const mApi = window.GuarIdAModelosApi.createModelosApi(async (p, o) => {
+  capturedCalls.push({ p, o });
+  return { ok: true };
+});
+mApi.archiveModel("demo-m", "lento");
+mApi.getSpecialtiesProfile("a/b");
+if (capturedCalls[0].p !== "/api/models/archive" || !capturedCalls[1].p.includes("a%2Fb")) {
+  throw new Error("modelos_api inesperado: " + JSON.stringify(capturedCalls));
+}
+
+// Services layer pura: proyectos_api.js (sin DOM)
+const pCalls = [];
+const pApi = window.GuarIdAProyectosApi.createProyectosApi(async (p, o) => {
+  pCalls.push({ p, o });
+  return { ok: true };
+});
+pApi.listSessions("p/1");
+pApi.deleteProject("pr-9");
+if (!pCalls[0].p.includes("p%2F1") || pCalls[1].o.method !== "DELETE") {
+  throw new Error("proyectos_api inesperado: " + JSON.stringify(pCalls));
+}
+
+// Services layer pura: sistema_api.js (sin DOM)
+const sCalls = [];
+const sApi = window.GuarIdASistemaApi.createSistemaApi(async (p, o) => {
+  sCalls.push({ p, o });
+  return { ok: true };
+});
+sApi.getOpenCodeStatus("x/1");
+sApi.scanTempFiles(true);
+sApi.saveRedLines({ activas: ["r1"] });
+if (!sCalls[0].p.includes("x%2F1") || !sCalls[1].p.includes("incluir_logs=1") || sCalls[2].o.method !== "POST") {
+  throw new Error("sistema_api inesperado: " + JSON.stringify(sCalls));
+}
+
+// Domain layer pura: afinamiento_reglas.js (sin DOM ni HTTP)
+const vFastLow = window.GuarIdAAfinamientoReglas.calcularVeredictoModelo({ afinamiento: { score_general: 40, tok_s_medido: 45 } });
+const vEmbOk = window.GuarIdAAfinamientoReglas.calcularVeredictoModelo({ categoria: "embedding", afinamiento: { score_general: 85, precision_desglose: { tipo: "embedding" } } });
+if (!vFastLow.includes("Muy rápido") || !vEmbOk.includes("sobresaliente")) {
+  throw new Error("afinamiento_reglas inesperado");
+}
+
 const htmlMd = window.GuarIdAMarkdown.renderMarkdown("**Hola** `<script>`");
 if (!htmlMd.includes("<strong>Hola</strong>") || htmlMd.includes("<script>")) {
   throw new Error("renderMarkdown inseguro o roto: " + htmlMd);
