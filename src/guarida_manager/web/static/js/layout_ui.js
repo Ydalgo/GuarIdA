@@ -6,100 +6,149 @@
 (function (global) {
   "use strict";
 
-  function crear(ctx) {
-    const { $, api, esc, state } = ctx;
-
-    let _aiMilestoneLastFetch = 0;
-    let _aiMilestoneCurrent = null;
-
-    function formatHumanError(msg) {
-      const raw = String(msg || "Error inesperado");
-      const low = raw.toLowerCase();
-      if (low.includes("sha-256") || low.includes("fail-closed") || low.includes("integridad")) {
-        return {
-          que: "Se detuvo la descarga o carga por seguridad.",
-          porque: "Falta el hash SHA-256 esperado o no coincide.",
-          hacer: "Elige un modelo con SHA-256 verificado o reintenta la descarga.",
-          detalles: raw,
-        };
-      }
-      if (low.includes("búnker") || low.includes("bunker") || low.includes("offline")) {
-        return {
-          que: "La operación requiere red y el modo Búnker está cerrado.",
-          porque: "El aislamiento offline bloquea conexiones salientes.",
-          hacer: "Abre el Búnker temporalmente arriba a la izquierda o usa recursos locales.",
-          detalles: raw,
-        };
-      }
-      if (low.includes("401") || low.includes("403") || low.includes("acceso") || low.includes("permiso")) {
-        return {
-          que: "Acceso restringido por seguridad.",
-          porque: "Falta autorización válida o tu rol no permite esta acción.",
-          hacer: "Inicia sesión con el código de acceso o solicita permiso de administrador.",
-          detalles: raw,
-        };
-      }
+  function formatHumanError(msg) {
+    const raw = String(msg || "Error inesperado");
+    const low = raw.toLowerCase();
+    if (low.includes("sha-256") || low.includes("fail-closed") || low.includes("integridad")) {
       return {
-        que: "No se pudo completar la acción.",
-        porque: "Ocurrió un error al procesar la solicitud.",
-        hacer: "Comprueba los datos o revisa el diagnóstico en Ajustes.",
+        que: "Se detuvo la descarga o carga por seguridad.",
+        porque: "Falta el hash SHA-256 esperado o no coincide.",
+        hacer: "Elige un modelo con SHA-256 verificado o reintenta la descarga.",
         detalles: raw,
       };
     }
+    if (low.includes("búnker") || low.includes("bunker") || low.includes("offline")) {
+      return {
+        que: "La operación requiere red y el modo Búnker está cerrado.",
+        porque: "El aislamiento offline bloquea conexiones salientes.",
+        hacer: "Abre el Búnker temporalmente arriba a la izquierda o usa recursos locales.",
+        detalles: raw,
+      };
+    }
+    if (low.includes("401") || low.includes("403") || low.includes("acceso") || low.includes("permiso")) {
+      return {
+        que: "Acceso restringido por seguridad.",
+        porque: "Falta autorización válida o tu rol no permite esta acción.",
+        hacer: "Inicia sesión con el código de acceso o solicita permiso de administrador.",
+        detalles: raw,
+      };
+    }
+    return {
+      que: "No se pudo completar la acción.",
+      porque: "Ocurrió un error al procesar la solicitud.",
+      hacer: "Comprueba los datos o revisa el diagnóstico en Ajustes.",
+      detalles: raw,
+    };
+  }
 
-    function showToast(msg, tipo = "info") {
-      const cont = $("toast-container");
-      if (!cont) return;
-      const el = document.createElement("div");
-      el.className = `toast toast-${tipo}`;
-      if (tipo === "error") {
-        const h = formatHumanError(msg);
-        el.classList.add("toast-human-error");
-        el.innerHTML =
-          `<div><strong>Qué pasó:</strong> ${esc(h.que)}</div>` +
-          `<div><strong>Por qué:</strong> ${esc(h.porque)}</div>` +
-          `<div><strong>Qué hacer:</strong> ${esc(h.hacer)}</div>` +
-          `<details><summary>Detalles técnicos</summary><div>${esc(h.detalles)}</div></details>`;
-        cont.appendChild(el);
-        setTimeout(() => el.remove(), 7500);
-        return;
-      }
-      el.textContent = msg;
+  function showToast(ctx, msg, tipo = "info") {
+    const cont = ctx.$("toast-container");
+    if (!cont) return;
+    const el = document.createElement("div");
+    el.className = `toast toast-${tipo}`;
+    if (tipo === "error") {
+      const h = formatHumanError(msg);
+      el.classList.add("toast-human-error");
+      el.innerHTML =
+        `<div><strong>Qué pasó:</strong> ${ctx.esc(h.que)}</div>` +
+        `<div><strong>Por qué:</strong> ${ctx.esc(h.porque)}</div>` +
+        `<div><strong>Qué hacer:</strong> ${ctx.esc(h.hacer)}</div>` +
+        `<details><summary>Detalles técnicos</summary><div>${ctx.esc(h.detalles)}</div></details>`;
       cont.appendChild(el);
-      setTimeout(() => el.remove(), 4200);
+      setTimeout(() => el.remove(), 7500);
+      return;
     }
+    el.textContent = msg;
+    cont.appendChild(el);
+    setTimeout(() => el.remove(), 4200);
+  }
 
-    function applyTheme(themeName) {
-      const next = themeName === "dark" ? "dark" : "light";
-      state.theme = next;
-      document.documentElement.setAttribute("data-theme", next);
-      try {
-        localStorage.setItem("guarida_theme", next);
-      } catch (_) {}
-      const iconEl = $("theme-icon");
-      const lblEl = $("theme-label");
-      if (iconEl) iconEl.innerHTML = next === "dark" ? "&#9728;" : "&#9790;";
-      if (lblEl) lblEl.textContent = next === "dark" ? "Claro" : "Oscura";
-    }
+  function applyTheme(ctx, themeName) {
+    const next = themeName === "dark" ? "dark" : "light";
+    ctx.state.theme = next;
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      localStorage.setItem("guarida_theme", next);
+    } catch (_) {}
+    const iconEl = ctx.$("theme-icon");
+    const lblEl = ctx.$("theme-label");
+    if (iconEl) iconEl.innerHTML = next === "dark" ? "&#9728;" : "&#9790;";
+    if (lblEl) lblEl.textContent = next === "dark" ? "Claro" : "Oscura";
+  }
 
-    function setLeftRailVisible(visible) {
-      const rail = $("book-rail") || document.querySelector(".book-rail");
-      const split = $("splitter-left");
-      const btn = $("btn-toggle-left-rail");
-      if (rail) rail.classList.toggle("hidden", !visible);
-      if (split) split.classList.toggle("hidden", !visible);
-      if (btn) btn.classList.toggle("active", visible);
-    }
+  function setLeftRailVisible($, visible) {
+    const rail = $("book-rail") || document.querySelector(".book-rail");
+    const split = $("splitter-left");
+    const btn = $("btn-toggle-left-rail");
+    if (rail) rail.classList.toggle("hidden", !visible);
+    if (split) split.classList.toggle("hidden", !visible);
+    if (btn) btn.classList.toggle("active", visible);
+  }
 
-    function setRightActivityVisible(visible, manual = false) {
-      const panel = $("right-activity-panel");
-      const split = $("splitter-right");
-      const btn = $("btn-toggle-activity");
-      if (manual) state.rightPanelUserClosed = !visible;
-      if (panel) panel.classList.toggle("hidden", !visible);
-      if (split) split.classList.toggle("hidden", !visible);
-      if (btn) btn.classList.toggle("active", visible);
-    }
+  function setRightActivityVisible(ctx, visible, manual = false) {
+    const panel = ctx.$("right-activity-panel");
+    const split = ctx.$("splitter-right");
+    const btn = ctx.$("btn-toggle-activity");
+    if (manual) ctx.state.rightPanelUserClosed = !visible;
+    if (panel) panel.classList.toggle("hidden", !visible);
+    if (split) split.classList.toggle("hidden", !visible);
+    if (btn) btn.classList.toggle("active", visible);
+  }
+
+  function initWorkbenchSplitters($) {
+    const bindSplitter = (splitId, targetEl, isRight) => {
+      const split = $(splitId);
+      if (!split || !targetEl) return;
+      split.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        split.classList.add("is-dragging");
+        const startX = ev.clientX;
+        const startW = targetEl.getBoundingClientRect().width;
+        const onMove = (mEv) => {
+          const dx = mEv.clientX - startX;
+          const nextW = isRight ? startW - dx : startW + dx;
+          const clamped = isRight ? Math.max(260, Math.min(560, nextW)) : Math.max(180, Math.min(440, nextW));
+          targetEl.style.width = `${clamped}px`;
+        };
+        const onUp = () => {
+          split.classList.remove("is-dragging");
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    };
+    bindSplitter("splitter-left", $("book-rail") || document.querySelector(".book-rail"), false);
+    bindSplitter("splitter-right", $("right-activity-panel"), true);
+  }
+
+  function updateConfigToggleButton(ctx, visible) {
+    const btn = ctx.$("btn-toggle-phases");
+    if (!btn) return;
+    const { state } = ctx;
+    const enConfig = typeof visible === "boolean" ? visible : state.currentPhase !== 4;
+    btn.classList.toggle("active", enConfig);
+    const fases = state.book?.fases || [];
+    const doneVisibles = fases.filter((f) => f.completada).length;
+    const totalVisibles = fases.length || 5;
+    const locales = (state.models || []).filter((m) => m.en_disco && m.categoria !== "embedding");
+    const calCount = locales.filter((m) => {
+      const af = m.afinamiento || {};
+      return af.precision_pct != null && af.tok_s_medido && Number(af.tok_s_medido) > 0 && Boolean(m.cam_ficha);
+    }).length;
+    const progTxt = state.book ? `${doneVisibles}/${totalVisibles}` : "5";
+    const calSuffix = locales.length > 0 ? ` · ${calCount}/${locales.length} cal.` : "";
+    btn.innerHTML = enConfig ? `&larr; Volver al Chat` : `&#9881; Configuración (${progTxt}${calSuffix})`;
+    btn.title = enConfig
+      ? "Volver a la vista de Chat"
+      : `Fases completadas: ${progTxt}${locales.length > 0 ? ` · Modelos 3-en-1 calibrados: ${calCount}/${locales.length}` : ""}`;
+  }
+
+  function crear(ctx) {
+    const { $, api, esc, state } = ctx;
+    let _aiMilestoneLastFetch = 0;
+    let _aiMilestoneCurrent = null;
 
     async function refreshAiMilestoneTicker(forceNext = false) {
       const el = $("right-ai-milestone-banner");
@@ -137,86 +186,33 @@
       }
       const badge = $("activity-count-badge");
       if (badge) {
-        const count = activeDownloadsCount + activeCalCount || (!dlHidden ? 1 : 0) + (!calHidden ? 1 : 0) + (!updHidden ? 1 : 0);
+        const count =
+          activeDownloadsCount + activeCalCount ||
+          (!dlHidden ? 1 : 0) + (!calHidden ? 1 : 0) + (!updHidden ? 1 : 0);
         badge.textContent = String(count);
         badge.className = `badge ${count > 0 ? "badge-indigo" : "badge-muted"}`;
       }
       if ((activeDownloadsCount > 0 || activeCalCount > 0) && !state.rightPanelUserClosed) {
-        setRightActivityVisible(true, false);
+        setRightActivityVisible(ctx, true, false);
       }
-    }
-
-    function initWorkbenchSplitters() {
-      const bindSplitter = (splitId, targetEl, isRight) => {
-        const split = $(splitId);
-        if (!split || !targetEl) return;
-        split.addEventListener("mousedown", (ev) => {
-          ev.preventDefault();
-          split.classList.add("is-dragging");
-          const startX = ev.clientX;
-          const startW = targetEl.getBoundingClientRect().width;
-          const onMove = (mEv) => {
-            const dx = mEv.clientX - startX;
-            const nextW = isRight ? startW - dx : startW + dx;
-            const clamped = isRight
-              ? Math.max(260, Math.min(560, nextW))
-              : Math.max(180, Math.min(440, nextW));
-            targetEl.style.width = `${clamped}px`;
-          };
-          const onUp = () => {
-            split.classList.remove("is-dragging");
-            window.removeEventListener("mousemove", onMove);
-            window.removeEventListener("mouseup", onUp);
-          };
-          window.addEventListener("mousemove", onMove);
-          window.addEventListener("mouseup", onUp);
-        });
-      };
-      bindSplitter("splitter-left", $("book-rail") || document.querySelector(".book-rail"), false);
-      bindSplitter("splitter-right", $("right-activity-panel"), true);
-    }
-
-    function updateConfigToggleButton(visible) {
-      const btn = $("btn-toggle-phases");
-      if (!btn) return;
-      const enConfig = typeof visible === "boolean" ? visible : state.currentPhase !== 4;
-      btn.classList.toggle("active", enConfig);
-      const fases = state.book?.fases || [];
-      const doneVisibles = fases.filter((f) => f.completada).length;
-      const totalVisibles = fases.length || 5;
-      const locales = (state.models || []).filter((m) => m.en_disco && m.categoria !== "embedding");
-      const calCount = locales.filter((m) => {
-        const af = m.afinamiento || {};
-        return af.precision_pct != null && af.tok_s_medido && Number(af.tok_s_medido) > 0 && Boolean(m.cam_ficha);
-      }).length;
-      const progTxt = state.book ? `${doneVisibles}/${totalVisibles}` : "5";
-      const calSuffix = locales.length > 0 ? ` · ${calCount}/${locales.length} cal.` : "";
-      btn.innerHTML = enConfig
-        ? `&larr; Volver al Chat`
-        : `&#9881; Configuración (${progTxt}${calSuffix})`;
-      btn.title = enConfig
-        ? "Volver a la vista de Chat"
-        : `Fases completadas: ${progTxt}${locales.length > 0 ? ` · Modelos 3-en-1 calibrados: ${calCount}/${locales.length}` : ""}`;
-    }
-
-    function setPhasesRailVisible(visible) {
-      const enConfig = state.currentPhase !== 4;
-      document.body.classList.toggle("workspace-clean-mode", !(visible || enConfig));
-      setLeftRailVisible(visible);
-      updateConfigToggleButton(enConfig);
     }
 
     return {
       formatHumanError,
-      showToast,
-      applyTheme,
-      setLeftRailVisible,
-      setRightActivityVisible,
+      showToast: (msg, tipo = "info") => showToast(ctx, msg, tipo),
+      applyTheme: (themeName) => applyTheme(ctx, themeName),
+      setLeftRailVisible: (visible) => setLeftRailVisible($, visible),
+      setRightActivityVisible: (visible, manual = false) => setRightActivityVisible(ctx, visible, manual),
       refreshAiMilestoneTicker,
       syncRightActivityState,
-      initWorkbenchSplitters,
-      updateConfigToggleButton,
-      setPhasesRailVisible,
+      initWorkbenchSplitters: () => initWorkbenchSplitters($),
+      updateConfigToggleButton: (visible) => updateConfigToggleButton(ctx, visible),
+      setPhasesRailVisible: (visible) => {
+        const enConfig = state.currentPhase !== 4;
+        document.body.classList.toggle("workspace-clean-mode", !(visible || enConfig));
+        setLeftRailVisible($, visible);
+        updateConfigToggleButton(ctx, enConfig);
+      },
     };
   }
 

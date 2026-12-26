@@ -6,39 +6,24 @@
 (function (global) {
   "use strict";
 
-  function crear(ctx) {
-    const {
-      $,
-      api,
-      esc,
-      loadCatalog,
-      loadTools,
-      refreshStatus,
-      showToast,
-      startDownloadPolling,
-      state,
-      syncRightActivityState,
-    } = ctx;
+  async function esperarReconexionYRecargar(showToast, intentosMax = 80) {
+    for (let i = 0; i < intentosMax; i++) {
+      await new Promise((r) => setTimeout(r, 750));
+      try {
+        const resp = await fetch("/api/status", { cache: "no-store" });
+        if (resp.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch (_e) {
+        // Servidor reiniciándose todavía
+      }
+    }
+    showToast("GuarIdA tardó demasiado en responder. Recarga la ventana manualmente.", "err");
+  }
 
-  function renderUpdatesBanner(actualizaciones, bunkerCerrado) {
-    const banner = $("updates-live-banner");
-    if (!banner) return;
-    if (bunkerCerrado || state.updatesBannerDismissed) {
-      banner.classList.add("hidden");
-      syncRightActivityState();
-      return;
-    }
-    const lista = (actualizaciones?.herramientas || []).filter((h) => h.hay_actualizacion);
-    const guaridaUpd = actualizaciones?.guarida?.hay_actualizacion ? actualizaciones.guarida : null;
-    const radar = actualizaciones?.novedades_tecnologicas || [];
-    if (!lista.length && !guaridaUpd && !radar.length) {
-      banner.classList.add("hidden");
-      syncRightActivityState();
-      return;
-    }
-    const llamaUpd = lista.find((h) => h.herramienta === "llama-server");
-    const otrasUpd = lista.filter((h) => h.herramienta !== "llama-server");
-    const partesResumen = [];
+  function construirResumenActualizaciones(guaridaUpd, lista) {
+    const partes = [];
     if (guaridaUpd) {
       const alcance =
         guaridaUpd.tipo_reinicio === "interfaz"
@@ -46,52 +31,18 @@
           : guaridaUpd.tipo_reinicio === "ninguno"
             ? " · sin reinicio"
             : " · reiniciará app";
-      partesResumen.push(`GuarIdA (${guaridaUpd.version_actual || "?"} → ${guaridaUpd.version_remota || "nueva"}${alcance})`);
+      partes.push(
+        `GuarIdA (${guaridaUpd.version_actual || "?"} → ${guaridaUpd.version_remota || "nueva"}${alcance})`
+      );
     }
     for (const h of lista) {
-      partesResumen.push(`${h.herramienta} (${h.version_actual || "?"} → ${h.version_remota || "nueva"})`);
+      partes.push(`${h.herramienta} (${h.version_actual || "?"} → ${h.version_remota || "nueva"})`);
     }
-    const resumen = partesResumen.join(" · ");
-    const radarHtml = radar.length
-      ? `<div class="muted-text" style="font-size:11.5px;margin-top:4px;">Radar de estrategias activas: ${radar.map((n) => `<a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.nombre)}</a>`).join(" · ")}</div>`
-      : "";
-    banner.classList.remove("hidden");
-    banner.innerHTML = `
-      <div class="row-between" style="gap:10px;flex-wrap:wrap;">
-        <div>
-          <span>&#9889; <strong>${partesResumen.length ? "Actualizaciones detectadas:" : "Radar tecnológico online:"}</strong> ${esc(resumen || "Herramientas al día")}</span>
-          ${radarHtml}
-        </div>
-        <div class="row-actions">
-          ${guaridaUpd ? `<button id="btn-apply-guarida-update" class="btn btn-primary btn-xs" type="button">Actualizar GuarIdA (${esc(guaridaUpd.version_remota || "solo nuevo")})</button>` : ""}
-          ${llamaUpd ? `<button id="btn-apply-llama-update" class="btn btn-primary btn-xs" type="button">Actualizar llama-server (${esc(llamaUpd.version_remota || "")})</button>` : ""}
-          ${otrasUpd.length ? `<button id="btn-apply-other-tools-update" class="btn btn-outline btn-xs" type="button">Actualizar herramientas (${otrasUpd.length})</button>` : ""}
-          <button id="btn-dismiss-updates-banner" class="btn btn-ghost btn-xs" type="button">Ocultar</button>
-        </div>
-      </div>
-    `;
-    $("btn-dismiss-updates-banner")?.addEventListener("click", () => {
-      state.updatesBannerDismissed = true;
-      banner.classList.add("hidden");
-      syncRightActivityState();
-    });
-    syncRightActivityState();
-    async function esperarReconexionYRecargar(intentosMax = 80) {
-      for (let i = 0; i < intentosMax; i++) {
-        await new Promise((r) => setTimeout(r, 750));
-        try {
-          const resp = await fetch("/api/status", { cache: "no-store" });
-          if (resp.ok) {
-            window.location.reload();
-            return;
-          }
-        } catch (_e) {
-          // Servidor reiniciándose todavía
-        }
-      }
-      showToast("GuarIdA tardó demasiado en responder. Recarga la ventana manualmente.", "err");
-    }
+    return partes;
+  }
 
+  function enlazarBotonGuarida(ctx) {
+    const { $, api, refreshStatus, showToast } = ctx;
     $("btn-apply-guarida-update")?.addEventListener("click", async () => {
       const btn = $("btn-apply-guarida-update");
       if (btn) btn.disabled = true;
@@ -112,7 +63,7 @@
             } catch (_e) {
               // El servidor puede cerrar el socket justo al responder
             }
-            await esperarReconexionYRecargar();
+            await esperarReconexionYRecargar(showToast);
             return;
           }
           showToast(res.mensaje || "Actualización aplicada (sin necesidad de reiniciar).", "ok");
@@ -125,6 +76,10 @@
         if (btn) btn.disabled = false;
       }
     });
+  }
+
+  function enlazarBotonOtrasHerramientas(ctx, otrasUpd) {
+    const { $, api, loadCatalog, loadTools, refreshStatus, showToast, startDownloadPolling, state } = ctx;
     $("btn-apply-other-tools-update")?.addEventListener("click", async () => {
       const btn = $("btn-apply-other-tools-update");
       if (btn) btn.disabled = true;
@@ -146,6 +101,10 @@
         if (btn) btn.disabled = false;
       }
     });
+  }
+
+  function enlazarBotonLlama(ctx) {
+    const { $, api, loadCatalog, refreshStatus, showToast } = ctx;
     $("btn-apply-llama-update")?.addEventListener("click", async () => {
       const btn = $("btn-apply-llama-update");
       if (btn) btn.disabled = true;
@@ -165,8 +124,59 @@
     });
   }
 
+  function renderUpdatesBanner(ctx, actualizaciones, bunkerCerrado) {
+    const { $, esc, state, syncRightActivityState } = ctx;
+    const banner = $("updates-live-banner");
+    if (!banner) return;
+    if (bunkerCerrado || state.updatesBannerDismissed) {
+      banner.classList.add("hidden");
+      syncRightActivityState();
+      return;
+    }
+    const lista = (actualizaciones?.herramientas || []).filter((h) => h.hay_actualizacion);
+    const guaridaUpd = actualizaciones?.guarida?.hay_actualizacion ? actualizaciones.guarida : null;
+    const radar = actualizaciones?.novedades_tecnologicas || [];
+    if (!lista.length && !guaridaUpd && !radar.length) {
+      banner.classList.add("hidden");
+      syncRightActivityState();
+      return;
+    }
+    const llamaUpd = lista.find((h) => h.herramienta === "llama-server");
+    const otrasUpd = lista.filter((h) => h.herramienta !== "llama-server");
+    const partesResumen = construirResumenActualizaciones(guaridaUpd, lista);
+    const radarHtml = radar.length
+      ? `<div class="muted-text" style="font-size:11.5px;margin-top:4px;">Radar de estrategias activas: ${radar.map((n) => `<a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.nombre)}</a>`).join(" · ")}</div>`
+      : "";
+    banner.classList.remove("hidden");
+    banner.innerHTML = `
+      <div class="row-between" style="gap:10px;flex-wrap:wrap;">
+        <div>
+          <span>&#9889; <strong>${partesResumen.length ? "Actualizaciones detectadas:" : "Radar tecnológico online:"}</strong> ${esc(partesResumen.join(" · ") || "Herramientas al día")}</span>
+          ${radarHtml}
+        </div>
+        <div class="row-actions">
+          ${guaridaUpd ? `<button id="btn-apply-guarida-update" class="btn btn-primary btn-xs" type="button">Actualizar GuarIdA (${esc(guaridaUpd.version_remota || "solo nuevo")})</button>` : ""}
+          ${llamaUpd ? `<button id="btn-apply-llama-update" class="btn btn-primary btn-xs" type="button">Actualizar llama-server (${esc(llamaUpd.version_remota || "")})</button>` : ""}
+          ${otrasUpd.length ? `<button id="btn-apply-other-tools-update" class="btn btn-outline btn-xs" type="button">Actualizar herramientas (${otrasUpd.length})</button>` : ""}
+          <button id="btn-dismiss-updates-banner" class="btn btn-ghost btn-xs" type="button">Ocultar</button>
+        </div>
+      </div>
+    `;
+    $("btn-dismiss-updates-banner")?.addEventListener("click", () => {
+      state.updatesBannerDismissed = true;
+      banner.classList.add("hidden");
+      syncRightActivityState();
+    });
+    syncRightActivityState();
+    enlazarBotonGuarida(ctx);
+    enlazarBotonOtrasHerramientas(ctx, otrasUpd);
+    enlazarBotonLlama(ctx);
+  }
+
+  function crear(ctx) {
     return {
-      renderUpdatesBanner,
+      renderUpdatesBanner: (actualizaciones, bunkerCerrado) =>
+        renderUpdatesBanner(ctx, actualizaciones, bunkerCerrado),
     };
   }
 

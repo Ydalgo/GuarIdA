@@ -6,6 +6,14 @@
 
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
+### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
+- **Segunda tanda `crear(ctx)` en 5 modulos UI:**
+  - Modularizados [`feedback_ui.js`](../../src/guarida_manager/web/static/js/feedback_ui.js), [`metricas_chat_ui.js`](../../src/guarida_manager/web/static/js/metricas_chat_ui.js), [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js), [`calibracion_vista.js`](../../src/guarida_manager/web/static/js/calibracion_vista.js) y [`layout_ui.js`](../../src/guarida_manager/web/static/js/layout_ui.js) extrayendo tablas declarativas (`CONF_BADGE_MAP`, `REGLAS_PARAMETRO_PASO`) y helpers internos a ambito de modulo.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.67s`**).
+- **Descomposicion interna de `crear(ctx)` en 4 modulos UI:**
+  - [`static/js/actualizaciones_ui.js`](../../src/guarida_manager/web/static/js/actualizaciones_ui.js), [`herramientas_ui.js`](../../src/guarida_manager/web/static/js/herramientas_ui.js), [`permisos_so_ui.js`](../../src/guarida_manager/web/static/js/permisos_so_ui.js) y [`proyectos_ui.js`](../../src/guarida_manager/web/static/js/proyectos_ui.js) extraen sus helpers de renderizado y eventos a ambito de modulo, dejando `crear(ctx)` como factoria minima (`<= 20` lineas) sin cambiar ninguna API publica ni `index.html`.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.75s`**, incluyendo `js_syntax`, `js_runtime` y `http_smoke`).
+
 ### Refactorizacion de Rutas HTTP (`norma verificar`)
 - **Completada la migracion declarativa en [`web/routes/easy.py`](../../src/guarida_manager/web/routes/easy.py), [`memory.py`](../../src/guarida_manager/web/routes/memory.py), [`msda.py`](../../src/guarida_manager/web/routes/msda.py) y [`projects.py`](../../src/guarida_manager/web/routes/projects.py):**
   - Sustituidos los `if/elif` por tablas `_GET_ROUTES`, `_POST_ROUTES` y `_DELETE_ROUTES` con helpers cohesionados (incluyendo SSE en `_post_chat_stream`).
