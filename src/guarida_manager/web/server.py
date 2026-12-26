@@ -3394,6 +3394,38 @@ def _registrar_resumen_arranque(ctrl: ControladorWebGuarida) -> None:
         logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
 
+def _imprimir_banner_web(url: str) -> None:
+    if not sys.stdout:
+        return
+    print("=" * 75, flush=True)
+    print("  GUARIDA // CONSOLA EN VIVO & INTERFAZ WEB", flush=True)
+    print("=" * 75, flush=True)
+    print(f"  URL local soberana:  {url}", flush=True)
+    print("  Estado:              100% offline / loopback local", flush=True)
+    print("  Cierre mutuo:        Cerrar la web cierra esta consola (y viceversa)", flush=True)
+    print("=" * 75, flush=True)
+
+
+def _cerrar_servidor_web_bg(srv: Any) -> None:
+    global _SERVIDOR_WEB_BG
+    srv.controlador._consola("Cerrando túnel, motor local y servidor web...", "SISTEMA")
+    for accion in (srv.controlador.detener_tunel_remoto, srv.controlador.detener_motor):
+        try:
+            accion()
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
+    with _WEB_BG_LOCK:
+        try:
+            srv.shutdown()
+            srv.server_close()
+        except Exception as _exc_ign:
+            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
+        if _SERVIDOR_WEB_BG is srv:
+            _SERVIDOR_WEB_BG = None
+    if getattr(srv.controlador, "pendiente_reinicio_completo", False):
+        _relanzar_proceso_guarida()
+
+
 def ejecutar_web_hasta_cierre(
     host: str = "127.0.0.1",
     port: int = PUERTO_WEB_DEFECTO,
@@ -3420,14 +3452,7 @@ def ejecutar_web_hasta_cierre(
 
     srv.controlador.reiniciar_monitor_cierre()
     logger.info(f"Interfaz Web Autoalojada activa en: {url} (cierre automático al cerrar navegador)")
-    if sys.stdout:
-        print("=" * 75, flush=True)
-        print("  GUARIDA // CONSOLA EN VIVO & INTERFAZ WEB", flush=True)
-        print("=" * 75, flush=True)
-        print(f"  URL local soberana:  {url}", flush=True)
-        print("  Estado:              100% offline / loopback local", flush=True)
-        print("  Cierre mutuo:        Cerrar la web cierra esta consola (y viceversa)", flush=True)
-        print("=" * 75, flush=True)
+    _imprimir_banner_web(url)
     _registrar_resumen_arranque(srv.controlador)
 
     if abrir_navegador:
@@ -3441,25 +3466,7 @@ def ejecutar_web_hasta_cierre(
         if sys.stdout:
             print("\n[GuarIdA] Cierre solicitado desde consola. Deteniendo motor y servidor...", flush=True)
     finally:
-        srv.controlador._consola("Cerrando túnel, motor local y servidor web...", "SISTEMA")
-        try:
-            srv.controlador.detener_tunel_remoto()
-        except Exception as _exc_ign:
-            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-        try:
-            srv.controlador.detener_motor()
-        except Exception as _exc_ign:
-            logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-        with _WEB_BG_LOCK:
-            try:
-                srv.shutdown()
-                srv.server_close()
-            except Exception as _exc_ign:
-                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
-            if _SERVIDOR_WEB_BG is srv:
-                _SERVIDOR_WEB_BG = None
-        if getattr(srv.controlador, "pendiente_reinicio_completo", False):
-            _relanzar_proceso_guarida()
+        _cerrar_servidor_web_bg(srv)
 
 
 def _aplicar_diagnostico_so_arranque() -> None:

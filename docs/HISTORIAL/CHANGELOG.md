@@ -7,6 +7,11 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)
+- **Octava pasada en [`cli.py`](../../src/guarida_manager/cli.py) (`cli_acciones.py`), [`mcp/server.py`](../../src/guarida_manager/mcp/server.py), [`web/server.py`](../../src/guarida_manager/web/server.py) (`ejecutar_web_hasta_cierre`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`wireNotebookAndChatActions`):**
+  - Extraidos `ejecutar_acciones_desinstalacion` y `worker_{start,submit,capabilities}` a [`src/guarida_manager/cli_acciones.py`](../../src/guarida_manager/cli_acciones.py) (`cli.py`: **`412 -> 346` lin.**, despejado de `cohesion_entrypoints`) con pruebas en [`tests/test_cli_acciones.py`](../../tests/test_cli_acciones.py).
+  - Extraido `ejecutar_tool_explorar` a [`src/guarida_manager/mcp/herramientas.py`](../../src/guarida_manager/mcp/herramientas.py) (`mcp/server.py`: **`427 -> 387` lin.**, despejado de `cohesion_entrypoints`).
+  - Descompuesto `ejecutar_web_hasta_cierre` en `web/server.py` (`_imprimir_banner_web`, `_cerrar_servidor_web_bg`) y `wireNotebookAndChatActions` en `static/app.js` (`wireNotebookAndRagActions`, `wireChatAndMemoryActions`).
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.85s`**), `test_services_and_cli.py` (**`4/4 OK`**) y `MCP OK: 29 29 ping True`.
 - **Septima pasada en [`engine/server.py`](../../src/guarida_manager/engine/server.py) (`iniciar_servidor`), [`web/server.py`](../../src/guarida_manager/web/server.py) (`do_POST`) y [`static/app.js`](../../src/guarida_manager/web/static/app.js) (`wireNavigationAndLayoutActions`):**
   - Extraidos `_preparar_streams_log` y `_cerrar_archivo_log` (`engine/server.py`, `-12` netas), `_drenar_body_pequeno`, `_responder_no_autenticado_post` y `_despachar_post_autenticado` (`web/server.py`, `-7` netas), y `crearMapaClicksPaneles` + `crearMapaClicksAccionesNav` (`static/app.js`, `-14` netas).
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.61s`**).

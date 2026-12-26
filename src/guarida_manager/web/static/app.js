@@ -1074,7 +1074,7 @@
     );
   }
 
-  function wireNotebookAndChatActions(bindAsync) {
+  function wireNotebookAndRagActions() {
     $("btn-top-new-notebook")?.addEventListener("click", async () => {
       if (!document.body.classList.contains("workspace-clean-mode")) { setPhasesRailVisible(false); openPhase(8, true, true); }
       state.startedEmptyNotebook = true;
@@ -1128,6 +1128,9 @@
       });
       updateRagSelectionStatus();
     });
+  }
+
+  function wireChatAndMemoryActions(bindAsync) {
     bindAsync("btn-reindex-active", async () => {
       if (!state.activeProjectId) return;
       showToast("Reindexando proyecto...", "info");
@@ -1168,6 +1171,11 @@
     $("chat-input")?.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("chat-form").requestSubmit(); }
     });
+  }
+
+  function wireNotebookAndChatActions(bindAsync) {
+    wireNotebookAndRagActions();
+    wireChatAndMemoryActions(bindAsync);
   }
 
   function wireActions() {

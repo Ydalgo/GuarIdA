@@ -357,3 +357,52 @@ DEFINICIONES_HERRAMIENTAS_MCP: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
 ]
+
+
+def ejecutar_tool_explorar(servidor: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Combina busqueda hibrida, nodos AST, call paths y blast radius en una sola llamada."""
+    proyecto_id = str(args["proyecto_id"])
+    consulta = str(args["consulta"])
+    simbolo = str(args.get("simbolo") or "").strip()
+    top_k = int(args.get("top_k", 5))
+    max_prof = int(args.get("max_profundidad", 2))
+    presupuesto = args.get("presupuesto_tokens")
+    servidor._asegurar_proyecto_indexado(proyecto_id)
+    contexto, fuentes = servidor.proyectos.buscar_contexto_hibrido(
+        proyecto_id=proyecto_id,
+        consulta=consulta,
+        top_k=top_k,
+        presupuesto_tokens=int(presupuesto) if presupuesto is not None else None,
+    )
+    simbolos = servidor.cache.buscar_nodos_ast(proyecto_id, simbolo or consulta, limite=top_k)
+    semillas = [s["id_nodo"] for s in simbolos[:3]]
+    if not semillas and proyecto_id in servidor.proyectos._arboles_codigo:
+        arbol = servidor.proyectos._arboles_codigo[proyecto_id]
+        for f in fuentes:
+            if f.get("tipo") == "ast_nodo":
+                for nid, nodo in arbol.nodos.items():
+                    if nodo.ruta_archivo == f.get("archivo") and nodo.nombre == f.get("nombre"):
+                        semillas.append(nid)
+                        break
+    semillas = list(dict.fromkeys(semillas))
+    call_paths = (
+        servidor.cache.expandir_dependencias_ast_recursivo(
+            proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=max_prof
+        )
+        if semillas
+        else []
+    )
+    blast_radius = (
+        servidor.cache.calcular_blast_radius(
+            proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=max_prof
+        )
+        if bool(args.get("incluir_blast_radius", True)) and semillas
+        else None
+    )
+    return {
+        "contexto": contexto,
+        "fuentes": fuentes,
+        "simbolos_coincidentes": simbolos,
+        "call_paths": call_paths,
+        "blast_radius": blast_radius,
+    }

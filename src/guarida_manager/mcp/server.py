@@ -17,7 +17,7 @@ from guarida_manager.arnes_modelo import (
 )
 from guarida_manager.cache import GestorCache
 from guarida_manager.json_estandar import exportar_json_estandar, importar_json_tolerante
-from guarida_manager.mcp.herramientas import DEFINICIONES_HERRAMIENTAS_MCP
+from guarida_manager.mcp.herramientas import DEFINICIONES_HERRAMIENTAS_MCP, ejecutar_tool_explorar
 from guarida_manager.proyectos import GestorProyectos
 from guarida_manager.rag_especialidades import GestorRagsEspecialidad
 from guarida_manager.security import SanitizadorPrivacidad
@@ -160,47 +160,7 @@ class ServidorMCPGuarida:
         return {"informe": informe}
 
     def _tool_explorar(self, args: dict[str, Any]) -> dict[str, Any]:
-        proyecto_id = str(args["proyecto_id"])
-        consulta = str(args["consulta"])
-        simbolo = str(args.get("simbolo") or "").strip()
-        top_k = int(args.get("top_k", 5))
-        max_prof = int(args.get("max_profundidad", 2))
-        presupuesto = args.get("presupuesto_tokens")
-        self._asegurar_proyecto_indexado(proyecto_id)
-        contexto, fuentes = self.proyectos.buscar_contexto_hibrido(
-            proyecto_id=proyecto_id,
-            consulta=consulta,
-            top_k=top_k,
-            presupuesto_tokens=int(presupuesto) if presupuesto is not None else None,
-        )
-        simbolos = self.cache.buscar_nodos_ast(proyecto_id, simbolo or consulta, limite=top_k)
-        semillas = [s["id_nodo"] for s in simbolos[:3]]
-        if not semillas and proyecto_id in self.proyectos._arboles_codigo:
-            arbol = self.proyectos._arboles_codigo[proyecto_id]
-            for f in fuentes:
-                if f.get("tipo") == "ast_nodo":
-                    for nid, nodo in arbol.nodos.items():
-                        if nodo.ruta_archivo == f.get("archivo") and nodo.nombre == f.get("nombre"):
-                            semillas.append(nid)
-                            break
-        semillas = list(dict.fromkeys(semillas))
-        call_paths = (
-            self.cache.expandir_dependencias_ast_recursivo(proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=max_prof)
-            if semillas
-            else []
-        )
-        blast_radius = (
-            self.cache.calcular_blast_radius(proyecto_id=proyecto_id, nodos_semilla=semillas, max_profundidad=max_prof)
-            if bool(args.get("incluir_blast_radius", True)) and semillas
-            else None
-        )
-        return {
-            "contexto": contexto,
-            "fuentes": fuentes,
-            "simbolos_coincidentes": simbolos,
-            "call_paths": call_paths,
-            "blast_radius": blast_radius,
-        }
+        return ejecutar_tool_explorar(self, args)
 
     def _tool_analizar_impacto(self, args: dict[str, Any]) -> dict[str, Any]:
         proyecto_id = str(args["proyecto_id"])
