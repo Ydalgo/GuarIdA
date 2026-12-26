@@ -7,6 +7,9 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Refactorizacion de Factorias JS `crear(ctx)` (`norma verificar`)
+- **Quinta tanda `crear(ctx)` en [`analytics_charts.js`](../../src/guarida_manager/web/static/js/analytics_charts.js), [`afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js) y [`afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js):**
+  - Extraidos `SCATTER_MODES`, `STAGES_ORDER`, `renderGanadorEmbeddings`, `renderTarjetaEmbedding`, `construirItemsEmbedding`, `construirItemsGenerativo`, `construirBloqueTemperaturasCam`, `construirBloquesRolesYDescarte` y `cargarPerfilEspecialidades` a ambito de modulo.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
 - **Cuarta tanda `crear(ctx)` en [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js) y [`fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js):**
   - Extraidos `construirWinnerSelectors`, `formatearValorCategoria`, `renderTarjetaModeloGenerativo`, `crearAccionesGenerativas` en `afinamiento.js` (`311 -> 244` lin.) y `getPendingSelectedModels`, `renderCompliancePill`, `getRecommendationInfo`, `renderBookRail`, `switchPhase4SubTab` en `fases_ui.js` (`323 -> 287` lin.).
   - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.69s`**).
