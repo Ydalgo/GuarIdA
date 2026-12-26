@@ -7,6 +7,15 @@
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Arquitectura Modular Frontend (Core + Dominio + Delegacion)
+- **Desacoplamiento de `js/fases_ui.js` mediante `phase:opened`, `modelosApi` y `delegateActions`:**
+  - Ampliado [`static/js/services/modelos_api.js`](../../src/guarida_manager/web/static/js/services/modelos_api.js) con `getRecommendations` y `downloadSelectedModels`.
+  - Suscritos en [`static/app.js`](../../src/guarida_manager/web/static/app.js) los eventos `tools:reload`, `finetuning:reload` y `phase:opened` sobre `GuarIdAEvents.bus`.
+  - Migrado [`static/js/fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js) (`350` -> **`323` lin.**) eliminando **11 callbacks cruzados** de su `ctx` (`loadFineTuning`, `loadMemory`, `loadProjects`, `loadSessions`, `loadTools`, `refreshCoordinadorStatus`, `refreshMultiAgentStatus`, `refreshOpenCodeStatus`, `refreshStatus`, `refreshTunnelStatus`, `startDownloadPolling`) y sustituyendo el re-enlace de `[data-phase-nav]` por `GuarIdAActions.delegateActions`.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.49s`**).
+- **Migracion completa de `js/afinamiento.js` a `modelosApi` + `EventBus` + `delegateActions`:**
+  - Ampliado [`static/js/services/modelos_api.js`](../../src/guarida_manager/web/static/js/services/modelos_api.js) con `calibrateCam`, `evaluateSpecialties` y `calibratePrecision` (y parametros opcionales `modo_evaluacion`/`modo_cam` en `autoCalibrate`).
+  - Migrado [`static/js/afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js) (`365` -> **`311` lin.**, `-54` netas) eliminando todas las llamadas `api("/api/...")` inline, el callback `startCalibrationPolling` de su `ctx` y los 7 bucles `querySelectorAll().forEach(addEventListener)` por delegacion unica `GuarIdAActions.delegateActions`.
+  - Verificado con `verificar_todo.py --skip-tests` (**`8/8 OK`, `9.61s`**).
 - **Capa de datos `js/services/sistema_api.js` y migracion completa de `integraciones_ui.js`:**
   - Creado [`static/js/services/sistema_api.js`](../../src/guarida_manager/web/static/js/services/sistema_api.js) (`GuarIdASistemaApi.createSistemaApi`: agentes, coordinador CPU, OpenCode, tunel HTTPS, temporales, Local Worker, OAuth2 y Lineas Rojas — cero DOM, cero estado).
   - Migradas las **19 llamadas `api("/api/...")`** en [`static/js/integraciones_ui.js`](../../src/guarida_manager/web/static/js/integraciones_ui.js) a `sistemaApi` (`-23` lin. netas).

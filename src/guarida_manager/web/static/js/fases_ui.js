@@ -11,17 +11,7 @@
       $,
       api,
       esc,
-      loadFineTuning,
-      loadMemory,
       loadProjectFilesAndAst,
-      loadProjects,
-      loadSessions,
-      loadTools,
-      refreshCoordinadorStatus,
-      refreshMultiAgentStatus,
-      refreshOpenCodeStatus,
-      refreshStatus,
-      refreshTunnelStatus,
       renderAstEmptyProjectState,
       renderAstProjectsSelect,
       renderPhase3Embeddings,
@@ -32,10 +22,11 @@
       renderPhase6ArchiveTable,
       setPhasesRailVisible,
       showToast,
-      startDownloadPolling,
       state,
       updateConfigToggleButton,
     } = ctx;
+    const modelosApi = ctx.modelosApi || global.GuarIdAModelosApi.createModelosApi(api);
+    const bus = ctx.bus || global.GuarIdAEvents.bus;
 
     async function loadBook(autoJumpToCurrent = false) {
       const data = await api("/api/phases");
@@ -103,9 +94,16 @@
         })
         .join("");
 
-      list.querySelectorAll("[data-phase-nav]").forEach((btn) => {
-        btn.addEventListener("click", () => openPhase(Number(btn.getAttribute("data-phase-nav")), false));
-      });
+      global.GuarIdAActions.delegateActions(
+        list,
+        {},
+        {
+          key: "book-phases-list",
+          attr: "data-phase-nav",
+          autoDisable: false,
+          defaultHandler: (btn) => openPhase(Number(btn.getAttribute("data-phase-nav")), false),
+        }
+      );
 
       const curIdx = fases.findIndex((f) => f.num === state.currentPhase);
       const curObj = curIdx >= 0 ? fases[curIdx] : null;
@@ -178,30 +176,8 @@
       });
       renderBookRail();
 
-      if (num === 1) {
-        loadRecommendations();
-        loadTools();
-        loadCatalog();
-      }
-      if (num === 2) {
-        loadCatalog();
-        loadFineTuning();
-      }
-      if (num === 3) {
-        refreshTunnelStatus();
-        refreshStatus();
-      }
-      if (num === 4) {
-        loadProjects();
-        loadSessions();
-      }
-      if (num === 5) {
-        loadMemory();
-        refreshOpenCodeStatus();
-        refreshCoordinadorStatus();
-        refreshMultiAgentStatus();
-        loadCatalog();
-      }
+      if (num === 1) loadRecommendations();
+      bus.emit("phase:opened", { num });
     }
 
     async function completePhase(num) {
@@ -230,11 +206,8 @@
               `Descargando ${pendingSel.length} modelo(s) seleccionado(s) para pasar a Afinamiento...`,
               "info"
             );
-            await api("/api/models/download-selected", {
-              method: "POST",
-              body: JSON.stringify({ modelos: pendingSel, async: true }),
-            });
-            startDownloadPolling();
+            await modelosApi.downloadSelectedModels(pendingSel, true);
+            bus.emit("downloads:poll");
             return;
           }
         }
@@ -276,7 +249,7 @@
 
     async function loadRecommendations(objetivo = null) {
       const obj = objetivo || state.fineTuning?.objetivo_uso || "equilibrado";
-      const data = await api(`/api/models/recommendations?objetivo=${encodeURIComponent(obj)}`);
+      const data = await modelosApi.getRecommendations(obj);
       state.recommendations = data;
       if (Array.isArray(state.fineTuning?.modelos_preseleccionados)) {
         state.selectedRecModels = new Set(state.fineTuning.modelos_preseleccionados);
@@ -321,7 +294,7 @@
     }
 
     async function loadCatalog() {
-      const data = await api("/api/models");
+      const data = await modelosApi.listModels();
       state.models = data.modelos || [];
       state.embWinners = data.emb_ganadores || null;
       renderPhase3Embeddings();

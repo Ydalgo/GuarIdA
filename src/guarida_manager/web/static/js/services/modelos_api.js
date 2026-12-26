@@ -11,6 +11,10 @@
 
     return {
       listModels: () => _call("/api/models"),
+      getRecommendations: (objetivo = "equilibrado") =>
+        _call(`/api/models/recommendations?objetivo=${encodeURIComponent(objetivo)}`),
+      downloadSelectedModels: (modelos, async = true) =>
+        _post("/api/models/download-selected", { modelos, async }),
       archiveModel: (modeloId, motivo = "") =>
         _post("/api/models/archive", { modelo_id: modeloId, motivo }),
       autoCalibrate: (modeloId, opts = {}) =>
@@ -18,6 +22,24 @@
           modelo_id: modeloId,
           perfil: opts.perfil || "rapido",
           nivel: opts.nivel || "quick",
+          ...(opts.modo_evaluacion ? { modo_evaluacion: opts.modo_evaluacion } : {}),
+          ...(opts.modo_cam ? { modo_cam: opts.modo_cam } : {}),
+          async: opts.async !== false,
+        }),
+      calibrateCam: (modeloId, modo = "rapido") =>
+        _post("/api/models/calibrate-cam", { modelo_id: modeloId, modo, async: true }),
+      evaluateSpecialties: (modeloId, opts = {}) =>
+        _post("/api/models/evaluate-specialties", {
+          modelo_id: modeloId,
+          capa: opts.capa || "rapida",
+          temperaturas: opts.temperaturas || [0.1],
+          async: opts.async !== false,
+        }),
+      calibratePrecision: (modelos, opts = {}) =>
+        _post("/api/models/calibrate-precision", {
+          modelos,
+          nivel: opts.nivel || "quick",
+          modo_evaluacion: opts.modo_evaluacion || "auto",
           async: opts.async !== false,
         }),
       calibrateEmbeddings: (modelos, opts = {}) =>

@@ -168,6 +168,29 @@
   bus.on("projects:reload", () => loadProjects());
   bus.on("sessions:reload", () => loadSessions());
   bus.on("memory:reload", () => loadMemory());
+  bus.on("tools:reload", () => loadTools());
+  bus.on("finetuning:reload", () => loadFineTuning());
+  bus.on("phase:opened", ({ num } = {}) => {
+    if (num === 1) {
+      loadTools();
+      loadCatalog();
+    } else if (num === 2) {
+      loadCatalog();
+      loadFineTuning();
+    } else if (num === 3) {
+      refreshTunnelStatus();
+      refreshStatus();
+    } else if (num === 4) {
+      loadProjects();
+      loadSessions();
+    } else if (num === 5) {
+      loadMemory();
+      refreshOpenCodeStatus();
+      refreshCoordinadorStatus();
+      refreshMultiAgentStatus();
+      loadCatalog();
+    }
+  });
 
   const {
     formatHumanError,

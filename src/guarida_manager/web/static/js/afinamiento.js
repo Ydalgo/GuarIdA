@@ -33,10 +33,11 @@
       renderWinnerConfigSummaryHtml,
       setRightActivityVisible,
       showToast,
-      startCalibrationPolling,
       syncRightActivityState,
       _tierRolGlobal,
     } = ctx;
+    const modelosApi = ctx.modelosApi || global.GuarIdAModelosApi.createModelosApi(api);
+    const bus = ctx.bus || global.GuarIdAEvents.bus;
 
   const { openModelDetailInspector } = window.GuarIdAAfinamientoInspector.crear(ctx);
 
@@ -198,23 +199,23 @@
               ${espTilesHtml}
             </div>
             <div class="row-actions" style="gap:6px;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 16 Especialidades">
+              <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-action="gen-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 16 Especialidades">
                 ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (4 en 1)"}
               </button>
-              <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate" data-action="gen-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
                 ${prec != null ? "Repetir Tests" : "Tests Precisión"}
               </button>
-              <button type="button" class="btn btn-outline btn-sm btn-phase4-cam" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Calibración Adaptativa CAM: descubre temperatura, sampling, prompt P0-P4, límites y perfiles">
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-cam" data-action="gen-cam" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Calibración Adaptativa CAM: descubre temperatura, sampling, prompt P0-P4, límites y perfiles">
                 Calibrar CAM
               </button>
-              <button type="button" class="btn btn-outline btn-sm btn-phase4-specialties" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Evalúa las 16 especialidades (orquestador, validador, obediencia AGENTS.md, RAG, internet, mucho contexto, resúmenes, triage rápido...) y guarda todo en SQLite">
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-specialties" data-action="gen-specialties" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Evalúa las 16 especialidades (orquestador, validador, obediencia AGENTS.md, RAG, internet, mucho contexto, resúmenes, triage rápido...) y guarda todo en SQLite">
                 ${espRes ? "Repetir 16 Esp." : "16 Especialidades"}
               </button>
-              <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
+              <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep" data-action="gen-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">
                 Barrido llama.cpp
               </button>
             </div>
-            <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Ver guía y detalle completo &rarr;</button>
+            <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-action="gen-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Ver guía y detalle completo &rarr;</button>
           </div>
         `;
         } catch (errCard) {
@@ -224,129 +225,74 @@
       })
       .join("");
 
-    grid.querySelectorAll(".btn-phase4-open-detail").forEach((btn) => {
-      btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        const mid = btn.getAttribute("data-model");
-        if (mid) openModelDetailInspector(mid);
-      });
-    });
-
-    grid.querySelectorAll(".phase4-card[data-model-detail]").forEach((card) => {
-      card.addEventListener("click", (ev) => {
-        if (ev.target.closest("button")) return;
-        const mid = card.getAttribute("data-model-detail");
-        if (mid) openModelDetailInspector(mid);
-      });
-    });
-
-    grid.querySelectorAll(".btn-phase4-auto").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Iniciando Auto 4-en-1 para '${mid}' (Barrido -> Tests -> CAM -> 16 Especialidades)...`, "info");
-        try {
+    global.GuarIdAActions.delegateActions(
+      grid,
+      {
+        "gen-detail": (btn) => {
+          const mid = btn.getAttribute("data-model");
+          if (mid) openModelDetailInspector(mid);
+        },
+        "gen-auto": async (btn) => {
+          const mid = btn.getAttribute("data-model");
+          showToast(`Iniciando Auto 4-en-1 para '${mid}' (Barrido -> Tests -> CAM -> 16 Especialidades)...`, "info");
           setRightActivityVisible(true, false);
-          const nivel = $("phase4-benchmark-level")?.value || "quick";
-          const modoEval = $("phase4-eval-profile")?.value || "auto";
-          await api("/api/models/auto-calibrate", {
-            method: "POST",
-            body: JSON.stringify({
-              modelo_id: mid,
-              perfil: "rapido",
-              nivel,
-              modo_evaluacion: modoEval,
-              modo_cam: "rapido",
-              async: true,
-            }),
+          await modelosApi.autoCalibrate(mid, {
+            nivel: $("phase4-benchmark-level")?.value || "quick",
+            modo_evaluacion: $("phase4-eval-profile")?.value || "auto",
+            modo_cam: "rapido",
           });
-          startCalibrationPolling();
-        } catch (err) {
-          showToast(err.message, "err");
-          btn.disabled = false;
-        }
-      });
-    });
-
-    grid.querySelectorAll(".btn-phase4-cam").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Iniciando calibración adaptativa CAM para '${mid}' (progreso en columna derecha)...`, "info");
-        try {
+          bus.emit("calibration:poll");
+        },
+        "gen-cam": async (btn) => {
+          const mid = btn.getAttribute("data-model");
+          showToast(`Iniciando calibración adaptativa CAM para '${mid}' (progreso en columna derecha)...`, "info");
           setRightActivityVisible(true, false);
-          await api("/api/models/calibrate-cam", {
-            method: "POST",
-            body: JSON.stringify({ modelo_id: mid, modo: "rapido", async: true }),
-          });
-          startCalibrationPolling();
-        } catch (err) {
-          showToast(err.message, "err");
-          btn.disabled = false;
-        }
-      });
-    });
-
-    grid.querySelectorAll(".btn-phase4-specialties").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Iniciando test de 16 Especialidades para '${mid}' (progreso en columna derecha)...`, "info");
-        try {
+          await modelosApi.calibrateCam(mid, "rapido");
+          bus.emit("calibration:poll");
+        },
+        "gen-specialties": async (btn) => {
+          const mid = btn.getAttribute("data-model");
+          showToast(`Iniciando test de 16 Especialidades para '${mid}' (progreso en columna derecha)...`, "info");
           setRightActivityVisible(true, false);
           const nivel = $("phase4-benchmark-level")?.value || "quick";
           const capa = nivel === "deep" ? "profunda" : "rapida";
           const temperaturas = (nivel === "standard" || nivel === "deep") ? [0.0, 0.1, 0.25, 0.4] : [0.1];
-          await api("/api/models/evaluate-specialties", {
-            method: "POST",
-            body: JSON.stringify({ modelo_id: mid, capa, temperaturas, async: true }),
-          });
-          startCalibrationPolling();
-        } catch (err) {
-          showToast(err.message, "err");
-          btn.disabled = false;
-        }
-      });
-    });
-
-    grid.querySelectorAll(".btn-phase4-sweep").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Iniciando barrido real llama.cpp para '${mid}' (progreso en columna derecha)...`, "info");
-        try {
+          await modelosApi.evaluateSpecialties(mid, { capa, temperaturas });
+          bus.emit("calibration:poll");
+        },
+        "gen-sweep": async (btn) => {
+          const mid = btn.getAttribute("data-model");
+          showToast(`Iniciando barrido real llama.cpp para '${mid}' (progreso en columna derecha)...`, "info");
           setRightActivityVisible(true, false);
-          await api("/api/models/sweep", {
-            method: "POST",
-            body: JSON.stringify({ modelo_id: mid, perfil: "rapido", async: true }),
+          await modelosApi.sweepModel(mid);
+          bus.emit("calibration:poll");
+        },
+        "gen-calibrate": async (btn) => {
+          const mid = btn.getAttribute("data-model");
+          showToast(`Iniciando tests de '${mid}'...`, "info");
+          await modelosApi.calibratePrecision([mid], {
+            nivel: $("phase4-benchmark-level")?.value || "quick",
+            modo_evaluacion: $("phase4-eval-profile")?.value || "auto",
           });
-          startCalibrationPolling();
-        } catch (err) {
-          showToast(err.message, "err");
-          btn.disabled = false;
-        }
-      });
-    });
-
-    grid.querySelectorAll(".btn-phase4-calibrate").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const mid = btn.getAttribute("data-model");
-        btn.disabled = true;
-        showToast(`Iniciando tests de '${mid}'...`, "info");
-        try {
-          const nivel = $("phase4-benchmark-level")?.value || "quick";
-          const modoEval = $("phase4-eval-profile")?.value || "auto";
-          await api("/api/models/calibrate-precision", {
-            method: "POST",
-            body: JSON.stringify({ modelos: [mid], async: true, nivel, modo_evaluacion: modoEval }),
-          });
-          startCalibrationPolling();
-        } catch (err) {
-          showToast(err.message, "err");
-          btn.disabled = false;
-        }
-      });
-    });
+          bus.emit("calibration:poll");
+        },
+      },
+      { key: "phase4-models-grid", showToast }
+    );
+    global.GuarIdAActions.delegateActions(
+      grid,
+      {},
+      {
+        key: "phase4-models-cards",
+        attr: "data-model-detail",
+        autoDisable: false,
+        defaultHandler: (card, ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+          const mid = card.getAttribute("data-model-detail");
+          if (mid) openModelDetailInspector(mid);
+        },
+      }
+    );
   }
 
   const { renderPhase4EmbeddingsGrid } = window.GuarIdAAfinamientoEmbeddings.crear({
