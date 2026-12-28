@@ -53,6 +53,9 @@ class BrokerZeroTrust:
         ag = str(agent_id).strip()
         if not ag:
             raise ValueError("agent_id obligatorio.")
+        scopes_norm = frozenset(str(s).strip() for s in scopes if str(s).strip())
+        if "*" in scopes_norm:
+            raise ValueError("El scope comodin '*' no esta permitido en BrokerZeroTrust; declare permisos explicitos.")
         self._agentes_revocados.discard(ag)
         nonce = secrets.token_hex(12)
         firma = hmac.new(self._clave, f"{ag}:{nonce}".encode("utf-8"), hashlib.sha256).hexdigest()[:24]
@@ -60,7 +63,7 @@ class BrokerZeroTrust:
         reg = TokenEfimeroAgente(
             token=tok_str,
             agent_id=ag,
-            scopes=frozenset(str(s).strip() for s in scopes if str(s).strip()),
+            scopes=scopes_norm,
             expira_en=time.time() + max(1.0, float(ttl_s)),
         )
         self._tokens[tok_str] = reg
@@ -102,7 +105,7 @@ class BrokerZeroTrust:
             return False, f"Acceso revocado para agente '{reg.agent_id}'."
         if ts > reg.expira_en:
             return False, f"Token expirado para agente '{reg.agent_id}'."
-        if scope_requerido not in reg.scopes and "*" not in reg.scopes:
+        if scope_requerido not in reg.scopes:
             self._auditoria.append(
                 {"evento": "scope_denegado", "agent_id": reg.agent_id, "scope": scope_requerido}
             )
@@ -150,10 +153,16 @@ class ResultadoDLP:
 class InspectorDLPSalida:
     """Inspecciona salidas de red buscando secretos, PII y dominios fuera de allowlist (ADR-051)."""
 
-    def __init__(self, dominios_permitidos: Optional[set[str] | list[str]] = None) -> None:
+    def __init__(
+        self,
+        dominios_permitidos: Optional[set[str] | list[str]] = None,
+        *,
+        permitir_cualquier_dominio: bool = False,
+    ) -> None:
         self.dominios_permitidos = {
             d.strip().lower() for d in (dominios_permitidos or ()) if d.strip()
         }
+        self.permitir_cualquier_dominio = bool(permitir_cualquier_dominio)
         self._sanitizador = SanitizadorPrivacidad(modo="rgpd_estricto")
 
     def inspeccionar_salida(
@@ -171,12 +180,19 @@ class InspectorDLPSalida:
             )
 
         host = (urlparse(url).hostname or "").lower()
-        if self.dominios_permitidos and host not in self.dominios_permitidos:
-            return ResultadoDLP(
-                permitido=False,
-                motivo=f"Dominio '{host}' fuera de la egress allowlist.",
-                hallazgos=[f"egress_bloqueado:{host}"],
-            )
+        if not self.permitir_cualquier_dominio:
+            if not self.dominios_permitidos:
+                return ResultadoDLP(
+                    permitido=False,
+                    motivo="Salida bloqueada: egress allowlist vacia (politica fail-closed).",
+                    hallazgos=["egress_sin_allowlist"],
+                )
+            if host not in self.dominios_permitidos:
+                return ResultadoDLP(
+                    permitido=False,
+                    motivo=f"Dominio '{host}' fuera de la egress allowlist.",
+                    hallazgos=[f"egress_bloqueado:{host}"],
+                )
 
         superficie = f"{url}\n{cuerpo}"
         hallazgos: list[str] = []

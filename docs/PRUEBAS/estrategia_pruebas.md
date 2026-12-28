@@ -44,7 +44,9 @@ Garantizar validación rápida, determinista y 100 % offline de todos los módul
 - `test_binaries_cuda.py`: resolucion CUDA portable (`llama-*-bin-win-cuda-*` + `cudart`), preferencia `forzar_vulkan` / `GUARIDA_BACKEND_PREFERIDO`, extraccion de DLLs `cudart`, respaldo automatico a Vulkan ante fallo y deteccion de ramas CUDA en actualizaciones online (verificado `5/5 OK`, `0.371s` el 2026-12-23).
 - `test_model_storage.py`: clasificacion de embeddings, rutas personalizadas independientes (`embeddings_dir`) y reubicacion en cascada de modelos (verificado `4/4 OK`, `1.963s` el 2026-12-23).
 - `test_tuning.py`: descubrimiento de capacidades, búsqueda por etapas, scoring generativo y benchmark RAG de embeddings.
-- `test_web.py`: libro de 5 fases (Hardware y Descargas, Afinamiento, Bunkerizado, Chat e IDE, Agentes y Descartes), logs categorizados, banner global de descargas, calibración, embeddings, RAG, memoria, chat SSE y túnel (verificado `35/35 OK` el 2026-12-23).
+- `test_web.py`: libro de 5 fases (Hardware y Descargas, Afinamiento, Bunkerizado, Chat e IDE, Agentes y Descartes), logs categorizados, banner global de descargas, calibración, embeddings, RAG, memoria, chat SSE y túnel (verificado `35/35 OK`, `133.814s` el 2026-12-28 tras actualizar 3 aserciones/patches obsoletos por la modularización de `static/js/` y `web/servicios/catalogo.py`).
+- `test_escanear_agentes_local.py`: escáner local incremental con caché SHA-256 (`herramientas/escanear_agentes_local.py`), detección de secretos/patrones de riesgo y validación de binarios/módulos MCP (`3/3 OK`, `0.037s` el 2026-12-28).
+- `test_mcp_main.py`: contrato del entrypoint `python -m guarida_manager.mcp` (`2/2 OK`, `0.609s` el 2026-12-28) y respuesta real JSON-RPC `initialize` por `stdio`.
 - `test_planes_energia_termico.py`: carga de `datos/planes_energia.json`, cambio temporal a `GuarIdA Enfriamiento` / `GuarIdA Turbo` con fallback a `Equilibrado` / `Alto rendimiento`, restauracion de plan previo y enfriamiento activo + EcoQoS en `comprobar_y_aplicar_proteccion_termica` (verificado `6/6 OK`, `0.071s` el 2026-12-23).
 - `test_cache.py` / `test_core.py`: segregación SQLite, migraciones, telemetría rotativa y memoria inmutable `superseded`.
 - `test_proyectos.py` / `test_arbol_nodos.py` / `test_bateria_arbol.py` / `test_indice_hibrido.py`: AST, BPE, seguridad de escaneo, RAG híbrido, VLM y servidor MCP.
@@ -65,6 +67,11 @@ Python estándar (`unittest`, `unittest.mock`, `tempfile`, `sqlite3`, `http.clie
 - **Deuda técnica conocida:** Ninguna en la suite unitaria actual (los 3 fallos heredados de `test_engine.py` y `test_indice_hibrido.py` quedaron saneados el 2026-12-03).
 
 ## 8. Integración y pruebas
+
+**Resultado verificado de endurecimiento `security_core.py` y `web/tunnel.py` (`2026-12-28`):**
+
+- `.\runtime\python\python.exe -m unittest discover -s tests/security -p "test_*.py" -v` → **`21/21 OK`** (`8.040s`, incluye `test_web_tunnel.py` `2/2` y casos fail-closed / sin comodin `"*"` en `test_security_advanced.py`).
+- `.\runtime\python\python.exe -m unittest discover -s tests -p "test_guardia_ejecucion.py" -v` → **`6/6 OK`** (`0.001s`).
 
 **Resultado verificado de recuperación automática Vulkan `ErrorDeviceLost` (`2026-12-13`):**
 

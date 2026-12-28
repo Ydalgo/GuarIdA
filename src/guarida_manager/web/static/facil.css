@@ -7,10 +7,10 @@
   --text: #111827;
   --muted: #6b7280;
   --border: #e5e7eb;
-  --primary: #10b981;
-  --primary-hover: #059669;
-  --danger: #ef4444;
-  --danger-hover: #dc2626;
+  --primary: #047857;
+  --primary-hover: #065f46;
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
   --info-bg: #eff6ff;
   --info-border: #bfdbfe;
   --ok-bg: #ecfdf5;
@@ -427,4 +427,20 @@ body {
 .muted {
   color: var(--muted);
   font-size: 14px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

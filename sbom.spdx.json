@@ -5,9 +5,9 @@
   "name": "sbom-guarida-manager",
   "documentNamespace": "https://spdx.org/spdxdocs/guarida-manager-0.2.16",
   "creationInfo": {
-    "created": "2026-12-26T22:36:49Z",
+    "created": "2026-12-27T20:15:52Z",
     "creators": [
-      "Tool: norma-sbom 0.1.2"
+      "Tool: norma-sbom 1.2.1"
     ]
   },
   "comment": "SBOM generado por norma-sbom. Alcance: dependencias declaradas en manifiestos del arbol (runtime, desarrollo y construccion). Estados: declarada (solo manifiesto), resuelta (version fijada en lockfile), verificada (fichero local analizado con SHA-256). Campo temporal unico: creationInfo.created. Resumen: 12 paquetes (12 declaradas, 0 resueltas, 0 verificadas).",

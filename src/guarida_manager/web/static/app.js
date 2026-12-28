@@ -1257,7 +1257,7 @@
     $,
     api,
     esc,
-    escapeHtml,
+    escapeHtml: esc,
     showToast,
     state,
   });

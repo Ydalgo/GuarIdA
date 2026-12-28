@@ -31,6 +31,7 @@ class GestorTunelRemoto:
         self._codigo_canje_unico: Optional[str] = None
         self._puerto_local: Optional[int] = None
         self._error_ultimo: Optional[str] = None
+        self._iniciando: bool = False
 
     def esta_activo(self) -> bool:
         with self._lock:
@@ -88,92 +89,99 @@ class GestorTunelRemoto:
         with self._lock:
             if self._proceso is not None and self._proceso.poll() is None:
                 return self.estado(incluir_secreto=True)
+            if self._iniciando:
+                raise RuntimeError("El túnel remoto ya está iniciándose.")
+            self._iniciando = True
             self._error_ultimo = None
 
-        ruta_bin = GestorHerramientasBunker.resolver_ruta_ejecutable("cloudflared")
-        if not ruta_bin:
-            ruta_bin = GestorHerramientasBunker.descargar_y_desplegar(
-                "cloudflared",
-                callback_progreso=callback_progreso,
+        try:
+            ruta_bin = GestorHerramientasBunker.resolver_ruta_ejecutable("cloudflared")
+            if not ruta_bin:
+                ruta_bin = GestorHerramientasBunker.descargar_y_desplegar(
+                    "cloudflared",
+                    callback_progreso=callback_progreso,
+                )
+
+            cmd = [
+                str(Path(ruta_bin)),
+                "tunnel",
+                "--no-autoupdate",
+                "--url",
+                f"http://127.0.0.1:{int(puerto_local)}",
+            ]
+            proceso = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
             )
 
-        cmd = [
-            str(Path(ruta_bin)),
-            "tunnel",
-            "--no-autoupdate",
-            "--url",
-            f"http://127.0.0.1:{int(puerto_local)}",
-        ]
-        proceso = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-        )
+            evento_url = threading.Event()
+            url_encontrada: list[str] = []
+            ultimas_lineas: list[str] = []
 
-        evento_url = threading.Event()
-        url_encontrada: list[str] = []
-        ultimas_lineas: list[str] = []
-
-        def _leer_salida() -> None:
-            if proceso.stdout is None:
-                return
-            try:
-                for linea in proceso.stdout:
-                    texto = linea.strip()
-                    if texto:
-                        ultimas_lineas.append(texto)
-                        if len(ultimas_lineas) > 20:
-                            ultimas_lineas.pop(0)
-                    match = _REGEX_TRYCLOUDFLARE.search(linea)
-                    if match and not url_encontrada:
-                        url_encontrada.append(match.group(0))
-                        evento_url.set()
-            except Exception as _exc_ign:
-                _logger_tun.debug("Excepcion controlada en web/tunnel.py: %s", _exc_ign)
-            finally:
-                evento_url.set()
-
-        hilo_lector = threading.Thread(target=_leer_salida, daemon=True)
-        hilo_lector.start()
-
-        deadline = time.monotonic() + timeout_segundos
-        while time.monotonic() < deadline:
-            if url_encontrada:
-                break
-            if proceso.poll() is not None:
-                break
-            evento_url.wait(timeout=0.2)
-
-        if not url_encontrada:
-            try:
-                proceso.terminate()
-                proceso.wait(timeout=2)
-            except Exception:
+            def _leer_salida() -> None:
+                if proceso.stdout is None:
+                    return
                 try:
-                    proceso.kill()
+                    for linea in proceso.stdout:
+                        texto = linea.strip()
+                        if texto:
+                            ultimas_lineas.append(texto)
+                            if len(ultimas_lineas) > 20:
+                                ultimas_lineas.pop(0)
+                        match = _REGEX_TRYCLOUDFLARE.search(linea)
+                        if match and not url_encontrada:
+                            url_encontrada.append(match.group(0))
+                            evento_url.set()
                 except Exception as _exc_ign:
                     _logger_tun.debug("Excepcion controlada en web/tunnel.py: %s", _exc_ign)
-            detalle = " | ".join(ultimas_lineas[-3:]) if ultimas_lineas else "sin salida"
+                finally:
+                    evento_url.set()
+
+            hilo_lector = threading.Thread(target=_leer_salida, daemon=True)
+            hilo_lector.start()
+
+            deadline = time.monotonic() + timeout_segundos
+            while time.monotonic() < deadline:
+                if url_encontrada:
+                    break
+                if proceso.poll() is not None:
+                    break
+                evento_url.wait(timeout=0.2)
+
+            if not url_encontrada:
+                try:
+                    proceso.terminate()
+                    proceso.wait(timeout=2)
+                except Exception:
+                    try:
+                        proceso.kill()
+                    except Exception as _exc_ign:
+                        _logger_tun.debug("Excepcion controlada en web/tunnel.py: %s", _exc_ign)
+                detalle = " | ".join(ultimas_lineas[-3:]) if ultimas_lineas else "sin salida"
+                with self._lock:
+                    self._error_ultimo = f"No se obtuvo URL de trycloudflare.com ({detalle})"
+                raise RuntimeError(self._error_ultimo)
+
+            token = secrets.token_urlsafe(12)
+            codigo_unico = secrets.token_urlsafe(12)
             with self._lock:
-                self._error_ultimo = f"No se obtuvo URL de trycloudflare.com ({detalle})"
-            raise RuntimeError(self._error_ultimo)
+                self._proceso = proceso
+                self._url_publica = url_encontrada[0]
+                self._token_acceso = token
+                self._codigo_canje_unico = codigo_unico
+                self._puerto_local = int(puerto_local)
+                self._error_ultimo = None
 
-        token = secrets.token_urlsafe(12)
-        codigo_unico = secrets.token_urlsafe(12)
-        with self._lock:
-            self._proceso = proceso
-            self._url_publica = url_encontrada[0]
-            self._token_acceso = token
-            self._codigo_canje_unico = codigo_unico
-            self._puerto_local = int(puerto_local)
-            self._error_ultimo = None
-
-        return self.estado(incluir_secreto=True)
+            return self.estado(incluir_secreto=True)
+        finally:
+            with self._lock:
+                self._iniciando = False
 
     def detener(self) -> dict[str, Any]:
         """Detiene el proceso de cloudflared si está en ejecución."""

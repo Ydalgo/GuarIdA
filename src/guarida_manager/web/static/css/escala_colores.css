@@ -256,6 +256,6 @@
   border-radius: var(--radius-md);
   background: rgba(245, 158, 11, 0.13);
   border: 1px solid rgba(245, 158, 11, 0.4);
-  color: var(--badge-warn-bg);
+  color: var(--badge-warn-text, #854d0e);
   font-size: 12px;
 }

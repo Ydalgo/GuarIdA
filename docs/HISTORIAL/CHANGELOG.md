@@ -4,6 +4,29 @@
 
 ---
 
+## [Documentacion — Roadmap Ecosistema y Mejoras GuarIdA] — 2026-12-28
+
+- **Escaner local incremental de agentes y recuperacion de `test_web.py` (`35/35 OK`):**
+  - Creado [`herramientas/escanear_agentes_local.py`](../../herramientas/escanear_agentes_local.py) (100% stdlib offline, cache SHA-256 en `datos/cache_escaner_agentes.json`, validacion real de comandos/`__main__.py` MCP, secretos y patrones de riesgo, con `--snyk-new --max-snyk N` opcional para no agotar cuota diaria) y su suite [`tests/test_escanear_agentes_local.py`](../../tests/test_escanear_agentes_local.py) (`3/3 OK`, `0.037s`). Primera pasada real: `334` archivos escaneados offline, `0` hallazgos en `.gemini/config/plugins` y `opencode.json`, `7` alertas en cache temporal `.codex/.tmp/plugins/`.
+  - Corregidas las 3 pruebas obsoletas de [`tests/test_web.py`](../../tests/test_web.py) (`test_estaticos_estilo_antigravity`, `test_cuaderno_rag_guardar_cargar_anadir_eliminar_ficheros_y_chats` y `test_importar_modelo_gguf_local_endpoint` apuntando a `guarida_manager.web.servicios.catalogo.validar_integridad_gguf_estricta`). Suite completa `test_web.py`: **`35/35 OK` (`133.814s`)**.
+  - Actualizado `E0` en [`docs/ROADMAP.md`](../ROADMAP.md) reflejando el flujo local incremental y la futura migracion del motor completo a `AntiFugas`.
+- **Correcciones detectadas con `snyk-agent-scan` y `playwright-cli`:**
+  - Anadido [`src/guarida_manager/mcp/__main__.py`](../../src/guarida_manager/mcp/__main__.py) (entrypoint delgado que invoca `ServidorMCPGuarida().servir_stdio()`) para que `python -m guarida_manager.mcp` funcione desde clientes MCP (`opencode.json`). Verificado con [`tests/test_mcp_main.py`](../../tests/test_mcp_main.py) (`2/2 OK`) y `initialize` JSON-RPC real por `stdio`.
+  - Corregido `ReferenceError: escapeHtml is not defined` en [`src/guarida_manager/web/static/app.js`](../../src/guarida_manager/web/static/app.js) pasando `escapeHtml: esc` a `GuarIdAIntegracionesUI.crear(...)`.
+  - Eliminado el `404` de `/favicon.ico` anadiendo icono SVG inline en [`src/guarida_manager/web/static/index.html`](../../src/guarida_manager/web/static/index.html) y respuesta `204 No Content` en [`src/guarida_manager/web/server.py`](../../src/guarida_manager/web/server.py).
+  - Corregido el layout movil (`@media (max-width: 768px)`) al final de [`src/guarida_manager/web/static/css/chat_limpio.css`](../../src/guarida_manager/web/static/css/chat_limpio.css): barra superior adaptable (`height: auto; flex-wrap: wrap`), apilado vertical de `.phase8-layout` y pie adaptable. Verificado con `playwright-cli` en `390x844` (`scrollWidth: 390, innerWidth: 390, overflow: false`) y `0` errores / `0` advertencias de consola.
+
+- **Contraste y accesibilidad UI/UX (`web/static/`):** corregidos los fallos WCAG 2.1 detectados en auditoria (`css/tokens.css`, `css/barra_superior.css`, `css/escala_colores.css`, `styles.css`, `facil.css`): `--text-muted` subido a `#526074` (claro) y `#94a3b8` (oscuro), `.brand-name` legible en tema claro (`--brand-ink`), `--badge-warn-text` y `--badge-err-text` segregados por tema, `.activity-rail` usando `var(--bg-rail)`, botones de `facil.css` endurecidos (`#047857` / `#b91c1c`), `:focus-visible` y `@media (prefers-reduced-motion: reduce)`.
+- **Endurecimiento de seguridad (`security_core.py` y `web/tunnel.py`):**
+  - `InspectorDLPSalida`: politica *fail-closed* cuando `dominios_permitidos` esta vacio salvo `permitir_cualquier_dominio=True` explicito (`egress_sin_allowlist`).
+  - `BrokerZeroTrust`: rechazado el scope comodin `"*"` en `emitir_token` y eliminado el bypass en `verificar_llamada`.
+  - `GestorTunelRemoto.iniciar()`: bandera `_iniciando` bajo `self._lock` (con limpieza en `finally`) para impedir lanzamientos concurrentes y fuga de subprocesos `cloudflared`.
+  - Anadida suite unitaria [`tests/security/test_web_tunnel.py`](../../tests/security/test_web_tunnel.py) y casos nuevos en [`tests/security/test_security_advanced.py`](../../tests/security/test_security_advanced.py).
+- Incorporado **Bloque E** en [`docs/ROADMAP.md`](../ROADMAP.md) con el plan detallado paso a paso (`E0`–`E6`) para `GuarIdA` (puesta a punto de Playwright CLI y `SNYK_TOKEN`, auditoria UI/UX del libro web de 10 fases, E2E real con streaming SSE y logs, endurecimiento defensivo de Fases 7 y 10, estudio de Grafo AST/RAG/MCP, mantenibilidad Python y diseno de las 6 capacidades propias de `GuarIdA`).
+- Anadida la estrategia transversal del ecosistema de capacidades propias (`GuarIdA`, `NORMA`, `AntiFugas`, `GT`, `GTM`), la estructura conceptual `CAPACIDADES/` y el diagrama Mermaid de ejecucion determinista entre proyectos.
+
+---
+
 ## [Sin publicar — `feat/streaming-kv-slots-m3m4`] — 2026-12-26
 
 ### Cohesion de Entrypoints (`norma verificar`)

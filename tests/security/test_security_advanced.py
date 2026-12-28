@@ -40,6 +40,9 @@ class TestSecurityAdvancedADR047a055(unittest.TestCase):
         ok_rev, _ = broker.verificar_llamada(tok.token, "read:repo")
         self.assertFalse(ok_rev)
 
+        with self.assertRaises(ValueError):
+            broker.emitir_token("agente_unsafe", ["*"], ttl_s=60.0)
+
         # Encadenamiento MCP: no puede delegar permisos no poseidos ni superar max_hops
         mcp_ctrl = ControladorEncadenamientoMCP(max_hop_depth=2)
         ok_d, _, _ = mcp_ctrl.validar_delegacion(
@@ -58,6 +61,14 @@ class TestSecurityAdvancedADR047a055(unittest.TestCase):
         self.assertFalse(ok_hop)
 
     def test_dlp_salida_y_kill_switch(self):
+        dlp_sin_allowlist = InspectorDLPSalida()
+        res_vacio = dlp_sin_allowlist.inspeccionar_salida("https://example.com/", bunker_cerrado=False)
+        self.assertFalse(res_vacio.permitido)
+        self.assertIn("egress_sin_allowlist", res_vacio.hallazgos)
+
+        dlp_abierto = InspectorDLPSalida(permitir_cualquier_dominio=True)
+        self.assertTrue(dlp_abierto.inspeccionar_salida("https://example.com/", "ok", bunker_cerrado=False).permitido)
+
         dlp = InspectorDLPSalida(dominios_permitidos={"api.github.com"})
         self.assertFalse(dlp.inspeccionar_salida("https://api.github.com/repos", bunker_cerrado=True).permitido)
         self.assertFalse(dlp.inspeccionar_salida("https://evil.example/leak", bunker_cerrado=False).permitido)

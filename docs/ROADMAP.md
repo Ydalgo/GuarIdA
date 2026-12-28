@@ -47,7 +47,80 @@ flowchart LR
 
 ---
 
-## 3. Referencias Rapidas
+## 3. Bloque E — Ecosistema de Capacidades Propias y Mejora Integral de GuarIdA
+
+> **Criterio rector (enfoque hibrido):** estudiar referencias externas de calidad para extraer principios verificables, **no** acumular 50 skills genericas ni duplicar reglas normativas en decenas de `SKILL.md`. Separar tres capas: **Universal** (ingenieria, seguridad, testing, evidencias), **Especializada** (agentes, gobernanza, credenciales, contexto, ciberseguridad) y **Operativa** (`SKILL.md` ligeros de activacion).
+
+```mermaid
+flowchart LR
+    E0["E0: Puesta a punto\nPlaywright + SNYK_TOKEN"] --> E1["E1: UI/UX\n10 fases + modo facil"]
+    E1 --> E2["E2: E2E Real\nPlaywright + SSE + logs"]
+    E0 --> E3["E3: Seguridad\nFases 7 (Bunker) y 10 (Tunel)"]
+    E2 --> E4["E4: Grafo AST y RAG\nGraphify / Archify / MCP"]
+    E3 --> E5["E5: Mantenibilidad\nmodern-python + Ponytail"]
+    E4 --> E6["E6: Capacidades Propias\n6 modulos de GuarIdA"]
+    E5 --> E6
+```
+
+### 3.1. Paso a Paso Detallado para `GuarIdA`
+
+| Fase | Estado | Paso concreto / Alcance en `GuarIdA` | Herramientas / Referencias | Criterio de cierre |
+| :--- | :---: | :--- | :--- | :--- |
+| **E0** | `EN PROGRESO` | **Puesta a punto de herramientas locales:** (1) `playwright-cli` operativo fuera del sandbox; (2) `SNYK_TOKEN` y `uv` configurados en variables de usuario de Windows; (3) escaner local determinista incremental con cache SHA-256 (`herramientas/escanear_agentes_local.py`) para auditar `SKILL.md` y configs MCP sin quemar cuota diaria de Snyk (con `--snyk-new --max-snyk N` solo para archivos nuevos/modificados); (4) integracion futura del motor completo en **`AntiFugas`** (`seguridad_mcp`). | `@playwright/cli 0.1.27`, `herramientas/escanear_agentes_local.py`, `snyk-agent-scan 0.7.5` (opcional) | Escaner local pasando sin hallazgos criticos/altos y `playwright-cli` con `0` errores JS en `/` y `/facil`. |
+| **E1** | `PENDIENTE` | **Auditoria y pulido UI/UX (libro web de 10 fases + modo facil):** inspeccionar `src/guarida_manager/web/static/` (`index.html`, `app.js`, `styles.css`, `css/tokens.css`, `css/`, `js/`, `facil.*`). Revisar jerarquia visual, contraste, tipografia, accesibilidad, estados vacios/de error y consistencia entre fases sin anadir frameworks ni romper el enfoque 100% offline/ligero. *(Solo consultar `Hallmark` si se plantea un rediseno desde cero.)* | Plugin `diseno-ui` (`ui-ux-pro-max`, `impeccable`) | Informe priorizado de mejoras UX/A11y, cambios aplicados sobre `tokens.css`/vistas y `herramientas/verificar_todo.py --skip-tests` en verde. |
+| **E2** | `PENDIENTE` | **Testing E2E real en navegador:** automatizar recorridos funcionales y visuales contra `src/guarida_manager/web/server.py` (`ControladorWebGuarida`) cubriendo: (a) navegacion por las 10 fases, (b) **streaming SSE** en `POST /api/chat`, (c) consola de logs categorizados en vivo y (d) capturas en escritorio y movil. | Plugin `qa-navegador` (`playwright-cli`) | Script/suite E2E reproducible, 0 errores JS en consola y evidencia visual verificada en escritorio y movil. |
+| **E3** | `PENDIENTE` | **Endurecimiento defensivo de Fases 7 (Privacidad/Bunker) y 10 (Tunel):** construir contexto de auditoria y revisar `src/guarida_manager/security/` (`authentication.py`, `authorization.py`, `browser_guard.py`, `guardia_ejecucion.py`, `lineas_rojas.py`, `origin_policy.py`, `prefiltro_inyeccion.py`, `recovery_integrity.py`, `sanitizer.py`, `security_core.py`, `supply_chain.py`) y `src/guarida_manager/web/tunnel.py`. Buscar defaults inseguros, *sharp edges*, fallos de politica de origen/autenticacion, integridad de descargas GGUF y riesgos de cadena de suministro. | Plugin `seguridad-auditoria` (`audit-context-building`, `sharp-edges`, `differential-review`, `supply-chain-risk-auditor`) + ref. `OWASP Cheat Sheet Series` | Matriz de hallazgos (severidad, confianza, evidencia, ruta), remediaciones aplicadas y tests de regresion de seguridad en verde. |
+| **E4** | `PENDIENTE` | **Estudio de Grafo AST, RAG hibrido y protocolos:** contrastar `datos/proyecto_grafo.db` (`projects/arbol_nodos.py`, `projects/proyectos.py`, `indice_hibrido.py`) y las herramientas MCP frente a referencias externas (`Graphify`, `Archify`, `Superpowers`, `MCP Servers`). Evaluar mejoras de visualizacion de dependencias y descomposicion estructurada de tareas. | Referencias de estudio (`Graphify`, `Archify`, `Superpowers`, `MCP Servers`) | ADR o ficha tecnica en `docs/` con mejoras seleccionadas, descartes justificados y plan de implementacion acotado. |
+| **E5** | `PENDIENTE` | **Mantenibilidad y simplificacion Python:** auditar `src/guarida_manager/` para detectar sobre-abstracciones, helpers redundantes y oportunidades de limpieza manteniendo compatibilidad con Python embebido (`runtime/python/python.exe`). | Skill `modern-python` + principios de `Ponytail` | Simplificaciones incrementales aplicadas con `unittest` y `verificar_todo.py` pasando sin regresiones. |
+| **E6** | `PENDIENTE` | **Diseno de las 6 capacidades propias de `GuarIdA`:** destilar principios de E1–E5 en modulos/capacidades propias adaptadas a hardware local y permisos controlados (ver lista en 3.2). | Arquitectura propia + `NORMA` | Fichas, pruebas de conformidad y medicion experimental (calidad, tokens, tiempo, falsos positivos) por capacidad. |
+
+### 3.2. Las 6 Capacidades Propias Objetivo de `GuarIdA`
+
+1. **`orquestacion_multiagente`**: asignacion de tareas, dependencias, paralelismo y aislamiento.
+2. **`politicas_autoridad`**: permisos, capacidades y limites independientes del modelo.
+3. **`evaluacion_modelos`**: pruebas ciegas, conjuntos independientes, prevencion de contaminacion y metricas.
+4. **`rag_hibrido`**: AST, busqueda lexica (BM25), embeddings y recuperacion contextual.
+5. **`optimizacion_inferencia`**: CPU, RAM, VRAM, cuantizacion y seleccion de modelos.
+6. **`seguridad_agentes`**: aislamiento, validacion de herramientas y proteccion frente a instrucciones maliciosas.
+
+### 3.3. Estrategia Transversal del Ecosistema (5 Proyectos Interoperables)
+
+> Los 5 proyectos conservan su propia autoridad y responsabilidad, sin acoplarse como dependencias obligatorias entre si. `NORMA` gobierna y verifica de forma determinista; `GuarIdA` ejecuta agentes bajo permisos controlados; `GTM` gestiona identidad y credenciales; `GT` mide y optimiza contexto; `AntiFugas` detecta y contiene amenazas.
+
+| Orden | Proyecto | Referencias prioritarias a estudiar | Primeras capacidades propias a disenar |
+| :---: | :--- | :--- | :--- |
+| **1** | **GuarIdA** | `Superpowers`, `Anthropic Skills`, `Trail of Bits Skills`, `MCP Servers`, `Playwright CLI` | `orquestacion_multiagente`, `politicas_autoridad`, `evaluacion_modelos`, `rag_hibrido`, `optimizacion_inferencia`, `seguridad_agentes` |
+| **2** | **NORMA** | `Superpowers`, `Trail of Bits Skills`, `Anthropic Skills`, `OpenSSF Scorecard`, `OpenSSF Criticality Score` | `analisis_requisitos`, `arquitectura_modular`, `seleccion_normativa`, `planificacion_dag`, `auditoria_evidencias`, `calidad_multilenguaje`, `gobernanza_licencias`, `auditoria_impacto` |
+| **3** | **AntiFugas** | `Trail of Bits Skills`, `Semgrep`, `YARA Rules`, `OpenSSF Scorecard`, `OWASP Cheat Sheet Series` | `analisis_malware`, `deteccion_exfiltracion`, `auditoria_red`, `sandbox_seguro`, `auditoria_dependencias`, `analisis_archivos`, `seguridad_mcp`, `clasificacion_hallazgos` |
+| **4** | **GT** | `Superpowers`, `Anthropic Skills`, `Tree-sitter`, `ccusage`, `SQLite` | `lectura_contextual`, `compresion_contexto`, `analisis_ast`, `busqueda_eficiente`, `gestion_cache`, `medicion_consumo`, `orquestacion_asincrona`, `deteccion_fugas` |
+| **5** | **GTM** | `Trail of Bits Skills`, `OWASP Cheat Sheet Series`, `OpenSSF Scorecard`, `GitHub Spec Kit`, `Superpowers` | `gestion_credenciales`, `autenticacion_github`, `almacenamiento_seguro`, `autorizacion_minimo_privilegio`, `integracion_git`, `conformidad_gtm`, `auditoria_secretos` |
+
+#### Estructura conceptual del catalogo gobernado (`CAPACIDADES/`)
+
+```text
+CAPACIDADES/
+├── UNIVERSALES/      # ingenieria, arquitectura, testing, seguridad, evidencias, documentacion
+├── ESPECIALIZADAS/   # agentes, gobernanza, credenciales, contexto, ciberseguridad
+├── PROYECTOS/        # GUARIDA, NORMA, GTM, GT, ANTIFUGAS
+└── CATALOGO/         # capacidades.json, dependencias.json, compatibilidad.json, procedencia.json, evaluaciones.json
+```
+
+Cada capacidad registrada debe documentar: identificador estable, objetivo y ambito, condiciones de activacion, entradas/salidas, dependencias, permisos requeridos, nivel de riesgo, compatibilidad con agentes, version y procedencia, pruebas de conformidad y consumo aproximado de contexto.
+
+#### Flujo determinista de ejemplo (tarea sensible: modificar autenticacion)
+
+```mermaid
+flowchart LR
+    N1["1. NORMA\npreflight"] --> G1["2. GuarIdA\nautoridad y agente"]
+    G1 --> M1["3. GTM\ncredenciales autorizadas"]
+    M1 --> A1["4. AntiFugas\nauditoria de seguridad"]
+    A1 --> N2["5. NORMA\nverificacion final"]
+    N2 --> T1["6. GT\nmedicion de eficiencia"]
+```
+
+---
+
+## 4. Referencias Rapidas
 
 - **Descartado (no repetir):** Motores `DynaLM`, `mistral.rs`, `OpenVINO GenAI` y motor propio N4 ([`IDEA-009`](IDEAS/DESCARTADAS/IDEA-009-motores-alternativos-n2-n4.md)).
 - **Historial completo de hitos completados:** [`docs/HISTORIAL/CHANGELOG.md`](HISTORIAL/CHANGELOG.md).

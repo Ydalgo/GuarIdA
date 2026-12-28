@@ -3107,6 +3107,11 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         return datos
 
     def _servir_estatico(self, ruta_rel: str) -> None:
+        if ruta_rel == "/favicon.ico":
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            return
         if ruta_rel in ("/facil", "/facil/", "/setup", "/setup/"):
             nombre = "facil.html"
         elif ruta_rel in ("", "/"):

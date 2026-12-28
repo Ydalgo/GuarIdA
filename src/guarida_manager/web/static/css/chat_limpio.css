@@ -627,3 +627,72 @@ body:not(.is-chat-view) .brand-name-sub {
 .sessions-drawer[open] .chat-sessions-list {
   margin-top: 8px;
 }
+
+@media (max-width: 768px) {
+  html, body {
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  .command-bar {
+    height: auto;
+    min-height: 48px;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .brand-cluster,
+  .book-progress-cluster,
+  .telemetry-cluster {
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .context-pill {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .phase8-layout {
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 8px 10px 14px;
+    gap: 12px;
+  }
+  .chat-sidebar {
+    width: 100%;
+    min-width: 0;
+    max-height: none;
+    flex-shrink: 0;
+  }
+  .chat-main {
+    width: 100%;
+    min-width: 0;
+    flex: 1 0 auto;
+  }
+  .phase-footer {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .phase-footer .btn {
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+  .phase-footer-note {
+    text-align: center;
+    width: 100%;
+  }
+}

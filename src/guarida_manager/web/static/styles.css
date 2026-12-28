@@ -154,7 +154,7 @@ html, body {
 .activity-rail {
   width: 152px;
   min-width: 152px;
-  background: #0b0e16;
+  background: var(--bg-rail);
   border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;

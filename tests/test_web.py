@@ -125,7 +125,9 @@ class TestServidorWebGuarida(unittest.TestCase):
         _, js_est, _ = self._get("/js/estado_ui.js")
         _, js_chat, _ = self._get("/js/chat_ui.js")
         _, js_met, _ = self._get("/js/metricas_chat_ui.js")
-        js = "\n".join([js_app, js_est, js_chat, js_met])
+        _, js_lay, _ = self._get("/js/layout_ui.js")
+        _, js_fas, _ = self._get("/js/fases_ui.js")
+        js = "\n".join([js_app, js_est, js_chat, js_met, js_lay, js_fas])
         self.assertIn("applyTheme", js)
         self.assertIn("is-chat-view", js)
         self.assertIn("toggleAssistantPanel", js)
@@ -1175,7 +1177,10 @@ class TestServidorWebGuarida(unittest.TestCase):
             valido.write_bytes(b"GGUF" + b"\x00" * 64)
             mod_id_creado = None
             try:
-                with patch("guarida_manager.downloader.models.validar_integridad_gguf_estricta", return_value=(True, "OK")):
+                with patch(
+                    "guarida_manager.web.servicios.catalogo.validar_integridad_gguf_estricta",
+                    return_value=(True, "OK"),
+                ):
                     code_ok, res_ok = self._post(
                         "/api/models/import-local",
                         {
@@ -1424,7 +1429,8 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertIn("btn-toggle-load-rag", html)
         _, js_base, _ = self._get("/app.js")
         _, js_proy, _ = self._get("/js/proyectos_ui.js")
-        js = js_base + "\n" + js_proy
+        _, js_cuad, _ = self._get("/js/cuadernos_ui.js")
+        js = js_base + "\n" + js_proy + "\n" + js_cuad
         self.assertIn("startEmptyNotebook", js)
         self.assertIn("data-delete-file", js)
         self.assertIn("data-delete-session", js)
