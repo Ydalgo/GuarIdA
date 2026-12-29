@@ -4,6 +4,16 @@
 
 ---
 
+## [Fase 1 Descargas unificada — buscador dinamico principal y catalogo cacheado desplegable] — 2026-12-29
+
+- **UI de Fase 1 ([`index.html`](../../src/guarida_manager/web/static/index.html)):**
+  - Promovido el **Buscador Unificado y Catálogo Dinámico (Multi-Repositorio: HF + Ollama + ModelScope)** como bloque principal en la parte superior de Fase 1, con tipo sin filtrar por defecto (`Todos`, `Chat/Texto`, `Código`, `Embeddings`, `Razonamiento`, `Visión (VL)`, `Audio/Música`), checkbox de compatibilidad opcional y botón `🔄 Actualizar índice dinámico`.
+  - Agrupados los antiguos bloques fijos (*Motores de Embeddings* y *Modelos de IA Local*) en un único `<details>` secundario desplegable (**Catálogo cacheado local**) sin romper ningún ID ni test existente.
+  - Actualizada la nota del pie `#phase3-req-note` exigiendo explícitamente **1 modelo generativo local + 1 modelo de embeddings local** para avanzar a Fase 2.
+  - Verificación: `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`11.24s`)**.
+
+---
+
 ## [1.0.0] — 2026-12-29
 
 - **Revisión cruzada y correcciones previas al salto mayor (`0.2.16` → `1.0.0`):**

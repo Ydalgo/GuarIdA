@@ -289,129 +289,134 @@
               <div id="storage-move-result" class="muted-text hidden" style="margin-top:8px;font-size:12px;padding:8px 10px;border-radius:6px;border:1px solid var(--border-subtle);"></div>
             </div>
 
-            <div class="downloads-section card">
+            <div class="downloads-section card" id="phase1-unified-search-card">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
-                  <h3>Motores de Embeddings (RAG y AST)</h3>
-                  <p class="muted-text" id="phase3-emb-note">Si cumplen con la normativa de tu zona, puedes descargarlos todos de una vez para probarlos en Fase 4.</p>
+                  <h3>Buscador Unificado y Catálogo Dinámico (Multi-Repositorio)</h3>
+                  <p class="muted-text">Busca en un solo lugar modelos de <strong>texto, código, embeddings, visión (VL) y audio/música</strong> en <strong>Hugging Face, Ollama y ModelScope</strong> (requiere Modo Búnker abierto). Para avanzar de fase necesitas al menos <strong>1 modelo generativo local y 1 modelo de embeddings local</strong>.</p>
                 </div>
-                <button id="btn-download-all-embeddings" class="btn btn-primary btn-sm" type="button">
-                  Descargar todos los Embeddings conformes
-                </button>
-              </div>
-              <div id="phase3-embeddings-grid" class="phase3-cards-grid"></div>
-            </div>
-
-            <div class="downloads-section card">
-              <div class="subview-toolbar" style="padding:0 0 10px 0;">
-                <div>
-                  <h3>Modelos de IA Local</h3>
-                  <p class="muted-text">Los recomendados para tu hardware llevan etiqueta e icono (<strong>★ Recomendado</strong> / <strong>⚡ Ligero</strong> / <strong>⛰ Exigente</strong>).</p>
-                </div>
-                <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px;">
-                  <div class="filter-group" id="phase3-goal-group" title="Ajusta las recomendaciones según el uso principal">
-                    <button class="filter-btn active" data-goal="equilibrado" type="button">Equilibrado</button>
-                    <button class="filter-btn" data-goal="chat" type="button">Chat</button>
-                    <button class="filter-btn" data-goal="codigo" type="button">Código</button>
-                    <button class="filter-btn" data-goal="documentos" type="button">Docs</button>
-                  </div>
-                  <button id="btn-download-selected-models" class="btn btn-primary btn-sm" type="button">Descargar seleccionados ★</button>
-                  <button id="btn-refresh-catalog-pipeline" class="btn btn-outline btn-sm" type="button" title="Ejecuta los 5 motores: análisis de catálogos, compatibilidad, ficha de detalle, añadir y descartes">🔄 Actualizar catálogo (5 motores)</button>
-                  <div class="filter-group" id="downloads-model-filters">
-                    <button class="filter-btn active" data-filter="all" type="button">Todos</button>
-                    <button class="filter-btn" data-filter="recommended" type="button">★ Recomendados</button>
-                    <button class="filter-btn" data-filter="selected" type="button">Seleccionados ★</button>
-                    <button class="filter-btn" data-filter="local" type="button">En disco</button>
-                    <button class="filter-btn" data-filter="microchat" type="button">Microchats</button>
-                    <button class="filter-btn" data-filter="chat" type="button">Chat</button>
-                    <button class="filter-btn" data-filter="coder" type="button">Código</button>
-                    <button class="filter-btn" data-filter="especialistas" type="button">Especialistas</button>
-                    <button class="filter-btn" data-filter="vision" type="button">Visión/OCR</button>
-                    <button class="filter-btn" data-filter="uncensored" type="button">Sin censura</button>
-                    <button class="filter-btn" data-filter="weights" type="button">Pesos (Safetensors)</button>
-                  </div>
-                </div>
-              </div>
-              <div id="phase3-hw-rec-banner" class="mini-card" style="margin-bottom:10px;"></div>
-              <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;align-items:center;">
-                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <select id="phase3-domain-select" class="input-sm" title="Filtrar por especialidad o dominio">
-                    <option value="">Todas las especialidades</option>
-                    <option value="general">General</option>
-                    <option value="codigo">Codigo / Dev</option>
-                    <option value="medicina">Medicina / Clinico</option>
-                    <option value="derecho">Derecho / Legal</option>
-                    <option value="finanzas">Finanzas</option>
-                    <option value="matematicas">Matematicas</option>
-                    <option value="ciencia">Ciencia</option>
-                  </select>
-                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
-                    <input type="checkbox" id="chk-filter-tools" /> Tools/Agentes
-                  </label>
-                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
-                    <input type="checkbox" id="chk-filter-vision" /> Visión
-                  </label>
-                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
-                    <input type="checkbox" id="chk-filter-ens" /> ENS
-                  </label>
-                  <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
-                    <input type="checkbox" id="chk-filter-eu-ai-act" /> EU AI Act
-                  </label>
-                </div>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
-                  <input type="checkbox" id="chk-show-incompatible-models" />
-                  <span id="lbl-show-incompatible-models">Mostrar también modelos incompatibles con este hardware</span>
-                </label>
-              </div>
-              <div id="phase3-models-grid" class="phase3-cards-grid"></div>
-            </div>
-
-            <div class="downloads-section card">
-              <div class="subview-toolbar" style="padding:0 0 10px 0;">
-                <div>
-                  <h3>Buscador de Modelos Nuevos (Multi-Repositorio)</h3>
-                  <p class="muted-text">Busca modelos nuevos en Hugging Face, Ollama y ModelScope aplicando filtros de cuantización, tamaño, tarea y compatibilidad con tu hardware (requiere Modo Búnker abierto).</p>
-                </div>
+                <button id="btn-refresh-catalog-pipeline" class="btn btn-outline btn-sm" type="button" title="Ejecuta los 5 motores: análisis de catálogos, compatibilidad, ficha de detalle, añadir y descartes">🔄 Actualizar índice dinámico</button>
               </div>
               <div class="row-actions" style="flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-                <input id="remote-search-q" type="text" placeholder="Buscar modelo (ej. qwen3, llama3, coder, embedding...)" style="flex:1;min-width:210px;padding:6px 10px;" />
-                <select id="remote-search-repo" style="padding:6px 8px;">
+                <input id="remote-search-q" type="text" placeholder="Buscar cualquier modelo (ej. qwen3, llama3, coder, embedding, vision, audio...)" style="flex:1;min-width:220px;padding:6px 10px;" />
+                <select id="remote-search-repo" style="padding:6px 8px;" aria-label="Fuente del catálogo">
                   <option value="todos">Todos (HF + Ollama + ModelScope)</option>
                   <option value="huggingface">Hugging Face Hub</option>
                   <option value="ollama">Ollama Library</option>
                   <option value="modelscope">ModelScope</option>
                 </select>
-                <select id="remote-search-quant" style="padding:6px 8px;">
+                <select id="remote-search-quant" style="padding:6px 8px;" aria-label="Cuantización">
                   <option value="">Cuantización: Todas</option>
                   <option value="Q4_K_M">Q4_K_M</option>
                   <option value="Q5_K_M">Q5_K_M</option>
                   <option value="Q8_0">Q8_0</option>
                   <option value="Q4_0">Q4_0</option>
                 </select>
-                <select id="remote-search-max-gb" style="padding:6px 8px;">
+                <select id="remote-search-max-gb" style="padding:6px 8px;" aria-label="Tamaño máximo">
                   <option value="">Tamaño máx: Sin límite</option>
                   <option value="2">Hasta 2 GB</option>
                   <option value="4">Hasta 4 GB</option>
                   <option value="8">Hasta 8 GB</option>
                   <option value="16">Hasta 16 GB</option>
                 </select>
-                <select id="remote-search-task" style="padding:6px 8px;">
-                  <option value="todos">Tarea: Todas</option>
-                  <option value="chat">Chat</option>
+                <select id="remote-search-task" style="padding:6px 8px;" aria-label="Filtro opcional por tipo">
+                  <option value="todos">Tipo: Todos (sin filtrar)</option>
+                  <option value="chat">Chat / Texto</option>
                   <option value="coder">Código</option>
                   <option value="embedding">Embeddings</option>
                   <option value="reasoning">Razonamiento</option>
-                  <option value="vision">Visión</option>
+                  <option value="vision">Visión (VL)</option>
+                  <option value="audio">Audio / Música</option>
                 </select>
                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer;">
-                  <input type="checkbox" id="remote-search-compatible" checked />
-                  <span>Solo compatibles</span>
+                  <input type="checkbox" id="remote-search-compatible" />
+                  <span>Solo compatibles con mi HW</span>
                 </label>
                 <button id="btn-remote-search" class="btn btn-primary btn-sm" type="button">Buscar modelos</button>
               </div>
               <div id="remote-search-status" class="muted-text" style="margin-bottom:8px;"></div>
               <div id="remote-search-results" class="phase3-cards-grid"></div>
             </div>
+
+            <details class="downloads-section card" id="phase1-cached-catalog-details">
+              <summary style="cursor:pointer;font-weight:700;padding:4px 0;">
+                Catálogo cacheado local (modelos ya registrados en disco / caché)
+                <span class="muted-text" style="font-weight:400;font-size:12px;"> — Desplegable opcional para gestionar embeddings y modelos locales ya cacheados</span>
+              </summary>
+              <div style="margin-top:12px;">
+                <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                  <div>
+                    <h3>Motores de Embeddings (cacheados)</h3>
+                    <p class="muted-text" id="phase3-emb-note">Si cumplen con la normativa de tu zona, puedes descargarlos todos de una vez para probarlos en Fase 2.</p>
+                  </div>
+                  <button id="btn-download-all-embeddings" class="btn btn-primary btn-sm" type="button">
+                    Descargar todos los Embeddings conformes
+                  </button>
+                </div>
+                <div id="phase3-embeddings-grid" class="phase3-cards-grid" style="margin-bottom:16px;"></div>
+
+                <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                  <div>
+                    <h3>Modelos de IA Local (cacheados)</h3>
+                    <p class="muted-text">Los recomendados para tu hardware llevan etiqueta e icono (<strong>★ Recomendado</strong> / <strong>⚡ Ligero</strong> / <strong>⛰ Exigente</strong>).</p>
+                  </div>
+                  <div class="row-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px;">
+                    <div class="filter-group" id="phase3-goal-group" title="Ajusta las recomendaciones según el uso principal">
+                      <button class="filter-btn active" data-goal="equilibrado" type="button">Equilibrado</button>
+                      <button class="filter-btn" data-goal="chat" type="button">Chat</button>
+                      <button class="filter-btn" data-goal="codigo" type="button">Código</button>
+                      <button class="filter-btn" data-goal="documentos" type="button">Docs</button>
+                    </div>
+                    <button id="btn-download-selected-models" class="btn btn-primary btn-sm" type="button">Descargar seleccionados ★</button>
+                    <div class="filter-group" id="downloads-model-filters">
+                      <button class="filter-btn active" data-filter="all" type="button">Todos</button>
+                      <button class="filter-btn" data-filter="recommended" type="button">★ Recomendados</button>
+                      <button class="filter-btn" data-filter="selected" type="button">Seleccionados ★</button>
+                      <button class="filter-btn" data-filter="local" type="button">En disco</button>
+                      <button class="filter-btn" data-filter="microchat" type="button">Microchats</button>
+                      <button class="filter-btn" data-filter="chat" type="button">Chat</button>
+                      <button class="filter-btn" data-filter="coder" type="button">Código</button>
+                      <button class="filter-btn" data-filter="especialistas" type="button">Especialistas</button>
+                      <button class="filter-btn" data-filter="vision" type="button">Visión/OCR</button>
+                      <button class="filter-btn" data-filter="uncensored" type="button">Sin censura</button>
+                      <button class="filter-btn" data-filter="weights" type="button">Pesos (Safetensors)</button>
+                    </div>
+                  </div>
+                </div>
+                <div id="phase3-hw-rec-banner" class="mini-card" style="margin-bottom:10px;"></div>
+                <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;align-items:center;">
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <select id="phase3-domain-select" class="input-sm" title="Filtrar por especialidad o dominio">
+                      <option value="">Todas las especialidades</option>
+                      <option value="general">General</option>
+                      <option value="codigo">Codigo / Dev</option>
+                      <option value="medicina">Medicina / Clinico</option>
+                      <option value="derecho">Derecho / Legal</option>
+                      <option value="finanzas">Finanzas</option>
+                      <option value="matematicas">Matematicas</option>
+                      <option value="ciencia">Ciencia</option>
+                    </select>
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                      <input type="checkbox" id="chk-filter-tools" /> Tools/Agentes
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                      <input type="checkbox" id="chk-filter-vision" /> Visión
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                      <input type="checkbox" id="chk-filter-ens" /> ENS
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+                      <input type="checkbox" id="chk-filter-eu-ai-act" /> EU AI Act
+                    </label>
+                  </div>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="chk-show-incompatible-models" />
+                    <span id="lbl-show-incompatible-models">Mostrar también modelos incompatibles con este hardware</span>
+                  </label>
+                </div>
+                <div id="phase3-models-grid" class="phase3-cards-grid"></div>
+              </div>
+            </details>
 
             <div class="downloads-section card">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
@@ -455,7 +460,7 @@
             </div>
           </div>
           <div class="phase-footer">
-            <span id="phase3-req-note" class="phase-footer-note">Requisito para avanzar: motor <code>llama-server</code> y al menos 1 modelo en disco.</span>
+            <span id="phase3-req-note" class="phase-footer-note">Requisito para avanzar: motor <code>llama-server</code>, al menos <strong>1 modelo generativo local</strong> y <strong>1 modelo de embeddings local</strong>.</span>
             <button class="btn btn-primary btn-phase-next" data-complete-phase="1" type="button">
               Completar Fase 1 y pasar a Afinamiento &rarr;
             </button>
