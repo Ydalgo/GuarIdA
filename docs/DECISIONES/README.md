@@ -75,5 +75,6 @@
 | **ADR-069** | Percepcion Visual Determinista Opcional sobre MCP/SIL (`IDEA-038`) | Implementado y Verificado | [`ADR-069`](ADR-069-percepcion-visual-determinista-opcional.md) |
 | **ADR-070** | Modos Bunker Activo vs Semi-Bunker Seguro y Prefiltro Determinista Anti-Inyeccion | Implementado y Verificado | [`ADR-070`](ADR-070-modos-bunker-semi-bunker-y-prefiltro-inyeccion.md) |
 | **ADR-071** | Herramientas Externas (`gt`, `gtm`, `norma`) y Contrato Asincrono No Bloqueante de Dos Carriles | Propuesto | [`ADR-071`](ADR-071-herramientas-externas-gt-gtm-norma-y-contrato-asincrono.md) |
+| **ADR-072** | Estudio de Grafo AST, RAG Hibrido Posicional (`HYB2/HYB3`) y Protocolos MCP (`E4`) | Aceptado | [`ADR-072`](ADR-072-estudio-grafo-ast-rag-hibrido-y-protocolos-mcp.md) |
 
 [Volver al indice principal de documentacion](../README.md)

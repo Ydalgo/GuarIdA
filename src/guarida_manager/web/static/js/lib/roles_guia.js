@@ -24,6 +24,19 @@
     ["redaccion_tecnica", "Redacción"],
   ];
 
+  const ESP_CREATIVAS_TILES = [
+    ["redaccion_creativa", "Creativa"],
+    ["redaccion_patron_autor", "Quevedo"],
+    ["continuidad_desborde_ctx", "Continuidad"],
+    ["poesia", "Poesía"],
+    ["musica_guitarra", "Guitarra"],
+    ["musica_piano", "Piano"],
+    ["resolucion_dilemas", "Dilemas"],
+    ["psicologia_psiquiatria", "Psicología"],
+    ["inteligencia_emocional", "Int. Emocional"],
+    ["deteccion_texto_ia", "Detección IA"],
+  ];
+
   function promedioDisponible(arr) {
     const ns = (arr || []).filter((v) => v != null && Number.isFinite(Number(v))).map(Number);
     return ns.length ? Math.round((ns.reduce((a, b) => a + b, 0) / ns.length) * 10) / 10 : null;
@@ -111,6 +124,7 @@
 
   global.GuarIdARolesGuia = {
     ESP_TILES,
+    ESP_CREATIVAS_TILES,
     promedioDisponible,
     clasificarNivelRol,
     calcularRolesModelo,

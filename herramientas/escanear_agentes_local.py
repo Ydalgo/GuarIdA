@@ -85,7 +85,10 @@ def descubrir_objetivos(rutas: list[Path]) -> list[Path]:
                 encontrados.append(base.resolve())
             continue
         for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "__pycache__", "runtime", "datos"}]
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in {".git", ".tmp", "node_modules", "__pycache__", "runtime", "datos"}
+            ]
             for fname in filenames:
                 if fname == "SKILL.md" or fname in nombres_mcp:
                     p = (Path(dirpath) / fname).resolve()
@@ -242,7 +245,18 @@ def escanear(
 
     for ruta in objetivos:
         clave = str(ruta)
-        digest = calcular_sha256(ruta)
+        try:
+            digest = calcular_sha256(ruta)
+        except OSError as exc:
+            hallazgos_totales.append(
+                {
+                    "regla": "IO-READ-ERROR",
+                    "severidad": "BAJO",
+                    "archivo": clave,
+                    "detalle": f"No se pudo leer el archivo: {exc}",
+                }
+            )
+            continue
         entrada = cache.get(clave)
         if entrada and entrada.get("sha256") == digest and not forzar:
             omitidos_cache += 1

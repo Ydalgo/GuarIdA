@@ -1,9 +1,132 @@
 /* SPDX-FileCopyrightText: GuarIdA Contributors */
 /* SPDX-License-Identifier: EUPL-1.2 OR AGPL-3.0-only */
 
-/* Modulo UI de la rejilla de tests RAG de Embeddings (Fase 2). */
+/* Modulo UI de la rejilla de tests RAG de Embeddings (Fase 2): filtros, orden, fichas comprimibles y stacks hibridos 2x/3x. */
 (function (global) {
   "use strict";
+
+  function extraerMetricaEmb(m, key) {
+    const af = m.afinamiento || {};
+    const desg = af.precision_desglose || {};
+    const has = desg.tipo === "embedding";
+    switch (key) {
+      case "score": return has && af.score_general != null ? Number(af.score_general) : null;
+      case "top1": return has && desg.top1_pct != null ? Number(desg.top1_pct) : null;
+      case "recall3": return has && desg.recall3_pct != null ? Number(desg.recall3_pct) : null;
+      case "recall5": return has && desg.recall5_pct != null ? Number(desg.recall5_pct) : null;
+      case "mrr": return has && desg.mrr_pct != null ? Number(desg.mrr_pct) : null;
+      case "ndcg5": return has && desg.ndcg5_pct != null ? Number(desg.ndcg5_pct) : null;
+      case "robustez": return has && desg.robustez_pct != null ? Number(desg.robustez_pct) : null;
+      case "idioma": return has && desg.idioma_pct != null ? Number(desg.idioma_pct) : null;
+      case "codigo": return has && desg.codigo_pct != null ? Number(desg.codigo_pct) : null;
+      case "emb_s": return has && desg.emb_por_s != null ? Number(desg.emb_por_s) : null;
+      case "tok_s": return has ? Number(desg.tok_s_medio ?? (desg.emb_por_s ? Number(desg.emb_por_s) * 120 : 0)) : null;
+      case "p95": return has && desg.latencia_p95_ms != null ? Number(desg.latencia_p95_ms) : null;
+      case "tamano_gb": return m.tamano_gb != null ? Number(m.tamano_gb) : null;
+      case "id": return String(m.id || "").toLowerCase();
+      default: return null;
+    }
+  }
+
+  function filtrarYOrdenarEmbeddings(embs, state) {
+    const f = state.embFilters || { estado: "all", metrica: "", op: "gte", val: null, sort: "score", dir: "desc" };
+    const out = embs.filter((m) => {
+      const has = m.afinamiento?.precision_desglose?.tipo === "embedding";
+      if (f.estado === "sin_nada" && has) return false;
+      if (f.estado === "evaluado" && !has) return false;
+      if (f.metrica && f.val != null && !Number.isNaN(f.val)) {
+        const mv = extraerMetricaEmb(m, f.metrica);
+        if (mv == null) return false;
+        if (f.op === "gte" && !(mv >= f.val)) return false;
+        if (f.op === "lte" && !(mv <= f.val)) return false;
+        if (f.op === "gt" && !(mv > f.val)) return false;
+      }
+      return true;
+    });
+    const sortKey = f.sort || "score";
+    const dir = f.dir === "asc" ? 1 : -1;
+    out.sort((a, b) => {
+      const va = extraerMetricaEmb(a, sortKey);
+      const vb = extraerMetricaEmb(b, sortKey);
+      if (va == null && vb == null) return String(a.id).localeCompare(String(b.id));
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (typeof va === "string" || typeof vb === "string") return String(va).localeCompare(String(vb)) * dir;
+      return (va - vb) * dir;
+    });
+    return out;
+  }
+
+  function renderStacksHibridos($, esc, embs) {
+    const cont = $("phase4-emb-hybrids-body");
+    if (!cont) return;
+    const evaluados = embs.filter((m) => m.afinamiento?.precision_desglose?.tipo === "embedding");
+    if (evaluados.length < 2) {
+      cont.textContent = "Se necesitan al menos 2 modelos de embeddings evaluados en disco para calcular stacks híbridos (2× y 3×).";
+      return;
+    }
+    const formatHybridCode = (ids, metodo = "rrf") => {
+      const tag = ids.length === 2 ? "HYB2" : `HYB${ids.length}`;
+      return `${tag}[${ids.join(">")}] (${metodo})`;
+    };
+    const evaluarStack = (grupo, metodo = "rrf") => {
+      const maxM = (k) => Math.max(...grupo.map((x) => Number(x.afinamiento?.precision_desglose?.[k] || 0)));
+      const idioma = maxM("idioma_pct");
+      const codigo = maxM("codigo_pct");
+      const robustez = maxM("robustez_pct");
+      const top1 = maxM("top1_pct");
+      const mrr = maxM("mrr_pct");
+      const ndcg5 = maxM("ndcg5_pct");
+      const embS = grupo.reduce((s, x) => s + Number(x.afinamiento?.precision_desglose?.emb_por_s || 0), 0) / grupo.length;
+      const gb = grupo.reduce((s, x) => s + Number(x.tamano_gb || 0), 0);
+      const score = (idioma * 0.2 + codigo * 0.2 + robustez * 0.15 + top1 * 0.2 + mrr * 0.15 + ndcg5 * 0.1);
+      const ids = grupo.map((x) => x.id);
+      return {
+        codigo_hyb: formatHybridCode(ids, metodo),
+        ids,
+        score,
+        idioma,
+        codigo,
+        robustez,
+        top1,
+        embS,
+        gb,
+      };
+    };
+    // Preserva orden posicional (estilo NCL: HYB2[A>B] != HYB2[B>A] en recuperacion real).
+    const ordenados = evaluados
+      .slice()
+      .sort((a, b) => Number(b.afinamiento?.score_general || 0) - Number(a.afinamiento?.score_general || 0));
+    const pares = [];
+    for (let i = 0; i < ordenados.length; i++) {
+      for (let j = i + 1; j < ordenados.length; j++) {
+        pares.push(evaluarStack([ordenados[i], ordenados[j]]));
+      }
+    }
+    pares.sort((a, b) => b.score - a.score || b.embS - a.embS);
+
+    const trios = [];
+    const topPool = ordenados.slice(0, 8);
+    for (let i = 0; i < topPool.length; i++) {
+      for (let j = i + 1; j < topPool.length; j++) {
+        for (let k = j + 1; k < topPool.length; k++) {
+          trios.push(evaluarStack([topPool[i], topPool[j], topPool[k]]));
+        }
+      }
+    }
+    trios.sort((a, b) => b.score - a.score || b.embS - a.embS);
+
+    const renderRows = (arr, limit) => arr.slice(0, limit).map((s) =>
+      `<tr><td><code>${esc(s.codigo_hyb)}</code></td><td><strong>${s.score.toFixed(1)}%</strong></td><td>${s.idioma.toFixed(0)}% / ${s.codigo.toFixed(0)}% / ${s.robustez.toFixed(0)}%</td><td>${s.embS.toFixed(1)} frag/s</td><td>${s.gb.toFixed(2)} GB</td></tr>`
+    ).join("");
+
+    cont.innerHTML =
+      `<div class="muted-text" style="font-size:11px;margin-bottom:6px;">Estándar posicional ordenado (<code>HYB2[P1&gt;P2]</code> / <code>HYB3[P1&gt;P2&gt;P3]</code>): el orden importa (<code>A&gt;B ≠ B&gt;A</code>). Cobertura estimada (fusión RRF):</div>` +
+      `<div class="table-wrap"><table class="catalog-table deep-temp-table" style="font-size:11px;">` +
+      `<thead><tr><th>Top Stacks 2×</th><th>Score comb.</th><th>Idioma / Código / Rob.</th><th>Vel. media</th><th>Disco</th></tr></thead>` +
+      `<tbody>${renderRows(pares, 4)}</tbody></table></div>` +
+      (trios.length ? `<div class="table-wrap" style="margin-top:8px;"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Top Stacks 3×</th><th>Score comb.</th><th>Idioma / Código / Rob.</th><th>Vel. media</th><th>Disco</th></tr></thead><tbody>${renderRows(trios, 3)}</tbody></table></div>` : "");
+  }
 
   function renderGanadorEmbeddings(winBox, esc, winners) {
     if (!winBox) return;
@@ -34,7 +157,7 @@
       (l ? ` · <strong>Mejor Idioma:</strong> <code>${esc(l.modelo_id)}</code> (${Number(l.idioma_pct || 0).toFixed(0)}%)` : "") +
       (c ? ` · <strong>Mejor Código/AST:</strong> <code>${esc(c.modelo_id)}</code> (${Number(c.codigo_pct || 0).toFixed(0)}%)` : "") +
       `</div>` + conservarSummaryHtml +
-      (matrixRowsHtml ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12px;font-weight:600;">Ver Matriz 9×2 (Mejor Calidad Pura vs. Mejor Rápido y Bueno por cada métrica)</summary><div class="table-wrap" style="margin-top:8px;"><table class="catalog-table" style="font-size:11.5px;"><thead><tr><th>Métrica</th><th>★ Mejor Calidad Pura</th><th>⚡ Mejor Rápido y Bueno (Calidad + Velocidad/Latencia/Tamaño)</th></tr></thead><tbody>${matrixRowsHtml}</tbody></table></div></details>` : "");
+      (matrixRowsHtml ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12px;font-weight:600;">Ver Matriz 9×2 (Mejor Calidad Pura vs. Mejor Rápido y Bueno por cada métrica)</summary><div class="table-wrap" style="margin-top:8px;"><table class="catalog-table" style="font-size:11.5px;"><thead><tr><th>Métrica</th><th>★ Mejor Calidad Pura</th><th>⚡ Mejor Rápido y Bueno</th></tr></thead><tbody>${matrixRowsHtml}</tbody></table></div></details>` : "");
     winBox.classList.remove("hidden");
   }
 
@@ -49,6 +172,8 @@
 
   function renderTarjetaEmbedding(ctx, m, winners, embWinners) {
     const { esc, formatTuningDateTime, renderMetricTileHtml, state } = ctx;
+    const expandedSet = state.expandedEmbCards || (state.expandedEmbCards = new Set());
+    const isExpanded = expandedSet.has(m.id);
     const af = m.afinamiento || {}, desg = af.precision_desglose || {};
     const job = state.calibrationJobs[m.id];
     const testing = job && job.estado === "probando", queued = job && job.estado === "en_cola";
@@ -62,22 +187,40 @@
     if (isGlobal) badgesList.push(`<span class="badge badge-emerald">★ Ganador RAG</span>`);
     if (isLang) badgesList.push(`<span class="badge badge-cyan">Mejor Idioma</span>`);
     if (isCode) badgesList.push(`<span class="badge badge-indigo">Mejor Código</span>`);
-    if (consEntry?.rapido_wins?.length) badgesList.push(`<span class="badge badge-emerald" title="Rápido y bueno en: ${esc(consEntry.rapido_wins.join(", "))}">⚡ Rápido+Bueno (${consEntry.rapido_wins.length})</span>`);
-    if (consEntry?.calidad_wins?.length && !isGlobal) badgesList.push(`<span class="badge badge-indigo" title="Mejor calidad pura en: ${esc(consEntry.calidad_wins.join(", "))}">★ Calidad (${consEntry.calidad_wins.length})</span>`);
-    const winnerReasons = [];
-    if (isGlobal && hasScores) winnerReasons.push(`★ Mejor media global (Precisión ${af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--"} · Score ${scoreGen != null ? `${Number(scoreGen).toFixed(1)}/100` : "--"})`);
-    if (consEntry?.calidad_wins?.length && hasScores) winnerReasons.push(`★ Mejor Calidad en: ${consEntry.calidad_wins.join(", ")}`);
-    if (consEntry?.rapido_wins?.length && hasScores) winnerReasons.push(`⚡ Mejor Rápido+Bueno en: ${consEntry.rapido_wins.join(", ")}`);
+    if (consEntry?.rapido_wins?.length) badgesList.push(`<span class="badge badge-emerald">⚡ Rápido+Bueno (${consEntry.rapido_wins.length})</span>`);
+    if (consEntry?.calidad_wins?.length && !isGlobal) badgesList.push(`<span class="badge badge-indigo">★ Calidad (${consEntry.calidad_wins.length})</span>`);
     const statusBadge = testing ? `<span class="badge badge-indigo">Probando ${job.paso}/${job.total_pasos}</span>` : queued ? `<span class="badge badge-cyan">En cola</span>` : errMsg ? `<span class="badge" style="background:rgba(244,63,94,0.18);color:#fda4af;">Error</span>` : badgesList.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">${badgesList.join("")}</div>` : `<span class="badge badge-muted">${hasScores ? "Evaluado" : "Sin tests aún"}</span>`;
     const liveProgress = testing ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(8, job.pct || 0))}%"></div></div><div class="muted-text">${esc(job.paso_texto || "Evaluando...")}</div>` : errMsg ? `<div class="muted-text" style="color:#fda4af;">${esc(errMsg)}</div>` : "";
-    const velMediaEmb = hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s${desg.tok_s_medio != null ? ` · ${Number(desg.tok_s_medio).toFixed(0)} t/s` : ""}` : "--";
+    const tokSEst = hasScores && desg.emb_por_s ? Number(desg.tok_s_medio ?? (Number(desg.emb_por_s) * 120)) : null;
+    const velMediaEmb = hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s${tokSEst != null ? ` (~${Math.round(tokSEst)} tok/s)` : ""}` : "--";
+
+    if (!isExpanded) {
+      return `<div class="card phase4-card phase4-card-collapsed ${hasScores ? "phase4-card-complete" : "phase4-card-untouched"} ${state.selectedDetailModelId === m.id ? "phase4-card-selected" : ""}" data-emb-toggle="${esc(m.id)}" title="Clic para expandir métricas">
+        <div class="row-between" style="align-items:flex-start;">
+          <div>
+            <strong style="font-size:14.5px;">${esc(m.id)}</strong>
+            <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+          </div>
+          <div style="display:flex;gap:4px;align-items:center;">${statusBadge}<span class="muted-text" style="font-size:11px;">&#9662;</span></div>
+        </div>
+        <div class="phase4-compact-score">${hasScores && scoreGen != null ? `<strong>Score: ${Number(scoreGen).toFixed(1)}/100</strong>` : `<span class="muted-text">Score: --/100</span>`} <span class="badge badge-muted">Temp: N/A (determinista)</span></div>
+        <div class="phase4-param-pills">
+          <span class="param-chip badge-muted">Top-1 ${hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--"}</span>
+          <span class="param-chip badge-muted">P95 ${hasScores && desg.latencia_p95_ms ? `${Math.round(Number(desg.latencia_p95_ms))} ms` : "--"}</span>
+          <span class="param-chip badge-muted">Vel. Media ${esc(velMediaEmb)}</span>
+        </div>
+        ${liveProgress}
+      </div>`;
+    }
+
     return `<div class="card phase4-card ${hasScores ? "phase4-card-complete" : "phase4-card-untouched"} ${state.selectedDetailModelId === m.id ? "phase4-card-selected" : ""}" data-model-detail="${esc(m.id)}">
-      <div class="row-between" style="align-items:flex-start;"><div><strong style="font-size:14.5px;">${esc(m.id)}</strong><div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div>${statusBadge}</div>
-      ${winnerReasons.length ? `<div style="font-size:12px;color:var(--accent-2,#34d399);font-weight:600;">${esc(winnerReasons.join(" · "))}</div>` : ""}
+      <div class="row-between" style="align-items:flex-start;">
+        <div><strong style="font-size:14.5px;">${esc(m.id)}</strong><div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div>
+        <div style="display:flex;gap:4px;align-items:center;">${statusBadge}<button type="button" class="btn btn-ghost btn-xs" data-action="emb-collapse" data-model="${esc(m.id)}">&#9652; Comprimir</button></div>
+      </div>
       ${liveProgress}
       <div class="phase4-scores">
         ${renderMetricTileHtml("Top-1", hasScores ? desg.top1_pct : null, hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--", "pct", embWinners, "top1")}
-        ${renderMetricTileHtml("Recall@1", hasScores ? (desg.recall1_pct ?? desg.top1_pct) : null, hasScores && (desg.recall1_pct ?? desg.top1_pct) != null ? `${desg.recall1_pct ?? desg.top1_pct}%` : "--", "pct", embWinners, "top1")}
         ${renderMetricTileHtml("Recall@3", hasScores ? desg.recall3_pct : null, hasScores && desg.recall3_pct != null ? `${desg.recall3_pct}%` : "--", "pct", embWinners, "recall3")}
         ${renderMetricTileHtml("Recall@5", hasScores ? desg.recall5_pct : null, hasScores && desg.recall5_pct != null ? `${desg.recall5_pct}%` : "--", "pct", embWinners, "recall5")}
         ${renderMetricTileHtml("MRR", hasScores ? desg.mrr_pct : null, hasScores && desg.mrr_pct != null ? `${desg.mrr_pct}%` : "--", "pct", embWinners, "mrr")}
@@ -87,31 +230,74 @@
         ${renderMetricTileHtml("Idioma", hasScores ? desg.idioma_pct : null, hasScores && desg.idioma_pct != null ? fmtEmbBlk(desg.idioma_pct, desg.idioma_lat_ms, desg.idioma_frag_s, desg.idioma_tok_s) : "--", "pct", embWinners, "idioma")}
         ${renderMetricTileHtml("Código AST", hasScores ? desg.codigo_pct : null, hasScores && desg.codigo_pct != null ? fmtEmbBlk(desg.codigo_pct, desg.codigo_lat_ms, desg.codigo_frag_s, desg.codigo_tok_s) : "--", "pct", embWinners, "codigo")}
         ${renderMetricTileHtml("Vel. Media", hasScores ? desg.emb_por_s : null, velMediaEmb, "emb_s", embWinners, "emb_s")}
-        ${renderMetricTileHtml("Dimensiones", null, hasScores && desg.dimensiones ? `${desg.dimensiones}d` : "--", "pct", null, "dim")}
-        ${renderMetricTileHtml("Latencia P95", null, hasScores && desg.latencia_p95_ms ? `${Math.round(Number(desg.latencia_p95_ms))} ms` : "--", "pct", null, "p95")}
+        ${renderMetricTileHtml("Dimensiones", null, hasScores && desg.dimensiones ? `${desg.dimensiones}d` : "Sin calcular", "pct", null, "dim")}
+        ${renderMetricTileHtml("Margen coseno", null, hasScores && desg.margen_coseno != null ? Number(desg.margen_coseno).toFixed(3) : "Sin calcular", "pct", null, "margen")}
+        ${renderMetricTileHtml("Latencia P50", null, hasScores && desg.latencia_p50_ms ? `${Math.round(Number(desg.latencia_p50_ms))} ms` : "Sin calcular", "pct", null, "p50")}
+        ${renderMetricTileHtml("Latencia P95", null, hasScores && desg.latencia_p95_ms ? `${Math.round(Number(desg.latencia_p95_ms))} ms` : "Sin calcular", "pct", null, "p95")}
       </div>
       <div class="row-actions" style="gap:6px;flex-wrap:wrap;margin-top:6px;">
-        <button type="button" class="btn btn-primary btn-sm btn-phase4-auto-emb" data-action="emb-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta en orden óptimo: 1) Barrido llama.cpp -> 2) Tests de Embedding (RAG)">${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (2 en 1)"}</button>
+        <button type="button" class="btn btn-primary btn-sm btn-phase4-auto-emb" data-action="emb-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;">${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (2 en 1)"}</button>
         <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate-emb" data-action="emb-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>${hasScores ? "Repetir Tests de Embedding" : "Tests de Embedding"}</button>
-        <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep-emb" data-action="emb-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Ejecuta barrido empírico real de llama.cpp (ngl, batch, KV, ctx) en este equipo">Barrido llama.cpp</button>
+        <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep-emb" data-action="emb-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>Barrido llama.cpp</button>
       </div>
-      <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-detail-emb" data-action="emb-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Ver guía y detalle completo &rarr;</button>
+      <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-detail-emb" data-action="emb-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Abrir ficha maestra y detalle completo &rarr;</button>
     </div>`;
   }
 
+  function wireEmbFilterControls(ctx, reRender, allEmbsFn) {
+    const { $, esc, state } = ctx;
+    if (state._embFiltersWired) return;
+    if (!$("btn-emb-apply-filter")) return;
+    state._embFiltersWired = true;
+    const readFilters = () => {
+      const valRaw = $("emb-filter-val")?.value;
+      state.embFilters = {
+        estado: $("emb-filter-estado")?.value || "all",
+        metrica: $("emb-filter-metrica")?.value || "",
+        op: $("emb-filter-op")?.value || "gte",
+        val: valRaw !== "" && valRaw != null ? Number(valRaw) : null,
+        sort: $("emb-sort-metrica")?.value || "score",
+        dir: $("emb-sort-dir")?.value || "desc",
+      };
+    };
+    $("btn-emb-apply-filter")?.addEventListener("click", () => { readFilters(); reRender(); });
+    $("btn-emb-apply-sort")?.addEventListener("click", () => { readFilters(); reRender(); });
+    $("emb-filter-estado")?.addEventListener("change", () => { readFilters(); reRender(); });
+    $("btn-emb-clear-filters")?.addEventListener("click", () => {
+      if ($("emb-filter-estado")) $("emb-filter-estado").value = "all";
+      if ($("emb-filter-metrica")) $("emb-filter-metrica").value = "";
+      if ($("emb-filter-val")) $("emb-filter-val").value = "";
+      if ($("emb-sort-metrica")) $("emb-sort-metrica").value = "score";
+      if ($("emb-sort-dir")) $("emb-sort-dir").value = "desc";
+      state.embFilters = { estado: "all", metrica: "", op: "gte", val: null, sort: "score", dir: "desc" };
+      reRender();
+    });
+    $("btn-emb-compute-hybrids")?.addEventListener("click", () => renderStacksHibridos($, esc, allEmbsFn()));
+  }
+
   function renderPhase4EmbeddingsGrid(ctx, modelosApi, bus) {
-    const { $, computeMetricWinners, esc, openModelDetailInspector, setRightActivityVisible, showToast, state } = ctx;
+    const { $, computeMetricWinners, esc, openModelDetailInspector, showToast, state } = ctx;
     const grid = $("phase4-embeddings-grid");
     if (!grid) return;
-    const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding");
+    const allEmbsFn = () => state.models.filter((m) => m.en_disco && m.categoria === "embedding");
+    const reRender = () => renderPhase4EmbeddingsGrid(ctx, modelosApi, bus);
+    wireEmbFilterControls(ctx, reRender, allEmbsFn);
+
+    const allEmbs = allEmbsFn();
     const winners = state.embWinners || {};
     renderGanadorEmbeddings($("phase4-emb-winner"), esc, winners);
-    if (!embs.length) {
+    renderStacksHibridos($, esc, allEmbs);
+    if (!allEmbs.length) {
       grid.innerHTML = `<div class="muted-text">No hay motores de embeddings en disco. Descárgalos en la Fase 1 para probarlos.</div>`;
       return;
     }
+    const embs = filtrarYOrdenarEmbeddings(allEmbs, state);
+    if (!embs.length) {
+      grid.innerHTML = `<div class="muted-text">Ningún embedding cumple los filtros actuales. Pulsa «Limpiar» para ver los ${allEmbs.length} disponibles.</div>`;
+      return;
+    }
     const isEmb = (x) => x.afinamiento?.precision_desglose?.tipo === "embedding";
-    const embWinners = computeMetricWinners(embs, {
+    const embWinners = computeMetricWinners(allEmbs, {
       top1: (x) => (isEmb(x) ? x.afinamiento.precision_desglose.top1_pct : null),
       recall3: (x) => (isEmb(x) ? x.afinamiento.precision_desglose.recall3_pct : null),
       mrr: (x) => (isEmb(x) ? x.afinamiento.precision_desglose.mrr_pct : null),
@@ -122,11 +308,15 @@
     });
     grid.innerHTML = embs.map((m) => renderTarjetaEmbedding(ctx, m, winners, embWinners)).join("");
     global.GuarIdAActions.delegateActions(grid, {
+      "emb-collapse": (btn) => {
+        const mid = btn.getAttribute("data-model");
+        if (mid && state.expandedEmbCards) state.expandedEmbCards.delete(mid);
+        reRender();
+      },
       "emb-detail": (btn) => { const mid = btn.getAttribute("data-model"); if (mid) openModelDetailInspector(mid); },
       "emb-auto": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando Auto 2-en-1 para '${mid}' (Barrido -> Tests Embedding)...`, "info");
-        setRightActivityVisible(true, false);
+        showToast(`Iniciando Auto 2-en-1 para '${mid}' (progreso en Consola / calibración activa)...`, "info");
         await modelosApi.autoCalibrate(mid, { nivel: $("phase4-benchmark-level")?.value || "quick" });
         bus.emit("calibration:poll");
       },
@@ -143,6 +333,18 @@
         bus.emit("calibration:poll");
       },
     }, { key: "phase4-embeddings-grid", showToast });
+    global.GuarIdAActions.delegateActions(grid, {}, {
+      key: "phase4-embeddings-toggle",
+      attr: "data-emb-toggle",
+      autoDisable: false,
+      defaultHandler: (card) => {
+        const mid = card.getAttribute("data-emb-toggle");
+        if (!mid) return;
+        const set = state.expandedEmbCards || (state.expandedEmbCards = new Set());
+        set.add(mid);
+        reRender();
+      },
+    });
     global.GuarIdAActions.delegateActions(grid, {}, {
       key: "phase4-embeddings-cards",
       attr: "data-model-detail",

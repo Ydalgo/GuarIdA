@@ -32,7 +32,8 @@
         _post("/api/models/evaluate-specialties", {
           modelo_id: modeloId,
           capa: opts.capa || "rapida",
-          temperaturas: opts.temperaturas || [0.1],
+          modo: opts.modo || "auto",
+          ...(Array.isArray(opts.temperaturas) ? { temperaturas: opts.temperaturas } : {}),
           async: opts.async !== false,
         }),
       calibratePrecision: (modelos, opts = {}) =>
@@ -54,13 +55,32 @@
           perfil: opts.perfil || "rapido",
           async: opts.async !== false,
         }),
+      getAffinityMatrix: (modeloId = "") =>
+        _call(
+          modeloId
+            ? `/api/evaluation/b2-matrix?modelo_id=${encodeURIComponent(modeloId)}`
+            : "/api/evaluation/b2-matrix"
+        ),
+      evaluateAffinityMatrix: (opts = {}) =>
+        _post("/api/evaluation/b2-matrix", {
+          ...(Array.isArray(opts.embeddings_ids) ? { embeddings_ids: opts.embeddings_ids } : {}),
+          ...(Array.isArray(opts.generativos_ids) ? { generativos_ids: opts.generativos_ids } : {}),
+          split: opts.split || "TEST",
+          modalidad: opts.modalidad || "STANDARD",
+          ...(opts.categoria_norma ? { categoria_norma: opts.categoria_norma } : {}),
+        }),
       getSpecialtiesProfile: (modeloId) =>
         _call(`/api/metrics/specialties/profile?modelo_id=${encodeURIComponent(modeloId)}`),
+      getSpecialtiesHistory: (modeloId) =>
+        _call(`/api/metrics/specialties/history?modelo_id=${encodeURIComponent(modeloId)}`),
       searchModels: (params) => {
         const qs = params instanceof URLSearchParams ? params.toString() : new URLSearchParams(params || {}).toString();
         return _call(`/api/models/search?${qs}`);
       },
       addCatalogModel: (item) => _post("/api/models/catalog/add", item),
+      refreshCatalogPipeline: (opts = {}) => _post("/api/models/catalog/refresh", opts),
+      discardCatalogCandidate: (modeloId, motivo = "") =>
+        _post("/api/models/catalog/discard-candidate", { modelo_id: modeloId, motivo }),
       downloadModel: (modeloId, async = true) =>
         _post("/api/models/download", { modelo_id: modeloId, async }),
     };

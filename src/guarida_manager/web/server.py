@@ -1335,6 +1335,12 @@ class ControladorWebGuarida:
 
         return obtener_progreso_calibracion_ctrl(self)
 
+    def cancelar_calibracion(self, modelo_id: Optional[str] = None) -> dict[str, Any]:
+        """Delega la cancelacion cooperativa de la tarea de calibracion actual."""
+        from guarida_manager.web.servicios.calibracion import cancelar_calibracion_ctrl
+
+        return cancelar_calibracion_ctrl(self, modelo_id=modelo_id)
+
     def _registrar_tiempo_proceso(
         self,
         modelo_id: str,
@@ -1387,8 +1393,9 @@ class ControladorWebGuarida:
         capa: str = "rapida",
         en_segundo_plano: bool = False,
         temperaturas: Optional[list[float]] = None,
+        modo: str = "auto",
     ) -> dict[str, Any]:
-        """Delega la evaluacion de las 16 especialidades en `web.servicios.calibracion`."""
+        """Delega la evaluacion de especialidades ('tecnicas' 16 | 'creativas' 10 | 'auto' 26) en `web.servicios.calibracion`."""
         from guarida_manager.web.servicios.calibracion import evaluar_especialidades_modelo_ctrl
 
         return evaluar_especialidades_modelo_ctrl(
@@ -1397,6 +1404,7 @@ class ControladorWebGuarida:
             capa=capa,
             en_segundo_plano=en_segundo_plano,
             temperaturas=temperaturas,
+            modo=modo,
         )
 
     def _obtener_resumen_especialidades_modelo(self, modelo_id: str) -> Optional[dict[str, Any]]:
@@ -1838,6 +1846,17 @@ class ControladorWebGuarida:
         if not actual["requisitos_ok"]:
             raise ValueError(actual["motivo_bloqueo"] or f"Faltan requisitos para completar la Fase {num}.")
 
+        if num == 1:
+            from guarida_manager.downloader.catalog_pipeline import verificar_requisito_minimo_fase
+
+            locales = menu_actions.obtener_modelos_locales(self.gestor_cache) if hasattr(self, "gestor_cache") else menu_actions.obtener_modelos_locales()
+            req_fase1 = verificar_requisito_minimo_fase(locales)
+            if not req_fase1["ok"]:
+                faltan_txt = " y ".join(req_fase1["faltan"])
+                raise ValueError(
+                    f"Para avanzar desde Fase 1 necesitas descargar al menos {faltan_txt}."
+                )
+
         resumen_final = (resumen or "").strip() or actual["resumen_vivo"] or f"Fase {num} completada"
         self.cache.guardar_estado_fase(num, True, resumen=resumen_final, datos=datos or {})
         self._consola(f"Fase {num} completada ({actual['titulo']}) · {resumen_final}", "FASE")
@@ -1924,23 +1943,47 @@ class ControladorWebGuarida:
 
         return ejecutar_descarga_modelo_sync_ctrl(self, modelo_id=modelo_id)
 
-    def cancelar_descarga(self, modelo_id: str) -> dict[str, Any]:
-        """Solicita la cancelacion inmediata de una descarga en cola o en ejecucion."""
+    def cancelar_descarga(self, modelo_id: str, limpiar: bool = False) -> dict[str, Any]:
+        """Solicita la cancelacion inmediata y limpieza opcional de parciales de una descarga."""
         mid = str(modelo_id or "").strip()
         if not mid:
             raise ValueError("Se requiere 'modelo_id' para cancelar la descarga.")
+        eliminados: list[str] = []
         with self._lock_descargas:
             job = self._descargas_activas.get(mid)
-            if not job:
-                return {"ok": False, "modelo_id": mid, "motivo": "no_encontrada"}
             self._descargas_canceladas.add(mid)
-            estado_prev = job.get("estado")
-            if estado_prev in ("en_cola", "descargando"):
+            estado_prev = job.get("estado") if job else None
+            if job and estado_prev in ("en_cola", "descargando"):
                 job["estado"] = "cancelado"
                 job["mensaje"] = "Cancelado por el usuario"
                 job["actualizado_ts"] = time.time()
-        self._consola(f"Cancelacion solicitada para descarga '{mid}' (previo={estado_prev}).", "DESCARGA")
-        return {"ok": True, "modelo_id": mid, "estado": "cancelado"}
+            if limpiar and job:
+                self._descargas_activas.pop(mid, None)
+        if limpiar:
+            mod_def = CatalogoModelos.obtener_modelo(mid)
+            fname = mod_def.filename if mod_def else mid
+            stem = Path(fname).name
+            carpetas = [Path(p) for p in (getattr(self, "directorio_modelos", None), getattr(self, "directorio_embeddings", None)) if p]
+            for carpeta in dict.fromkeys(carpetas):
+                if not carpeta.exists():
+                    continue
+                for cand in list(carpeta.glob(f"{stem}*.part")) + list(carpeta.glob(f"{stem}*.tmp")):
+                    try:
+                        cand.unlink(missing_ok=True)
+                        eliminados.append(cand.name)
+                    except OSError:
+                        pass
+        self._consola(
+            f"Cancelacion solicitada para descarga '{mid}' (previo={estado_prev}, limpiar={limpiar}, parciales={len(eliminados)}).",
+            "DESCARGA",
+        )
+        return {
+            "ok": True,
+            "modelo_id": mid,
+            "estado": "cancelado",
+            "limpiado": bool(limpiar),
+            "parciales_eliminados": eliminados,
+        }
 
     def descargar_modelo(self, modelo_id: str, en_segundo_plano: bool = False) -> dict[str, Any]:
         """Descarga un modelo del catálogo (síncrono o en segundo plano con progreso vivo)."""

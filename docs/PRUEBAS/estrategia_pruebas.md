@@ -8,10 +8,26 @@
 - **Identificador:** TST-ESTRATEGIA-GLOBAL
 - **Versión:** 1.1
 - **Fecha de creación:** 2026-11-01
-- **Última modificación:** 2026-12-23
+- **Última modificación:** 2026-12-29
 - **Estado:** Implementado
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
+
+> **Registro 2026-12-29 (Release `1.0.0` — revisión cruzada):** Corregido `#form-fine-tuning` en `app.js` y puerta Fase 1 en `web/server.py` (`menu_actions.obtener_modelos_locales`); `test_web.py` **`35/35 OK`** (`33/35` en pasada completa + `2/2 OK` en `3.440s` tras ajustar fixtures); `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`10.84s`)**; `tests/security/` **`21/21 OK` (`7.342s`)**; `test_mejoras_afinamiento_catalogo.py` **`3/3 OK` (`0.663s`)**.
+
+> **Registro 2026-12-29 (Cierre E5 y E6 — Bloque E completo):** Auditoría AST en `src/guarida_manager/`: `206` archivos Python, `66,750` líneas, **`0` `except:` desnudos**. Ficha técnica [`capacidades_propias_guarida.md`](../MODULOS/capacidades_propias_guarida.md) creada.
+
+> **Registro 2026-12-29 (Cierre E3 — Seguridad Fases 7 y 10):** `tests/security/` **`21/21 OK` (`7.342s`)** tras endurecer la poda de claves IP en `security/authentication.py`. Revisados `origin_policy.py`, `authorization.py`, `browser_guard.py`, `supply_chain.py` y `web/tunnel.py`.
+
+> **Registro 2026-12-29 (Cierre E2 — E2E Playwright CLI):** `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`11.22s`)**; `herramientas/e2e_playwright_cli.py --json` **`ok: true` (`56s`)** con `4/4` endpoints HTTP `200 OK` (`/api/phases`, `/api/models`, `/api/evaluation/b2-matrix`, `/api/downloads/progress`), `11/11` pasos Playwright CLI (`rc=0`), **`0` errores / `0` advertencias** en escritorio (`1440×900`), `/facil` y móvil (`390×844`).
+
+> **Registro 2026-12-29 (puerta Fase 1 y persistencia B2):** `py_compile` OK en `catalog_pipeline.py`, `calibracion.py`, `routes/models.py` y `web/server.py`; `node --check` OK en `modelos_api.js`; `test_mejoras_afinamiento_catalogo.py` **`3/3 OK` (`0.663s`)**.
+
+> **Registro 2026-12-29 (afinamiento 1–5 completo):** `test_mejoras_afinamiento_catalogo.py` **`3/3 OK` (`0.664s`)**; `py_compile` OK en `comun/metricas.py`, `calibracion/parameters/sampling.py` y `downloader/catalog_pipeline.py`; `node --check` OK en `afinamiento.js`, `afinamiento_embeddings.js`, `afinamiento_inspector.js`, `calibracion_vista.js` y `services/modelos_api.js`; verificación directa de `PROVEEDORES_CATALOGO_RESILIENTE` y `verificar_requisito_minimo_fase()` (`OK`).
+
+> **Registro 2026-12-29 (temperaturas canónicas y UI 26 Especialidades):** Verificadas constantes únicas `TEMPERATURAS_CAM_DEFECTO = (0.1, 0.2, 0.4, 0.7, 1.0)` y `TEMPERATURAS_ESPECIALIDADES_DEFECTO = (0.0, 0.1, 0.2, 0.4, 0.7, 1.0)` con `ESCALA_TEMPERATURA_RAPIDA == TEMPERATURAS_CAM_DEFECTO` y `resolver_nivel_evaluacion(...)` (`OK`). Sintaxis JS validada con `node --check` en `afinamiento.js`, `afinamiento_inspector.js` y `calibracion_vista.js` (`OK`). Suite `test_mejoras_afinamiento_catalogo.py`: `3/3 OK` (`0.919s`).
+
+> **Registro 2026-12-29:** Añadida [`tests/test_mejoras_afinamiento_catalogo.py`](../../tests/test_mejoras_afinamiento_catalogo.py) (3/3 `OK` en `2.790s` con `.\runtime\python\python.exe -m unittest discover -s tests -p "test_mejoras_afinamiento_catalogo.py" -v`) validando 2.000 hitos únicos en SQLite, respeto al búnker cerrado y motores de compatibilidad/ficha/descartes. Sintaxis JS validada con `node --check` (10/10 archivos OK) y Python con `py_compile` (5/5 OK).
 
 ## 2. Problema y necesidad
 

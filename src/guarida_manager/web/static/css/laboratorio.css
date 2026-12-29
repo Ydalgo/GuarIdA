@@ -184,7 +184,7 @@
 }
 .prec-mid {
   background: rgba(245, 158, 11, 0.16);
-  color: #fcd34d;
+  color: var(--badge-warn-text);
   border: 1px solid rgba(245, 158, 11, 0.35);
 }
 .prec-low {

@@ -144,8 +144,8 @@ def obtener_libro_fases_ctrl(ctrl: Any) -> dict[str, Any]:
         (1, "Hardware y Descargas", "Analiza tu hardware, instala llama-server y descarga los modelos recomendados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{hw.nombre_gpu_principal} · {resumen_modelos} en disco"),
         (2, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (Auto 3 en 1).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
         (3, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"{'Búnker cerrado' if ctrl.modo_bunker_cerrado else 'Búnker abierto'} · Privacidad: {ctrl.proyectos.sanitizador.modo}"),
-        (4, "Chat y Entorno IDE", "Chatea en local con tus archivos y explora el grafo AST de dependencias.", True, "", f"{len(ctrl.proyectos.listar_proyectos())} proyecto(s) · Grafo AST listo"),
-        (5, "Agentes, Memoria y Descartes", "Memoria inmutable, roles, Worker, OAuth2 y limpieza/descartes de disco.", True, "", f"{resumen_modelos} en disco · Roles y memoria"),
+        (4, "Agentes, Memoria y Descartes", "Memoria inmutable, roles, Worker, OAuth2 y limpieza/descartes de disco.", True, "", f"{resumen_modelos} en disco · Roles y memoria"),
+        (5, "Chat y Entorno IDE", "Chatea en local con tus archivos y explora el grafo AST de dependencias.", True, "", f"{len(ctrl.proyectos.listar_proyectos())} proyecto(s) · Grafo AST listo"),
     ]
 
     max_contigua = 0

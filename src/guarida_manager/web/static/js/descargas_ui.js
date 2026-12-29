@@ -42,9 +42,13 @@
     const actualSizeTxt = actual?.tamano_total_mb > 0 ? `${formatSizeMb(actual.descargado_mb)} / ${formatSizeMb(actual.tamano_total_mb)}` : actual?.descargado_mb > 0 ? formatSizeMb(actual.descargado_mb) : "Preparando...";
     const velTxt = actual?.velocidad_mb_s > 0 ? `${Number(actual.velocidad_mb_s).toFixed(1)} MB/s` : "-- MB/s";
     const totalSizeTxt = res.total_mb > 0 ? `${formatSizeMb(res.descargado_mb)} / ${formatSizeMb(res.total_mb)}` : `${res.completadas || 0}/${res.total_trabajos || trabajos.length} descargas`;
+    const actualId = actual?.modelo_id || "";
+    const cancelBtnHead = actualId
+      ? `<button class="btn btn-outline btn-xs" data-cancel-id="${esc(actualId)}" type="button" title="Cancelar descarga activa y limpiar archivos parciales (.part/.tmp)">⏹ Cancelar y limpiar</button>`
+      : "";
     banner.innerHTML = `<div class="dl-live-grid">
       <div class="dl-live-col">
-        <div class="dl-live-head"><strong>Descarga actual (${posActual}/${res.total_trabajos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong><span class="badge badge-indigo">${actualPct.toFixed(0)}%</span></div>
+        <div class="dl-live-head"><strong>Descarga actual (${posActual}/${res.total_trabajos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong><span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="badge badge-indigo">${actualPct.toFixed(0)}%</span>${cancelBtnHead}</span></div>
         <div class="dl-progress-track dl-progress-track-lg"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(3, actualPct))}%"></div></div>
         <div class="dl-live-stats"><span>${esc(actualSizeTxt)} · ${esc(velTxt)}</span><span class="dl-live-eta">Restante: ${esc(actual ? formatEta(actual.eta_segundos) : "calculando...")}</span></div>
         <div class="muted-text">${esc(actual?.mensaje || "Conectando...")}</div>
@@ -68,7 +72,7 @@
     const estadoBadge = m.en_disco ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>` : downloading ? `<span class="badge badge-indigo">Descargando ${Number(job.pct || 0).toFixed(0)}%</span>` : queued ? `<span class="badge badge-cyan">En cola</span>` : m.descartado ? `<span class="badge badge-amber" title="${esc(m.motivo_descarte || "Descartado previamente")}">Descartado</span>` : `<span class="badge badge-muted">Pendiente</span>`;
     const detailLine = downloading ? [job.tamano_total_mb > 0 ? `${formatSizeMb(job.descargado_mb)} / ${formatSizeMb(job.tamano_total_mb)}` : null, job.velocidad_mb_s > 0 ? `${Number(job.velocidad_mb_s).toFixed(1)} MB/s` : null, `Quedan ~${formatEta(job.eta_segundos)}`].filter(Boolean).join(" · ") : "";
     const progressHtml = downloading ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(3, job.pct || 0))}%"></div></div><div class="muted-text">${esc(detailLine || job.mensaje || "Descargando...")}</div>` : queued ? `<div class="muted-text">En cola esperando su turno...</div>` : job?.estado === "error" ? `<div class="muted-text" style="color:#fda4af;">Error: ${esc(job.mensaje || "")}</div>` : m.descartado ? `<div class="muted-text" style="color:#b45309;">Ya probado y descartado${m.motivo_descarte ? `: ${esc(m.motivo_descarte)}` : ""}</div>` : "";
-    const btn = busy ? `<button class="btn btn-danger btn-xs btn-cancel-dl-tab" data-cancel-id="${esc(m.id)}" type="button">✕ Cancelar</button>` : m.en_disco ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Verificar</button>` : m.descartado ? `<button class="btn btn-outline btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Redescargar</button>` : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Descargar</button>`;
+    const btn = busy ? `<button class="btn btn-danger btn-xs btn-cancel-dl-tab" data-cancel-id="${esc(m.id)}" type="button" title="Cancelar y limpiar parciales">✕ Cancelar y limpiar</button>` : m.en_disco ? `<button class="btn btn-ghost btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Verificar</button>` : m.descartado ? `<button class="btn btn-outline btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Redescargar</button>` : `<button class="btn btn-primary btn-xs btn-dl-model-tab" data-model="${esc(m.id)}" type="button">Descargar</button>`;
     return `<div class="dl-card"><div class="dl-card-head"><div><strong>${state.selectedRecModels.has(m.id) ? "★ " : ""}${esc(m.nombre_legible)}</strong><div class="muted-text">${esc(m.id)} · ${Number(m.tamano_gb).toFixed(2)} GB</div></div>${estadoBadge}</div><div class="dl-card-meta">${recInfo ? recInfo.badge : ""}${renderCompliancePill(m.cumplimiento)}<span class="badge">${esc(m.categoria || "general")}</span><span class="badge ${m.formato && m.formato !== "gguf" ? "badge-cyan" : "badge-muted"}">${esc((m.formato || "gguf").toUpperCase())}</span></div>${progressHtml}<div class="row-between"><span class="muted-text">${esc(m.idiomas_destacados || "")}</span>${btn}</div></div>`;
   }
 
@@ -140,8 +144,9 @@
     async function cancelarDescargaModelo(mid) {
       if (!mid) return;
       try {
-        await api("/api/downloads/cancel", { method: "POST", body: JSON.stringify({ modelo_id: mid }) });
-        showToast(`Descarga cancelada: ${mid}`, "info");
+        const resp = await api("/api/downloads/cancel", { method: "POST", body: JSON.stringify({ modelo_id: mid, limpiar: true }) });
+        const nParc = (resp?.parciales_eliminados || []).length;
+        showToast(`Descarga cancelada y limpiada: ${mid}${nParc ? ` (${nParc} parcial(es) borrado(s))` : ""}`, "info");
         const data = await api("/api/downloads/progress");
         const map = {};
         for (const t of data.trabajos || []) map[t.modelo_id] = t;

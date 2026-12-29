@@ -302,7 +302,7 @@
 .dl-queue-chip.is-active {
   border-color: rgba(99, 102, 241, 0.55);
   background: rgba(99, 102, 241, 0.18);
-  color: #e0e7ff;
+  color: var(--badge-indigo-text);
   font-weight: 600;
 }
 .dl-queue-chip.is-done {
@@ -358,12 +358,12 @@
   border-color: rgba(16, 185, 129, 0.32);
 }
 .comp-warn {
-  color: #fcd34d;
+  color: var(--badge-warn-text);
   background: rgba(245, 158, 11, 0.12);
   border-color: rgba(245, 158, 11, 0.35);
 }
 .comp-unc {
-  color: #f5d0fe;
+  color: var(--badge-unc-text);
   background: rgba(168, 85, 247, 0.14);
   border-color: rgba(168, 85, 247, 0.38);
 }

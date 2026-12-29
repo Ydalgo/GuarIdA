@@ -173,15 +173,15 @@
     function openPhase(num, silent = false, bypassLock = false) {
       const fases = state.book?.fases || [];
       const target = fases.find((f) => f.num === num);
-      if (!bypassLock && num !== 4 && target && !target.desbloqueada) {
+      if (!bypassLock && num !== 5 && target && !target.desbloqueada) {
         if (!silent) {
           showToast(`Esta página aún está cerrada. Completa primero la Fase ${state.book?.fase_actual || num - 1}.`, "info");
         }
         return;
       }
-      if (num !== 4) state.lastConfigPhase = num;
+      if (num !== 5) state.lastConfigPhase = num;
       state.currentPhase = num;
-      const isChat = num === 4;
+      const isChat = num === 5;
       document.body.classList.toggle("is-chat-view", isChat);
       const railEl = $("book-rail") || document.querySelector(".book-rail");
       document.body.classList.toggle("workspace-clean-mode", isChat && !(railEl ? !railEl.classList.contains("hidden") : false));
@@ -197,16 +197,19 @@
     async function loadBook(autoJumpToCurrent = false) {
       const data = await api("/api/phases");
       state.book = data;
-      if (data.fase_actual && data.fase_actual !== 4) state.lastConfigPhase = data.fase_actual;
+      if (data.fase_actual && data.fase_actual !== 5) state.lastConfigPhase = data.fase_actual;
       if (autoJumpToCurrent) {
-        state.currentPhase = 4;
+        // Regla de inicio: búnker abierto -> Descargas (Fase 1); búnker cerrado -> Chat (Fase 5).
+        const bunkerAbierto = state.status?.bunker?.cerrado === false;
+        const faseInicial = bunkerAbierto ? 1 : 5;
+        state.currentPhase = faseInicial;
         renderBookRail(ctx, openPhase);
-        openPhase(4, true, true);
-        setPhasesRailVisible(false);
+        openPhase(faseInicial, true, true);
+        setPhasesRailVisible(bunkerAbierto);
         return;
       }
       renderBookRail(ctx, openPhase);
-      openPhase(state.currentPhase, true, state.currentPhase === 4);
+      openPhase(state.currentPhase, true, state.currentPhase === 5);
       const rail = document.querySelector(".book-rail");
       setPhasesRailVisible(rail ? !rail.classList.contains("hidden") : false);
     }
@@ -248,9 +251,9 @@
           openPhase(nextPhase, true);
           showToast(`Fase ${num} completada. Pasando a la siguiente fase.`, "ok");
         } else {
-          state.currentPhase = 4;
+          state.currentPhase = 5;
           renderBookRail(ctx, openPhase);
-          openPhase(4, true);
+          openPhase(5, true);
           setPhasesRailVisible(false);
           showToast("Libro de GuarIdA completado al 100%. Abriendo terminal de Chat (puedes volver a mostrar las fases arriba).", "ok");
         }

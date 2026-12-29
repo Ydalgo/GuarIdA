@@ -9,21 +9,27 @@ from typing import Any, Iterable, Optional
 
 from guarida_manager.comun.serializacion import a_float_o_none
 
+# Constantes canonicas de temperatura (unica fuente de verdad; facil ajuste futuro)
+# - CAM (curva de temperatura y perfiles): 0 perdidas en los 27 modelos calibrados.
+TEMPERATURAS_CAM_DEFECTO: tuple[float, ...] = (0.1, 0.2, 0.4, 0.7, 1.0)
+# - 26 Especialidades (16 tecnicas + 10 creativas): escala unica conservadora (incluye 0.0 greedy).
+TEMPERATURAS_ESPECIALIDADES_DEFECTO: tuple[float, ...] = (0.0, 0.1, 0.2, 0.4, 0.7, 1.0)
+
 # Plan de temperaturas para el test especifico de las 10 especialidades creativas/humanas
-TEMPERATURAS_CREATIVAS_QUICK: tuple[float, ...] = (0.7,)
-TEMPERATURAS_CREATIVAS_STANDARD: tuple[float, ...] = (0.4, 0.6, 0.8, 1.0)
-TEMPERATURAS_CREATIVAS_DEEP: tuple[float, ...] = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+TEMPERATURAS_CREATIVAS_QUICK: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
+TEMPERATURAS_CREATIVAS_STANDARD: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
+TEMPERATURAS_CREATIVAS_DEEP: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
 
 # Plan de temperaturas para Auto completo (16 tecnicas + 10 creativas/humanas = 26 a la vez)
-TEMPERATURAS_AUTO_QUICK: tuple[float, ...] = (0.1, 0.7)
-TEMPERATURAS_AUTO_STANDARD: tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
-TEMPERATURAS_AUTO_DEEP: tuple[float, ...] = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+TEMPERATURAS_AUTO_QUICK: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
+TEMPERATURAS_AUTO_STANDARD: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
+TEMPERATURAS_AUTO_DEEP: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
 
-# Alias de compatibilidad (por defecto apuntan al plan Auto completo)
+# Alias de compatibilidad (por defecto apuntan a las constantes canonicas)
 TEMPERATURAS_QUICK: tuple[float, ...] = TEMPERATURAS_AUTO_QUICK
 TEMPERATURAS_STANDARD: tuple[float, ...] = TEMPERATURAS_AUTO_STANDARD
 TEMPERATURAS_DEEP: tuple[float, ...] = TEMPERATURAS_AUTO_DEEP
-TEMPERATURAS_BARRIDO_DEFECTO: tuple[float, ...] = TEMPERATURAS_AUTO_STANDARD
+TEMPERATURAS_BARRIDO_DEFECTO: tuple[float, ...] = TEMPERATURAS_ESPECIALIDADES_DEFECTO
 
 
 def promedio_disponible(valores: Iterable[Any], decimales: int = 1) -> Optional[float]:

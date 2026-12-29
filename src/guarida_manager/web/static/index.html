@@ -97,19 +97,41 @@
 
     <!-- Cuerpo Principal: Índice de Configuración (Oculto en modo limpio) + Lienzo Central + Inspector Opcional -->
     <div class="workbench">
-      <nav class="book-rail hidden" id="book-rail" aria-label="Configuración y 5 Fases de GuarIdA">
+      <nav class="book-rail hidden" id="book-rail" aria-label="Panel lateral unificado: Fases, Cola, Detalle e Hitos IA">
         <div class="book-rail-head">
-          <span>CONFIGURACIÓN (5 FASES)</span>
+          <span>PANEL IZQUIERDO · FASES Y DETALLE</span>
           <div style="display:flex;align-items:center;gap:4px;">
+            <div class="panel-zoom-controls" title="Zoom independiente de la columna izquierda">
+              <button id="btn-zoom-left-out" class="btn btn-ghost btn-xs" type="button" aria-label="Reducir zoom columna izquierda">&minus;</button>
+              <span id="zoom-left-val" class="panel-zoom-val">100%</span>
+              <button id="btn-zoom-left-in" class="btn btn-ghost btn-xs" type="button" aria-label="Aumentar zoom columna izquierda">+</button>
+            </div>
             <span id="book-progress-count" class="badge badge-indigo">0/5</span>
             <button id="btn-collapse-left-rail" class="btn btn-ghost btn-xs" type="button" title="Ocultar panel izquierdo">&lsaquo;</button>
           </div>
         </div>
         <div id="book-phases-list" class="book-phases-list"></div>
+        <div class="unified-rail-divider" aria-hidden="true"></div>
+        <div class="book-rail-head" style="padding-top:2px;">
+          <span>COLA, DETALLE E HITOS IA</span>
+        </div>
+        <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
+        <div id="updates-live-banner" class="download-live-banner hidden" aria-live="polite"></div>
+        <div id="right-model-detail" class="model-detail-drawer hidden" aria-live="polite"></div>
+        <div id="right-activity-empty" class="muted-text" style="font-size:12px;padding:10px;border:1px dashed var(--border-subtle);border-radius:8px;">
+          No hay descargas ni acciones en segundo plano activas en este momento.
+        </div>
+        <div id="right-ai-milestone-banner" class="ai-milestone-ticker hidden" aria-live="polite"></div>
       </nav>
-      <div id="splitter-left" class="workbench-splitter hidden" title="Arrastra para redimensionar el panel izquierdo"></div>
+      <div id="splitter-left" class="workbench-splitter hidden" title="Arrastra para redimensionar la columna izquierda (hasta 50%)"></div>
 
       <main class="book-stage" id="book-stage">
+        <div class="stage-zoom-bar" title="Zoom independiente del área central">
+          <span class="muted-text" style="font-size:10.5px;">Zoom central</span>
+          <button id="btn-zoom-center-out" class="btn btn-ghost btn-xs" type="button" aria-label="Reducir zoom central">&minus;</button>
+          <span id="zoom-center-val" class="panel-zoom-val">100%</span>
+          <button id="btn-zoom-center-in" class="btn btn-ghost btn-xs" type="button" aria-label="Aumentar zoom central">+</button>
+        </div>
         <section id="wizard-5-card" class="wizard-5-card hidden" aria-label="Asistente inicial de 5 pasos">
           <div class="wizard-5-head">
             <div>
@@ -294,6 +316,7 @@
                     <button class="filter-btn" data-goal="documentos" type="button">Docs</button>
                   </div>
                   <button id="btn-download-selected-models" class="btn btn-primary btn-sm" type="button">Descargar seleccionados ★</button>
+                  <button id="btn-refresh-catalog-pipeline" class="btn btn-outline btn-sm" type="button" title="Ejecuta los 5 motores: análisis de catálogos, compatibilidad, ficha de detalle, añadir y descartes">🔄 Actualizar catálogo (5 motores)</button>
                   <div class="filter-group" id="downloads-model-filters">
                     <button class="filter-btn active" data-filter="all" type="button">Todos</button>
                     <button class="filter-btn" data-filter="recommended" type="button">★ Recomendados</button>
@@ -459,7 +482,7 @@
                 <option value="codigo">Perfil: Código AST</option>
               </select>
               <button id="btn-tune-all-main" class="btn btn-outline btn-sm" type="button">Ajuste hardware rápido</button>
-              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (4 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 16 Especialidades en todos los modelos en disco">Probar todos los modelos en disco (Auto 4 en 1)</button>
+              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (4 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 26 Especialidades (16 técnicas + 10 creativas) en todos los modelos en disco">Probar todos los modelos en disco (Auto 4 en 1)</button>
             </div>
           </div>
           <div class="phase-body">
@@ -497,7 +520,7 @@
                   <ul class="tuning-guide-list">
                     <li><strong>1. Reconocimiento:</strong> detecta parámetros de muestreo admitidos (<code>temperature</code>, <code>top_p</code>, <code>min_p</code>, <code>repeat_penalty</code>).</li>
                     <li><strong>2. Barrido de temperatura:</strong> evalúa la curva completa (0.1 a 1.0) midiendo precisión objetiva y creatividad útil.</li>
-                    <li><strong>3. Optimización de muestreo:</strong> compara candidatos (<code>estandar</code>, <code>focalizado</code>, <code>diverso</code>) en el punto dulce.</li>
+                    <li><strong>3. Optimización de muestreo:</strong> compara candidatos (<code>estandar</code>, <code>focalizado</code>, <code>diverso</code>) en la temperatura óptima.</li>
                     <li><strong>4. Prompt madre (P0-P4):</strong> compite estilos (Base, Analítico, Creativo, Conciso) con <em>Successive Halving</em>.</li>
                     <li><strong>5. Perfiles por categoría y límites:</strong> asigna la mejor temperatura para cada uso (Precisión, Matemáticas, Código, Equilibrado, Análisis, Creatividad, Redacción, Exploración) y detecta el umbral de degradación.</li>
                     <li><strong>6. Hold-out, Contexto (LIM), Razonamiento y Seguridad:</strong> valida preguntas reservadas, memoria en textos largos, estrategia ganadora (<em>directo</em> vs <em>reflection</em> vs <em>self-consistency</em>) y resistencia adversarial.</li>
@@ -505,12 +528,13 @@
                   </ul>
                 </div>
                 <div class="tuning-guide-phase">
-                  <div class="tuning-guide-head"><strong>Fase 4 · 16 Especialidades (Radar SQLite)</strong> <span class="badge badge-violet">16 métricas</span></div>
-                  <p class="muted-text">Evalúa cada rol concreto de forma determinista y almacena el histórico completo en SQLite para comparar modelos y armar stacks en serie.</p>
+                  <div class="tuning-guide-head"><strong>Fase 4 · 26 Especialidades (16 técnicas + 10 creativas)</strong> <span class="badge badge-violet">26 métricas</span></div>
+                  <p class="muted-text">Puedes lanzar las <strong>16 técnicas</strong> y las <strong>10 creativas</strong> por separado, o todas juntas (26) dentro de <em>Auto (4 en 1)</em>. Todo se guarda en SQLite.</p>
                   <ul class="tuning-guide-list">
-                    <li><strong>Gobernanza:</strong> obediencia al prompt/<code>AGENTS.md</code>, orquestador, validador de decisiones y abstención.</li>
-                    <li><strong>Conocimiento:</strong> internet y anti-inyección, RAG/citas, mucho contexto y resúmenes.</li>
-                    <li><strong>Ejecución y Dominio:</strong> triage rápido, tool calling JSON, extracción, memoria multi-turno, código AST, seguridad, multilingüe y redacción técnica.</li>
+                    <li><strong>Gobernanza (técnicas):</strong> obediencia al prompt/<code>AGENTS.md</code>, orquestador, validador de decisiones y abstención.</li>
+                    <li><strong>Conocimiento (técnicas):</strong> internet y anti-inyección, RAG/citas, mucho contexto y resúmenes.</li>
+                    <li><strong>Ejecución y Dominio (técnicas):</strong> triage rápido, tool calling JSON, extracción, memoria multi-turno, código AST, seguridad, multilingüe y redacción técnica.</li>
+                    <li><strong>10 Creativas / Humanas:</strong> redacción creativa, estilo Quevedo (dominio público), continuidad ante desborde de contexto, poesía, guitarra, piano, dilemas, psicología/psiquiatría, inteligencia emocional y detección de texto IA.</li>
                   </ul>
                 </div>
               </div>
@@ -524,6 +548,60 @@
             <div class="downloads-section card" id="phase2-gen-models-section" style="margin-top:8px;">
               <div class="card-header row-between">
                 <h3>Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
+                <span class="muted-text" style="font-size:11.5px;">1 clic: expandir/comprimir · 2º clic en ficha expandida: ficha maestra completa</span>
+              </div>
+              <div id="phase2-gen-filters-bar" class="phase4-filter-bar">
+                <select id="gen-filter-estado" class="compact-select" aria-label="Filtrar por estado de afinamiento">
+                  <option value="all">Estado: Todos</option>
+                  <option value="pendientes">Con afinamientos pendientes</option>
+                  <option value="sin_nada">Sin ningún afinamiento</option>
+                  <option value="sin_barrido">Sin barrido HW</option>
+                  <option value="sin_precision">Sin tests precisión</option>
+                  <option value="sin_cam">Sin calibración CAM</option>
+                  <option value="sin_16esp">Sin 16 Especialidades</option>
+                  <option value="sin_10creat">Sin 10 Creativas</option>
+                  <option value="completo">Afinamiento completo</option>
+                </select>
+                <select id="gen-filter-metrica" class="compact-select" aria-label="Métrica para filtrar">
+                  <option value="">Filtrar por métrica...</option>
+                  <option value="score">Score General</option>
+                  <option value="prec">Precisión (%)</option>
+                  <option value="json">Formato JSON (%)</option>
+                  <option value="code">Código AST / Clínico (%)</option>
+                  <option value="factual">Fidelidad (%)</option>
+                  <option value="tok_s">Velocidad (tok/s)</option>
+                  <option value="seguridad">Seguridad (%)</option>
+                  <option value="ttft_ms">TTFT (ms)</option>
+                  <option value="tamano_gb">Tamaño (GB)</option>
+                  <option value="esp_global">Media 26 Esp. (%)</option>
+                </select>
+                <select id="gen-filter-op" class="compact-select" aria-label="Operador filtro" style="max-width:74px;">
+                  <option value="gte">&ge;</option>
+                  <option value="lte">&le;</option>
+                  <option value="gt">&gt;</option>
+                </select>
+                <input id="gen-filter-val" type="number" step="any" placeholder="Valor" class="compact-input" style="width:76px;" />
+                <button id="btn-gen-apply-filter" class="btn btn-outline btn-xs" type="button">Aplicar filtro</button>
+                <select id="gen-sort-metrica" class="compact-select" aria-label="Ordenar por métrica">
+                  <option value="score">Ordenar: Score General</option>
+                  <option value="prec">Ordenar: Precisión</option>
+                  <option value="tok_s">Ordenar: Velocidad (tok/s)</option>
+                  <option value="seguridad">Ordenar: Seguridad</option>
+                  <option value="ttft_ms">Ordenar: TTFT (ms)</option>
+                  <option value="tamano_gb">Ordenar: Tamaño (GB)</option>
+                  <option value="esp_global">Ordenar: Media 26 Esp.</option>
+                  <option value="json">Ordenar: Formato JSON</option>
+                  <option value="code">Ordenar: Código AST</option>
+                  <option value="factual">Ordenar: Fidelidad</option>
+                  <option value="fecha">Ordenar: Fecha afinamiento</option>
+                  <option value="id">Ordenar: Nombre (A-Z)</option>
+                </select>
+                <select id="gen-sort-dir" class="compact-select" aria-label="Dirección orden" style="max-width:96px;">
+                  <option value="desc">Desc ↓</option>
+                  <option value="asc">Asc ↑</option>
+                </select>
+                <button id="btn-gen-apply-sort" class="btn btn-primary btn-xs" type="button">Aplicar orden</button>
+                <button id="btn-gen-clear-filters" class="btn btn-ghost btn-xs" type="button">Limpiar</button>
               </div>
               <div id="phase4-models-grid" class="phase4-grid"></div>
             </div>
@@ -539,32 +617,77 @@
                 </button>
               </div>
               <div id="phase4-emb-winner" class="mini-card hidden" style="margin-bottom:10px;"></div>
-              <div id="phase4-embeddings-grid" class="phase4-grid"></div>
-            </div>
-
-            <details class="card analytics-card finetune-card">
-              <summary class="finetune-summary">
-                <strong>Ajuste fino manual (Temperatura y Prompt madre)</strong>
-                <span class="muted-text">Opcional · Afecta a la precisión medida</span>
-              </summary>
-              <div id="finetune-warn-banner" class="finetune-warn-banner hidden">
-                <strong>Aviso de precisión:</strong> <span id="finetune-warn-text"></span>
+              <div id="phase2-emb-filters-bar" class="phase4-filter-bar">
+                <select id="emb-filter-estado" class="compact-select" aria-label="Filtrar embeddings por estado">
+                  <option value="all">Estado: Todos</option>
+                  <option value="sin_nada">Sin evaluar aún</option>
+                  <option value="evaluado">Evaluados</option>
+                </select>
+                <select id="emb-filter-metrica" class="compact-select" aria-label="Métrica embedding para filtrar">
+                  <option value="">Filtrar por métrica...</option>
+                  <option value="score">Score General</option>
+                  <option value="top1">Top-1 (%)</option>
+                  <option value="recall3">Recall@3 (%)</option>
+                  <option value="recall5">Recall@5 (%)</option>
+                  <option value="mrr">MRR (%)</option>
+                  <option value="ndcg5">nDCG@5 (%)</option>
+                  <option value="robustez">Robustez (%)</option>
+                  <option value="idioma">Idioma (%)</option>
+                  <option value="codigo">Código AST (%)</option>
+                  <option value="emb_s">Velocidad (frag/s)</option>
+                  <option value="tok_s">Velocidad (tok/s)</option>
+                  <option value="p95">Latencia P95 (ms)</option>
+                  <option value="tamano_gb">Tamaño (GB)</option>
+                </select>
+                <select id="emb-filter-op" class="compact-select" style="max-width:74px;">
+                  <option value="gte">&ge;</option>
+                  <option value="lte">&le;</option>
+                  <option value="gt">&gt;</option>
+                </select>
+                <input id="emb-filter-val" type="number" step="any" placeholder="Valor" class="compact-input" style="width:76px;" />
+                <button id="btn-emb-apply-filter" class="btn btn-outline btn-xs" type="button">Aplicar filtro</button>
+                <select id="emb-sort-metrica" class="compact-select" aria-label="Ordenar embeddings">
+                  <option value="score">Ordenar: Score General</option>
+                  <option value="top1">Ordenar: Top-1</option>
+                  <option value="recall3">Ordenar: Recall@3</option>
+                  <option value="mrr">Ordenar: MRR</option>
+                  <option value="ndcg5">Ordenar: nDCG@5</option>
+                  <option value="idioma">Ordenar: Idioma</option>
+                  <option value="codigo">Ordenar: Código AST</option>
+                  <option value="emb_s">Ordenar: Vel. (frag/s)</option>
+                  <option value="tok_s">Ordenar: Vel. (tok/s)</option>
+                  <option value="p95">Ordenar: Latencia P95</option>
+                  <option value="tamano_gb">Ordenar: Tamaño (GB)</option>
+                  <option value="id">Ordenar: Nombre (A-Z)</option>
+                </select>
+                <select id="emb-sort-dir" class="compact-select" style="max-width:96px;">
+                  <option value="desc">Desc ↓</option>
+                  <option value="asc">Asc ↑</option>
+                </select>
+                <button id="btn-emb-apply-sort" class="btn btn-primary btn-xs" type="button">Aplicar orden</button>
+                <button id="btn-emb-clear-filters" class="btn btn-ghost btn-xs" type="button">Limpiar</button>
               </div>
-              <form id="form-fine-tuning" class="finetune-form">
-                <label class="filter-field">
-                  <span>Temperatura del modelo: <strong id="ft-temp-label">0.20</strong> (calibrada en 0.20)</span>
-                  <input id="ft-temp" type="range" min="0" max="1.5" step="0.05" value="0.2" />
-                </label>
-                <label class="filter-field">
-                  <span>Prompt madre (instrucción base del sistema)</span>
-                  <textarea id="ft-prompt-madre" rows="3"></textarea>
-                </label>
-                <div class="toolbar-actions">
-                  <button type="submit" class="btn btn-primary btn-sm">Guardar ajuste fino</button>
-                  <button type="button" id="btn-reset-finetune" class="btn btn-ghost btn-sm">Restaurar valores calibrados</button>
+              <div id="phase4-embeddings-grid" class="phase4-grid"></div>
+              <div id="phase4-emb-hybrids-box" class="mini-card" style="margin-top:12px;">
+                <div class="row-between" style="flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+                  <div>
+                    <strong>Stacks Híbridos de Embeddings (combinaciones de 2 y 3 modelos)</strong>
+                    <div class="muted-text" style="font-size:11.5px;">Evalúa complementariedad entre modelos en disco (ej. Idioma + Código + Robustez) y diferencia entre Quick / Standard / Deep.</div>
+                  </div>
+                  <button id="btn-emb-compute-hybrids" class="btn btn-outline btn-xs" type="button">Recalcular stacks 2× y 3×</button>
                 </div>
-              </form>
-            </details>
+                <div id="phase4-emb-hybrids-body" class="muted-text" style="font-size:12px;">Pulsa «Recalcular stacks 2× y 3×» para analizar combinaciones de los embeddings evaluados.</div>
+                <details class="tuning-extra-details" style="margin-top:8px;">
+                  <summary>¿Qué diferencia hay en Embeddings entre Quick, Standard y Deep? (+ t/s y temperatura)</summary>
+                  <div class="muted-text" style="font-size:11.5px;margin-top:6px;line-height:1.45;">
+                    <strong>Quick:</strong> 1 pasada sobre el corpus base (ideal para descartar rápido y medir frag/s + t/s aproximados).<br/>
+                    <strong>Standard:</strong> corpus ampliado con 2 repeticiones para estabilizar latencia P95, robustez ante ruido y margen coseno.<br/>
+                    <strong>Deep:</strong> batería completa con 5 repeticiones cruzadas (idioma + código AST + distractores) para comparar precisión real y decidir stacks híbridos.<br/>
+                    <strong>Nota sobre temperatura:</strong> los modelos de embeddings son deterministas (<em>no</em> usan muestreo estocástico ni temperatura de generación); por eso se muestran <code>frag/s</code>, <code>tok/s</code> y <code>latencia P95</code> en lugar de temperatura.
+                  </div>
+                </details>
+              </div>
+            </div>
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="1" type="button">&larr; Volver a Hardware y Descargas</button>
@@ -681,15 +804,15 @@
           </div>
           <div class="phase-footer">
             <button class="btn btn-ghost btn-phase-prev" data-go-phase="2" type="button">&larr; Volver a Afinamiento</button>
-            <span class="phase-footer-note">Todo listo para abrir tu sala de chat con documentos, repositorios y grafo AST.</span>
+            <span class="phase-footer-note">Siguiente paso: gestiona agentes, memoria, integraciones y descartes de disco.</span>
             <button class="btn btn-primary btn-phase-next" data-complete-phase="3" type="button">
-              Completar Fase 3 y abrir Chat e IDE &rarr;
+              Completar Fase 3 y pasar a Agentes y Descartes &rarr;
             </button>
           </div>
         </section>
 
-        <!-- FASE 4: CHAT Y ENTORNO IDE (VISTA PRINCIPAL POR DEFECTO) -->
-        <section class="phase-page active" id="phase-4" data-phase="4">
+        <!-- FASE 5: CHAT Y ENTORNO IDE (ÚLTIMA FASE Y VISTA PRINCIPAL CON BÚNKER CERRADO) -->
+        <section class="phase-page active" id="phase-5" data-phase="5">
           <div class="subview-toolbar" style="padding:8px 16px;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px;">
             <div style="display:flex;align-items:center;gap:8px;">
               <button type="button" id="btn-phase4-tab-chat" class="btn btn-primary btn-sm">💬 Chat con Repositorio</button>
@@ -833,8 +956,24 @@
                       <input id="chk-web-search" type="checkbox" disabled />
                       <span class="meta-label">Internet (si búnker abierto)</span>
                     </label>
-                    <span id="composer-finetune-warn" class="badge badge-amber hidden" title="Temperatura o prompt madre modificados manualmente en Fase 4.">Ajuste manual</span>
+                    <span id="composer-finetune-warn" class="badge badge-amber hidden" title="Prompt madre personalizado en el chat.">Prompt madre personalizado</span>
                   </div>
+                  <details class="finetune-card" style="margin-top:6px;padding:6px 10px;">
+                    <summary class="finetune-summary" style="font-size:12px;">
+                      <strong>Prompt madre (solo Chat)</strong>
+                      <span class="muted-text">No altera las métricas de afinamiento</span>
+                    </summary>
+                    <form id="form-fine-tuning" class="finetune-form" style="margin-top:6px;">
+                      <label class="filter-field">
+                        <span>Instrucción base del sistema para esta conversación</span>
+                        <textarea id="ft-prompt-madre" rows="2" placeholder="Instrucción base del sistema..."></textarea>
+                      </label>
+                      <div class="toolbar-actions">
+                        <button type="submit" class="btn btn-primary btn-sm">Guardar prompt madre</button>
+                        <button type="button" id="btn-reset-finetune" class="btn btn-ghost btn-sm">Restaurar por defecto</button>
+                      </div>
+                    </form>
+                  </details>
                   <div class="composer-shortcuts">
                     <button class="cmd-chip" type="button" data-insert="/web ">/web</button>
                     <button class="cmd-chip" type="button" data-insert="/ficheros">/ficheros</button>
@@ -927,19 +1066,19 @@
             </div>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="3" type="button">&larr; Volver a Bunkerizado</button>
-            <span class="phase-footer-note">¿Quieres gestionar memoria, agentes, utilidades o liberar espacio en disco?</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="4" type="button">
-              Completar Fase 4 y pasar a Agentes y Descartes &rarr;
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="4" type="button">&larr; Volver a Agentes y Descartes</button>
+            <span class="phase-footer-note">Has completado todas las fases de GuarIdA. Conversa en local con tus archivos y proyectos.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="5" type="button">
+              Completar Fase 5 (Chat e IDE) &#10003;
             </button>
           </div>
         </section>
 
-        <!-- FASE 5: AGENTES, MEMORIA, UTILIDADES Y DESCARTES -->
-        <section class="phase-page" id="phase-5" data-phase="5">
+        <!-- FASE 4: AGENTES, MEMORIA, UTILIDADES Y DESCARTES -->
+        <section class="phase-page" id="phase-4" data-phase="4">
           <div class="phase-header">
             <div>
-              <span class="phase-kicker">PÁGINA 5 DE 5</span>
+              <span class="phase-kicker">PÁGINA 4 DE 5</span>
               <h1>Agentes, Memoria, Utilidades y Descartes</h1>
               <p class="muted-text">Configura reglas permanentes de tu proyecto, roles aislados, integraciones externas (OpenCode, Worker, OAuth2) y libera espacio archivando modelos o temporales.</p>
             </div>
@@ -1158,30 +1297,14 @@
             </div>
           </div>
           <div class="phase-footer">
-            <button class="btn btn-ghost btn-phase-prev" data-go-phase="4" type="button">&larr; Volver a Chat e IDE</button>
-            <span id="phase6-req-note" class="phase-footer-note">Has recorrido todas las páginas de GuarIdA. Conserva al menos 1 modelo en disco para poder chatear.</span>
-            <button class="btn btn-primary btn-phase-next" data-complete-phase="5" type="button">
-              Completar Fase 5 (Libro completado) &#10003;
+            <button class="btn btn-ghost btn-phase-prev" data-go-phase="3" type="button">&larr; Volver a Bunkerizado</button>
+            <span id="phase6-req-note" class="phase-footer-note">Conserva al menos 1 modelo en disco antes de abrir el Chat e IDE.</span>
+            <button class="btn btn-primary btn-phase-next" data-complete-phase="4" type="button">
+              Completar Fase 4 y abrir Chat e IDE &rarr;
             </button>
           </div>
         </section>
       </main>
-
-      <div id="splitter-right" class="workbench-splitter hidden" title="Arrastra para redimensionar el panel derecho"></div>
-      <aside class="right-activity-panel hidden" id="right-activity-panel" aria-label="Cola de descargas y acciones en curso">
-        <div class="book-rail-head">
-          <span>COLA Y ACCIONES EN CURSO</span>
-          <button id="btn-collapse-right-panel" class="btn btn-ghost btn-xs" type="button" title="Ocultar panel derecho">&rsaquo;</button>
-        </div>
-        <div id="global-download-banner" class="download-live-banner hidden" aria-live="polite"></div>
-        <div id="right-calibration-banner" class="download-live-banner hidden" aria-live="polite"></div>
-        <div id="updates-live-banner" class="download-live-banner hidden" aria-live="polite"></div>
-        <div id="right-model-detail" class="model-detail-drawer hidden" aria-live="polite"></div>
-        <div id="right-activity-empty" class="muted-text" style="font-size:12px;padding:10px;border:1px dashed var(--border-subtle);border-radius:8px;">
-          No hay descargas ni acciones en segundo plano activas en este momento.
-        </div>
-        <div id="right-ai-milestone-banner" class="ai-milestone-ticker hidden" aria-live="polite"></div>
-      </aside>
 
       <!-- Monitor Técnico de Hardware (Oculto por defecto para mantener la vista limpia) -->
       <aside class="inspector-panel hidden" id="inspector-panel">

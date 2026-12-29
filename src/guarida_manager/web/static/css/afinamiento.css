@@ -144,3 +144,53 @@
   opacity: 0.78;
   text-align: right;
 }
+
+/* Fichas comprimibles, barra de filtros/orden y gráficas SVG DEEP offline */
+.phase4-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.phase4-card-collapsed {
+  cursor: pointer;
+  gap: 6px;
+  padding: 10px 12px;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.phase4-card-collapsed:hover {
+  border-color: var(--tint-indigo-45);
+  transform: translateY(-1px);
+}
+.phase4-compact-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.deep-svg-wrap {
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  overflow-x: auto;
+}
+.deep-temp-table th,
+.deep-temp-table td {
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+.compact-input {
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+}

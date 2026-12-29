@@ -55,10 +55,14 @@
   --tint-ink-06: rgba(15, 23, 42, 0.06);
   --badge-ok-text: #065f46;
   --badge-ok-bg: #a7f3d0;
-  --badge-ok-mint: #6ee7b7;
+  --badge-ok-mint: #065f46;
   --badge-warn-bg: #fde68a;
   --badge-warn-text: #854d0e;
   --badge-err-text: #9f1239;
+  --badge-info-text: #0369a1;
+  --badge-info-strong: #0c4a6e;
+  --badge-indigo-text: #3730a3;
+  --badge-unc-text: #86198f;
 }
 
 [data-theme="dark"] {
@@ -80,8 +84,13 @@
   --text-muted: #94a3b8;
   --brand-ink: #eef2ff;
 
+  --badge-ok-mint: #6ee7b7;
   --badge-warn-text: #fde68a;
   --badge-err-text: #fda4af;
+  --badge-info-text: #bae6fd;
+  --badge-info-strong: #e0f2fe;
+  --badge-indigo-text: #e0e7ff;
+  --badge-unc-text: #f5d0fe;
 
   --accent-indigo: #6366f1;
   --accent-cyan: #38bdf8;

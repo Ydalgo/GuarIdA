@@ -25,16 +25,16 @@
     {
       titulo: "4. Tus proyectos y documentos",
       desc: "Indexa carpetas o documentos para que el chat responda con citas reales de tus archivos.",
-      fase: 4,
+      fase: 5,
     },
     {
       titulo: "5. Listo para chatear",
       desc: "Todo preparado. Puedes empezar una conversación local en Chat e IDE cuando quieras.",
-      fase: 4,
+      fase: 5,
     },
   ];
 
-  const MAPA_SIMPLE = { chat: 4, documentos: 5, proyectos: 4, modelos: 1, ajustes: 1 };
+  const MAPA_SIMPLE = { chat: 5, documentos: 4, proyectos: 5, modelos: 1, ajustes: 1 };
 
   const COLLAPSIBLE_SELECTORS = [
     "#phase-1 .phase-body > .card",
@@ -42,7 +42,7 @@
     "#phase-2 .phase-body > .card",
     "#phase-2 .downloads-section",
     "#phase-3 .phase-body .card",
-    "#phase-5 .phase-body .card",
+    "#phase-4 .phase-body .card",
   ].join(", ");
 
   function renderWizardStep(ctx, step) {
@@ -77,7 +77,7 @@
       try { localStorage.setItem("guarida_ux_mode", uxMode); } catch (_) {}
       if (btnUx) btnUx.textContent = uxMode === "simple" ? "Modo: Simple" : "Modo: Avanzado";
       if (simpleBar) simpleBar.classList.add("hidden");
-      updateConfigToggleButton(state.currentPhase !== 4);
+      updateConfigToggleButton(state.currentPhase !== 5);
     };
 
     const avanzarOFinalizar = () => {
@@ -86,7 +86,7 @@
         renderWizardStep(ctx, wizardStep);
       } else {
         if (wizardCard) wizardCard.classList.add("hidden");
-        openPhase(4, true, true);
+        openPhase(5, true, true);
       }
     };
 
@@ -105,7 +105,7 @@
     $("btn-wizard-next")?.addEventListener("click", avanzarOFinalizar);
     $("btn-wizard-close")?.addEventListener("click", () => {
       if (wizardCard) wizardCard.classList.add("hidden");
-      openPhase(4, true, true);
+      openPhase(5, true, true);
     });
 
     simpleBar?.querySelectorAll("[data-simple-view]").forEach((btn) => {

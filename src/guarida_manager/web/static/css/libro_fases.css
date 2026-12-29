@@ -30,9 +30,9 @@
 }
 
 .book-rail {
-  width: 248px;
-  min-width: 180px;
-  max-width: 440px;
+  width: 280px;
+  min-width: 200px;
+  max-width: 50vw;
   flex-shrink: 0;
   background: var(--bg-rail);
   border-right: 1px solid var(--border-subtle);
@@ -45,10 +45,39 @@
 .book-rail.hidden {
   display: none !important;
 }
+.unified-rail-divider {
+  border-top: 1px solid var(--border-subtle);
+  margin: 6px 0 2px;
+}
+.panel-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 0 3px;
+}
+.panel-zoom-val {
+  font-size: 10px;
+  font-weight: 600;
+  min-width: 30px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.stage-zoom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 2px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  flex-shrink: 0;
+}
 .right-activity-panel {
   width: 340px;
   min-width: 260px;
-  max-width: 560px;
+  max-width: 50vw;
   flex-shrink: 0;
   background: var(--bg-panel);
   border-left: 1px solid var(--border-subtle);

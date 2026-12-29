@@ -66,7 +66,7 @@
     const samp = cam?.mejor_sampling;
     const camPills = cam
       ? [
-          cam.punto_dulce != null ? `Punto dulce T=${cam.punto_dulce}` : null,
+          cam.punto_dulce != null ? `Temperatura óptima T=${cam.punto_dulce}` : null,
           samp?.nombre ? `Sampling: ${samp.nombre} (top_p=${samp.top_p}, min_p=${samp.min_p})` : null,
           cam.prompt_precision ? `Prompt: ${cam.prompt_precision}` : null,
           cam.estrategia_ganadora ? `Estrategia: ${cam.estrategia_ganadora}` : null,

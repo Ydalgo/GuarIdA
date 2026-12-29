@@ -244,7 +244,7 @@
   color: var(--badge-ok-mint);
 }
 .metric-pill.prec-mid strong {
-  color: #fcd34d;
+  color: var(--badge-warn-text);
 }
 .metric-pill.prec-low strong {
   color: var(--badge-err-text);
@@ -252,15 +252,15 @@
 .metric-pill-save {
   background: rgba(16, 185, 129, 0.13);
   border-color: rgba(16, 185, 129, 0.35);
-  color: var(--badge-ok-bg);
+  color: var(--badge-ok-mint);
 }
 .metric-pill-info {
   background: rgba(56, 189, 248, 0.12);
   border-color: rgba(56, 189, 248, 0.32);
-  color: #bae6fd;
+  color: var(--badge-info-text);
 }
 .metric-pill-info strong {
-  color: #e0f2fe;
+  color: var(--badge-info-strong);
 }
 .metric-pill-muted {
   color: var(--text-muted);

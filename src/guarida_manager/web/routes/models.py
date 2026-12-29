@@ -72,6 +72,21 @@ def _get_models_filter(handler: Any, qs: dict[str, list[str]]) -> None:
     handler._enviar_json(HTTPStatus.OK, {"modelos": modelos, "total": len(modelos)})
 
 
+def _get_b2_matrix(handler: Any, qs: dict[str, list[str]]) -> None:
+    ctrl = handler.controlador
+    hw = ctrl._obtener_hw()
+    clave_b2 = f"evaluacion_b2_{hw.hash_hardware}"
+    guardado = ctrl.cache.obtener_preferencia(clave_b2, {}) or {}
+    resultados = guardado.get("resultados", []) if isinstance(guardado, dict) else []
+    modelo_id = (qs.get("modelo_id") or [""])[0].strip()
+    if modelo_id:
+        resultados = [r for r in resultados if str(r.get("generativo_id") or "") == modelo_id]
+    handler._enviar_json(
+        HTTPStatus.OK,
+        {"ok": True, "resultados": resultados, "total": len(resultados)},
+    )
+
+
 _GET_ROUTES: dict[str, GetHandler] = {
     "/api/settings/fine-tuning": lambda h, _q: h._enviar_json(
         HTTPStatus.OK, h.controlador.obtener_ajuste_fino()
@@ -96,6 +111,7 @@ _GET_ROUTES: dict[str, GetHandler] = {
     "/api/models": _get_models_list,
     "/api/inference-server/profile": _get_inference_profile,
     "/api/models/filter": _get_models_filter,
+    "/api/evaluation/b2-matrix": _get_b2_matrix,
 }
 
 
@@ -274,7 +290,12 @@ _POST_ROUTES: dict[str, PostHandler] = {
             capa=str(b.get("capa") or "rapida"),
             en_segundo_plano=bool(b.get("async", False)),
             temperaturas=b.get("temperaturas"),
+            modo=str(b.get("modo") or "auto"),
         ),
+    ),
+    "/api/calibration/cancel": lambda h, b: h._enviar_json(
+        HTTPStatus.OK,
+        h.controlador.cancelar_calibracion(modelo_id=b.get("modelo_id")),
     ),
     "/api/models/auto-calibrate": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
@@ -347,7 +368,11 @@ _POST_ROUTES: dict[str, PostHandler] = {
         ),
     ),
     "/api/downloads/cancel": lambda h, b: h._enviar_json(
-        HTTPStatus.OK, h.controlador.cancelar_descarga(str(b.get("modelo_id") or ""))
+        HTTPStatus.OK,
+        h.controlador.cancelar_descarga(
+            str(b.get("modelo_id") or ""),
+            limpiar=bool(b.get("limpiar", True)),
+        ),
     ),
     "/api/models/download-compliant-embeddings": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
@@ -372,6 +397,35 @@ _POST_ROUTES: dict[str, PostHandler] = {
     ),
     "/api/models/catalog/add": lambda h, b: h._enviar_json(
         HTTPStatus.OK, {"ok": True, "modelo": h.controlador.registrar_modelo_remoto(b)}
+    ),
+    "/api/models/catalog/refresh": lambda h, b: h._enviar_json(
+        HTTPStatus.OK,
+        __import__(
+            "guarida_manager.downloader.catalog_pipeline",
+            fromlist=["PipelineActualizacionCatalogo"],
+        )
+        .PipelineActualizacionCatalogo(h.controlador)
+        .ejecutar(
+            consultas=b.get("consultas") if isinstance(b.get("consultas"), list) else None,
+            auto_anadir=bool(b.get("auto_anadir", False)),
+            limite_por_consulta=int(b.get("limite_por_consulta") or 8),
+        ),
+    ),
+    "/api/models/catalog/discard-candidate": lambda h, b: h._enviar_json(
+        HTTPStatus.OK,
+        {
+            "ok": True,
+            "descarte": __import__(
+                "guarida_manager.downloader.catalog_pipeline",
+                fromlist=["MotorDescartesCatalogo"],
+            )
+            .MotorDescartesCatalogo(h.controlador.cache)
+            .descartar(
+                modelo_id=str(b.get("modelo_id") or "").strip(),
+                motivo=str(b.get("motivo") or "Descartado por el usuario").strip(),
+                origen="usuario",
+            ),
+        },
     ),
     "/api/models/move-storage": _post_move_storage,
     "/api/models/import-local": lambda h, b: h._enviar_json(

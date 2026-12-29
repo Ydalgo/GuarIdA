@@ -89,7 +89,7 @@
       renderCalibrationHistoryHtml, renderTuningExtraGuideHtml,
       state, syncRightActivityState, wireCalibrationDetailsState,
     } = ctx;
-    const banners = [$("phase4-calibration-banner"), $("right-calibration-banner")].filter(Boolean);
+    const banners = [$("phase4-calibration-banner")].filter(Boolean);
     if (!banners.length) return;
     const trabajos = calData?.trabajos || [];
     const historial = calData?.historial || [];
@@ -160,7 +160,10 @@
         <div class="dl-live-col">
           <div class="dl-live-head">
             <strong>Proceso actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
-            <span><span class="badge badge-indigo">${esc(badgePasoTxt)}</span>${pausaTermicaBadge}</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="badge badge-indigo">${esc(badgePasoTxt)}</span>${pausaTermicaBadge}
+              <button class="btn btn-outline btn-xs btn-stop-cal" type="button" data-model="${esc(actual?.modelo_id || "")}" title="Detener la tarea de calibración o evaluación en curso">⏹ Parar tarea</button>
+            </span>
           </div>
           <div class="dl-progress-track dl-progress-track-lg">
             <div class="dl-progress-fill" style="width:${Math.min(100, Math.max(5, Number(actual?.pct || 0)))}%"></div>
@@ -195,6 +198,23 @@
     renderBannerEnContenedores(banners, calHtml, wireCalibrationDetailsState, (b) => {
       const feedEl = b.querySelector(".cal-live-feed");
       if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+      b.querySelector(".btn-stop-cal")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const mid = btn.getAttribute("data-model") || "";
+        btn.disabled = true;
+        btn.textContent = "Parando...";
+        try {
+          await ctx.api("/api/calibration/cancel", {
+            method: "POST",
+            body: JSON.stringify(mid ? { modelo_id: mid } : {}),
+          });
+          ctx.showToast("Detención solicitada. La tarea actual se parará al finalizar el paso en curso.", "info");
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "⏹ Parar tarea";
+          ctx.showToast(err.message || "No se pudo detener la tarea", "error");
+        }
+      });
     });
     syncRightActivityState(0, Number(res.pendientes || trabajos.length || 1));
   }

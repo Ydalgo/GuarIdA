@@ -53,8 +53,15 @@ class GestorAutenticacionWeb:
             if exito:
                 self.fallos_por_ip.pop(ip_key, None)
             else:
+                ahora = time.monotonic()
+                if len(self.fallos_por_ip) > 256:
+                    self.fallos_por_ip = {
+                        k: [ts for ts in v if (ahora - ts) <= 120.0]
+                        for k, v in self.fallos_por_ip.items()
+                        if any((ahora - ts) <= 120.0 for ts in v)
+                    }
                 lista = self.fallos_por_ip.setdefault(ip_key, [])
-                lista.append(time.monotonic())
+                lista.append(ahora)
                 if len(lista) > 30:
                     self.fallos_por_ip[ip_key] = lista[-30:]
 
@@ -73,8 +80,15 @@ class GestorAutenticacionWeb:
             if exito:
                 self.fallos_bearer_por_ip.pop(ip_key, None)
             else:
+                ahora = time.monotonic()
+                if len(self.fallos_bearer_por_ip) > 256:
+                    self.fallos_bearer_por_ip = {
+                        k: [ts for ts in v if (ahora - ts) <= 120.0]
+                        for k, v in self.fallos_bearer_por_ip.items()
+                        if any((ahora - ts) <= 120.0 for ts in v)
+                    }
                 lista = self.fallos_bearer_por_ip.setdefault(ip_key, [])
-                lista.append(time.monotonic())
+                lista.append(ahora)
                 if len(lista) > 30:
                     self.fallos_bearer_por_ip[ip_key] = lista[-30:]
 

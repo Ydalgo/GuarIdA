@@ -17,7 +17,7 @@
     sessions: [],
     memory: [],
     book: null,
-    currentPhase: 4,
+    currentPhase: 5,
     lastConfigPhase: 1,
     theme: (() => {
       try {
@@ -521,7 +521,7 @@
     }
     if ($("ft-temp")) {
       $("ft-temp").value = String(data.temperatura ?? 0.2);
-      $("ft-temp-label").textContent = Number(data.temperatura ?? 0.2).toFixed(2);
+      if ($("ft-temp-label")) $("ft-temp-label").textContent = Number(data.temperatura ?? 0.2).toFixed(2);
     }
     if ($("ft-prompt-madre")) {
       $("ft-prompt-madre").value = data.prompt_madre || "";
@@ -741,13 +741,13 @@
       "btn-phase4-tab-chat": () => switchPhase4SubTab("chat"),
       "btn-phase4-tab-ide": () => switchPhase4SubTab("ide"),
       "btn-toggle-phases": () => {
-        if (state.currentPhase === 4) {
-          const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 4
+        if (state.currentPhase === 5) {
+          const faseCfg = state.lastConfigPhase && state.lastConfigPhase !== 5
             ? state.lastConfigPhase
-            : (state.book?.fase_actual && state.book.fase_actual !== 4 ? state.book.fase_actual : 1);
+            : (state.book?.fase_actual && state.book.fase_actual !== 5 ? state.book.fase_actual : 1);
           openPhase(faseCfg, true); setPhasesRailVisible(true);
         } else {
-          openPhase(4, true, true); setPhasesRailVisible(false);
+          openPhase(5, true, true); setPhasesRailVisible(false);
         }
       },
       "btn-toggle-left-rail": () => {
@@ -955,14 +955,20 @@
       showToast(`${(res.afinados || []).length} modelo(s) ajustado(s)`, "ok");
       await Promise.all([loadCatalog(), refreshStatus()]);
     });
-    $("ft-temp")?.addEventListener("input", (ev) => { $("ft-temp-label").textContent = Number(ev.target.value).toFixed(2); });
+    $("ft-temp")?.addEventListener("input", (ev) => {
+      if ($("ft-temp-label")) $("ft-temp-label").textContent = Number(ev.target.value).toFixed(2);
+    });
     $("form-fine-tuning")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       try {
-        const res = await api("/api/settings/fine-tuning", { method: "POST", body: JSON.stringify({ temperatura: Number($("ft-temp").value), prompt_madre: $("ft-prompt-madre").value }) });
+        const tempEl = $("ft-temp");
+        const pmEl = $("ft-prompt-madre");
+        const payload = { prompt_madre: pmEl ? pmEl.value : "" };
+        if (tempEl) payload.temperatura = Number(tempEl.value);
+        const res = await api("/api/settings/fine-tuning", { method: "POST", body: JSON.stringify(payload) });
         state.fineTuning = res;
         updateFineTuneWarningUI(res);
-        showToast("Ajuste fino guardado", res.modificado_manual ? "info" : "ok");
+        showToast("Prompt madre guardado (solo Chat)", res.modificado_manual ? "info" : "ok");
       } catch (err) { showToast(err.message, "err"); }
     });
     bindAsync(
@@ -982,6 +988,22 @@
   }
 
   function wireSystemAndToolsActions(bindAsync) {
+    bindAsync(
+      "btn-refresh-catalog-pipeline",
+      async () => {
+        const res = await api("/api/models/catalog/refresh", {
+          method: "POST",
+          body: JSON.stringify({ auto_anadir: false, limite_por_consulta: 8 }),
+        });
+        if (res.bunker_cerrado) {
+          showToast("Búnker cerrado: abre el búnker arriba para analizar catálogos remotos (5 motores).", "info");
+          return;
+        }
+        const msg = `Catálogo (5 motores): ${res.analizados || 0} analizados · ${res.compatibles_count || 0} compatibles · ${(res.anadidos || []).length} añadidos · ${(res.descartados_compatibilidad || []).length} descartados compat. · ${(res.descartados_usuario || []).length} descartados usuario.`;
+        showToast(msg, "ok");
+        await loadCatalog();
+      }
+    );
     bindAsync(
       "btn-phase1-os-tuning-apply",
       async () => {
@@ -1076,7 +1098,7 @@
 
   function wireNotebookAndRagActions() {
     $("btn-top-new-notebook")?.addEventListener("click", async () => {
-      if (!document.body.classList.contains("workspace-clean-mode")) { setPhasesRailVisible(false); openPhase(8, true, true); }
+      if (!document.body.classList.contains("workspace-clean-mode")) { setPhasesRailVisible(false); openPhase(5, true, true); }
       state.startedEmptyNotebook = true;
       await startEmptyNotebook();
       showToast("Cuaderno nuevo con RAG vacío listo", "info");
@@ -1397,11 +1419,16 @@
   async function cargarEstadoInicialYTimers() {
     const tareasIniciales = [
       ["estado", refreshStatus], ["permisos_so", refreshOsPermissions], ["idioma", loadLocaleConfig],
-      ["ajuste_fino", loadFineTuning], ["fases", () => loadBook(true)], ["tunel", refreshTunnelStatus],
+      ["ajuste_fino", loadFineTuning], ["fases", () => loadBook(false)], ["tunel", refreshTunnelStatus],
       ["proyectos", loadProjects], ["sesiones", loadSessions], ["memoria", loadMemory],
       ["catalogo", loadCatalog], ["herramientas", loadTools],
     ];
     const resultados = await Promise.allSettled(tareasIniciales.map(([, fn]) => fn()));
+    // Regla de inicio: búnker abierto -> Descargas (Fase 1); búnker cerrado -> Chat (Fase 5).
+    const bunkerAbierto = state.status?.bunker?.cerrado === false;
+    const faseInicial = bunkerAbierto ? 1 : 5;
+    openPhase(faseInicial, true, true);
+    setPhasesRailVisible(bunkerAbierto);
     resultados.forEach((res, idx) => {
       if (res.status === "rejected") console.warn(`[GuarIdA] Fallo inicial en '${tareasIniciales[idx][0]}':`, res.reason);
     });

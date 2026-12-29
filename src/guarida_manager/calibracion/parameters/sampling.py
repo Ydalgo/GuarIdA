@@ -81,7 +81,9 @@ PERFILES_COMPORTAMIENTO_BASE: dict[str, dict[str, Any]] = {
     },
 }
 
-ESCALA_TEMPERATURA_RAPIDA: tuple[float, ...] = (0.1, 0.2, 0.4, 0.7, 1.0)
+from guarida_manager.comun.metricas import TEMPERATURAS_CAM_DEFECTO
+
+ESCALA_TEMPERATURA_RAPIDA: tuple[float, ...] = TEMPERATURAS_CAM_DEFECTO
 ESCALA_TEMPERATURA_COMPLETA: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
 
 CANDIDATOS_SAMPLING: tuple[dict[str, Any], ...] = (

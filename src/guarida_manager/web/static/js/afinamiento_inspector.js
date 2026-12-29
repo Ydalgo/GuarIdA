@@ -69,7 +69,7 @@
     const curvaHtml = curva.length
       ? `<details class="tuning-extra-details" style="margin-top:6px;"><summary>Curva de temperaturas analizadas (${curva.length} puntos)</summary><div class="hist-run-events" style="margin-top:4px;">${curva.map((pt) => `<div>T=${Number(pt.temperature).toFixed(1)} → Precisión ${Number(pt.precision_pct ?? 0).toFixed(0)}% · Creat. útil ${Number(pt.creatividad_util_pct ?? 0).toFixed(0)}% · Coherencia ${Number(pt.coherencia_pct ?? 0).toFixed(0)}%</div>`).join("")}</div></details>`
       : "";
-    return `<div class="model-detail-item"><div class="model-detail-item-head"><strong>Mejores Temperaturas por Categoría de Uso</strong><span><span class="badge badge-cyan">Punto dulce T=${lim.punto_dulce ?? "--"}</span></span></div><div class="model-detail-explain">Se analizan todas las temperaturas (${curva.length ? `${curva.length} puntos` : "escala completa"}).${lim.limite_fiabilidad != null ? ` Fiabilidad &lt;70% desde T=${lim.limite_fiabilidad}.` : ""}${lim.limite_coherencia != null ? ` Coherencia &lt;60% desde T=${lim.limite_coherencia}.` : ""}</div><div class="temp-cat-list">${catRows}</div>${curvaHtml}</div>`;
+    return `<div class="model-detail-item"><div class="model-detail-item-head"><strong>Mejores Temperaturas por Categoría de Uso</strong><span><span class="badge badge-cyan">Temperatura óptima T=${lim.punto_dulce ?? "--"}</span></span></div><div class="model-detail-explain">Se analizan todas las temperaturas (${curva.length ? `${curva.length} puntos` : "escala completa"}).${lim.limite_fiabilidad != null ? ` Fiabilidad &lt;70% desde T=${lim.limite_fiabilidad}.` : ""}${lim.limite_coherencia != null ? ` Coherencia &lt;60% desde T=${lim.limite_coherencia}.` : ""}</div><div class="temp-cat-list">${catRows}</div>${curvaHtml}</div>`;
   }
 
   function construirBloquesRolesYDescarte(ctx, m) {
@@ -89,22 +89,102 @@
     return { pilaresHtml, rolesGuideHtml, descartePanelHtml };
   }
 
+  function renderGraficaBarrasEspecialidadesSvg(esc, entradas) {
+    if (!entradas.length) return "";
+    const barH = 16;
+    const gap = 5;
+    const labelW = 152;
+    const valW = 46;
+    const chartW = 180;
+    const totalW = labelW + chartW + valW + 8;
+    const totalH = entradas.length * (barH + gap) + 10;
+    const rows = entradas
+      .map((r, i) => {
+        const y = i * (barH + gap) + 4;
+        const s = Math.max(0, Math.min(100, Number(r.score || 0)));
+        const w = Math.max(2, (s / 100) * chartW);
+        const fill = s >= 80 ? "#10b981" : s >= 60 ? "#f59e0b" : "#f43f5e";
+        const lbl = String(r.especialidad || "").replace(/_/g, " ").slice(0, 22);
+        return `<g transform="translate(0,${y})">` +
+          `<text x="${labelW - 6}" y="${barH - 4}" text-anchor="end" font-size="10.5" fill="currentColor">${esc(lbl)}</text>` +
+          `<rect x="${labelW}" y="1" width="${chartW}" height="${barH - 2}" rx="3" fill="var(--border-subtle)" opacity="0.35"></rect>` +
+          `<rect x="${labelW}" y="1" width="${w.toFixed(1)}" height="${barH - 2}" rx="3" fill="${fill}"></rect>` +
+          `<text x="${labelW + chartW + 6}" y="${barH - 4}" font-size="10.5" font-weight="600" fill="currentColor">${s.toFixed(0)}%</text>` +
+          `</g>`;
+      })
+      .join("");
+    return `<div class="deep-svg-wrap"><svg viewBox="0 0 ${totalW} ${totalH}" width="100%" role="img" aria-label="Gráfica de barras de especialidades">${rows}</svg></div>`;
+  }
+
+  function renderTablaTemperaturasDeep(esc, historial) {
+    if (!Array.isArray(historial) || !historial.length) return "";
+    const latest = new Map();
+    const tempsSet = new Set();
+    const espsSet = new Set();
+    for (const r of historial) {
+      if (r.temperatura == null || !r.especialidad) continue;
+      const t = Number(r.temperatura);
+      const key = `${r.especialidad}__${r.capa || "profunda"}__${t}`;
+      if (!latest.has(key)) latest.set(key, r);
+      tempsSet.add(t);
+      espsSet.add(`${r.especialidad}__${r.capa || "profunda"}`);
+    }
+    const temps = Array.from(tempsSet).sort((a, b) => a - b);
+    if (temps.length < 2) return "";
+    const wins = new Map(temps.map((t) => [t, 0]));
+    const scoresByT = new Map(temps.map((t) => [t, []]));
+    for (const ec of espsSet) {
+      let best = -1;
+      let bestTs = [];
+      for (const t of temps) {
+        const rec = latest.get(`${ec}__${t}`);
+        if (!rec) continue;
+        const s = Number(rec.score || 0);
+        scoresByT.get(t).push(s);
+        if (s > best) { best = s; bestTs = [t]; }
+        else if (s === best) { bestTs.push(t); }
+      }
+      for (const wt of bestTs) wins.set(wt, (wins.get(wt) || 0) + 1);
+    }
+    const filas = temps
+      .map((t) => {
+        const arr = scoresByT.get(t) || [];
+        if (!arr.length) return "";
+        const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
+        const minV = Math.min(...arr);
+        const maxV = Math.max(...arr);
+        const w = wins.get(t) || 0;
+        const estCls = w === 0 ? "badge-rose" : avg >= 85 ? "badge-emerald" : "badge-muted";
+        const estTxt = w === 0 ? "0 victorias (candidata poda)" : `${w} vic.`;
+        return `<tr><td><strong>T=${t.toFixed(2)}</strong></td><td>${arr.length}</td><td>${avg.toFixed(1)}%</td><td>${minV.toFixed(0)}–${maxV.toFixed(0)}%</td><td><span class="badge ${estCls}">${esc(estTxt)}</span></td></tr>`;
+      })
+      .filter(Boolean)
+      .join("");
+    if (!filas) return "";
+    return `<div style="margin:8px 0;"><div style="font-size:11.5px;font-weight:700;margin-bottom:4px;">Comparativa de Temperaturas (histórico DEEP / Standard)</div><div class="table-wrap"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Temp.</th><th>Tests</th><th>Media</th><th>Rango</th><th>Victorias</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
+  }
+
   function cargarPerfilEspecialidades(ctx, modelosApi, modelId) {
     const { $, esc, state } = ctx;
-    modelosApi.getSpecialtiesProfile(modelId)
-      .then((perfil) => {
+    Promise.all([
+      modelosApi.getSpecialtiesProfile(modelId),
+      modelosApi.getSpecialtiesHistory ? modelosApi.getSpecialtiesHistory(modelId).catch(() => ({ historial: [] })) : Promise.resolve({ historial: [] }),
+    ])
+      .then(([perfil, histResp]) => {
         const cont = $("model-detail-specialties-body");
         if (!cont || state.selectedDetailModelId !== modelId) return;
-        const entradas = Object.values(perfil?.radar || {});
+        const entradas = Object.values(perfil?.radar || {}).sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
         if (!entradas.length) {
-          cont.textContent = "Aún no hay resultados guardados para este modelo. Pulsa «16 Especialidades» para evaluarlo.";
+          cont.textContent = "Aún no hay resultados guardados para este modelo. Pulsa «16 Especialidades» o «10 Creativas» para evaluarlo.";
           return;
         }
+        const historial = histResp?.historial || [];
+        const tablaTempsHtml = renderTablaTemperaturasDeep(esc, historial);
+        const svgChartHtml = renderGraficaBarrasEspecialidadesSvg(esc, entradas);
         const filas = entradas
-          .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
-          .map((r) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid var(--border-subtle);font-size:11.5px;"><span><strong>${esc(r.especialidad)}</strong> <span class="muted-text">(${esc(r.bloque)})</span></span><span><strong>${Number(r.score).toFixed(0)}%</strong> · fiab ${Number(r.fiabilidad).toFixed(0)}% · ${Number(r.latencia_s).toFixed(2)}s</span></div>`)
+          .map((r) => `<tr><td><strong>${esc(r.especialidad)}</strong><div class="muted-text" style="font-size:10px;">${esc(r.bloque || "")} · ${esc(r.capa || "")}</div></td><td><strong>${Number(r.score || 0).toFixed(1)}%</strong></td><td>${Number(r.fiabilidad || 0).toFixed(0)}%</td><td>${r.tokens_por_seg != null ? `${Number(r.tokens_por_seg).toFixed(1)}` : "--"}</td><td>${r.temperatura != null ? `T=${Number(r.temperatura).toFixed(2)}` : "--"}</td><td>${Number(r.latencia_s || 0).toFixed(1)}s</td></tr>`)
           .join("");
-        cont.innerHTML = `<div style="margin-bottom:4px;"><strong>Global: ${Number(perfil.score_global || 0).toFixed(1)}%</strong> (${perfil.especialidades_evaluadas}/${perfil.especialidades_totales})</div>${filas}`;
+        cont.innerHTML = `<div style="margin-bottom:6px;"><strong>Global: ${Number(perfil.score_global || 0).toFixed(1)}%</strong> (${perfil.especialidades_evaluadas}/${perfil.especialidades_totales})</div>${tablaTempsHtml}${svgChartHtml}<details class="tuning-extra-details" open style="margin-top:6px;"><summary>Tabla completa de las ${entradas.length} métricas</summary><div class="table-wrap" style="margin-top:6px;"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Métrica</th><th>Score</th><th>Fiab.</th><th>t/s</th><th>Temp.</th><th>Lat.</th></tr></thead><tbody>${filas}</tbody></table></div></details>`;
       })
       .catch(() => {});
   }
@@ -165,7 +245,7 @@
       hardware: m.afinamiento ? { n_gpu_layers: af.n_gpu_layers, ctx_size: af.ctx_size, kv_cache_tipo: af.kv_cache_tipo, batch_size: af.batch_size, ubatch_size: af.ubatch_size, flash_attn: af.flash_attn, threads: af.threads, tok_s_medido: af.tok_s_medido } : null,
       cam: cam ? { punto_dulce: cam.limites_detectados?.punto_dulce, mejor_sampling: cam.mejor_sampling, prompt_precision: cam.perfiles_descubiertos?.precision?.prompt_nombre, estrategia_ganadora: cam.estrategias_razonamiento?.estrategia_ganadora } : null,
     });
-    box.innerHTML = `<div class="model-detail-head"><div><strong>${esc(m.id)}</strong><div class="muted-text">${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")} · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div><button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button></div><div class="model-detail-verdict">${esc(veredicto)}</div>${pilaresHtml}${rolesGuideHtml}${descartePanelHtml}${winnerConfigHtml}${construirBloqueTemperaturasCam(esc, cam, CAM_CATEGORIAS_USO)}${items.map((it) => `<div class="model-detail-item ${esc(it.cls || "")}"><div class="model-detail-item-head"><strong>${esc(it.title)}</strong><span>${it.badge} <strong>${esc(it.val)}</strong></span></div><div class="model-detail-explain">${esc(it.explain)}</div></div>`).join("")}${m.categoria !== "embedding" ? `<div id="model-detail-specialties" class="model-detail-item"><div class="model-detail-item-head"><strong>16 Especialidades (Radar SQLite)</strong><span class="muted-text">${m.especialidades_resumen ? `${Number(m.especialidades_resumen.score_global).toFixed(1)}% (${m.especialidades_resumen.especialidades_evaluadas}/16)` : "Sin evaluar"}</span></div><div class="model-detail-explain" id="model-detail-specialties-body">${m.especialidades_resumen ? "Cargando desglose..." : "Pulsa «16 Especialidades» en la tarjeta para evaluar este modelo."}</div></div>` : ""}${renderCalibrationHistoryHtml(m.afinamiento_historial || [], false)}${renderTuningExtraGuideHtml()}`;
+    box.innerHTML = `<div class="model-detail-head"><div><strong>${esc(m.id)}</strong><div class="muted-text">${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")} · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div><button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button></div><div class="model-detail-verdict">${esc(veredicto)}</div>${pilaresHtml}${rolesGuideHtml}${descartePanelHtml}${winnerConfigHtml}${construirBloqueTemperaturasCam(esc, cam, CAM_CATEGORIAS_USO)}${items.map((it) => `<div class="model-detail-item ${esc(it.cls || "")}"><div class="model-detail-item-head"><strong>${esc(it.title)}</strong><span>${it.badge} <strong>${esc(it.val)}</strong></span></div><div class="model-detail-explain">${esc(it.explain)}</div></div>`).join("")}${m.categoria !== "embedding" ? `<div id="model-detail-specialties" class="model-detail-item"><div class="model-detail-item-head"><strong>Especialidades (Radar SQLite: 16 téc. + 10 creat.)</strong><span class="muted-text">${m.especialidades_resumen ? `${Number(m.especialidades_resumen.score_global).toFixed(1)}% (${m.especialidades_resumen.especialidades_evaluadas}/${m.especialidades_resumen.especialidades_totales || 26})` : "Sin evaluar"}</span></div><div class="model-detail-explain" id="model-detail-specialties-body">${m.especialidades_resumen ? "Cargando desglose..." : "Pulsa «16 Especialidades» o «10 Creativas» en la tarjeta para evaluar este modelo."}</div></div>` : ""}${renderCalibrationHistoryHtml(m.afinamiento_historial || [], false)}${renderTuningExtraGuideHtml()}`;
     box.classList.remove("hidden");
     $("btn-close-model-detail")?.addEventListener("click", closeModelDetailInspector);
     $("btn-discard-model-from-detail")?.addEventListener("click", async (ev) => {

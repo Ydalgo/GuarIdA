@@ -4,6 +4,157 @@
 
 ---
 
+## [1.0.0] — 2026-12-29
+
+- **Revisión cruzada y correcciones previas al salto mayor (`0.2.16` → `1.0.0`):**
+  - Corregido `TypeError` potencial en [`app.js`](../../src/guarida_manager/web/static/app.js) al enviar `#form-fine-tuning` tras mover **Prompt madre (solo Chat)** fuera de Fase 2 (comprobación nula para `$("ft-temp")` y `$("ft-temp-label")`).
+  - Unificada la fuente de modelos locales de la puerta de Fase 1 en [`web/server.py`](../../src/guarida_manager/web/server.py) (`menu_actions.obtener_modelos_locales(...)`) y actualizados `test_libro_10_fases_bloqueo_secuencial` y `test_consola_transparente_registra_acciones` en [`tests/test_web.py`](../../tests/test_web.py) para exigir 1 modelo generativo local + 1 embedding local.
+  - Subida de versión mayor a **`1.0.0`** en [`configuracion/pyproject.toml`](../../configuracion/pyproject.toml) y [`src/guarida_manager/comun/dependencias.py`](../../src/guarida_manager/comun/dependencias.py).
+  - Cierre completo de **Bloque U (`U0`–`U5`)** y **Bloque E (`E0`–`E6`)** con E2E Playwright CLI en verde, seguridad `21/21 OK`, `test_web.py` `35/35 OK` y `verificar_todo.py --skip-tests` `8/8 OK`.
+
+---
+
+## [Cierre E5 y E6 — Bloque E completo en GuarIdA] — 2026-12-29
+
+- **Auditoría de mantenibilidad Python (`E5`):** inspeccionados `206` archivos (`66,750` líneas) en `src/guarida_manager/` con **`0` `except:` desnudos**. Registrados top 5 módulos candidatos a descomposición futura incremental (`web/server.py`, `cache.py`, `downloader/models.py`, `proyectos.py`, `web/servicios/calibracion.py`).
+- **Las 6 capacidades propias (`E6`):** documentadas en [`docs/MODULOS/capacidades_propias_guarida.md`](../MODULOS/capacidades_propias_guarida.md) e indexadas en [`docs/MODULOS/README.md`](../MODULOS/README.md).
+- **Roadmap:** marcados **`E5`** y **`E6`** como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md) (Bloque E completo: **`E0`–`E6` en verde**).
+
+---
+
+## [Cierre E4 — ADR-072 Estudio de Grafo AST, RAG hibrido y protocolos MCP] — 2026-12-29
+
+- **Documentacion tecnica ([`ADR-072`](../DECISIONES/ADR-072-estudio-grafo-ast-rag-hibrido-y-protocolos-mcp.md), [`DECISIONES/README.md`](../DECISIONES/README.md)):**
+  - Contrastado el esquema real de `datos/proyecto_grafo.db` (`proyectos`, `documentos_proyecto`, `embeddings_cache`, `nodos_ast_grafo`, `relaciones_ast_grafo`), `indice_hibrido.py` (BM25Okapi + Vectorial + RRF) y `mcp/server.py` frente a referencias externas.
+  - Seleccionadas mejoras acotadas (subgrafos Mermaid/SVG 1–2 saltos, preservación posicional `HYB2[P1>P2]`/`HYB3[P1>P2>P3]` con deltas reales y paginación explícita en MCP) y descartadas dependencias externas pesadas. Marcado **`E4`** como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
+
+---
+
+## [Cierre E3 — Auditoria y endurecimiento de seguridad Fases 7 y 10] — 2026-12-29
+
+- **Auditoria defensiva ([`security/authentication.py`](../../src/guarida_manager/security/authentication.py), `origin_policy.py`, `authorization.py`, `browser_guard.py`, `supply_chain.py`, `web/tunnel.py`):**
+  - Endurecidos `registrar_resultado_auth()` y `registrar_resultado_bearer()` en `authentication.py` con eviccion acotada de IPs caducadas cuando superan `256` claves (ventana `120s`) para evitar crecimiento ilimitado de memoria.
+  - Verificada politica *deny-by-default* en `authorization.py`, aislamiento de perfil efimero + DLP + prefiltro anti-inyeccion en `browser_guard.py`, SBOM CycloneDX 1.5 en `supply_chain.py` y token one-time + bloqueo de concurrencia en `web/tunnel.py`.
+  - Documentado hallazgo de severidad media/baja en `origin_policy.py` (`es_peticion_https` devuelve `True` antes de evaluar `es_proxy_local_confiable`, dejando inalcanzable la rama secundaria).
+  - Suite completa `tests/security/`: **`21/21 OK` (`7.342s`)**. Marcado **`E3`** como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
+
+---
+
+## [Cierre E2 — Runner E2E reproducible con playwright-cli] — 2026-12-29
+
+- **Suite E2E ([`herramientas/e2e_playwright_cli.py`](../../herramientas/e2e_playwright_cli.py)):**
+  - Creado runner reproducible que arranca `src/main.py web --no-browser` en puerto libre (`18081–18150`), usa loopback directo sin proxy, registra logs en archivo temporal (evitando bloqueo de pipes en Windows), valida endpoints en vivo (`GET /api/phases`, `/api/models`, `/api/evaluation/b2-matrix`, `/api/downloads/progress`) y ejecuta capturas y comprobación de consola en escritorio (`1440×900`), `/facil` y móvil (`390×844`).
+  - Resultado verificado: **`ok: true`**, `11/11` pasos Playwright CLI, `0` errores y `0` advertencias JS. Marcado **`E2`** como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
+
+---
+
+## [Afinidad IA x Embedding en UI, hibridos HYB2/HYB3 ordenados, Prompt madre solo en Chat y multi-catalogo resiliente] — 2026-12-29
+
+- **Fase 2 limpia y transparencia de Score ([`index.html`](../../src/guarida_manager/web/static/index.html), [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js)):**
+  - Eliminado el bloque de *Ajuste fino manual* de Fase 2 (Afinamiento) y movido **Prompt madre (solo Chat)** al compositor de Fase 5 (Chat) sin alterar las métricas base.
+  - Mostrada la temperatura fija y la fórmula matemática junto al Score General (`T=0.0/0.1 · 0.65×Prec + 0.25×Vel + 0.10×Lat`).
+  - Añadido filtro rápido **`Con afinamientos pendientes`** en `#gen-filter-estado`.
+- **Botón y tabla dinámica de Afinidad `IA × Embedding` ([`modelos_api.js`](../../src/guarida_manager/web/static/js/services/modelos_api.js), [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js)):**
+  - Conectado `evaluateAffinityMatrix()` a `POST /api/evaluation/b2-matrix`.
+  - Añadido botón **`Medir afinidad (Embeddings)`** (`data-action="gen-affinity"`) por modelo generativo y tabla dinámica inline con el embedding usado, Score RAG, Recuperación, Relevancia Ctx, Exactitud, Fidelidad y Apto (`Sin medir` mientras no se ejecute).
+- **Embeddings e híbridos ordenados `HYB2/HYB3` ([`afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js)):**
+  - Adoptada la notación posicional ordenada **`HYB2[P1>P2] (rrf)`** y **`HYB3[P1>P2>P3] (rrf)`** preservando el orden (`A>B ≠ B>A`).
+  - Añadidos los tiles **`Margen coseno`** y **`Latencia P50`** (con etiqueta `Sin calcular` cuando falte el dato).
+- **Resiliencia multi-catálogo y puerta de fase ([`catalog_pipeline.py`](../../src/guarida_manager/downloader/catalog_pipeline.py), [`web/server.py`](../../src/guarida_manager/web/server.py)):**
+  - Declarada `PROVEEDORES_CATALOGO_RESILIENTE = ("huggingface", "ollama", "modelscope", "local_mirror")` y la función `verificar_requisito_minimo_fase()` (compatibiliza `en_disco` y `descargado`), conectada en `completar_fase_libro()` para exigir al menos 1 modelo generativo local y 1 embedding local al avanzar desde Fase 1.
+- **Persistencia SQLite de afinidad `IA × Embedding` ([`calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py), [`routes/models.py`](../../src/guarida_manager/web/routes/models.py), [`modelos_api.js`](../../src/guarida_manager/web/static/js/services/modelos_api.js)):**
+  - `evaluar_matriz_b2_ctrl()` acumula/fusiona resultados por par `(generativo_id, embedding_id)` en `evaluacion_b2_{hash_hardware}` sin sobrescribir otros modelos.
+  - Añadido `GET /api/evaluation/b2-matrix` (con filtro opcional `?modelo_id=...`) y `modelosApi.getAffinityMatrix(modeloId)`.
+
+---
+
+## [Constantes canonicas de temperatura, boton 26 Especialidades, estado Sin calcular y Temperatura optima] — 2026-12-29
+
+- **Unica fuente de verdad de temperaturas ([`comun/metricas.py`](../../src/guarida_manager/comun/metricas.py), [`calibracion/parameters/sampling.py`](../../src/guarida_manager/calibracion/parameters/sampling.py)):**
+  - Definidas `TEMPERATURAS_CAM_DEFECTO = (0.1, 0.2, 0.4, 0.7, 1.0)` (0/27 pérdidas en histórico CAM) y `TEMPERATURAS_ESPECIALIDADES_DEFECTO = (0.0, 0.1, 0.2, 0.4, 0.7, 1.0)` (escala única conservadora sin pérdidas).
+  - Eliminada la poda fija con pérdida `[0.0, 0.25, 0.4]` de [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js); las pruebas de 16/10/26 especialidades delegan en las constantes canónicas del backend.
+- **UI clara de afinamientos pendientes y botón directo 26 Especialidades ([`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js), [`afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js), [`calibracion_vista.js`](../../src/guarida_manager/web/static/js/calibracion_vista.js), [`index.html`](../../src/guarida_manager/web/static/index.html)):**
+  - Añadidos 4 micro-badges de estado por tarjeta (`HW`, `Precisión`, `CAM`, `26 Esp`) con texto explícito `Sin calcular` cuando una etapa nunca se ha ejecutado (y parcial `X/26` cuando solo se midió un bloque).
+  - Añadido botón **`26 Especialidades (16+10)`** (`data-action="gen-specialties-all"`, `modo: "auto"`) y etiquetas dinámicas `Repetir ...` / `Calcular ...`.
+  - Sustituido *"Punto dulce"* por **`Temperatura óptima`** en las vistas e inspector.
+
+---
+
+## [Afinamiento comprimible/filtros, columna unificada con 2000 hitos IA, fases 4/5, catalogo 5 motores y stacks de embeddings] — 2026-12-29
+
+- **Fases e inicio ([`web/servicios/sistema_so.py`](../../src/guarida_manager/web/servicios/sistema_so.py), [`fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js), [`app.js`](../../src/guarida_manager/web/static/app.js), [`index.html`](../../src/guarida_manager/web/static/index.html)):**
+  - Invertido el orden de las fases 4 y 5: **Fase 4** = *Agentes, Memoria y Descartes*, **Fase 5** = *Chat y Entorno IDE* (última fase).
+  - Inicio automático según estado del búnker: abierto → Fase 1 (Descargas); cerrado → Fase 5 (Chat).
+- **Columna única izquierda, zoom independiente y 2.000 hitos IA ([`layout_ui.js`](../../src/guarida_manager/web/static/js/layout_ui.js), [`libro_fases.css`](../../src/guarida_manager/web/static/css/libro_fases.css), [`hitos_ia_data.py`](../../src/guarida_manager/hitos_ia_data.py), [`cache.py`](../../src/guarida_manager/cache.py)):**
+  - Fusionadas columnas izquierda y derecha en una sola columna izquierda redimensionable hasta el 50 % del ancho, con controles de zoom independiente (columna vs. centro) persistidos en `localStorage`.
+  - Eliminado el progreso de calibración de la columna lateral (se mantiene únicamente en *Consulta / calibración activa*).
+  - Ampliada la tabla `hitos_ia` de 16 a **2.000 entradas** bilingües (ES/EN) deduplicadas.
+- **Fichas comprimibles, filtros, orden y gráficas DEEP ([`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js), [`afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js), [`afinamiento_embeddings.js`](../../src/guarida_manager/web/static/js/afinamiento_embeddings.js)):**
+  - Fichas generativas y de embeddings comprimidas por defecto (1 clic expande; 2º clic o botón abre ficha maestra).
+  - Añadidas barras desplegables de filtrado (estado y cualquier métrica con operador/valor) y ordenamiento asc/desc para generativos y embeddings.
+  - En la ficha maestra se renderiza comparativa de temperaturas DEEP (victorias/empates y candidatas a poda) y gráfica de barras SVG offline de las 26 especialidades.
+  - Poda empírica en DEEP técnicas (`[0.0, 0.25, 0.4]`) basada en los logs reales de `qwen2.5-coder-7b-q5` y `qwen3-4b-q4` donde `0.0/0.1/0.25` empataban 16/16.
+- **Pipeline de catálogo en 5 motores ([`downloader/catalog_pipeline.py`](../../src/guarida_manager/downloader/catalog_pipeline.py), [`web/routes/models.py`](../../src/guarida_manager/web/routes/models.py)):**
+  - Implementados `MotorAnalisisCatalogos`, `MotorAnalisisCompatibilidad`, `MotorAnalisisFicha`, `MotorAnadirCatalogo` y `MotorDescartesCatalogo`, expuestos vía `POST /api/models/catalog/refresh` y `POST /api/models/catalog/discard-candidate`.
+- **Embeddings híbridos 2×/3× y documentación de `quick`/`standard`/`deep`:**
+  - Añadido cálculo combinatorio de stacks híbridos 2× y 3×, visualización de `frag/s` + `tok/s` estimados, nota sobre ausencia de temperatura (modelos deterministas) y explicación en UI de `quick` vs `standard` vs `deep`.
+- **Cancelación y limpieza de descargas activas ([`descargas_ui.js`](../../src/guarida_manager/web/static/js/descargas_ui.js), [`web/server.py`](../../src/guarida_manager/web/server.py), [`web/routes/models.py`](../../src/guarida_manager/web/routes/models.py)):**
+  - Añadido botón **`⏹ Cancelar y limpiar`** en la cabecera del banner de descarga activa (`#global-download-banner`) y en las tarjetas de descarga (`✕ Cancelar y limpiar`).
+  - `POST /api/downloads/cancel` envía `limpiar: true` por defecto, retira el trabajo de `_descargas_activas` y elimina archivos parciales (`*.part`, `*.tmp`) asociados.
+
+---
+
+## [Boton y endpoint de parada de calibracion/evaluacion] — 2026-12-29
+
+- **Backend ([`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py), [`web/server.py`](../../src/guarida_manager/web/server.py), [`web/routes/models.py`](../../src/guarida_manager/web/routes/models.py)):**
+  - Anadido `cancelar_calibracion_ctrl()` y `POST /api/calibration/cancel` con `threading.Event` cooperativo (`_calibracion_cancel_event`) verificado entre etapas de `Auto (4 en 1)` y entre cada iteracion de `evaluar_especialidades_modelo_ctrl()`.
+  - Los trabajos activos o en cola se marcan como `"Cancelado por el usuario"` y se limpia `_calibracion_cancel_event` automaticamente al arrancar un nuevo lote.
+- **UI ([`roles_guia.js`](../../src/guarida_manager/web/static/js/lib/roles_guia.js), [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js), [`calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js)):**
+  - Anadido boton **`⏹ Parar tarea`** en ambos banners de progreso en vivo (`#phase4-calibration-banner` y `#right-calibration-banner`).
+  - Incorporadas las 10 tiles creativas (`ESP_CREATIVAS_TILES`) bajo las 16 tecnicas en las tarjetas de modelo y estado independiente para `Repetir 16 Esp.` / `10 Creativas`.
+
+---
+
+## [Separacion UI/Backend — 16 Especialidades, 10 Creativas y Auto 26] — 2026-12-29
+
+- **Backend (`calibracion.py`, `server.py`, `routes/models.py`):**
+  - Anadido parametro `modo` (`"tecnicas"` 16 | `"creativas"` 10 | `"auto"` 26) a `evaluar_especialidades_modelo_ctrl()`, `evaluar_especialidades_modelo()` y `POST /api/models/evaluate-specialties`.
+  - El flujo **Auto (4 en 1)** (`Fase 4/4`) ahora etiqueta y lanza explicitamente `modo="auto"` (**26 especialidades**: 16 tecnicas + 10 creativas).
+- **Interfaz web (`modelos_api.js`, `afinamiento.js`, `afinamiento_inspector.js`, `index.html`):**
+  - Separados los botones por tarjeta de modelo en Fase 4: **`16 Especialidades`** (`modo: "tecnicas"`), **`10 Creativas`** (`modo: "creativas"`) y **`Auto (4 en 1)`** (todas las **26**).
+  - `modelos_api.evaluateSpecialties()` solo envia `temperaturas` cuando se especifican explicitamente, permitiendo que `modo: "creativas"` use la tabla canonica del backend (`quick=[0.7]`, `standard=[0.4, 0.6, 0.8, 1.0]`, `deep=[0.5..1.0]`).
+  - Actualizadas las etiquetas del inspector de detalle (`especialidades_totales || 26`) y la guia de Fase 4 en `index.html` (`26 métricas`: 16 tecnicas + 10 creativas).
+
+---
+
+## [Cierre E1 — Auditoria y pulido UI/UX WCAG 2.1] — 2026-12-29
+
+- **Correccion de 6 fallos criticos de contraste WCAG 2.1 en tema claro (`tokens.css` y vistas):**
+  - [`src/guarida_manager/web/static/css/tokens.css`](../../src/guarida_manager/web/static/css/tokens.css): segregados `--badge-ok-mint` (`#065f46` claro / `#6ee7b7` oscuro), `--badge-info-text` (`#0369a1` / `#bae6fd`), `--badge-info-strong` (`#0c4a6e` / `#e0f2fe`), `--badge-indigo-text` (`#3730a3` / `#e0e7ff`) y `--badge-unc-text` (`#86198f` / `#f5d0fe`).
+  - [`src/guarida_manager/web/static/styles.css`](../../src/guarida_manager/web/static/styles.css): `.alert-banner` pasa de `var(--badge-warn-bg)` (`#fde68a`, `1.16:1` en claro) a `var(--badge-warn-text)` (`6.37:1` claro / `13.30:1` oscuro).
+  - [`src/guarida_manager/web/static/css/chat_canvas.css`](../../src/guarida_manager/web/static/css/chat_canvas.css): `.metric-pill.prec-mid strong` (`1.34:1` -> `6.37:1`), `.metric-pill-save` (`var(--badge-ok-mint)` `6.93:1` claro / `10.63:1` oscuro) y `.metric-pill-info` (`1.22:1` -> `5.46:1` claro / `11.92:1` oscuro).
+  - [`src/guarida_manager/web/static/css/chat_limpio.css`](../../src/guarida_manager/web/static/css/chat_limpio.css): `.dl-queue-chip.is-active` (`1.09:1` -> `8.76:1` claro / `12.97:1` oscuro), `.comp-warn` (`var(--badge-warn-text)`) y `.comp-unc` (`1.28:1` -> `7.72:1` claro / `12.34:1` oscuro).
+  - [`src/guarida_manager/web/static/css/laboratorio.css`](../../src/guarida_manager/web/static/css/laboratorio.css): `.prec-mid` usa `var(--badge-warn-text)`.
+- **Modo facil (`facil.css` y `facil.html`):**
+  - [`src/guarida_manager/web/static/facil.css`](../../src/guarida_manager/web/static/facil.css): `--muted` subido de `#6b7280` (`4.51:1` al limite) a `#4b5563` (`7.05:1`–`7.56:1`, nivel AAA).
+  - [`src/guarida_manager/web/static/facil.html`](../../src/guarida_manager/web/static/facil.html): anadido favicon SVG inline para evitar `404` en `/favicon.ico`.
+- **Verificacion:** `.\runtime\python\python.exe herramientas\verificar_todo.py --skip-tests` en verde (`8/8 OK`, `10.10s`). Marcado `E1` como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
+
+---
+
+## [Cierre E0 — Puesta a punto herramientas locales] — 2026-12-29
+
+- **Escaner local incremental ([`herramientas/escanear_agentes_local.py`](../../herramientas/escanear_agentes_local.py)):**
+  - Excluidos los directorios temporales `.tmp` en `descubrir_objetivos()` tras verificar que las 5 alertas `RISK-EXFIL-PIPE` y 2 `RISK-ENV-DUMP` provenian exclusivamente de la cache temporal de terceros `C:\Users\ydalgo\.codex\.tmp\plugins\...` (ejemplos de instalacion `curl ... install.sh | sh` en documentacion). Las reglas de seguridad permanecen intactas para todos los plugins y configs reales.
+  - Anadida captura especifica de `OSError` en `escanear()` (`IO-READ-ERROR`, severidad `BAJO`) para evitar que un archivo ilegible aborte toda la corrida.
+  - Re-ejecutado offline (`--json`): `40` objetivos reales, `40` en cache SHA-256, `0` llamadas a Snyk, `0` hallazgos (`ok: true`).
+- **Verificacion `playwright-cli` en vivo (`0.1.27`) y cierre de `E0`:**
+  - Comprobadas las herramientas locales: `playwright-cli 0.1.27`, `uv 0.14.0`, `snyk-agent-scan 0.7.5` y `SNYK_TOKEN` configurado en variables de usuario de Windows (sin exponer el valor).
+  - Arrancado `src/main.py web --host 127.0.0.1 --port 18080 --no-browser` y verificado con `playwright-cli`: `/` (`0` errores, `0` advertencias) y `/facil` (`0` errores, `0` advertencias).
+  - Marcado `E0` como `COMPLETADO` en [`docs/ROADMAP.md`](../ROADMAP.md).
+
+---
+
 ## [Documentacion — Roadmap Ecosistema y Mejoras GuarIdA] — 2026-12-28
 
 - **Escaner local incremental de agentes y recuperacion de `test_web.py` (`35/35 OK`):**

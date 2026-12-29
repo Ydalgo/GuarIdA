@@ -86,13 +86,33 @@
   }
 
   function setRightActivityVisible(ctx, visible, manual = false) {
-    const panel = ctx.$("right-activity-panel");
-    const split = ctx.$("splitter-right");
-    const btn = ctx.$("btn-toggle-activity");
+    // Columna unificada a la izquierda: mostrar/ocultar la misma columna izquierda.
     if (manual) ctx.state.rightPanelUserClosed = !visible;
-    if (panel) panel.classList.toggle("hidden", !visible);
-    if (split) split.classList.toggle("hidden", !visible);
+    setLeftRailVisible(ctx.$, visible);
+    const btn = ctx.$("btn-toggle-activity");
     if (btn) btn.classList.toggle("active", visible);
+  }
+
+  function initIndependentZoom($) {
+    const applyZoom = (el, valEl, key, delta) => {
+      if (!el) return;
+      let cur = 100;
+      try { cur = Number(localStorage.getItem(key) || 100) || 100; } catch (_) {}
+      const next = Math.max(70, Math.min(150, cur + delta));
+      try { localStorage.setItem(key, String(next)); } catch (_) {}
+      el.style.zoom = `${next}%`;
+      if (valEl) valEl.textContent = `${next}%`;
+    };
+    const leftEl = $("book-rail");
+    const leftVal = $("zoom-left-val");
+    const centerEl = $("book-stage");
+    const centerVal = $("zoom-center-val");
+    applyZoom(leftEl, leftVal, "guarida_zoom_left", 0);
+    applyZoom(centerEl, centerVal, "guarida_zoom_center", 0);
+    $("btn-zoom-left-out")?.addEventListener("click", () => applyZoom(leftEl, leftVal, "guarida_zoom_left", -10));
+    $("btn-zoom-left-in")?.addEventListener("click", () => applyZoom(leftEl, leftVal, "guarida_zoom_left", 10));
+    $("btn-zoom-center-out")?.addEventListener("click", () => applyZoom(centerEl, centerVal, "guarida_zoom_center", -10));
+    $("btn-zoom-center-in")?.addEventListener("click", () => applyZoom(centerEl, centerVal, "guarida_zoom_center", 10));
   }
 
   function initWorkbenchSplitters($) {
@@ -107,7 +127,8 @@
         const onMove = (mEv) => {
           const dx = mEv.clientX - startX;
           const nextW = isRight ? startW - dx : startW + dx;
-          const clamped = isRight ? Math.max(260, Math.min(560, nextW)) : Math.max(180, Math.min(440, nextW));
+          const maxLeft = Math.max(440, Math.round(window.innerWidth * 0.5));
+          const clamped = isRight ? Math.max(260, Math.min(maxLeft, nextW)) : Math.max(200, Math.min(maxLeft, nextW));
           targetEl.style.width = `${clamped}px`;
         };
         const onUp = () => {
@@ -120,14 +141,14 @@
       });
     };
     bindSplitter("splitter-left", $("book-rail") || document.querySelector(".book-rail"), false);
-    bindSplitter("splitter-right", $("right-activity-panel"), true);
+    initIndependentZoom($);
   }
 
   function updateConfigToggleButton(ctx, visible) {
     const btn = ctx.$("btn-toggle-phases");
     if (!btn) return;
     const { state } = ctx;
-    const enConfig = typeof visible === "boolean" ? visible : state.currentPhase !== 4;
+    const enConfig = typeof visible === "boolean" ? visible : state.currentPhase !== 5;
     btn.classList.toggle("active", enConfig);
     const fases = state.book?.fases || [];
     const doneVisibles = fases.filter((f) => f.completada).length;
@@ -173,26 +194,25 @@
 
     function syncRightActivityState(activeDownloadsCount = 0, activeCalCount = 0) {
       const dlHidden = $("global-download-banner")?.classList.contains("hidden");
-      const calHidden = $("right-calibration-banner")?.classList.contains("hidden");
       const updHidden = $("updates-live-banner")?.classList.contains("hidden");
       const detailHidden = $("right-model-detail")?.classList.contains("hidden") !== false;
-      const hasContent = !dlHidden || !calHidden || !updHidden || !detailHidden;
+      const hasContent = !dlHidden || !updHidden || !detailHidden;
       const emptyEl = $("right-activity-empty");
       if (emptyEl) emptyEl.classList.toggle("hidden", hasContent);
       const milestoneEl = $("right-ai-milestone-banner");
       if (milestoneEl) {
-        milestoneEl.classList.toggle("hidden", !hasContent);
-        if (hasContent) refreshAiMilestoneTicker(false);
+        milestoneEl.classList.remove("hidden");
+        refreshAiMilestoneTicker(false);
       }
       const badge = $("activity-count-badge");
       if (badge) {
         const count =
           activeDownloadsCount + activeCalCount ||
-          (!dlHidden ? 1 : 0) + (!calHidden ? 1 : 0) + (!updHidden ? 1 : 0);
+          (!dlHidden ? 1 : 0) + (!updHidden ? 1 : 0);
         badge.textContent = String(count);
         badge.className = `badge ${count > 0 ? "badge-indigo" : "badge-muted"}`;
       }
-      if ((activeDownloadsCount > 0 || activeCalCount > 0) && !state.rightPanelUserClosed) {
+      if (activeDownloadsCount > 0 && !state.rightPanelUserClosed) {
         setRightActivityVisible(ctx, true, false);
       }
     }
@@ -208,7 +228,7 @@
       initWorkbenchSplitters: () => initWorkbenchSplitters($),
       updateConfigToggleButton: (visible) => updateConfigToggleButton(ctx, visible),
       setPhasesRailVisible: (visible) => {
-        const enConfig = state.currentPhase !== 4;
+        const enConfig = state.currentPhase !== 5;
         document.body.classList.toggle("workspace-clean-mode", !(visible || enConfig));
         setLeftRailVisible($, visible);
         updateConfigToggleButton(ctx, enConfig);

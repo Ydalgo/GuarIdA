@@ -21,5 +21,6 @@
 | **GuarIdA Local Worker (Etapa 1)** | Cola persistente SQLite, selector selectivo de pruebas, ejecutor determinista y adaptadores Web/MCP/CLI | `worker/*.py`, `web/routes/worker.py`, `mcp/server.py`, `cli.py` | [`local_worker.md`](local_worker.md) |
 | **Motor MSDA (`MSDA-1`)** | Nucleo dinamico SQLite + Plantillas anti-SSTI, DAG de dependencias y sincronizacion/automatizacion | `msda/*.py` | [`msda.md`](msda.md) |
 | **Especialidades y Metricas (`IDEA-101`)** | 16 baterias deterministas, triple metrica (`score`, `fiabilidad`, `eficiencia`), historico SQLite y recomendaciones de rol | `evaluacion/especialidades.py`, `web/routes/integrations.py` | [`especialidades_metricas.md`](especialidades_metricas.md) |
+| **Las 6 Capacidades Propias (`E6`)** | Mapa de orquestacion, autoridad, evaluacion, RAG hibrido, inferencia y seguridad de agentes | `src/guarida_manager/` | [`capacidades_propias_guarida.md`](capacidades_propias_guarida.md) |
 
 [Volver al indice principal de documentacion](../README.md)

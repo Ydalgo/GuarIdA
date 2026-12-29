@@ -30,6 +30,51 @@ from guarida_manager.downloader.tools import GestorHerramientasBunker
 logger = logging.getLogger("guarida.web.calibracion")
 
 
+def _obtener_cancel_event(ctrl: Any) -> threading.Event:
+    ev = getattr(ctrl, "_calibracion_cancel_event", None)
+    if ev is None:
+        ev = threading.Event()
+        ctrl._calibracion_cancel_event = ev
+    return ev
+
+
+def _limpiar_cancelacion(ctrl: Any) -> None:
+    _obtener_cancel_event(ctrl).clear()
+
+
+def _cancelacion_solicitada(ctrl: Any) -> bool:
+    return _obtener_cancel_event(ctrl).is_set()
+
+
+def cancelar_calibracion_ctrl(ctrl: Any, modelo_id: Optional[str] = None) -> dict[str, Any]:
+    """Solicita la detencion cooperativa de la tarea actual de calibracion/evaluacion."""
+    target = str(modelo_id or "").strip() or None
+    ev = _obtener_cancel_event(ctrl)
+    ev.set()
+    cancelados: list[str] = []
+    hora_str = time.strftime("%H:%M:%S")
+    with ctrl._lock_calibracion:
+        for mid, job in list(ctrl._calibracion_trabajos.items()):
+            if target and mid != target:
+                continue
+            if job.get("estado") in ("probando", "en_cola"):
+                job["estado"] = "error"
+                job["error"] = "Cancelado por el usuario"
+                job["paso_texto"] = "Cancelado por el usuario"
+                ctrl._auto_contexto.pop(mid, None)
+                cancelados.append(mid)
+        if cancelados:
+            ctrl._calibracion_eventos.append(
+                f"[{hora_str}] Detencion solicitada por el usuario ({', '.join(cancelados)})."
+            )
+    if cancelados:
+        ctrl._consola(
+            f"Cancelación solicitada para calibración/evaluación: {', '.join(cancelados)}",
+            "TESTS",
+        )
+    return {"ok": True, "cancelados": cancelados, "detencion_activa": True}
+
+
 def resolver_plan_especialidades(
     capa: Optional[str] = "quick",
     temperaturas: Optional[list[float]] = None,
@@ -661,6 +706,8 @@ def ejecutar_auto_completo_modelo_ctrl(
                     "embedding": res_emb,
                 }
 
+            if _cancelacion_solicitada(ctrl):
+                return {"ok": False, "cancelado": True, "modelo_id": target_id}
             with ctrl._lock_calibracion:
                 ctrl._auto_contexto[target_id] = {
                     "nombre": nombre_mod,
@@ -682,6 +729,8 @@ def ejecutar_auto_completo_modelo_ctrl(
                 modo_evaluacion=modo_evaluacion,
             )
 
+            if _cancelacion_solicitada(ctrl):
+                return {"ok": False, "cancelado": True, "modelo_id": target_id}
             with ctrl._lock_calibracion:
                 ctrl._auto_contexto[target_id] = {
                     "nombre": nombre_mod,
@@ -708,26 +757,29 @@ def ejecutar_auto_completo_modelo_ctrl(
             cfg_nivel_esp = resolver_nivel_evaluacion(nivel)
             capa_esp = cfg_nivel_esp["capa_especialidades"]
             temps_esp = cfg_nivel_esp["temperaturas"]
+            if _cancelacion_solicitada(ctrl):
+                return {"ok": False, "cancelado": True, "modelo_id": target_id}
             with ctrl._lock_calibracion:
                 ctrl._auto_contexto[target_id] = {
                     "nombre": nombre_mod,
                     "etapa_actual": 4,
                     "total_etapas": 4,
-                    "etapa_nombre": "Fase 4/4 · 16 Especialidades",
+                    "etapa_nombre": "Fase 4/4 · 26 Especialidades (16 téc. + 10 creat.)",
                 }
             ctrl._actualizar_progreso_calibracion(
                 modelo_id=target_id,
                 nombre=nombre_mod,
                 estado="probando",
                 paso=1,
-                total_pasos=16 * len(temps_esp),
-                paso_texto=f"Fase 4/4: Evaluando 16 Especialidades ({capa_esp}, {len(temps_esp)} temp.)...",
+                total_pasos=26 * len(temps_esp),
+                paso_texto=f"Fase 4/4: Evaluando 26 Especialidades (16 téc. + 10 creat., {capa_esp}, {len(temps_esp)} temp.)...",
             )
             res_esp = ctrl.evaluar_especialidades_modelo(
                 modelo_id=target_id,
                 capa=capa_esp,
                 en_segundo_plano=False,
                 temperaturas=temps_esp,
+                modo="auto",
             )
 
             prec_pct = res_prec.get("precision_pct")
@@ -962,15 +1014,31 @@ def evaluar_especialidades_modelo_ctrl(
     capa: str = "rapida",
     en_segundo_plano: bool = False,
     temperaturas: Optional[list[float]] = None,
+    modo: str = "auto",
 ) -> dict[str, Any]:
-    """Evalua las 16 especialidades (IDEA-101) y persiste el historico en SQLite con temperatura y config_hw."""
+    """Evalua especialidades segun `modo` ('tecnicas' 16 | 'creativas' 10 | 'auto' 26) y persiste en SQLite."""
     target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
     if not target_id:
         raise ValueError("No hay ningún modelo activo para evaluar especialidades.")
-    capa_norm, lista_temps = resolver_plan_especialidades(capa=capa, temperaturas=temperaturas)
+    modo_norm = str(modo or "auto").strip().lower()
+    if modo_norm in ("creativas", "creativo", "creative"):
+        modo_norm = "creativas"
+        etiqueta_grupo = "10 Creativas"
+        clave_tiempo = "especialidades_10_creativas"
+    elif modo_norm in ("tecnicas", "tecnico", "tech", "16"):
+        modo_norm = "tecnicas"
+        etiqueta_grupo = "16 Especialidades"
+        clave_tiempo = "especialidades_16"
+    else:
+        modo_norm = "auto"
+        etiqueta_grupo = "26 Especialidades"
+        clave_tiempo = "especialidades_26"
+    capa_norm, lista_temps = resolver_plan_especialidades(
+        capa=capa, temperaturas=temperaturas, modo=modo_norm
+    )
 
     mod_def = CatalogoModelos.obtener_modelo(target_id)
-    nombre_mod = f"16 Especialidades · {mod_def.nombre_legible if mod_def else target_id}"
+    nombre_mod = f"{etiqueta_grupo} · {mod_def.nombre_legible if mod_def else target_id}"
 
     def _ejecutar() -> dict[str, Any]:
         with ctrl._lock_ejecucion_calibracion:
@@ -980,19 +1048,27 @@ def evaluar_especialidades_modelo_ctrl(
         t_inicio = time.monotonic()
         try:
             from guarida_manager.evaluacion.especialidades import (
+                ESPECIALIDADES_CREATIVAS,
                 ESPECIALIDADES_MODELO,
                 AlmacenMetricasEspecialidades,
                 EvaluadorEspecialidades,
             )
 
-            total_pasos = len(ESPECIALIDADES_MODELO) * len(lista_temps)
+            if modo_norm == "creativas":
+                seleccion = {k: v for k, v in ESPECIALIDADES_MODELO.items() if k in ESPECIALIDADES_CREATIVAS}
+            elif modo_norm == "tecnicas":
+                seleccion = {k: v for k, v in ESPECIALIDADES_MODELO.items() if k not in ESPECIALIDADES_CREATIVAS}
+            else:
+                seleccion = dict(ESPECIALIDADES_MODELO)
+
+            total_pasos = len(seleccion) * len(lista_temps)
             ctrl._actualizar_progreso_calibracion(
                 modelo_id=target_id,
                 nombre=nombre_mod,
                 estado="probando",
                 paso=0,
                 total_pasos=total_pasos,
-                paso_texto="Iniciando motor para test de 16 Especialidades...",
+                paso_texto=f"Iniciando motor para test de {etiqueta_grupo}...",
             )
             if ctrl.modelo_activo_id != target_id or not ctrl.cliente.esta_disponible():
                 ctrl.iniciar_motor(target_id)
@@ -1016,8 +1092,14 @@ def evaluar_especialidades_modelo_ctrl(
             resultados: dict[str, dict[str, Any]] = {}
             paso_idx = 0
             for temp_val in lista_temps:
+                if _cancelacion_solicitada(ctrl):
+                    ctrl._consola(f"[{target_id}] {etiqueta_grupo} cancelado por el usuario.", "TESTS")
+                    return {"ok": False, "cancelado": True, "modelo_id": target_id, "modo": modo_norm}
                 inv_fn = _crear_invocar(temp_val)
-                for esp_id, def_esp in ESPECIALIDADES_MODELO.items():
+                for esp_id, def_esp in seleccion.items():
+                    if _cancelacion_solicitada(ctrl):
+                        ctrl._consola(f"[{target_id}] {etiqueta_grupo} cancelado por el usuario.", "TESTS")
+                        return {"ok": False, "cancelado": True, "modelo_id": target_id, "modo": modo_norm}
                     paso_idx += 1
                     ctrl._actualizar_progreso_calibracion(
                         modelo_id=target_id,
@@ -1075,7 +1157,7 @@ def evaluar_especialidades_modelo_ctrl(
             })
             ctrl._catalogo_cache = None
             ctrl._consola(
-                f"[{target_id}] 16 Especialidades ({capa_norm}) completadas: "
+                f"[{target_id}] {etiqueta_grupo} ({capa_norm}) completadas: "
                 f"Score global={score_global}% | Top={', '.join(perfil['mejores_especialidades'])}.",
                 "TESTS",
             )
@@ -1085,13 +1167,14 @@ def evaluar_especialidades_modelo_ctrl(
                 estado="ok",
                 paso=total_pasos,
                 total_pasos=total_pasos,
-                paso_texto=f"16 Especialidades listas (Score global {score_global}%)",
+                paso_texto=f"{etiqueta_grupo} listas (Score global {score_global}%)",
                 precision_pct=score_global,
             )
-            ctrl._registrar_tiempo_proceso(target_id, "especialidades_16", t_inicio, exito=True)
+            ctrl._registrar_tiempo_proceso(target_id, clave_tiempo, t_inicio, exito=True)
             return {
                 "ok": True,
                 "modelo_id": target_id,
+                "modo": modo_norm,
                 "capa": capa_norm,
                 "score_global": score_global,
                 "perfil": perfil,
@@ -1103,11 +1186,11 @@ def evaluar_especialidades_modelo_ctrl(
                 nombre=nombre_mod,
                 estado="error",
                 paso=0,
-                total_pasos=16,
-                paso_texto="Error en 16 Especialidades",
+                total_pasos=10 if modo_norm == "creativas" else (16 if modo_norm == "tecnicas" else 26),
+                paso_texto=f"Error en {etiqueta_grupo}",
                 error=str(exc),
             )
-            ctrl._consola(f"[{target_id}] Error en 16 Especialidades: {exc}", "ERROR")
+            ctrl._consola(f"[{target_id}] Error en {etiqueta_grupo}: {exc}", "ERROR")
             if not en_segundo_plano:
                 raise
             return {"ok": False, "error": str(exc)}
@@ -1342,6 +1425,7 @@ def actualizar_progreso_calibracion_ctrl(
                 ctrl._calibracion_lote_inicio_hora = hora_str
                 ctrl._calibracion_lote_pausa_base_s = MonitorTelemetriaHardware.obtener_segundos_pausa_termica()
                 ctrl._calibracion_eventos.clear()
+                _limpiar_cancelacion(ctrl)
 
         if ctrl._calibracion_lote_inicio_ts is None:
             ctrl._calibracion_lote_inicio_ts = ahora
@@ -1532,8 +1616,22 @@ def evaluar_matriz_b2_ctrl(
         modalidad=modalidad,
         categoria_norma=categoria_norma,
     )
-    ctrl.cache.guardar_preferencia(f"evaluacion_b2_{hw.hash_hardware}", informe)
-    return {"ok": True, "informe": informe}
+    clave_b2 = f"evaluacion_b2_{hw.hash_hardware}"
+    previo = ctrl.cache.obtener_preferencia(clave_b2, {}) or {}
+    resultados_por_par: dict[str, dict[str, Any]] = {}
+    for item in previo.get("resultados", []) if isinstance(previo, dict) else []:
+        if isinstance(item, dict) and item.get("generativo_id") and item.get("embedding_id"):
+            resultados_por_par[f"{item['generativo_id']}::{item['embedding_id']}"] = item
+    nuevos_items = informe.get("resultados", []) if isinstance(informe, dict) else []
+    for item in nuevos_items:
+        if isinstance(item, dict) and item.get("generativo_id") and item.get("embedding_id"):
+            resultados_por_par[f"{item['generativo_id']}::{item['embedding_id']}"] = item
+    persistido = {
+        **(informe if isinstance(informe, dict) else {}),
+        "resultados": list(resultados_por_par.values()),
+    }
+    ctrl.cache.guardar_preferencia(clave_b2, persistido)
+    return {"ok": True, "informe": persistido, "resultados": persistido["resultados"]}
 
 
 def evaluar_funcional_b4_ctrl(

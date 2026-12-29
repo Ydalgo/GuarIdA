@@ -225,7 +225,7 @@ html, body {
   border-radius: var(--radius-md);
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid rgba(245, 158, 11, 0.38);
-  color: var(--badge-warn-bg);
+  color: var(--badge-warn-text);
   font-size: 12.5px;
 }
 

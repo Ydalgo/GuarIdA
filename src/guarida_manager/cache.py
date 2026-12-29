@@ -2460,19 +2460,22 @@ class GestorCache:
     )
 
     def asegurar_hitos_ia(self) -> int:
-        """Inserta los hitos historicos de la IA en SQLite si la tabla esta vacia."""
+        """Inserta o amplia los hitos historicos de la IA en SQLite hasta el catalogo completo (~2000)."""
+        from guarida_manager.hitos_ia_data import HITOS_IA_CATALOGO
+
+        catalogo = HITOS_IA_CATALOGO
         with self.sesion() as conn:
-            total = conn.execute("SELECT COUNT(*) FROM hitos_ia;").fetchone()[0]
-            if int(total or 0) == 0:
+            total = int(conn.execute("SELECT COUNT(*) FROM hitos_ia;").fetchone()[0] or 0)
+            if total < len(catalogo):
                 conn.executemany(
                     """
-                    INSERT INTO hitos_ia (id, anio, titulo_es, descripcion_es, titulo_en, descripcion_en)
+                    INSERT OR REPLACE INTO hitos_ia (id, anio, titulo_es, descripcion_es, titulo_en, descripcion_en)
                     VALUES (?, ?, ?, ?, ?, ?);
                     """,
-                    self._HITOS_IA_BASE,
+                    catalogo,
                 )
-                return len(self._HITOS_IA_BASE)
-            return int(total)
+                return len(catalogo)
+            return total
 
     def obtener_siguiente_hito_ia(self, idioma: str = "es", avanzar: bool = True) -> dict[str, Any]:
         """Devuelve el siguiente hito secuencial en espanol (si idioma=='es*') o ingles y persiste la posicion."""

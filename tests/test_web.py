@@ -681,7 +681,7 @@ class TestServidorWebGuarida(unittest.TestCase):
         self.assertEqual(ctx_err.exception.code, 400)
 
         with patch("guarida_manager.web.server.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value="llama-server.exe"), \
-             patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "qwen2.5-3b-chat-q4", "ruta_local": "dummy.gguf"}]):
+             patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "qwen2.5-3b-chat-q4", "ruta_local": "dummy.gguf"}, {"id": "bge-m3-q4", "categoria": "embedding", "ruta_local": "dummy_emb.gguf"}]):
             code_c1, res_c1 = self._post("/api/phases/complete", {"fase_num": 1, "resumen": "Hardware y Descargas OK"})
         self.assertEqual(code_c1, 200)
         self.assertEqual(res_c1["fase_actual"], 2)
@@ -917,7 +917,7 @@ class TestServidorWebGuarida(unittest.TestCase):
         with redirect_stdout(buf):
             self.ctrl._consola("Prueba directa de consola", "SISTEMA")
             with patch("guarida_manager.web.server.GestorHerramientasBunker.resolver_ruta_ejecutable", return_value="llama-server.exe"), \
-                 patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "qwen2.5-3b-chat-q4", "ruta_local": "dummy.gguf"}]):
+                 patch("guarida_manager.web.server.menu_actions.obtener_modelos_locales", return_value=[{"id": "qwen2.5-3b-chat-q4", "ruta_local": "dummy.gguf"}, {"id": "bge-m3-q4", "categoria": "embedding", "ruta_local": "dummy_emb.gguf"}]):
                 self._post("/api/phases/complete", {"fase_num": 1})
             self._post(
                 "/api/settings/fine-tuning",

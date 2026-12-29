@@ -90,8 +90,8 @@
     if ($("ast-nodes-count")) $("ast-nodes-count").textContent = "0";
     if ($("ast-edges-count")) $("ast-edges-count").textContent = "0";
     if ($("ast-nodes-container")) {
-      $("ast-nodes-container").innerHTML = `<div class="muted-text">Aún no hay ningún proyecto indexado. Añade una carpeta en la <strong>Fase 4 (Chat)</strong> para explorar su grafo AST aquí.<div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 4 (Chat)</button></div></div>`;
-      $("btn-ast-goto-phase8")?.addEventListener("click", () => { openPhase(4); switchPhase4SubTab("chat"); });
+      $("ast-nodes-container").innerHTML = `<div class="muted-text">Aún no hay ningún proyecto indexado. Añade una carpeta en la <strong>Fase 5 (Chat)</strong> para explorar su grafo AST aquí.<div style="margin-top:8px;"><button type="button" class="btn btn-outline btn-xs" id="btn-ast-goto-phase8">Ir a Fase 5 (Chat)</button></div></div>`;
+      $("btn-ast-goto-phase8")?.addEventListener("click", () => { openPhase(5); switchPhase4SubTab("chat"); });
     }
     if ($("ast-expansion-container")) {
       $("ast-expansion-container").innerHTML = `<div class="muted-text">Selecciona un proyecto y un nodo AST para expandir dependencias en 2 saltos.</div>`;
