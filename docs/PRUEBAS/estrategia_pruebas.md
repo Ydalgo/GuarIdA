@@ -13,6 +13,8 @@
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
+> **Registro 2026-12-29 (Fase 2 Afinamiento y Matriz visible IA × Embeddings):** `node --check afinamiento.js` OK y `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`10.87s`)** tras retirar `#phase4-benchmark-level`/`#phase4-eval-profile` y añadir `#phase2-affinity-card` con carga/evaluación SQLite.
+
 > **Registro 2026-12-29 (Fase 1 Descargas unificada):** `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`11.24s`)** tras promover el buscador dinámico multi-repositorio en `index.html` y agrupar el catálogo cacheado local en `<details>`.
 
 > **Registro 2026-12-29 (Release `1.0.0` — revisión cruzada):** Corregido `#form-fine-tuning` en `app.js` y puerta Fase 1 en `web/server.py` (`menu_actions.obtener_modelos_locales`); `test_web.py` **`35/35 OK`** (`33/35` en pasada completa + `2/2 OK` en `3.440s` tras ajustar fixtures); `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`10.84s`)**; `tests/security/` **`21/21 OK` (`7.342s`)**; `test_mejoras_afinamiento_catalogo.py` **`3/3 OK` (`0.663s`)**.

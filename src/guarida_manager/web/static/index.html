@@ -475,22 +475,28 @@
               <h1>Afinamiento y Tests de Precisión</h1>
               <p class="muted-text">Aquí medimos automáticamente cada modelo descargado en <strong>Formato JSON</strong>, <strong>Código Python (AST)</strong> y <strong>Fidelidad a datos</strong>, y calculamos su <strong>Score General</strong>.</p>
             </div>
-            <div class="toolbar-actions">
-              <select id="phase4-benchmark-level" class="btn btn-outline btn-sm" title="Nivel de profundidad y repeticiones del benchmark">
-                <option value="quick">Nivel: QUICK (1 rep.)</option>
-                <option value="standard">Nivel: STANDARD (2 rep. · barrido T)</option>
-                <option value="deep">Nivel: DEEP (5 rep.)</option>
-              </select>
-              <select id="phase4-eval-profile" class="btn btn-outline btn-sm" title="Perfil de prueba: permite evaluar modelos genéricos con el test clínico">
-                <option value="auto">Perfil: Auto (según modelo)</option>
-                <option value="clinico">Perfil: Evaluación Clínica</option>
-                <option value="codigo">Perfil: Código AST</option>
-              </select>
+            <div class="toolbar-actions" style="flex-wrap:wrap;align-items:center;">
+              <span class="badge badge-indigo" title="Escala canónica única sin pérdidas definida en comun/metricas.py">Escala única: CAM [0.1, 0.2, 0.4, 0.7, 1.0] · 26 Esp [0.0..1.0]</span>
               <button id="btn-tune-all-main" class="btn btn-outline btn-sm" type="button">Ajuste hardware rápido</button>
               <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (4 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 26 Especialidades (16 técnicas + 10 creativas) en todos los modelos en disco">Probar todos los modelos en disco (Auto 4 en 1)</button>
             </div>
           </div>
           <div class="phase-body">
+            <div class="card analytics-card" id="phase2-affinity-card" style="margin-bottom:12px;">
+              <div class="subview-toolbar" style="padding:0 0 8px 0;">
+                <div>
+                  <h3 style="margin:0;">Matriz de Afinidad: Modelos IA × Embeddings</h3>
+                  <p class="muted-text" style="margin:4px 0 0 0;">Evalúa empíricamente cómo rinde cada modelo generativo junto a cada embedding local (endpoint <code>/api/evaluation/b2-matrix</code>). Los resultados se guardan en SQLite y crecen según cuántos embeddings evalúes.</p>
+                </div>
+                <div class="row-actions" style="gap:8px;flex-wrap:wrap;">
+                  <button id="btn-refresh-affinity-table" class="btn btn-outline btn-sm" type="button">🔄 Cargar guardados</button>
+                  <button id="btn-run-affinity-all" class="btn btn-primary btn-sm" type="button">🧪 Evaluar TODOS (IA × Embeddings)</button>
+                </div>
+              </div>
+              <div id="affinity-status" class="muted-text" style="font-size:12px;margin-bottom:6px;"></div>
+              <div id="affinity-matrix-container" class="table-wrap"><span class="muted-text" style="font-size:12px;">Sin medir todavía. Pulsa «Evaluar TODOS (IA × Embeddings)» para generar la matriz real.</span></div>
+            </div>
+
             <details class="card analytics-card" id="phase4-guide-details" style="margin-bottom:12px;">
               <summary class="finetune-summary">
                 <strong>Guía de Fases y Procesos de Afinamiento (info extra)</strong>

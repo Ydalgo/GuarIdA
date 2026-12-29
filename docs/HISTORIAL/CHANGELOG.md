@@ -4,6 +4,15 @@
 
 ---
 
+## [Fase 2 Afinamiento — sin selectores de perfil/nivel y Matriz de Afinidad IA x Embeddings visible] — 2026-12-29
+
+- **UI de Fase 2 ([`index.html`](../../src/guarida_manager/web/static/index.html), [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js)):**
+  - Retirados los selectores `#phase4-benchmark-level` (`QUICK`/`STANDARD`/`DEEP`) y `#phase4-eval-profile` (`Perfil: Auto / Clínica / Código`) de la cabecera de Fase 2, sustituidos por la insignia `Escala única: CAM [0.1, 0.2, 0.4, 0.7, 1.0] · 26 Esp [0.0..1.0]`.
+  - Añadida sección principal siempre visible **`Matriz de Afinidad: Modelos IA × Embeddings`** (`#phase2-affinity-card`) con botones **`Evaluar TODOS (IA × Embeddings)`** y **`Cargar guardados`**, persistencia automática vía `GET/POST /api/evaluation/b2-matrix` y estado explícito `Sin medir todavía`.
+  - Verificación: `node --check afinamiento.js` OK y `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`10.87s`)**.
+
+---
+
 ## [Fase 1 Descargas unificada — buscador dinamico principal y catalogo cacheado desplegable] — 2026-12-29
 
 - **UI de Fase 1 ([`index.html`](../../src/guarida_manager/web/static/index.html)):**

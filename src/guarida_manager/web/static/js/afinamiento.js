@@ -404,8 +404,70 @@
     });
   }
 
+  function renderAffinityMatrixGlobal($, esc, resultados) {
+    const cont = $("affinity-matrix-container");
+    if (!cont) return;
+    if (!Array.isArray(resultados) || !resultados.length) {
+      cont.innerHTML = `<span class="muted-text" style="font-size:12px;">Sin medir todavía. Pulsa «Evaluar TODOS (IA × Embeddings)» para generar la matriz real.</span>`;
+      return;
+    }
+    const rows = resultados.map((r) => {
+      const mt = r.metricas || {};
+      const fmtP = (v) => (v != null ? `${Number(v).toFixed(0)}%` : "--");
+      return `<tr><td><code>${esc(r.generativo_id || "--")}</code></td><td><code>${esc(r.embedding_id || "--")}</code></td><td><strong>${r.score != null ? `${Number(r.score).toFixed(1)}%` : "--"}</strong></td><td>${fmtP(mt.recuperacion_pct)}</td><td>${fmtP(mt.relevancia_ctx_pct)}</td><td>${fmtP(mt.exactitud_pct)}</td><td>${fmtP(mt.fidelidad_fuentes_pct)}</td><td>${r.apto ? "✓" : "⚠"}</td></tr>`;
+    }).join("");
+    cont.innerHTML = `<table class="catalog-table deep-temp-table" style="font-size:11.5px;"><thead><tr><th>Modelo IA</th><th>Embedding usado</th><th>Score RAG</th><th>Recuperación</th><th>Relevancia Ctx</th><th>Exactitud</th><th>Fidelidad</th><th>Apto</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function wireAffinityMatrixControls(ctx, modelosApi) {
+    const { $, esc, showToast, state } = ctx;
+    if (state._affinityWired) return;
+    const btnAll = $("btn-run-affinity-all");
+    const btnRef = $("btn-refresh-affinity-table");
+    if (!btnAll && !btnRef) return;
+    state._affinityWired = true;
+    const setStatus = (msg) => { const el = $("affinity-status"); if (el) el.textContent = msg; };
+    const cargarGuardados = async () => {
+      try {
+        const res = await modelosApi.getAffinityMatrix();
+        const rows = Array.isArray(res?.resultados) ? res.resultados : [];
+        state.affinityAll = rows;
+        renderAffinityMatrixGlobal($, esc, rows);
+        if (rows.length) setStatus(`${rows.length} pareja(s) IA × Embedding cargada(s) desde SQLite.`);
+      } catch (err) {
+        setStatus(`No se pudieron cargar resultados previos: ${err?.message || err}`);
+      }
+    };
+    btnRef?.addEventListener("click", cargarGuardados);
+    btnAll?.addEventListener("click", async () => {
+      const gens = state.models.filter((m) => m.en_disco && m.categoria !== "embedding").map((m) => m.id);
+      const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding").map((m) => m.id);
+      if (!gens.length || !embs.length) {
+        showToast("Necesitas al menos 1 modelo generativo y 1 embedding descargados en disco.", "info");
+        return;
+      }
+      btnAll.disabled = true;
+      setStatus(`Evaluando ${gens.length} modelo(s) × ${embs.length} embedding(s)...`);
+      try {
+        const res = await modelosApi.evaluateAffinityMatrix({ generativos_ids: gens, embeddings_ids: embs });
+        const rows = Array.isArray(res?.resultados) ? res.resultados : [];
+        state.affinityAll = rows;
+        renderAffinityMatrixGlobal($, esc, rows);
+        setStatus(`Completado: ${rows.length} pareja(s) IA × Embedding guardada(s) en SQLite.`);
+        showToast(`Matriz de afinidad lista (${rows.length} parejas).`, "ok");
+      } catch (err) {
+        setStatus(`Error en matriz de afinidad: ${err?.message || err}`);
+        showToast(err?.message || String(err), "err");
+      } finally {
+        btnAll.disabled = false;
+      }
+    });
+    cargarGuardados();
+  }
+
   function renderPhase4TestsGrid(ctx, modelosApi, bus, openModelDetailInspector) {
     const { $, ESP_TILES, computeMetricWinners, esc, showToast, state } = ctx;
+    wireAffinityMatrixControls(ctx, modelosApi);
     const grid = $("phase4-models-grid");
     if (!grid) return;
     const reRender = () => renderPhase4TestsGrid(ctx, modelosApi, bus, openModelDetailInspector);
