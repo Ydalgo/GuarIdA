@@ -1849,7 +1849,7 @@ class ControladorWebGuarida:
         if num == 1:
             from guarida_manager.downloader.catalog_pipeline import verificar_requisito_minimo_fase
 
-            locales = menu_actions.obtener_modelos_locales(self.gestor_cache) if hasattr(self, "gestor_cache") else menu_actions.obtener_modelos_locales()
+            locales = menu_actions.obtener_modelos_locales(self.cache)
             req_fase1 = verificar_requisito_minimo_fase(locales)
             if not req_fase1["ok"]:
                 faltan_txt = " y ".join(req_fase1["faltan"])

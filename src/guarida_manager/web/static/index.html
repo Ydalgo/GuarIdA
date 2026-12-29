@@ -132,24 +132,6 @@
           <span id="zoom-center-val" class="panel-zoom-val">100%</span>
           <button id="btn-zoom-center-in" class="btn btn-ghost btn-xs" type="button" aria-label="Aumentar zoom central">+</button>
         </div>
-        <section id="wizard-5-card" class="wizard-5-card hidden" aria-label="Asistente inicial de 5 pasos">
-          <div class="wizard-5-head">
-            <div>
-              <strong>Asistente rápido de inicio (5 pasos opcionales)</strong>
-              <span id="wizard-5-step-label" class="badge badge-indigo" style="margin-left:8px;">Paso 1 de 5</span>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button id="btn-wizard-skip" class="btn btn-ghost btn-xs" type="button">Saltar paso</button>
-              <button id="btn-wizard-close" class="btn btn-outline btn-xs" type="button">Ir directo al Chat</button>
-            </div>
-          </div>
-          <div id="wizard-5-body" class="wizard-5-body"></div>
-          <div class="wizard-5-actions">
-            <button id="btn-wizard-prev" class="btn btn-ghost btn-sm" type="button">Anterior</button>
-            <button id="btn-wizard-next" class="btn btn-primary btn-sm" type="button">Siguiente paso</button>
-          </div>
-        </section>
-
         <section id="phase-copilot-box" class="copilot-hero-card hidden" aria-label="Asistente Rápido de GuarIdA">
           <div class="copilot-hero-head">
             <div class="copilot-hero-title">
@@ -295,7 +277,9 @@
                   <h3>Buscador Unificado y Catálogo Dinámico (Multi-Repositorio)</h3>
                   <p class="muted-text">Busca en un solo lugar modelos de <strong>texto, código, embeddings, visión (VL) y audio/música</strong> en <strong>Hugging Face, Ollama y ModelScope</strong> (requiere Modo Búnker abierto). Para avanzar de fase necesitas al menos <strong>1 modelo generativo local y 1 modelo de embeddings local</strong>.</p>
                 </div>
-                <button id="btn-refresh-catalog-pipeline" class="btn btn-outline btn-sm" type="button" title="Ejecuta los 5 motores: análisis de catálogos, compatibilidad, ficha de detalle, añadir y descartes">🔄 Actualizar índice dinámico</button>
+                <div class="row-actions" style="gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                  <button id="btn-refresh-catalog-pipeline" class="btn btn-primary btn-sm" type="button" title="Descarga y cachea el catálogo multi-repositorio completo (LLM, embeddings, visión, música, voz/TTS e imagen) en SQLite. Puede tardar varios minutos.">🌐 Cachear catálogo completo desde Internet</button>
+                </div>
               </div>
               <div class="row-actions" style="flex-wrap:wrap;gap:8px;margin-bottom:12px;">
                 <input id="remote-search-q" type="text" placeholder="Buscar cualquier modelo (ej. qwen3, llama3, coder, embedding, vision, audio...)" style="flex:1;min-width:220px;padding:6px 10px;" />
@@ -327,6 +311,8 @@
                   <option value="reasoning">Razonamiento</option>
                   <option value="vision">Visión (VL)</option>
                   <option value="audio">Audio / Música</option>
+                  <option value="tts">Voz / TTS / Clonación</option>
+                  <option value="image">Generación de Imágenes</option>
                 </select>
                 <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer;">
                   <input type="checkbox" id="remote-search-compatible" />

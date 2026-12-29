@@ -49,14 +49,33 @@ class EvaluacionCompatibilidad:
 class MotorAnalisisCatalogos:
     """Motor 1: descubre modelos actuales en catalogos remotos (respeta modo Bunker)."""
 
-    CONSULTAS_BASE = ("qwen4", "qwen3", "gemma-3", "deepseek-r1", "llama-3.3", "mistral", "embedding")
+    CONSULTAS_BASE = (
+        "qwen4",
+        "qwen3",
+        "gemma-3",
+        "deepseek-r1",
+        "llama-3.3",
+        "mistral",
+        "embedding",
+        "vision",
+        "music",
+        "ace-step",
+        "musicgen",
+        "tts",
+        "kokoro",
+        "chatterbox",
+        "f5-tts",
+        "whisper",
+        "flux",
+        "sdxl",
+    )
 
     def analizar(
         self,
         *,
         consultas: list[str] | None = None,
         bunker_cerrado: bool = True,
-        limite_por_consulta: int = 8,
+        limite_por_consulta: int = 20,
     ) -> tuple[list[CandidatoModelo], list[str]]:
         avisos: list[str] = []
         candidatos: dict[str, CandidatoModelo] = {}
@@ -79,6 +98,10 @@ class MotorAnalisisCatalogos:
             for it in items:
                 mid = str(it.get("id") or "").strip()
                 if not mid or mid in candidatos:
+                    continue
+                repo_low = str(it.get("repo_hf") or "").strip().lower()
+                if repo_low in ("library/glm-5.3", "library/glm-5.3-flash", "library/glm-5.4"):
+                    avisos.append(f"Omitido '{mid}' (manifiesto sin capa GGUF verificable en Ollama Registry).")
                     continue
                 candidatos[mid] = CandidatoModelo(
                     id=mid,
@@ -283,6 +306,64 @@ PROVEEDORES_CATALOGO_RESILIENTE: tuple[str, ...] = (
     "ollama",
     "modelscope",
     "local_mirror",
+)
+
+# Referencias multimodales verificadas (musica, voz/clonacion TTS e imagen).
+CATALOGO_MULTIMODAL_EXTENDIDO: tuple[dict[str, Any], ...] = (
+    {
+        "id": "hexgrad-kokoro-82m",
+        "nombre_legible": "Kokoro 82M (TTS ligero Apache-2.0)",
+        "repo_hf": "hexgrad/Kokoro-82M",
+        "categoria": "tts",
+        "licencia": "apache-2.0",
+        "fuente": "huggingface",
+        "descripcion": "Síntesis de voz ultrarrápida (82M), ideal para ejecución local CPU/ONNX.",
+    },
+    {
+        "id": "resembleai-chatterbox-tts",
+        "nombre_legible": "Chatterbox Multilingual (TTS + Clonación de voz)",
+        "repo_hf": "ResembleAI/chatterbox",
+        "categoria": "tts",
+        "licencia": "mit",
+        "fuente": "huggingface",
+        "descripcion": "Clonación de voz zero-shot multilingüe con control de expresividad.",
+    },
+    {
+        "id": "swivid-f5-tts",
+        "nombre_legible": "F5-TTS (Clonación de voz flow-matching)",
+        "repo_hf": "SWivid/F5-TTS",
+        "categoria": "tts",
+        "licencia": "mit",
+        "fuente": "huggingface",
+        "descripcion": "Clonación de voz a partir de muestras cortas (3–5 s) sin alineación forzada.",
+    },
+    {
+        "id": "ace-step-v1-3.5b",
+        "nombre_legible": "ACE-Step v1 3.5B (Generación de música completa)",
+        "repo_hf": "ACE-Step/ACE-Step-v1-3.5B",
+        "categoria": "audio",
+        "licencia": "apache-2.0",
+        "fuente": "huggingface",
+        "descripcion": "Generación musical estéreo 48 kHz con voz e instrumentación desde texto y letras.",
+    },
+    {
+        "id": "facebook-musicgen-medium",
+        "nombre_legible": "MusicGen Medium (Generación musical)",
+        "repo_hf": "facebook/musicgen-medium",
+        "categoria": "audio",
+        "licencia": "cc-by-nc-4.0",
+        "fuente": "huggingface",
+        "descripcion": "Generación de fragmentos musicales por texto o melodía de referencia.",
+    },
+    {
+        "id": "bfl-flux-1-schnell",
+        "nombre_legible": "FLUX.1-schnell (Generación de imágenes)",
+        "repo_hf": "black-forest-labs/FLUX.1-schnell",
+        "categoria": "image",
+        "licencia": "apache-2.0",
+        "fuente": "huggingface",
+        "descripcion": "Generación de imágenes de alta calidad en pocos pasos con excelente tipografía.",
+    },
 )
 
 

@@ -4,6 +4,20 @@
 
 ---
 
+## [Sin asistente inicial, fix POST /api/phases/complete, cacheo completo multi-repositorio y catalogo multimodal] — 2026-12-29
+
+- **Fix real detectado en `datos/logs/guarida.log` ([`web/server.py`](../../src/guarida_manager/web/server.py)):**
+  - Corregido `obtener_modelos_locales() missing 1 required positional argument: 'gestor_cache'` en `POST /api/phases/complete` usando `self.cache`.
+- **Asistente inicial eliminado y botón exclusivo de cacheo ([`index.html`](../../src/guarida_manager/web/static/index.html)):**
+  - Retirado `#wizard-5-card` (*Asistente rápido de inicio*) de la interfaz principal.
+  - Renombrado/promovido el botón principal de Fase 1 a **`🌐 Cachear catálogo completo desde Internet`** y añadidas opciones de filtro **`Voz / TTS / Clonación`** y **`Generación de Imágenes`**.
+- **Catálogo multimodal ampliado ([`catalog_pipeline.py`](../../src/guarida_manager/downloader/catalog_pipeline.py)):**
+  - Ampliadas `CONSULTAS_BASE` (`limite_por_consulta=20`) para descubrir modelos de **música** (`music`, `ace-step`, `musicgen`), **voz/TTS/clonación** (`tts`, `kokoro`, `chatterbox`, `f5-tts`, `whisper`) y **generación de imágenes** (`flux`, `sdxl`).
+  - Añadida `CATALOGO_MULTIMODAL_EXTENDIDO` con referencias verificadas (`Kokoro-82M`, `Chatterbox`, `F5-TTS`, `ACE-Step v1 3.5B`, `MusicGen Medium`, `FLUX.1-schnell`).
+  - Filtrados manifiestos Ollama sin capa GGUF verificable (`library/glm-5.3*`, `library/glm-5.4`) detectados en los errores reales de `guarida.log`.
+
+---
+
 ## [Fase 2 Afinamiento — sin selectores de perfil/nivel y Matriz de Afinidad IA x Embeddings visible] — 2026-12-29
 
 - **UI de Fase 2 ([`index.html`](../../src/guarida_manager/web/static/index.html), [`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js)):**
