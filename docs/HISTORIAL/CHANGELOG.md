@@ -4,6 +4,12 @@
 
 ---
 
+## [Persistencia de fase activa tras F5 en fases_ui.js] — 2026-12-30
+
+- **UI ([`fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js)):** guardada la fase activa en `localStorage` (`guarida_current_phase`) al navegar y restaurada al recargar con `F5` (fallback a Fase 1 si el búnker está abierto o Fase 5 si está cerrado).
+
+---
+
 ## [Aislamiento de fallos por especialidad en evaluar_especialidades_modelo_ctrl] — 2026-12-30
 
 - **Evaluación resiliente ([`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py)):**

@@ -181,6 +181,7 @@
       }
       if (num !== 5) state.lastConfigPhase = num;
       state.currentPhase = num;
+      try { localStorage.setItem("guarida_current_phase", String(num)); } catch (_) {}
       const isChat = num === 5;
       document.body.classList.toggle("is-chat-view", isChat);
       const railEl = $("book-rail") || document.querySelector(".book-rail");
@@ -199,13 +200,15 @@
       state.book = data;
       if (data.fase_actual && data.fase_actual !== 5) state.lastConfigPhase = data.fase_actual;
       if (autoJumpToCurrent) {
-        // Regla de inicio: búnker abierto -> Descargas (Fase 1); búnker cerrado -> Chat (Fase 5).
+        // Mantiene la fase en la que estaba el usuario tras F5; si no hay guardada, usa búnker abierto -> 1, cerrado -> 5.
         const bunkerAbierto = state.status?.bunker?.cerrado === false;
-        const faseInicial = bunkerAbierto ? 1 : 5;
+        let savedPhase = 0;
+        try { savedPhase = Number(localStorage.getItem("guarida_current_phase") || 0); } catch (_) {}
+        const faseInicial = savedPhase >= 1 && savedPhase <= 5 ? savedPhase : (bunkerAbierto ? 1 : 5);
         state.currentPhase = faseInicial;
         renderBookRail(ctx, openPhase);
         openPhase(faseInicial, true, true);
-        setPhasesRailVisible(bunkerAbierto);
+        setPhasesRailVisible(bunkerAbierto || faseInicial !== 5);
         return;
       }
       renderBookRail(ctx, openPhase);
