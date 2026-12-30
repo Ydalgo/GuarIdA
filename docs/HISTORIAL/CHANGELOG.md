@@ -4,6 +4,13 @@
 
 ---
 
+## [Tamano honesto en buscador remoto sin fallback enganoso de 2.5 GB] — 2026-12-30
+
+- **Buscador multi-repositorio ([`downloader/search.py`](../../src/guarida_manager/downloader/search.py)):**
+  - Eliminado el fallback fijo de **`2.5 GB`** en `_estimar_tamano_gb_por_nombre()` cuando el nombre del modelo no incluye conteo de parámetros (causa por la que modelos como `ollama-qwen3-coder-next-q4_k_m` — **`49.3 GB` reales** — aparecían engañosamente como `2.5 GB`). Ahora devuelve `0.0` y marca explícitamente `"tamano_estimado": bool` en Hugging Face, Ollama y ModelScope.
+
+---
+
 ## [Sin asistente inicial, fix POST /api/phases/complete, cacheo completo multi-repositorio y catalogo multimodal] — 2026-12-29
 
 - **Fix real detectado en `datos/logs/guarida.log` ([`web/server.py`](../../src/guarida_manager/web/server.py)):**

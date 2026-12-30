@@ -144,7 +144,8 @@ def _inferir_cuantizacion(texto: str) -> str:
 def _estimar_tamano_gb_por_nombre(texto: str, cuant: str = "Q4_K_M") -> float:
     m = _PARAMS_PATRON.search(texto or "")
     if not m:
-        return 2.5
+        # Sin conteo de parametros en el nombre no debemos inventar 2.5 GB (ej. qwen3-coder-next = 49.3 GB).
+        return 0.0
     params_b = float(m.group(1))
     q_up = (cuant or "Q4_K_M").upper()
     if "Q8" in q_up:
@@ -304,7 +305,8 @@ class BuscadorModelosRemotos:
                         break
             if siblings and not gguf_file:
                 continue
-            if tamano_gb <= 0:
+            tamano_estimado = tamano_gb <= 0
+            if tamano_estimado:
                 tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
             tiene_base_model = any(str(t).lower().startswith("base_model:") for t in tags)
             resultados.append({
@@ -315,6 +317,7 @@ class BuscadorModelosRemotos:
                 "filename": gguf_file or f"{repo_id.replace('/', '_')}.{cuant}.gguf",
                 "cuantizacion": cuant,
                 "tamano_gb": tamano_gb,
+                "tamano_estimado": tamano_estimado,
                 "categoria": _inferir_categoria(repo_id, tags),
                 "descargas": int(item.get("downloads") or 0),
                 "likes": int(item.get("likes") or 0),
@@ -388,9 +391,10 @@ class BuscadorModelosRemotos:
             ficha = cls._inspeccionar_ficha_ollama(slug, timeout_s, fn_text)
             formato = str(ficha.get("formato") or "gguf")
             cuant = str(ficha.get("cuantizacion") or "Q4_K_M")
+            tamano_real = ficha.get("tamano_gb") is not None
             tamano_gb = (
                 float(ficha["tamano_gb"])
-                if ficha.get("tamano_gb") is not None
+                if tamano_real
                 else _estimar_tamano_gb_por_nombre(ficha.get("tag_principal") or slug, cuant)
             )
             tag_suf = ficha.get("tag_principal") or cuant
@@ -402,6 +406,7 @@ class BuscadorModelosRemotos:
                 "filename": f"{slug}-{tag_suf}" if formato == "mlx" else f"{slug}-{cuant}.gguf",
                 "cuantizacion": cuant,
                 "tamano_gb": tamano_gb,
+                "tamano_estimado": not tamano_real,
                 "categoria": _inferir_categoria(slug),
                 "descargas": 0,
                 "likes": 0,
@@ -449,6 +454,7 @@ class BuscadorModelosRemotos:
                 "filename": f"{(name_ms or repo_id).replace('/', '-')}.{cuant}.gguf",
                 "cuantizacion": cuant,
                 "tamano_gb": tamano_gb,
+                "tamano_estimado": True,
                 "categoria": _inferir_categoria(repo_id),
                 "descargas": int(item.get("Downloads") or 0),
                 "likes": int(item.get("Stars") or 0),
