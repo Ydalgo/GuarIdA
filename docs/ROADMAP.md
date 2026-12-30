@@ -37,6 +37,23 @@ flowchart LR
 | **U4** | `COMPLETADO` | Repositorio SQL `comun/repositorio_sql.py`, lotes extraidos y `web/server.py` baja a `4,900` lin. (`-39.2%`) |
 | **U5** | `COMPLETADO` | Regresion ejecutada (505 tests: 5 corregidos por rutas modulares, 0 regresiones reales de logica), **1.592/1.592 enlaces `docs/` validos (`0` rotos)** y checklist de validacion humana lista |
 
+### Bloque F — Evolución Multimodal, Catálogo Dinámico y UX (Post-v1.0.0)
+
+| ID | Estado | Tarea pendiente | Detalle / Criterio de cierre |
+| :--- | :---: | :--- | :--- |
+| **F1** | `PENDIENTE` | **Reserva de espacio acumulado en cola de descargas** | Antes de iniciar/encolar descargas concurrentes en `downloader/`, reservar el total de bytes pendientes (`Content-Length` vía `HEAD` previo) para evitar `[Errno 28]` a mitad de descarga. |
+| **F2** | `PENDIENTE` | **Cabecera `HEAD` previa para tamaño real de `.gguf`** | Verificar siempre el `Content-Length` real antes de mostrar el tamaño o iniciar la descarga en ModelScope / URLs sin metadato LFS. |
+| **F3** | `PENDIENTE` | **Indicador dinámico en vivo `#queue-by-log-summary`** | Actualizar automáticamente cuántas actividades hay en curso ahora mismo y en qué ventana de log (`Descargas`, `Afinamiento`, `Motor`, `Chat`, `Errores`) están escribiendo. |
+| **F4** | `PENDIENTE` | **Adaptadores de runtime para modelos no-GGUF** | Interfaz común (`cargar`, `ejecutar`, `medir`, `liberar_ram`) para **`Kokoro`**, **`Chatterbox`**, **`F5-TTS`**, **`ACE-Step`**, **`MusicGen`** y **`FLUX`** (`onnxruntime`, `diffusers/transformers`, `sd.cpp`, `whisper.cpp`). |
+| **F5** | `PENDIENTE` | **Baterías de evaluación para nuevas especialidades** | Suites deterministas independientes (sin mezclar con Score LLM): **Visión/OCR** (tipografías variadas, degradación/ruido/skew, escritura a mano y maquetación híbrida IA + código), **ASR** (`WER/CER`, `RTF`), **TTS/Clonación** (*round-trip* WER + similitud timbre), **Música** (duración, silencio/clipping, BPM) e **Imagen** (OCR sobre texto generado, s/imagen, RAM/VRAM). |
+| **F6** | `PENDIENTE` | **Comparativa contra alternativas no-IA en las mismas métricas** | Integrar y medir herramientas ligeras deterministas (`PyMuPDF`, `Tesseract`/`RapidOCR`, `Piper`/`eSpeak NG`, `FluidSynth`/`MIDI`, `whisper.cpp`, `ast-grep`) junto a modelos IA en la misma tabla. |
+| **F7** | `PENDIENTE` | **Persistencia e históricos `HYB2/HYB3` con deltas reales** | Guardar en SQLite la evaluación empírica de híbridos posicionales (`HYB2[P1>P2]` ≠ `HYB2[P2>P1]`, `HYB3`) exponiendo `Δ Recall@3`, `Δ MRR` y coste extra en RAM/latencia frente al mejor individual (`ADR-072`). |
+| **F8** | `PENDIENTE` | **Subgrafos Mermaid/SVG 1–2 saltos y paginación MCP** | Completar el plan acotado de [`ADR-072`](DECISIONES/ADR-072-estudio-grafo-ast-rag-hibrido-y-protocolos-mcp.md) sobre `datos/proyecto_grafo.db` y herramientas MCP. |
+| **F9** | `PENDIENTE` | **Deduplicación de histórico en `metricas_especialidades.db`** | Usar siempre la última ejecución válida por `(modelo_id, especialidad, temperatura)` al calcular medias y comparativas para evitar distorsiones por repeticiones. |
+| **F10** | `PENDIENTE` | **Revisión de `origin_policy.py` (`es_peticion_https`)** | Corregir la rama inalcanzable detectada en `E3` manteniendo compatibilidad con todos los tests de `tests/security/test_auth_and_origin.py`. |
+| **F11** | `PENDIENTE` | **Descomposición incremental de top 5 módulos Python (`E5`)** | Reducir progresivamente `web/server.py` (`3,646` L), `cache.py` (`2,523` L), `downloader/models.py` (`2,413` L), `proyectos.py` (`2,374` L) y `web/servicios/calibracion.py` (`1,829` L). |
+| **F12** | `PENDIENTE` | **Integración completa en `AntiFugas` del escáner de agentes** | Migrar el motor de `herramientas/escanear_agentes_local.py` a `AntiFugas` (`seguridad_mcp`) según la estrategia transversal de los 5 proyectos. |
+
 ### Bloque A — Release Oficial (No prioritario / Final)
 
 | ID | Bloque | Estado | Objetivo y criterio de cierre | Referencias |
