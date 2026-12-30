@@ -110,7 +110,7 @@
       } else {
         banners.forEach((b) => { b.classList.add("hidden"); b.innerHTML = ""; });
       }
-      syncRightActivityState(0, 0);
+      syncRightActivityState(undefined, 0);
       return;
     }
 
@@ -133,10 +133,10 @@
       renderBannerEnContenedores(banners, errHtml, wireCalibrationDetailsState, (b) => {
         b.querySelector(".btn-close-cal-banner")?.addEventListener("click", () => {
           b.classList.add("hidden");
-          syncRightActivityState(0, 0);
+          syncRightActivityState(undefined, 0);
         });
       });
-      syncRightActivityState(0, 0);
+      syncRightActivityState(undefined, 0);
       return;
     }
 
@@ -216,7 +216,7 @@
         }
       });
     });
-    syncRightActivityState(0, Number(res.pendientes || trabajos.length || 1));
+    syncRightActivityState(undefined, Number(res.pendientes || trabajos.length || 1));
   }
 
   async function cancelarDescargaModelo(ctx, mid) {

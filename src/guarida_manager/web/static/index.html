@@ -75,6 +75,16 @@
         <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Mostrar u ocultar monitor técnico de hardware" aria-label="Monitor HW">
           HW
         </button>
+        <details style="position:relative;display:inline-block;" id="topbar-logs-menu">
+          <summary class="btn btn-outline btn-sm btn-pill" style="list-style:none;cursor:pointer;" title="Abrir ventanas independientes de logs (Windows PowerShell)">🪟 Logs</summary>
+          <div class="card" style="position:absolute;right:0;top:110%;z-index:200;min-width:190px;padding:6px;display:flex;flex-direction:column;gap:4px;">
+            <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="descargas">🪟 Descargas</button>
+            <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="afinamiento">🪟 Afinamiento</button>
+            <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="motor">🪟 Motor interno</button>
+            <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="chat">🪟 Chat</button>
+            <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="errores">🪟 Errores</button>
+          </div>
+        </details>
         <button id="btn-toggle-activity" class="btn btn-ghost btn-sm btn-pill" type="button" title="Mostrar u ocultar panel derecho de cola de descargas y acciones">
           &#11015; Cola <span id="activity-count-badge" class="badge badge-muted" style="margin-left:4px;">0</span>
         </button>

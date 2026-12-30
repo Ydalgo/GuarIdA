@@ -13,6 +13,8 @@
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
+> **Registro 2026-12-30 (menú global Logs y fix contador `Cola`):** `node --check` OK en `layout_ui.js`, `descargas_ui.js` y `calibracion_ui.js`.
+
 > **Registro 2026-12-30 (aislamiento de fallos por especialidad en `calibracion.py`):** `py_compile calibracion.py` en verde.
 
 > **Registro 2026-12-30 (buscador abierto a ONNX/Safetensors/PT):** `py_compile search.py` OK y `node --check busqueda_modelos_ui.js` OK.

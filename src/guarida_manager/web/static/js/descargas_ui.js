@@ -33,7 +33,7 @@
     if (!progressData || !progressData.activas) {
       banner.classList.add("hidden");
       banner.innerHTML = "";
-      syncRightActivityState(0);
+      syncRightActivityState(0, undefined);
       return;
     }
     const res = progressData.resumen || {}, actual = res.actual, trabajos = progressData.trabajos || [];
@@ -62,7 +62,7 @@
     </div><div class="dl-live-queue">${construirChipsDescarga(esc, trabajos)}</div>`;
     banner.querySelectorAll("[data-cancel-id]").forEach((cbtn) => cbtn.addEventListener("click", () => onCancel(cbtn.getAttribute("data-cancel-id"))));
     banner.classList.remove("hidden");
-    syncRightActivityState(Number(res.pendientes || trabajos.length || 1));
+    syncRightActivityState(Number(res.pendientes || trabajos.length || 1), undefined);
   }
 
   function renderDownloadCard(ctx, m) {

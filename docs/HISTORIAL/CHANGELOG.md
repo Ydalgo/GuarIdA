@@ -4,6 +4,13 @@
 
 ---
 
+## [Menu global Logs en barra superior y fix contador Cola (descargas + tests)] — 2026-12-30
+
+- **UI global ([`index.html`](../../src/guarida_manager/web/static/index.html)):** añadido menú desplegable **`🪟 Logs`** (`#topbar-logs-menu`) en la barra superior para abrir cualquiera de las 5 ventanas independientes PowerShell desde cualquier fase (no solo Fase 2).
+- **Contador `Cola` y `#queue-by-log-summary` ([`layout_ui.js`](../../src/guarida_manager/web/static/js/layout_ui.js), [`descargas_ui.js`](../../src/guarida_manager/web/static/js/descargas_ui.js), [`calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js)):** corregido bug por el que `syncRightActivityState` sobrescribía a `0` el contador opuesto; ahora persiste `state._activeDlCount` y `state._activeCalCount` y actualiza en vivo `#queue-by-log-summary`.
+
+---
+
 ## [Persistencia de fase activa tras F5 en fases_ui.js] — 2026-12-30
 
 - **UI ([`fases_ui.js`](../../src/guarida_manager/web/static/js/fases_ui.js)):** guardada la fase activa en `localStorage` (`guarida_current_phase`) al navegar y restaurada al recargar con `F5` (fallback a Fase 1 si el búnker está abierto o Fase 5 si está cerrado).

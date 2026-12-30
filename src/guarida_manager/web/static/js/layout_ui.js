@@ -192,7 +192,15 @@
       } catch (_) {}
     }
 
-    function syncRightActivityState(activeDownloadsCount = 0, activeCalCount = 0) {
+    function syncRightActivityState(activeDownloadsCount, activeCalCount) {
+      if (typeof activeDownloadsCount === "number" && Number.isFinite(activeDownloadsCount)) {
+        state._activeDlCount = Math.max(0, activeDownloadsCount);
+      }
+      if (typeof activeCalCount === "number" && Number.isFinite(activeCalCount)) {
+        state._activeCalCount = Math.max(0, activeCalCount);
+      }
+      const dlCount = Number(state._activeDlCount || 0);
+      const calCount = Number(state._activeCalCount || 0);
       const dlHidden = $("global-download-banner")?.classList.contains("hidden");
       const updHidden = $("updates-live-banner")?.classList.contains("hidden");
       const detailHidden = $("right-model-detail")?.classList.contains("hidden") !== false;
@@ -204,15 +212,22 @@
         milestoneEl.classList.remove("hidden");
         refreshAiMilestoneTicker(false);
       }
+      const count = dlCount + calCount || (!dlHidden ? 1 : 0) + (!updHidden ? 1 : 0);
       const badge = $("activity-count-badge");
       if (badge) {
-        const count =
-          activeDownloadsCount + activeCalCount ||
-          (!dlHidden ? 1 : 0) + (!updHidden ? 1 : 0);
         badge.textContent = String(count);
         badge.className = `badge ${count > 0 ? "badge-indigo" : "badge-muted"}`;
       }
-      if (activeDownloadsCount > 0 && !state.rightPanelUserClosed) {
+      const summaryEl = $("queue-by-log-summary");
+      if (summaryEl) {
+        const partes = [];
+        if (dlCount > 0) partes.push(`${dlCount} descarga(s) → 🪟 Descargas`);
+        if (calCount > 0) partes.push(`${calCount} test(s) → 🪟 Afinamiento`);
+        summaryEl.textContent = partes.length
+          ? `En curso: ${partes.join(" · ")}`
+          : "En curso: 0 actividades. Abre cualquier log en su ventana independiente.";
+      }
+      if (dlCount > 0 && !state.rightPanelUserClosed) {
         setRightActivityVisible(ctx, true, false);
       }
     }
