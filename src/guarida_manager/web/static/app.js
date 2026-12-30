@@ -991,15 +991,28 @@
     bindAsync(
       "btn-refresh-catalog-pipeline",
       async () => {
+        const statusEl = $("remote-search-status");
+        const resultsEl = $("remote-search-results");
+        if (statusEl) {
+          statusEl.textContent = "Cacheando catálogo completo (Hugging Face + Ollama + ModelScope, 18 categorías)... Esto puede tardar 1–2 minutos.";
+        }
         const res = await api("/api/models/catalog/refresh", {
           method: "POST",
-          body: JSON.stringify({ auto_anadir: false, limite_por_consulta: 8 }),
+          body: JSON.stringify({ auto_anadir: true, limite_por_consulta: 20 }),
         });
         if (res.bunker_cerrado) {
-          showToast("Búnker cerrado: abre el búnker arriba para analizar catálogos remotos (5 motores).", "info");
+          const aviso = "Búnker cerrado: abre el búnker arriba para cachear catálogos desde Internet.";
+          if (statusEl) statusEl.textContent = aviso;
+          showToast(aviso, "info");
           return;
         }
-        const msg = `Catálogo (5 motores): ${res.analizados || 0} analizados · ${res.compatibles_count || 0} compatibles · ${(res.anadidos || []).length} añadidos · ${(res.descartados_compatibilidad || []).length} descartados compat. · ${(res.descartados_usuario || []).length} descartados usuario.`;
+        const msg = `Catálogo cacheado: ${res.analizados || 0} analizados · ${res.compatibles_count || 0} compatibles · ${(res.anadidos || []).length} añadidos · ${(res.descartados_compatibilidad || []).length} descartados compat. · ${(res.descartados_usuario || []).length} descartados usuario.`;
+        if (statusEl) statusEl.textContent = msg;
+        if (resultsEl && Array.isArray(res.fichas) && res.fichas.length) {
+          resultsEl.innerHTML = res.fichas.map((f) =>
+            `<div class="dl-card"><div class="dl-card-head"><div><strong>${esc(f.nombre_legible || f.id)}</strong><div class="muted-text">${esc(f.id)} · ${f.tamano_gb > 0 ? `${Number(f.tamano_gb).toFixed(2)} GB` : "Tamaño por verificar"}</div></div><span class="badge ${f.estado_compatibilidad === "compatible" ? "badge-emerald" : f.estado_compatibilidad === "exigente" ? "badge-amber" : "badge-muted"}">${esc(f.estado_compatibilidad || f.fuente || "")}</span></div><div class="muted-text" style="font-size:11.5px;margin-top:4px;">${esc(f.resumen || f.categoria || "")}</div></div>`
+          ).join("");
+        }
         showToast(msg, "ok");
         await loadCatalog();
       }

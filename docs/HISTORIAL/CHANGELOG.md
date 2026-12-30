@@ -4,6 +4,13 @@
 
 ---
 
+## [Fix feedback y cacheo real en btn-refresh-catalog-pipeline] — 2026-12-30
+
+- **UI Fase 1 ([`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Corregido `btn-refresh-catalog-pipeline`: ahora envía `auto_anadir: true, limite_por_consulta: 20` (antes `auto_anadir: false, limite_por_consulta: 8`), muestra estado en vivo en `#remote-search-status` y renderiza las fichas cacheadas en `#remote-search-results`.
+
+---
+
 ## [Mantenimiento automatico de modelos ampliado — .tmp, auxiliares, .ov_cache, incompletos y gguf/] — 2026-12-30
 
 - **Limpieza automática al arranque ([`downloader/models.py`](../../src/guarida_manager/downloader/models.py)):**
