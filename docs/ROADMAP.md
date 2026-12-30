@@ -53,6 +53,7 @@ flowchart LR
 | **F10** | `PENDIENTE` | **Revisión de `origin_policy.py` (`es_peticion_https`)** | Corregir la rama inalcanzable detectada en `E3` manteniendo compatibilidad con todos los tests de `tests/security/test_auth_and_origin.py`. |
 | **F11** | `PENDIENTE` | **Descomposición incremental de top 5 módulos Python (`E5`)** | Reducir progresivamente `web/server.py` (`3,646` L), `cache.py` (`2,523` L), `downloader/models.py` (`2,413` L), `proyectos.py` (`2,374` L) y `web/servicios/calibracion.py` (`1,829` L). |
 | **F12** | `PENDIENTE` | **Integración completa en `AntiFugas` del escáner de agentes** | Migrar el motor de `herramientas/escanear_agentes_local.py` a `AntiFugas` (`seguridad_mcp`) según la estrategia transversal de los 5 proyectos. |
+| **F13** | `PENDIENTE` | **Configuración y testeo con métricas de alternativas (no-LLM / no-IA)** | Excluir `audio`/`tts`/`image` de la cola `Auto 4-en-1` de texto (evitar probar p. ej. `realisticVision`, `parakeet` o `nemotron-asr` en `llama-server`), definir la configuración de ejecución óptima por cada alternativa (clásica o multimodal) y registrar sus métricas comparativas en SQLite junto a los modelos IA. |
 
 ### Bloque A — Release Oficial (No prioritario / Final)
 
