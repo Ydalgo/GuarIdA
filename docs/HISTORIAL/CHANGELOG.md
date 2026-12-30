@@ -4,6 +4,13 @@
 
 ---
 
+## [Aislamiento de fallos por especialidad en evaluar_especialidades_modelo_ctrl] — 2026-12-30
+
+- **Evaluación resiliente ([`web/servicios/calibracion.py`](../../src/guarida_manager/web/servicios/calibracion.py)):**
+  - Capturada excepción individual en `evaluador.evaluar_especialidad(...)` dentro del bucle `(temperatura × especialidad)`: si una prueba falla (p. ej. en modelos multimodales o timeout puntual), se registra en consola `[ERROR]` y en `errores_especialidades`, y el lote **continúa con la siguiente especialidad** en lugar de abortar todo el modelo.
+
+---
+
 ## [Buscador abierto a ONNX/Safetensors/PT con etiqueta de runtime] — 2026-12-30
 
 - **Buscador remoto ([`downloader/search.py`](../../src/guarida_manager/downloader/search.py), [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js)):**

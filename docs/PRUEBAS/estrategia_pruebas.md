@@ -13,6 +13,8 @@
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
+> **Registro 2026-12-30 (aislamiento de fallos por especialidad en `calibracion.py`):** `py_compile calibracion.py` en verde.
+
 > **Registro 2026-12-30 (buscador abierto a ONNX/Safetensors/PT):** `py_compile search.py` OK y `node --check busqueda_modelos_ui.js` OK.
 
 > **Registro 2026-12-30 (rangos de tamaño, limpieza de resultados y categorías multimodales):** `node --check busqueda_modelos_ui.js` OK y `py_compile search.py` OK.

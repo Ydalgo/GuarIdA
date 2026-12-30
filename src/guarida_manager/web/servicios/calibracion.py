@@ -1090,6 +1090,7 @@ def evaluar_especialidades_modelo_ctrl(
             evaluador = EvaluadorEspecialidades(almacen=almacen)
 
             resultados: dict[str, dict[str, Any]] = {}
+            errores_esp: list[dict[str, Any]] = []
             paso_idx = 0
             for temp_val in lista_temps:
                 if _cancelacion_solicitada(ctrl):
@@ -1109,15 +1110,29 @@ def evaluar_especialidades_modelo_ctrl(
                         total_pasos=total_pasos,
                         paso_texto=f"T={temp_val:.2f} · {def_esp.nombre} ({paso_idx}/{total_pasos})...",
                     )
-                    res_esp = evaluador.evaluar_especialidad(
-                        modelo_id=target_id,
-                        especialidad=esp_id,
-                        invocar_fn=inv_fn,
-                        capa=capa_norm,
-                        persistir=True,
-                        temperatura=temp_val,
-                        config_hw=config_hw,
-                    )
+                    try:
+                        res_esp = evaluador.evaluar_especialidad(
+                            modelo_id=target_id,
+                            especialidad=esp_id,
+                            invocar_fn=inv_fn,
+                            capa=capa_norm,
+                            persistir=True,
+                            temperatura=temp_val,
+                            config_hw=config_hw,
+                        )
+                    except Exception as exc_esp:
+                        errores_esp.append(
+                            {
+                                "especialidad": esp_id,
+                                "temperatura": temp_val,
+                                "error": str(exc_esp),
+                            }
+                        )
+                        ctrl._consola(
+                            f"[{target_id}] T={temp_val:.2f} · {def_esp.nombre} omitida por error: {exc_esp}",
+                            "ERROR",
+                        )
+                        continue
                     prev = resultados.get(esp_id)
                     if prev is None or (res_esp.score, res_esp.fiabilidad, res_esp.eficiencia) > (
                         prev["score"], prev["fiabilidad"], prev["eficiencia"]
@@ -1179,6 +1194,7 @@ def evaluar_especialidades_modelo_ctrl(
                 "score_global": score_global,
                 "perfil": perfil,
                 "resultados": resultados,
+                "errores_especialidades": errores_esp,
             }
         except Exception as exc:
             ctrl._actualizar_progreso_calibracion(
