@@ -13,6 +13,8 @@
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
+> **Registro 2026-12-30 (mantenimiento automático ampliado en `downloader/models.py`):** `py_compile models.py` OK y prueba aislada de los 6 casos (`Reference-Native-GGUF/`, `gguf/*.gguf`, `token-embd-bf16.gguf`, `leftover.tmp`, `.ov_cache/`, `smollm2-135m-safetensors/` sin `config.json`) → **`CLEANUP TEST OK`**.
+
 > **Registro 2026-12-30 (tamaño honesto en `downloader/search.py`):** `py_compile search.py` OK y `test_mejoras_afinamiento_catalogo.py` **`3/3 OK` (`0.632s`)**.
 
 > **Registro 2026-12-29 (fix `/api/phases/complete`, retirada wizard y catálogo multimodal):** `test_mejoras_afinamiento_catalogo.py` **`3/3 OK` (`0.685s`)**; `test_web.py` (`test_consola_transparente_registra_acciones` + `test_libro_10_fases_bloqueo_secuencial`) **`2/2 OK` (`3.928s`)**.

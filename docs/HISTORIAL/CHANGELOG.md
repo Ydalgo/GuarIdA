@@ -4,6 +4,14 @@
 
 ---
 
+## [Mantenimiento automatico de modelos ampliado — .tmp, auxiliares, .ov_cache, incompletos y gguf/] — 2026-12-30
+
+- **Limpieza automática al arranque ([`downloader/models.py`](../../src/guarida_manager/downloader/models.py)):**
+  - Ampliado `limpiar_archivos_modelos_danados()` para que GuarIdA limpie automáticamente al iniciar: temporales `*.tmp`, archivos auxiliares no ejecutables (`token-embd-*`, `mmproj-*`, `imatrix-*`, `mtp-*`, `dflash-*`), cachés OpenVINO `.ov_cache/` descartadas (`IDEA-009`), carpetas `*-safetensors` incompletas sin `config.json`, subcarpetas vacías huérfanas y reubicación segura de `gguf/*.gguf` a la raíz (sin sobrescribir existentes).
+  - Verificado en directorio temporal aislado con los 6 casos (`OK`) y `py_compile`.
+
+---
+
 ## [Tamano honesto en buscador remoto sin fallback enganoso de 2.5 GB] — 2026-12-30
 
 - **Buscador multi-repositorio ([`downloader/search.py`](../../src/guarida_manager/downloader/search.py)):**

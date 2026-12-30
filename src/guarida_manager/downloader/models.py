@@ -1641,11 +1641,99 @@ def limpiar_archivos_modelos_danados(
         )
         _log(f"Modelo dañado eliminado: {ruta_gguf.name} ({mb:.1f} MB) -> {motivo}")
 
+    # Limpieza automatica adicional: auxiliares no-modelo, caches OpenVINO descartadas,
+    # carpetas safetensors incompletas, subcarpetas vacias y reubicacion segura de gguf/*.gguf.
+    import shutil
+
+    carpetas_limpiadas: list[dict[str, Any]] = []
+    movidos_raiz: list[str] = []
+
+    for ruta_tmp in sorted(dir_m.glob("*.tmp")):
+        if not ruta_tmp.is_file():
+            continue
+        mb = round(ruta_tmp.stat().st_size / (1024**2), 1)
+        try:
+            ruta_tmp.unlink()
+            total_mb += mb
+            part_eliminados.append({"archivo": ruta_tmp.name, "mb_liberados": mb})
+            _log(f"Temporal huérfano eliminado: {ruta_tmp.name} ({mb:.1f} MB)")
+        except OSError:
+            pass
+
+    for ruta_aux in sorted(dir_m.glob("*.gguf")):
+        if not ruta_aux.is_file():
+            continue
+        nom_low = ruta_aux.name.lower()
+        if nom_low.startswith(("token-embd-", "mmproj-", "imatrix-", "mtp-", "dflash-")):
+            mb = round(ruta_aux.stat().st_size / (1024**2), 1)
+            try:
+                ruta_aux.unlink()
+                total_mb += mb
+                eliminados.append(
+                    {
+                        "archivo": ruta_aux.name,
+                        "modelo_id": None,
+                        "motivo": "Archivo auxiliar no ejecutable (token-embd/mmproj/imatrix/mtp/dflash).",
+                        "mb_liberados": mb,
+                    }
+                )
+                _log(f"Archivo auxiliar eliminado: {ruta_aux.name} ({mb:.1f} MB)")
+            except OSError:
+                pass
+
+    subdir_gguf = dir_m / "gguf"
+    if subdir_gguf.is_dir():
+        for ruta_sub in sorted(subdir_gguf.glob("*.gguf")):
+            destino = dir_m / ruta_sub.name
+            if destino.exists():
+                continue
+            try:
+                shutil.move(str(ruta_sub), str(destino))
+                movidos_raiz.append(ruta_sub.name)
+                _log(f"Reubicado desde gguf/ a la raíz: {ruta_sub.name}")
+            except OSError:
+                pass
+
+    for sub in sorted(dir_m.iterdir()):
+        if not sub.is_dir():
+            continue
+        ov_cache = sub / ".ov_cache"
+        if ov_cache.is_dir():
+            bytes_ov = sum(p.stat().st_size for p in ov_cache.rglob("*") if p.is_file())
+            mb_ov = round(bytes_ov / (1024**2), 1)
+            try:
+                shutil.rmtree(ov_cache)
+                total_mb += mb_ov
+                carpetas_limpiadas.append({"carpeta": f"{sub.name}/.ov_cache", "motivo": "Caché OpenVINO descartada (IDEA-009)", "mb_liberados": mb_ov})
+                _log(f"Caché OpenVINO eliminada: {sub.name}/.ov_cache ({mb_ov:.1f} MB)")
+            except OSError:
+                pass
+        if sub.name.lower().endswith("-safetensors") and not (sub / "config.json").is_file():
+            bytes_inc = sum(p.stat().st_size for p in sub.rglob("*") if p.is_file())
+            mb_inc = round(bytes_inc / (1024**2), 1)
+            try:
+                shutil.rmtree(sub)
+                total_mb += mb_inc
+                carpetas_limpiadas.append({"carpeta": sub.name, "motivo": "Carpeta safetensors incompleta (falta config.json)", "mb_liberados": mb_inc})
+                _log(f"Carpeta safetensors incompleta eliminada: {sub.name} ({mb_inc:.1f} MB)")
+            except OSError:
+                pass
+            continue
+        try:
+            if not any(sub.iterdir()):
+                sub.rmdir()
+                carpetas_limpiadas.append({"carpeta": sub.name, "motivo": "Subcarpeta vacía huérfana", "mb_liberados": 0.0})
+                _log(f"Subcarpeta vacía eliminada: {sub.name}")
+        except OSError:
+            pass
+
     return {
         "revisados": revisados,
         "validos": validos,
         "eliminados": eliminados,
         "part_eliminados": part_eliminados,
+        "carpetas_limpiadas": carpetas_limpiadas,
+        "movidos_raiz": movidos_raiz,
         "mb_liberados_total": round(total_mb, 1),
     }
 
