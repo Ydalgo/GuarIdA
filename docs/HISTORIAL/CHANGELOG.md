@@ -4,6 +4,12 @@
 
 ---
 
+## [Etiqueta clara Estilo autor (Quevedo) en tiles creativos] — 2026-12-30
+
+- **UI ([`roles_guia.js`](../../src/guarida_manager/web/static/js/lib/roles_guia.js)):** renombrado el tile `redaccion_patron_autor` de `"Quevedo"` a **`"Estilo autor (Quevedo)"`** para dejar clara su función (imitación estilística por patrón sin copia literal).
+
+---
+
 ## [Buscador por rangos de tamano, limpieza de mensaje previo y categorias multimodales] — 2026-12-30
 
 - **Buscador remoto ([`index.html`](../../src/guarida_manager/web/static/index.html), [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js), [`downloader/search.py`](../../src/guarida_manager/downloader/search.py)):**

@@ -26,7 +26,7 @@
 
   const ESP_CREATIVAS_TILES = [
     ["redaccion_creativa", "Creativa"],
-    ["redaccion_patron_autor", "Quevedo"],
+    ["redaccion_patron_autor", "Estilo autor (Quevedo)"],
     ["continuidad_desborde_ctx", "Continuidad"],
     ["poesia", "Poesía"],
     ["musica_guitarra", "Guitarra"],
