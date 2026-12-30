@@ -72,17 +72,37 @@
       if (!resultsEl) return;
       if (btn) btn.disabled = true;
       if (statusEl) statusEl.textContent = "Buscando en repositorios externos...";
+      resultsEl.innerHTML = `<div class="muted-text">Consultando repositorios...</div>`;
+      const rango = ($("remote-search-max-gb")?.value || "").trim();
+      let minGb = null;
+      let maxGb = null;
+      if (rango === "32+") {
+        minGb = 32;
+      } else if (rango.includes("-")) {
+        const [a, b] = rango.split("-").map(Number);
+        if (Number.isFinite(a)) minGb = a;
+        if (Number.isFinite(b)) maxGb = b;
+      }
       try {
         const params = new URLSearchParams({
           q: $("remote-search-q")?.value || "",
           repo: $("remote-search-repo")?.value || "todos",
           cuant: $("remote-search-quant")?.value || "",
-          tamano_max: $("remote-search-max-gb")?.value || "",
+          tamano_max: maxGb != null ? String(maxGb) : "",
           tarea: $("remote-search-task")?.value || "todos",
           solo_compatibles: $("remote-search-compatible")?.checked ? "1" : "0",
         });
         const data = await modelosApi.searchModels(params);
-        const lista = data.resultados || [];
+        let lista = data.resultados || [];
+        if (minGb != null || maxGb != null) {
+          lista = lista.filter((it) => {
+            const gb = Number(it.tamano_gb || 0);
+            if (gb <= 0) return true; // conservar desconocidos para no ocultar modelos por falta de metadato
+            if (minGb != null && gb < minGb) return false;
+            if (maxGb != null && gb > maxGb) return false;
+            return true;
+          });
+        }
         const ocultados = Number(data.ocultados_hardware || 0);
         if (statusEl) {
           statusEl.textContent =

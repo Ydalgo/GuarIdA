@@ -13,6 +13,8 @@
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
+> **Registro 2026-12-30 (rangos de tamaño, limpieza de resultados y categorías multimodales):** `node --check busqueda_modelos_ui.js` OK y `py_compile search.py` OK.
+
 > **Registro 2026-12-30 (ventanas independientes de logs Opción A):** `log_windows.py` verificado (`LOGS_DIR = D:\ydalgo\Escritorio\GuarIdA\datos\logs`, rechazo `ValueError` en entrada fuera de allowlist → `ALLOWLIST OK`); `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`16.16s`)**.
 
 > **Registro 2026-12-30 (fix `btn-refresh-catalog-pipeline` en `app.js`):** `node --check app.js` **`OK`**.

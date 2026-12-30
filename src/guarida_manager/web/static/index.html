@@ -296,12 +296,14 @@
                   <option value="Q8_0">Q8_0</option>
                   <option value="Q4_0">Q4_0</option>
                 </select>
-                <select id="remote-search-max-gb" style="padding:6px 8px;" aria-label="Tamaño máximo">
-                  <option value="">Tamaño máx: Sin límite</option>
-                  <option value="2">Hasta 2 GB</option>
-                  <option value="4">Hasta 4 GB</option>
-                  <option value="8">Hasta 8 GB</option>
-                  <option value="16">Hasta 16 GB</option>
+                <select id="remote-search-max-gb" style="padding:6px 8px;" aria-label="Rango de tamaño">
+                  <option value="">Tamaño: Todos</option>
+                  <option value="0-2">0 a 2 GB</option>
+                  <option value="2-4">2 a 4 GB</option>
+                  <option value="4-8">4 a 8 GB</option>
+                  <option value="8-16">8 a 16 GB</option>
+                  <option value="16-32">16 a 32 GB</option>
+                  <option value="32+">32 GB en adelante</option>
                 </select>
                 <select id="remote-search-task" style="padding:6px 8px;" aria-label="Filtro opcional por tipo">
                   <option value="todos">Tipo: Todos (sin filtrar)</option>
@@ -538,7 +540,10 @@
             </details>
             <div class="card analytics-card" id="phase2-active-job-section" style="margin-bottom:12px;">
               <div class="card-header row-between" style="flex-wrap:wrap;gap:8px;">
-                <h3>Consulta / calibración activa (Consola en vivo)</h3>
+                <div>
+                  <h3 style="margin:0;">Actividad en cola y ventanas de logs</h3>
+                  <div id="queue-by-log-summary" class="muted-text" style="font-size:12px;margin-top:2px;">Abre cualquier log en su propia ventana independiente sin afectar a GuarIdA.</div>
+                </div>
                 <div class="row-actions" style="gap:6px;flex-wrap:wrap;" aria-label="Abrir ventanas de logs independientes">
                   <button type="button" class="btn btn-outline btn-xs" data-log-window="descargas" title="Abre una ventana cmd independiente con logs de descargas">🪟 Descargas</button>
                   <button type="button" class="btn btn-outline btn-xs" data-log-window="afinamiento" title="Abre una ventana cmd independiente con logs de afinamiento y tests">🪟 Afinamiento</button>

@@ -4,6 +4,16 @@
 
 ---
 
+## [Buscador por rangos de tamano, limpieza de mensaje previo y categorias multimodales] — 2026-12-30
+
+- **Buscador remoto ([`index.html`](../../src/guarida_manager/web/static/index.html), [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js), [`downloader/search.py`](../../src/guarida_manager/downloader/search.py)):**
+  - Sustituido `#remote-search-max-gb` por rangos claros: **`0 a 2 GB`**, **`2 a 4 GB`**, **`4 a 8 GB`**, **`8 a 16 GB`**, **`16 a 32 GB`** y **`32 GB en adelante`** (conservando resultados sin tamaño conocido).
+  - Limpieza inmediata de `#remote-search-results` al iniciar una nueva búsqueda para que el mensaje *"No se encontraron modelos con esos filtros."* no quede pegado.
+  - Ampliado `_inferir_categoria()` para clasificar **`tts`**, **`audio`** (música) e **`image`** (generación de imágenes).
+  - Renombrada la cabecera de ventanas de log en Fase 2 a **`Actividad en cola y ventanas de logs`** con `#queue-by-log-summary`.
+
+---
+
 ## [Ventanas independientes de logs (Opcion A) — 5 categorias con allowlist estricta] — 2026-12-30
 
 - **Backend ([`web/servicios/log_windows.py`](../../src/guarida_manager/web/servicios/log_windows.py), [`routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py)):**

@@ -165,6 +165,12 @@ def _inferir_categoria(texto: str, tags: Optional[list[str]] = None) -> str:
     todo = f"{texto} {' '.join(tags or [])}".lower()
     if any(k in todo for k in ("embed", "bge", "minilm", "nomic-embed", "jina-embed", "snowflake-arctic-embed")):
         return "embedding"
+    if any(k in todo for k in ("tts", "kokoro", "chatterbox", "f5-tts", "voice", "whisper", "asr", "parakeet", "transcribe", "speech")):
+        return "tts"
+    if any(k in todo for k in ("music", "ace-step", "musicgen", "audiogen", "audio-generation", "text-to-audio")):
+        return "audio"
+    if any(k in todo for k in ("flux", "sdxl", "stable-diffusion", "realisticvision", "image-generation", "text-to-image")):
+        return "image"
     if any(k in todo for k in ("coder", "code", "codellama", "starcoder", "devstral", "deepseek-coder")):
         return "coder"
     if any(k in todo for k in ("vision", "vl", "ocr", "llava", "pixtral", "moondream")):
