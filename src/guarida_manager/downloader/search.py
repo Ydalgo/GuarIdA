@@ -292,12 +292,16 @@ class BuscadorModelosRemotos:
             cuant = _inferir_cuantizacion(repo_id)
             siblings = item.get("siblings") or []
             gguf_file = ""
+            alt_file = ""
+            alt_formato = ""
             tamano_gb = 0.0
+            tamano_alt_gb = 0.0
             tiene_sha256 = False
             for sib in siblings:
                 if not isinstance(sib, dict):
                     continue
                 rf = str(sib.get("rfilename") or "")
+                rf_low = rf.lower()
                 sz = sib.get("size")
                 if _es_gguf_modelo_valido(rf, repo_id=repo_id, size_bytes=sz):
                     gguf_file = rf
@@ -307,24 +311,49 @@ class BuscadorModelosRemotos:
                     lfs_info = sib.get("lfs")
                     if isinstance(lfs_info, dict) and lfs_info.get("sha256"):
                         tiene_sha256 = True
-                    if "q4_k_m" in rf.lower():
+                    if "q4_k_m" in rf_low:
                         break
+                elif not alt_file and rf_low.endswith((".onnx", ".safetensors", ".pt")):
+                    alt_file = rf
+                    alt_formato = rf_low.rsplit(".", 1)[-1]
+                    if isinstance(sz, (int, float)) and sz > 0:
+                        tamano_alt_gb = round(float(sz) / (1024**3), 2)
+                    lfs_info = sib.get("lfs")
+                    if isinstance(lfs_info, dict) and lfs_info.get("sha256"):
+                        tiene_sha256 = True
+            categoria_inf = _inferir_categoria(repo_id, tags)
             if siblings and not gguf_file:
-                continue
+                if not alt_file:
+                    continue
+                archivo_sel = alt_file
+                formato_sel = alt_formato
+                tamano_gb = tamano_alt_gb
+                if formato_sel == "onnx":
+                    runtime_sel = "onnxruntime"
+                elif categoria_inf in ("image", "audio", "tts"):
+                    runtime_sel = "diffusers/transformers"
+                else:
+                    runtime_sel = "transformers/pytorch"
+            else:
+                archivo_sel = gguf_file or f"{repo_id.replace('/', '_')}.{cuant}.gguf"
+                formato_sel = "gguf"
+                runtime_sel = "llama-server"
             tamano_estimado = tamano_gb <= 0
             if tamano_estimado:
                 tamano_gb = _estimar_tamano_gb_por_nombre(repo_id, cuant)
             tiene_base_model = any(str(t).lower().startswith("base_model:") for t in tags)
             resultados.append({
-                "id": _slug_id("hf", repo_id, cuant),
+                "id": _slug_id("hf", repo_id, cuant if formato_sel == "gguf" else formato_sel),
                 "nombre_legible": repo_id.split("/")[-1],
                 "repositorio": "huggingface",
                 "repo_origen": repo_id,
-                "filename": gguf_file or f"{repo_id.replace('/', '_')}.{cuant}.gguf",
-                "cuantizacion": cuant,
+                "filename": archivo_sel,
+                "formato": formato_sel,
+                "runtime_sugerido": runtime_sel,
+                "cuantizacion": cuant if formato_sel == "gguf" else formato_sel.upper(),
                 "tamano_gb": tamano_gb,
                 "tamano_estimado": tamano_estimado,
-                "categoria": _inferir_categoria(repo_id, tags),
+                "categoria": categoria_inf,
                 "descargas": int(item.get("downloads") or 0),
                 "likes": int(item.get("likes") or 0),
                 "tags": tags[:15],
@@ -332,11 +361,10 @@ class BuscadorModelosRemotos:
                 "tiene_base_model": tiene_base_model,
                 "url_web": f"https://huggingface.co/{repo_id}",
                 "url_descarga": (
-                    f"https://huggingface.co/{repo_id}/resolve/main/{gguf_file}"
-                    if gguf_file
+                    f"https://huggingface.co/{repo_id}/resolve/main/{archivo_sel}"
+                    if (gguf_file or alt_file)
                     else ""
                 ),
-                "formato": "gguf",
             })
         return resultados
 

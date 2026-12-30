@@ -4,6 +4,14 @@
 
 ---
 
+## [Buscador abierto a ONNX/Safetensors/PT con etiqueta de runtime] — 2026-12-30
+
+- **Buscador remoto ([`downloader/search.py`](../../src/guarida_manager/downloader/search.py), [`busqueda_modelos_ui.js`](../../src/guarida_manager/web/static/js/busqueda_modelos_ui.js)):**
+  - Los repositorios de Hugging Face sin `.gguf` pero con `.onnx`, `.safetensors` o `.pt` ya no se descartan; ahora devuelven `formato` y `runtime_sugerido` (`onnxruntime`, `diffusers/transformers`, `transformers/pytorch`) permitiendo indexar y ver modelos multimodales (`Kokoro`, `Chatterbox`, `F5-TTS`, `ACE-Step`, `MusicGen`, `FLUX`).
+  - La tarjeta remota muestra insignia de formato (`GGUF`/`ONNX`/`SAFETENSORS`/`PT`), `runtime_sugerido`, prefijo `~` cuando el tamaño es estimado y **`Tamaño por verificar`** cuando no viene informado.
+
+---
+
 ## [Etiqueta clara Estilo autor (Quevedo) en tiles creativos] — 2026-12-30
 
 - **UI ([`roles_guia.js`](../../src/guarida_manager/web/static/js/lib/roles_guia.js)):** renombrado el tile `redaccion_patron_autor` de `"Quevedo"` a **`"Estilo autor (Quevedo)"`** para dejar clara su función (imitación estilística por patrón sin copia literal).

@@ -34,12 +34,18 @@
     const btnAddHtml = yaEnDisco
       ? `<button class="btn btn-outline btn-xs" type="button" disabled>Ya en disco &#10003;</button>`
       : `<button class="btn btn-primary btn-xs btn-add-remote-model" data-idx="${idx}" type="button">${yaDescartado ? "Descargar de nuevo" : "Añadir y descargar"}</button>`;
+    const fmtTxt = String(item.formato || "gguf").toUpperCase();
+    const tamNum = Number(item.tamano_gb || 0);
+    const tamTxt = tamNum > 0
+      ? `${item.tamano_estimado ? "~" : ""}${tamNum.toFixed(2)} GB`
+      : "Tamaño por verificar";
+    const rtTxt = item.runtime_sugerido ? ` · ${esc(item.runtime_sugerido)}` : "";
     return `
       <div class="dl-card">
         <div class="dl-card-head">
           <div>
             <strong>${esc(item.nombre_legible)}</strong>
-            <div class="muted-text">${esc(item.repositorio)} · ${esc(item.cuantizacion)} · ${Number(item.tamano_gb || 0).toFixed(2)} GB · ${esc(item.categoria)}</div>
+            <div class="muted-text">${esc(item.repositorio)} · <span class="badge ${fmtTxt === "GGUF" ? "badge-muted" : "badge-cyan"}">${esc(fmtTxt)}</span> · ${esc(item.cuantizacion)} · ${esc(tamTxt)} · ${esc(item.categoria)}${rtTxt}</div>
           </div>
           <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
             ${estadoBadge}
