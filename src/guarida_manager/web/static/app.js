@@ -988,6 +988,23 @@
   }
 
   function wireSystemAndToolsActions(bindAsync) {
+    document.querySelectorAll("[data-log-window]").forEach((btn) => {
+      if (btn.dataset.logWinWired === "1") return;
+      btn.dataset.logWinWired = "1";
+      btn.addEventListener("click", async () => {
+        const cat = btn.getAttribute("data-log-window");
+        if (!cat) return;
+        try {
+          const res = await api("/api/logs/open-window", {
+            method: "POST",
+            body: JSON.stringify({ categoria: cat }),
+          });
+          showToast(`Ventana abierta: ${res.titulo || cat} (puedes cerrarla sin afectar a GuarIdA).`, "ok");
+        } catch (err) {
+          showToast(`No se pudo abrir la ventana de log '${cat}': ${err?.message || err}`, "err");
+        }
+      });
+    });
     bindAsync(
       "btn-refresh-catalog-pipeline",
       async () => {

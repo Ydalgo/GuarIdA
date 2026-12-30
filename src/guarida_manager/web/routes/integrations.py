@@ -337,6 +337,20 @@ _POST_ROUTES: dict[str, PostHandler] = {
             datos=b.get("datos"),
         ),
     ),
+    "/api/logs/open-window": lambda h, b: (
+        h._enviar_json(
+            HTTPStatus.FORBIDDEN,
+            {"ok": False, "error": "Solo disponible en sesión local (loopback)."},
+        )
+        if getattr(h, "_es_peticion_externa", lambda: False)()
+        else h._enviar_json(
+            HTTPStatus.OK,
+            __import__(
+                "guarida_manager.web.servicios.log_windows",
+                fromlist=["abrir_ventana_log"],
+            ).abrir_ventana_log(str(b.get("categoria") or "")),
+        )
+    ),
     "/api/fs/pick": lambda h, b: h._enviar_json(
         HTTPStatus.OK, h.controlador.seleccionar_ruta_nativa(modo=str(b.get("modo") or "folder"))
     ),

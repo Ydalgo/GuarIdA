@@ -4,6 +4,17 @@
 
 ---
 
+## [Ventanas independientes de logs (Opcion A) — 5 categorias con allowlist estricta] — 2026-12-30
+
+- **Backend ([`web/servicios/log_windows.py`](../../src/guarida_manager/web/servicios/log_windows.py), [`routes/integrations.py`](../../src/guarida_manager/web/routes/integrations.py)):**
+  - Creado helper `abrir_ventana_log(categoria)` con allowlist estricta (`descargas`, `afinamiento`, `motor`, `chat`, `errores`) y expuesto en **`POST /api/logs/open-window`** restringido a sesión local (`loopback`).
+  - Cada ventana se abre como consola PowerShell independiente (`CREATE_NEW_CONSOLE`, `Get-Content -Tail 80 -Wait`), de modo que cerrarla no afecta a GuarIdA.
+- **UI ([`index.html`](../../src/guarida_manager/web/static/index.html), [`app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Añadidos 5 botones en `#phase2-active-job-section`: `🪟 Descargas`, `🪟 Afinamiento`, `🪟 Motor interno`, `🪟 Chat` y `🪟 Errores`.
+  - Verificación: `LOGS_DIR` correcto, `ALLOWLIST OK`, `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`16.16s`)**.
+
+---
+
 ## [Fix feedback y cacheo real en btn-refresh-catalog-pipeline] — 2026-12-30
 
 - **UI Fase 1 ([`app.js`](../../src/guarida_manager/web/static/app.js)):**

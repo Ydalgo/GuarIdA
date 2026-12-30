@@ -537,8 +537,15 @@
               </div>
             </details>
             <div class="card analytics-card" id="phase2-active-job-section" style="margin-bottom:12px;">
-              <div class="card-header row-between">
+              <div class="card-header row-between" style="flex-wrap:wrap;gap:8px;">
                 <h3>Consulta / calibración activa (Consola en vivo)</h3>
+                <div class="row-actions" style="gap:6px;flex-wrap:wrap;" aria-label="Abrir ventanas de logs independientes">
+                  <button type="button" class="btn btn-outline btn-xs" data-log-window="descargas" title="Abre una ventana cmd independiente con logs de descargas">🪟 Descargas</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-log-window="afinamiento" title="Abre una ventana cmd independiente con logs de afinamiento y tests">🪟 Afinamiento</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-log-window="motor" title="Abre una ventana cmd independiente con logs internos de llama-server">🪟 Motor interno</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-log-window="chat" title="Abre una ventana cmd independiente con logs de conversación modelo/humano">🪟 Chat</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-log-window="errores" title="Abre una ventana cmd independiente con errores y avisos">🪟 Errores</button>
+                </div>
               </div>
               <div id="phase4-calibration-banner" class="download-live-banner hidden" style="margin:8px 0 0 0;" aria-live="polite"></div>
             </div>
