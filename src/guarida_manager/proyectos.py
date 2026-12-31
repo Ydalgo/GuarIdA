@@ -1289,14 +1289,19 @@ class GestorProyectos:
         vlm_activo = funcion_vlm or self.funcion_vlm
 
         # Optimización O(1): Verificación instantánea por Git Tree / Commit Hash (sin escanear archivos)
+        requiere_embeddings = funcion_embedding is not None
         git_commit_hash = _obtener_hash_git_limpio(ruta_base)
         if git_commit_hash and vlm_activo is None:
             try:
                 datos_snap = self._cargar_snapshot_seguro(ruta_snapshot)
+                snap_con_emb = bool(
+                    (datos_snap.get("estadisticas") or {}).get("con_embeddings", False)
+                ) if isinstance(datos_snap, dict) else False
                 if (
                     datos_snap is not None
                     and datos_snap.get("git_commit_hash") == git_commit_hash
                     and datos_snap.get("modo_privacidad", "estandar") == self.sanitizador.modo
+                    and (not requiere_embeddings or snap_con_emb)
                 ):
                     arbol_snap = datos_snap.get("arbol", ArbolNodosCodigo())
                     chunks_snap = datos_snap.get("chunks_docs", [])
@@ -1371,9 +1376,10 @@ class GestorProyectos:
                 continue
         firma_items.sort()
         tag_vlm = "vlm_custom" if vlm_activo is not None else "vlm_auto"
+        tag_emb = "emb_on" if requiere_embeddings else "emb_off"
         firma_hash = hashlib.sha256(
             json.dumps(firma_items).encode("utf-8")
-            + f":{modelo_emb_id}:{self.sanitizador.modo}:{tag_vlm}".encode("utf-8")
+            + f":{modelo_emb_id}:{self.sanitizador.modo}:{tag_vlm}:{tag_emb}".encode("utf-8")
         ).hexdigest()
 
         slug_emb = re.sub(r"[^\w\-.]", "_", modelo_emb_id or "default")
@@ -1620,6 +1626,9 @@ class GestorProyectos:
             "embeddings_calculados": embeddings_calculados,
             "embeddings_reutilizados": embeddings_reutilizados,
             "errores_embedding": errores_embedding,
+            "con_embeddings": bool(
+                funcion_embedding is not None and (embeddings_calculados + embeddings_reutilizados) > 0
+            ),
             "snapshot_reutilizado": False,
         }
 

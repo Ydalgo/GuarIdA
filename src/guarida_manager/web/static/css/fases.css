@@ -179,7 +179,7 @@
 .tuning-extra-details > summary {
   cursor: pointer;
   font-weight: 600;
-  user-select: none;
+  user-select: text;
 }
 .winner-config-box {
   padding: 8px 10px;
@@ -258,9 +258,25 @@
 
 .collapsible-header {
   cursor: pointer;
-  user-select: none;
+  user-select: text;
   border-radius: var(--radius-sm);
   transition: background 0.14s ease;
+}
+
+/* Facilita seleccionar y copiar texto en tarjetas, chips, tablas y logs */
+.dl-queue-chip,
+.badge,
+.param-chip,
+.phase4-card,
+.mini-card,
+.cal-live-feed,
+.cal-live-feed-line,
+table td,
+table th,
+code,
+pre {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .collapsible-header:hover {

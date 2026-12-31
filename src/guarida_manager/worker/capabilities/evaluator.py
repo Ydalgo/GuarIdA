@@ -16,9 +16,47 @@ from guarida_manager.execution.sandbox import PoliticaSandbox, SandboxEjecucion
 from guarida_manager.worker.capabilities.registry import CapacidadRegistrada, RegistroCapacidades
 
 _MODULOS_PROHIBIDOS = frozenset(
-    {"subprocess", "socket", "urllib", "http", "ctypes", "shutil", "requests", "ftplib"}
+    {
+        "subprocess",
+        "socket",
+        "urllib",
+        "http",
+        "ctypes",
+        "shutil",
+        "requests",
+        "ftplib",
+        "os",
+        "sys",
+        "importlib",
+        "builtins",
+        "pathlib",
+        "sqlite3",
+        "runpy",
+        "multiprocessing",
+        "pty",
+        "fcntl",
+        "signal",
+        "webbrowser",
+        "io",
+    }
 )
-_LLAMADAS_PROHIBIDAS = frozenset({"eval", "exec", "compile", "__import__", "system", "popen"})
+_LLAMADAS_PROHIBIDAS = frozenset(
+    {
+        "eval",
+        "exec",
+        "compile",
+        "__import__",
+        "system",
+        "popen",
+        "open",
+        "getattr",
+        "setattr",
+        "delattr",
+        "globals",
+        "locals",
+        "vars",
+    }
+)
 _RUTAS_SENSIBLES = (".env", ".git", "datos/", ".db", ".sqlite", ".key", ".pem")
 
 
@@ -132,8 +170,15 @@ class EvaluadorCapacidades:
                 )
             code = res.codigo_salida
         else:
-            salida = "AST limpio (sin archivo test_capability.py)"
-            code = 0
+            return ResultadoEvaluacionCapacidad(
+                aprobado=False,
+                hallazgos=[
+                    "Falta archivo obligatorio de pruebas 'test_capability.py' (politica fail-closed)."
+                ],
+                sha256_verificado=True,
+                codigo_salida_sandbox=-1,
+                salida_sandbox="",
+            )
 
         if registry is not None and cap.state == "SANDBOXED":
             registry.transicionar(

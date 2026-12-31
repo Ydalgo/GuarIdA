@@ -55,27 +55,19 @@ class TestComunLibrerias(unittest.TestCase):
         self.assertEqual(promedio_disponible([100, None, 50, "bad"]), 75.0)
         self.assertIsNone(promedio_disponible([None, "x"]))
 
+        escala_canonica = [0.0, 0.1, 0.2, 0.4, 0.7, 1.0]
         # Plan Auto completo (16 tecnicas + 10 creativas = 26)
         self.assertEqual(resolver_nivel_evaluacion("quick")["reps"], 1)
-        self.assertEqual(resolver_nivel_evaluacion("quick")["temperaturas"], [0.1, 0.7])
+        self.assertEqual(resolver_nivel_evaluacion("quick")["temperaturas"], escala_canonica)
         self.assertEqual(resolver_nivel_evaluacion("standard")["reps"], 2)
-        self.assertEqual(resolver_nivel_evaluacion("standard")["temperaturas"], [0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+        self.assertEqual(resolver_nivel_evaluacion("standard")["temperaturas"], escala_canonica)
         self.assertEqual(resolver_nivel_evaluacion("deep")["capa_especialidades"], "deep")
-        self.assertEqual(
-            resolver_nivel_evaluacion("deep")["temperaturas"],
-            [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
-        )
+        self.assertEqual(resolver_nivel_evaluacion("deep")["temperaturas"], escala_canonica)
 
         # Plan especifico de las 10 creativas/humanas
-        self.assertEqual(resolver_nivel_evaluacion("quick", modo="creativas")["temperaturas"], [0.7])
-        self.assertEqual(
-            resolver_nivel_evaluacion("standard", modo="creativas")["temperaturas"],
-            [0.4, 0.6, 0.8, 1.0],
-        )
-        self.assertEqual(
-            resolver_nivel_evaluacion("deep", modo="creativas")["temperaturas"],
-            [0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
-        )
+        self.assertEqual(resolver_nivel_evaluacion("quick", modo="creativas")["temperaturas"], escala_canonica)
+        self.assertEqual(resolver_nivel_evaluacion("standard", modo="creativas")["temperaturas"], escala_canonica)
+        self.assertEqual(resolver_nivel_evaluacion("deep", modo="creativas")["temperaturas"], escala_canonica)
 
         self.assertIsNone(calcular_viabilidad_operativa(0))
         self.assertGreater(calcular_viabilidad_operativa(30, 500), calcular_viabilidad_operativa(4, 5000))

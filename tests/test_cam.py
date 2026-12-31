@@ -127,6 +127,9 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
         self.assertEqual(ganador_sh, "b")
 
         with tempfile.TemporaryDirectory() as tmp:
+            from guarida_manager.evaluacion_v2.cam_v2 import ResumenCAMv2
+            from guarida_manager.evaluacion_v2.persistencia_v2 import AlmacenEvaluacionV2
+
             cache = GestorCache(Path(tmp) / "c.db")
             ctrl = ControladorWebGuarida(gestor_cache=cache, cliente=cli)
             ctrl.modelo_activo_id = "qwen3-4b-q4"
@@ -135,24 +138,51 @@ class TestCalibracionAdaptativaCAM(unittest.TestCase):
             self.assertTrue(res["ok"])
             cat = ctrl.listar_catalogo_modelos()
             mod = next(m for m in cat if m["id"] == "qwen3-4b-q4")
-            self.assertIsNotNone(mod["cam_ficha"])
-            self.assertEqual(mod["cam_ficha"]["validacion_holdout"]["holdout_score_pct"], 100.0)
+            # En v2_estricta catalogo.py no filtra fichas obsoletas v1; el chat resuelve desde v2_cam
+            self.assertIsNone(mod["cam_ficha"])
 
-            perfil_turno = ctrl.resolver_perfil_cam_turno("qwen3-4b-q4", "Genera una funcion Python con JSON")
-            self.assertEqual(perfil_turno["perfil_id"], "precision")
-            self.assertTrue(perfil_turno["aplicado"])
+            almacen_v2 = AlmacenEvaluacionV2(Path(tmp) / "evaluacion_v2.db")
+            hw = ctrl._obtener_hw()
+            ver_llama = ""
+            from guarida_manager.downloader.tools import GestorHerramientasBunker
 
-            resp_chat = ctrl.procesar_turno_chat("Genera un esquema JSON estricto", modelo_id="qwen3-4b-q4")
-            self.assertEqual(resp_chat["cam_perfil"]["perfil_id"], "precision")
-            self.assertTrue(resp_chat["cam_perfil"]["aplicado"])
-
-            # Consulta hibrida: codigo/refactor + redaccion -> ejecuta segmentos y reunifica
-            resp_hib = ctrl.procesar_turno_chat(
-                "Refactoriza esta funcion Python para validar datos; luego redacta un informe ejecutivo con tono claro",
-                modelo_id="qwen3-4b-q4",
+            for h in GestorHerramientasBunker.verificar_todas_herramientas():
+                if h.id == "llama-server":
+                    ver_llama = str(h.version or "")
+                    break
+            almacen_v2.guardar_cam(
+                ResumenCAMv2(
+                    modelo_id="qwen3-4b-q4",
+                    sha256_modelo="a" * 64,
+                    version_motor=ver_llama or "v2-test",
+                    hash_hardware=hw.hash_hardware,
+                    temperatura_precision=0.1,
+                    temperatura_equilibrada=0.35,
+                    temperatura_creativa=0.7,
+                    umbral_degradacion_temp=0.4,
+                    holdout_score_fiable=95.0,
+                    holdout_pass_k=1.0,
+                    curva_temperatura=[{"temperatura": 0.1, "score_fiable": 95.0}],
+                    seeds_calibracion=[101, 202],
+                    seeds_holdout=[303, 404],
+                )
             )
-            self.assertTrue(resp_hib["cam_perfil"]["es_hibrida"])
-            self.assertGreaterEqual(len(resp_hib["cam_perfil"]["segmentos_hibridos"]), 2)
+            with patch("guarida_manager.web.server.DIRECTORIO_RAIZ_GUARIDA", Path(tmp)):
+                perfil_turno = ctrl.resolver_perfil_cam_turno("qwen3-4b-q4", "Genera una funcion Python con JSON")
+                self.assertEqual(perfil_turno["perfil_id"], "precision")
+                self.assertTrue(perfil_turno["aplicado"])
+
+                resp_chat = ctrl.procesar_turno_chat("Genera un esquema JSON estricto", modelo_id="qwen3-4b-q4")
+                self.assertEqual(resp_chat["cam_perfil"]["perfil_id"], "precision")
+                self.assertTrue(resp_chat["cam_perfil"]["aplicado"])
+
+                # Consulta hibrida: codigo/refactor + redaccion -> ejecuta segmentos y reunifica
+                resp_hib = ctrl.procesar_turno_chat(
+                    "Refactoriza esta funcion Python para validar datos; luego redacta un informe ejecutivo con tono claro",
+                    modelo_id="qwen3-4b-q4",
+                )
+                self.assertTrue(resp_hib["cam_perfil"]["es_hibrida"])
+                self.assertGreaterEqual(len(resp_hib["cam_perfil"]["segmentos_hibridos"]), 2)
             self.assertTrue(bool(resp_hib.get("respuesta")))
 
             # ETA Fase 4 en paso 1 > 48s no debe colapsar a 2.0s ni 0%

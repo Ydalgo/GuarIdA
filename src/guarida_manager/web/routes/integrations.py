@@ -54,6 +54,24 @@ def _get_os_tuning(handler: Any, _qs: dict[str, list[str]]) -> None:
     handler._enviar_json(HTTPStatus.OK, diagnosticar_gpu_y_tdr())
 
 
+def _get_gpu_drivers(handler: Any, _qs: dict[str, list[str]]) -> None:
+    from guarida_manager.gpu_driver_optimizer import diagnosticar_controladores_gpu
+
+    handler._enviar_json(HTTPStatus.OK, diagnosticar_controladores_gpu())
+
+
+def _post_gpu_drivers_optimize(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.gpu_driver_optimizer import (
+        aplicar_preferencia_gpu_alto_rendimiento,
+        diagnosticar_controladores_gpu,
+    )
+
+    revertir = bool(body.get("revertir", False))
+    res = aplicar_preferencia_gpu_alto_rendimiento(revertir=revertir)
+    res["diagnostico"] = diagnosticar_controladores_gpu()
+    handler._enviar_json(HTTPStatus.OK, res)
+
+
 def _get_updates(handler: Any, qs: dict[str, list[str]]) -> None:
     ctrl = handler.controlador
     forzar_comp = _es_verdadero(qs, "comprobar", "")
@@ -178,6 +196,7 @@ _GET_ROUTES: dict[str, GetHandler] = {
         HTTPStatus.OK, {"herramientas": h.controlador.listar_herramientas_bunker()}
     ),
     "/api/system/os-tuning": _get_os_tuning,
+    "/api/system/gpu-drivers": _get_gpu_drivers,
     "/api/updates": _get_updates,
     "/api/metrics/specialties/catalog": _get_specialties_catalog,
     "/api/metrics/specialties/profile": _get_specialties_profile,
@@ -221,14 +240,27 @@ def _post_temp_cleanup(handler: Any, body: dict[str, Any]) -> None:
 
 def _post_oauth_start(handler: Any, body: dict[str, Any]) -> None:
     gestor = _obtener_gestor_oauth(handler.controlador)
-    res = gestor.iniciar_flujo(
-        proveedor=str(body.get("proveedor") or ""),
-        client_id=str(body.get("client_id") or ""),
-        redirect_uri=str(body.get("redirect_uri") or "http://127.0.0.1:8080/api/oauth/callback"),
-        scopes=body.get("scopes"),
-        client_secret=body.get("client_secret"),
-    )
+    with handler.controlador.autorizar_accion_bunker(
+        f"iniciar OAuth '{body.get('proveedor') or ''}'",
+        autorizado_explicito=bool(body.get("autorizado_bunker")),
+    ):
+        res = gestor.iniciar_flujo(
+            proveedor=str(body.get("proveedor") or ""),
+            client_id=str(body.get("client_id") or ""),
+            redirect_uri=str(body.get("redirect_uri") or "http://127.0.0.1:8080/api/oauth/callback"),
+            scopes=body.get("scopes"),
+            client_secret=body.get("client_secret"),
+        )
     handler._enviar_json(HTTPStatus.OK, res)
+
+
+def _refrescar_oauth_con_bunker(ctrl: Any, body: dict[str, Any]) -> dict[str, Any]:
+    prov = str(body.get("proveedor") or "")
+    with ctrl.autorizar_accion_bunker(
+        f"refrescar OAuth '{prov}'",
+        autorizado_explicito=bool(body.get("autorizado_bunker")),
+    ):
+        return _obtener_gestor_oauth(ctrl).refrescar_token(prov)
 
 
 def _post_red_lines(handler: Any, body: dict[str, Any]) -> None:
@@ -279,14 +311,16 @@ def _post_os_permission_request(handler: Any, body: dict[str, Any]) -> None:
 def _post_feedback_anonymous(handler: Any, body: dict[str, Any]) -> None:
     from guarida_manager.reporte_fallos import enviar_reporte_anonimo_relay
 
-    estado_bunker = handler.controlador.obtener_estado_bunker()
-    bunker_abierto = not bool(estado_bunker.get("cerrado", True))
     registro = body.get("registro") if isinstance(body.get("registro"), dict) else body
-    res = enviar_reporte_anonimo_relay(
-        registro=registro,
-        bunker_abierto=bunker_abierto,
-        url_relay=body.get("url_relay"),
-    )
+    with handler.controlador.autorizar_accion_bunker(
+        "enviar reporte anónimo de fallos",
+        autorizado_explicito=bool(body.get("autorizado_bunker")),
+    ):
+        res = enviar_reporte_anonimo_relay(
+            registro=registro,
+            bunker_abierto=True,
+            url_relay=body.get("url_relay"),
+        )
     handler._enviar_json(HTTPStatus.OK, res)
 
 
@@ -303,9 +337,11 @@ _POST_ROUTES: dict[str, PostHandler] = {
     ),
     "/api/system/temp-cleanup": _post_temp_cleanup,
     "/api/oauth/start": _post_oauth_start,
-    "/api/oauth/refresh": lambda h, b: h._enviar_json(
-        HTTPStatus.OK,
-        _obtener_gestor_oauth(h.controlador).refrescar_token(str(b.get("proveedor") or "")),
+    "/api/oauth/refresh": lambda h, b: (
+        h._enviar_json(
+            HTTPStatus.OK,
+            _refrescar_oauth_con_bunker(h.controlador, b),
+        )
     ),
     "/api/security/red-lines": _post_red_lines,
     "/api/paths": lambda h, b: h._enviar_json(
@@ -366,11 +402,13 @@ _POST_ROUTES: dict[str, PostHandler] = {
     ),
     "/api/system/os-tuning/apply": lambda h, _b: _post_os_tuning(h, revertir=False),
     "/api/system/os-tuning/revert": lambda h, _b: _post_os_tuning(h, revertir=True),
+    "/api/system/gpu-drivers/optimize": _post_gpu_drivers_optimize,
     "/api/tools/download": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
         h.controlador.descargar_herramienta_bunker(
             str(b.get("herramienta_id") or ""),
             forzar=bool(b.get("forzar", False)),
+            autorizado_bunker=bool(b.get("autorizado_bunker", False)),
         ),
     ),
     "/api/gtm/configure": lambda h, b: h._enviar_json(
@@ -386,10 +424,14 @@ _POST_ROUTES: dict[str, PostHandler] = {
         h.controlador.actualizar_llama_server(
             build_tag=b.get("build_tag"),
             sha256_esperado=b.get("sha256_esperado"),
+            autorizado_bunker=bool(b.get("autorizado_bunker", False)),
         ),
     ),
-    "/api/updates/guarida": lambda h, _b: h._enviar_json(
-        HTTPStatus.OK, h.controlador.actualizar_guarida()
+    "/api/updates/guarida": lambda h, b: h._enviar_json(
+        HTTPStatus.OK,
+        h.controlador.actualizar_guarida(
+            autorizado_bunker=bool(b.get("autorizado_bunker", False)),
+        ),
     ),
     "/api/app/restart": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
@@ -402,6 +444,7 @@ _POST_ROUTES: dict[str, PostHandler] = {
         h.controlador.enviar_contribucion_comunitaria(
             consentimiento=bool(b.get("consentimiento", False)),
             url_colector=b.get("url_colector"),
+            autorizado_bunker=bool(b.get("autorizado_bunker", False)),
         ),
     ),
     "/api/os/permissions/request": _post_os_permission_request,

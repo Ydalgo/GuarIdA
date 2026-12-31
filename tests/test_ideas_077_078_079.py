@@ -192,9 +192,9 @@ class TestIdeas077078079(unittest.TestCase):
             self.assertIn("42", turno["respuesta"])
             self.assertGreaterEqual(cli.completar_chat.call_count, 2)
 
-            asist = ctrl.consultar_asistente_fases("que hace la fase 7")
+            asist = ctrl.consultar_asistente_fases("que hace la fase 5")
             self.assertEqual(asist["intencion"], "explicar_fase_o_hardware")
-            self.assertIn("Fase 7", asist["respuesta"])
+            self.assertIn("Fase 5", asist["respuesta"])
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@
           modelo_id: modeloId,
           capa: opts.capa || "rapida",
           modo: opts.modo || "auto",
+          ...(Array.isArray(opts.especialidades) && opts.especialidades.length ? { especialidades: opts.especialidades } : {}),
           ...(Array.isArray(opts.temperaturas) ? { temperaturas: opts.temperaturas } : {}),
           async: opts.async !== false,
         }),
@@ -83,6 +84,37 @@
         _post("/api/models/catalog/discard-candidate", { modelo_id: modeloId, motivo }),
       downloadModel: (modeloId, async = true) =>
         _post("/api/models/download", { modelo_id: modeloId, async }),
+      getV2Status: () => _call("/api/v2/status"),
+      getV2Results: (modeloId = "") =>
+        _call(modeloId ? `/api/v2/results?modelo_id=${encodeURIComponent(modeloId)}` : "/api/v2/results"),
+      runV2Specialties: (modeloId, opts = {}) =>
+        _post("/api/v2/run-specialties", {
+          modelo_id: modeloId,
+          ...(Array.isArray(opts.especialidades) && opts.especialidades.length
+            ? { especialidades: opts.especialidades }
+            : {}),
+          grupo: opts.grupo || "tecnicas",
+          modo_ejecucion: opts.modo_ejecucion || "escalera_adaptativa",
+          temperatura: opts.temperatura ?? 0.0,
+          async: opts.async !== false,
+        }),
+      runV2Cam: (modeloId, opts = {}) =>
+        _post("/api/v2/run-cam", {
+          modelo_id: modeloId,
+          async: opts.async !== false,
+        }),
+      runV2Embedding: (modeloId, opts = {}) =>
+        _post("/api/v2/run-embedding", {
+          modelo_id: modeloId,
+          async: opts.async !== false,
+        }),
+      runV2Auto: (modeloId, opts = {}) =>
+        _post("/api/v2/run-auto", {
+          modelo_id: modeloId,
+          modo_ejecucion: opts.modo_ejecucion || "escalera_adaptativa",
+          incluir_barrido_hw: opts.incluir_barrido_hw !== false,
+          async: opts.async !== false,
+        }),
     };
   }
 

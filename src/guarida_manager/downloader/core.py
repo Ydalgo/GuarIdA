@@ -6,11 +6,13 @@ import hashlib
 import hmac
 import os
 import shutil
+import stat
 import tarfile
 import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -22,11 +24,25 @@ class DescargaCanceladaError(RuntimeError):
     """Error controlado cuando el usuario cancela manualmente una descarga en curso."""
 
 
+_MAX_ZIP_ENTRADAS = 5000
+_MAX_ZIP_BYTES_DESCOMPRIMIDOS = 4 * 1024 * 1024 * 1024  # 4 GiB
+
+
 def extraer_zip_seguro(archivo_zip: Path, destino: Path) -> None:
-    """Extrae un archivo ZIP validando que ninguna ruta sufra Zip Slip / Path Traversal."""
+    """Extrae un archivo ZIP validando Zip Slip, symlinks maliciosos y zip-bombs."""
     destino = destino.resolve()
     with zipfile.ZipFile(archivo_zip, "r") as zf:
-        for info in zf.infolist():
+        infos = zf.infolist()
+        if len(infos) > _MAX_ZIP_ENTRADAS:
+            raise ValueError(f"Archivo ZIP rechazado: supera el límite de {_MAX_ZIP_ENTRADAS} entradas.")
+        total_bytes = 0
+        for info in infos:
+            modo_unix = (info.external_attr >> 16) & 0o170000
+            if stat.S_ISLNK(modo_unix):
+                raise ValueError(f"Archivo ZIP rechazado por contener enlace simbólico: {info.filename}")
+            total_bytes += max(0, int(info.file_size or 0))
+            if total_bytes > _MAX_ZIP_BYTES_DESCOMPRIMIDOS:
+                raise ValueError("Archivo ZIP rechazado: tamaño descomprimido excede el límite seguro (4 GiB).")
             ruta_extraida = (destino / info.filename).resolve()
             if not (str(ruta_extraida) == str(destino) or str(ruta_extraida).startswith(str(destino) + os.sep)):
                 raise ValueError(f"Detección de Zip Slip / Path Traversal malicioso en archivo: {info.filename}")
@@ -89,11 +105,19 @@ class DescargadorSeguro:
         debe_cancelar: Optional[Callable[[], bool]] = None,
     ) -> Path:
         """Descarga un archivo remoto con reintentos exponenciales, de forma atómica y verifica obligatoriamente su hash."""
+        parsed_url = urllib.parse.urlparse(str(url or "").strip())
+        esquema = (parsed_url.scheme or "").lower()
+        host_url = (parsed_url.hostname or "").lower()
+        if esquema != "https" and not (esquema == "http" and host_url in ("127.0.0.1", "localhost", "::1")):
+            raise ValueError(
+                f"Esquema URL no permitido para descarga segura: '{esquema or 'vacio'}'. Solo se admite HTTPS."
+            )
         if not sha256_esperado and not permitir_inseguro:
             raise ValueError(
                 f"Descarga insegura rechazada: falta el hash SHA-256 esperado para '{ruta_destino.name}'. "
                 f"El búnker opera bajo política 'fail-closed'. Proporcione sha256_esperado o use permitir_inseguro=True."
             )
+        max_reintentos = max(1, int(max_reintentos))
 
         ruta_destino.parent.mkdir(parents=True, exist_ok=True)
 

@@ -22,12 +22,12 @@
         }
         if (t.estado === "probando") {
           const etapaTxt = t.total_etapas && Number(t.total_etapas) > 1 ? ` · Fase ${t.etapa_actual}/${t.total_etapas}` : "";
-          return `<span class="dl-queue-chip is-active">⚙ ${esc(t.nombre || t.modelo_id)}${esc(etapaTxt)} (${t.paso}/${t.total_pasos})</span>`;
+          return `<span class="dl-queue-chip is-active">⚙ ${esc(t.nombre || t.modelo_id)}${esc(etapaTxt)} (${t.paso}/${t.total_pasos}) <button type="button" class="btn-cancel-queue-item" data-model="${esc(t.modelo_id || "")}" title="Cancelar esta tarea en curso" aria-label="Cancelar ${esc(t.nombre || t.modelo_id)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;font-weight:700;margin-left:4px;">&times;</button></span>`;
         }
         if (t.estado === "error") {
           return `<span class="dl-queue-chip is-error" title="${esc(t.error || "")}">✗ ${esc(t.nombre || t.modelo_id)} (error)</span>`;
         }
-        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)}</span>`;
+        return `<span class="dl-queue-chip is-queued">⏳ ${esc(t.nombre || t.modelo_id)} <button type="button" class="btn-cancel-queue-item" data-model="${esc(t.modelo_id || "")}" title="Quitar esta tarea de la cola" aria-label="Quitar ${esc(t.nombre || t.modelo_id)} de la cola" style="background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;font-weight:700;margin-left:4px;">&times;</button></span>`;
       })
       .join("");
   }
@@ -83,12 +83,29 @@
     });
   }
 
+  function actualizarResumenColaPorLog($, calData, state) {
+    const el = $("queue-by-log-summary");
+    if (!el) return;
+    const trabajos = calData?.trabajos || [];
+    const activosCal = trabajos.filter((t) => t.estado === "probando" || t.estado === "en_cola").length;
+    const erroresCal = trabajos.filter((t) => t.estado === "error").length;
+    const dlActivas = Number(state?.downloadsActiveCount || 0);
+    const partes = [];
+    if (dlActivas > 0) partes.push(`Descargas: ${dlActivas} activa(s)`);
+    if (activosCal > 0) partes.push(`Afinamiento/Motor: ${activosCal} en curso/cola`);
+    if (erroresCal > 0) partes.push(`Errores: ${erroresCal}`);
+    el.textContent = partes.length
+      ? `Actividad en vivo · ${partes.join(" · ")}`
+      : "En reposo · Abre cualquier log en su propia ventana independiente sin afectar a GuarIdA.";
+  }
+
   function renderCalibrationBanner(ctx, calData) {
     const {
       $, esc, explicarParametroPaso, formatEta,
       renderCalibrationHistoryHtml, renderTuningExtraGuideHtml,
       state, syncRightActivityState, wireCalibrationDetailsState,
     } = ctx;
+    actualizarResumenColaPorLog($, calData, state);
     const banners = [$("phase4-calibration-banner")].filter(Boolean);
     if (!banners.length) return;
     const trabajos = calData?.trabajos || [];
@@ -187,7 +204,7 @@
             <span>Inicio: <strong>${esc(res.inicio_hora || "--:--:--")}</strong> · Transcurrido: <strong>${esc(formatEta(res.transcurrido_s))}</strong>${pausaDescTxt}</span>
             <span class="dl-live-eta">Fin est.: <strong>${esc(finEstTxt)}</strong></span>
           </div>
-          ${construirHwStripHtml(calData?.telemetria || state.lastStatus?.telemetria || null)}
+          ${construirHwStripHtml(calData?.telemetria || state.status?.telemetria || null)}
         </div>
       </div>
       ${feedHtml}
@@ -198,6 +215,29 @@
     renderBannerEnContenedores(banners, calHtml, wireCalibrationDetailsState, (b) => {
       const feedEl = b.querySelector(".cal-live-feed");
       if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+      b.querySelectorAll(".btn-cancel-queue-item").forEach((btnItem) => {
+        btnItem.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const mid = btnItem.getAttribute("data-model") || "";
+          if (!mid) return;
+          btnItem.disabled = true;
+          btnItem.textContent = "…";
+          try {
+            const resp = await ctx.api("/api/calibration/cancel", {
+              method: "POST",
+              body: JSON.stringify({ modelo_id: mid }),
+            });
+            const msg = resp?.detencion_activa
+              ? `Detención solicitada para '${mid}'.`
+              : `Tarea '${mid}' quitada de la cola.`;
+            ctx.showToast(msg, "info");
+          } catch (err) {
+            btnItem.disabled = false;
+            btnItem.textContent = "×";
+            ctx.showToast(err.message || "No se pudo cancelar la tarea", "error");
+          }
+        });
+      });
       b.querySelector(".btn-stop-cal")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget;
         const mid = btn.getAttribute("data-model") || "";
@@ -243,32 +283,50 @@
     if (state.calPollTimer) return;
     const allBtn = $("btn-calibrate-all-phase4");
     const embBtn = $("btn-calibrate-embeddings-phase4");
+    const launchBtn = $("btn-launch-run-selected");
     if (allBtn) allBtn.disabled = true;
     if (embBtn) embBtn.disabled = true;
+    if (launchBtn) launchBtn.disabled = true;
     const tick = async () => {
       try {
         const data = await api("/api/calibration/progress");
         const map = {};
-        for (const t of data.trabajos || []) map[t.modelo_id] = t;
+        const sigParts = [];
+        for (const t of data.trabajos || []) {
+          map[t.modelo_id] = t;
+          sigParts.push(`${t.modelo_id}:${t.estado}:${t.etapa_actual || 0}`);
+        }
+        const nuevaFirma = sigParts.sort().join("|");
+        const cambioEstado = state._calGridSig !== nuevaFirma;
+        state._calGridSig = nuevaFirma;
         state.calibrationJobs = map;
+        // Solo actualiza el banner/cola en cada tick; NO recarga toda la pagina si no cambio el estado de ninguna tarea.
         renderCalibrationBanner(ctx, data);
-        renderPhase4TestsGrid();
-        renderPhase4EmbeddingsGrid();
+        if (cambioEstado) {
+          renderPhase4TestsGrid();
+          renderPhase4EmbeddingsGrid();
+        }
         if (!data.activa) {
           clearInterval(state.calPollTimer);
           state.calPollTimer = null;
           if (allBtn) allBtn.disabled = false;
           if (embBtn) embBtn.disabled = false;
+          if (launchBtn) launchBtn.disabled = (state.selectedTestModels?.size || 0) === 0;
           await Promise.all([loadCatalog(), loadBook(false), refreshStatus()]);
+          renderPhase4TestsGrid();
+          renderPhase4EmbeddingsGrid();
+          global.GuarIdAEvents?.bus?.emit?.("calibration:finished");
           const res = data.resumen || {};
           showToast(
             (res.errores || 0) > 0
-              ? `Tests terminados: ${res.completados || 0} OK, ${res.errores} con error (revisa el aviso).`
-              : "Tests de precisión completados",
+              ? `Tests v2 terminados: ${res.completados || 0} OK, ${res.errores} con error (revisa el aviso).`
+              : "Tests v2_estricta completados",
             (res.errores || 0) > 0 ? "info" : "ok"
           );
         }
-      } catch (_) {}
+      } catch (errPoll) {
+        console.debug("[GuarIdA] Error en sondeo de calibración:", errPoll);
+      }
     };
     tick();
     state.calPollTimer = setInterval(tick, 1200);

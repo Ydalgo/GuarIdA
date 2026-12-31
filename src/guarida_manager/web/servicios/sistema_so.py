@@ -131,19 +131,43 @@ def obtener_libro_fases_ctrl(ctrl: Any) -> dict[str, Any]:
         and CatalogoModelos.obtener_modelo(m["id"]).categoria == "embedding"
     ]
     llama_ok = bool(GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server"))
+    # Fase 2 valida contra evaluacion_v2.db (v2_estricta), nunca contra datos obsoletos v1
+    try:
+        from guarida_manager.web.servicios.calibracion_v2 import obtener_resultados_v2_ctrl
+
+        por_modelo_v2 = obtener_resultados_v2_ctrl(ctrl).get("por_modelo") or {}
+    except (ImportError, OSError, RuntimeError, ValueError):
+        por_modelo_v2 = {}
+
     calibrados = []
-    for m in locales:
-        opt = ctrl.cache.obtener_configuracion_optima(m["id"], hw.hash_hardware)
-        if opt and opt.get("precision_pct") is not None:
+    for m in todos_locales:
+        ev2 = por_modelo_v2.get(m["id"])
+        if ev2 and (
+            int(ev2.get("total_especialidades_v2") or 0) > 0
+            or ev2.get("cam") is not None
+            or ev2.get("embedding") is not None
+        ):
             calibrados.append(m["id"])
 
+    fase1_ok = llama_ok and len(locales) >= 1 and len(embeddings_locales) >= 1
+    motivo_fase1 = (
+        "Instala llama-server y descarga al menos 1 modelo generativo y 1 modelo de embeddings."
+        if not fase1_ok
+        else ""
+    )
     resumen_modelos = f"{len(locales)} gen." + (
         f" + {len(embeddings_locales)} emb." if embeddings_locales else ""
     )
+    bunker_modo = getattr(ctrl, "modo_bunker", "cerrado" if ctrl.modo_bunker_cerrado else "abierto")
+    etiqueta_bunker = (
+        "Búnker cerrado"
+        if bunker_modo == "cerrado"
+        else ("Búnker autorizable" if bunker_modo == "autorizable" else "Búnker abierto")
+    )
     definiciones = [
-        (1, "Hardware y Descargas", "Analiza tu hardware, instala llama-server y descarga los modelos recomendados.", llama_ok and len(locales) >= 1, "Instala llama-server y descarga al menos 1 modelo generativo.", f"{hw.nombre_gpu_principal} · {resumen_modelos} en disco"),
-        (2, "Afinamiento y Tests", "Mide velocidad, contexto y precisión desglosada (Auto 3 en 1).", len(calibrados) >= 1, "Ejecuta los tests de precisión en al menos 1 modelo descargado.", f"{len(calibrados)} modelo(s) calibrado(s)"),
-        (3, "Bunkerizado", "Verifica modo 100% offline, privacidad RGPD y acceso remoto.", True, "", f"{'Búnker cerrado' if ctrl.modo_bunker_cerrado else 'Búnker abierto'} · Privacidad: {ctrl.proyectos.sanitizador.modo}"),
+        (1, "Hardware y Descargas", "Analiza tu hardware, instala llama-server y descarga los modelos recomendados.", fase1_ok, motivo_fase1, f"{hw.nombre_gpu_principal} · {resumen_modelos} en disco"),
+        (2, "Afinamiento y Tests (v2)", "Mide velocidad, contexto y precisión real L1–L10 en evaluacion_v2.db (v2_estricta).", len(calibrados) >= 1, "Ejecuta al menos una evaluación v2_estricta en 1 modelo descargado.", f"{len(calibrados)} modelo(s) medido(s) en v2"),
+        (3, "Bunkerizado", "Verifica modo 100% offline, búnker autorizable, privacidad RGPD y acceso remoto.", True, "", f"{etiqueta_bunker} · Privacidad: {ctrl.proyectos.sanitizador.modo}"),
         (4, "Agentes, Memoria y Descartes", "Memoria inmutable, roles, Worker, OAuth2 y limpieza/descartes de disco.", True, "", f"{resumen_modelos} en disco · Roles y memoria"),
         (5, "Chat y Entorno IDE", "Chatea en local con tus archivos y explora el grafo AST de dependencias.", True, "", f"{len(ctrl.proyectos.listar_proyectos())} proyecto(s) · Grafo AST listo"),
     ]

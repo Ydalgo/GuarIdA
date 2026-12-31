@@ -159,7 +159,7 @@ from guarida_manager.integracion_gtm import (
     es_comando_remoto_github,
     obtener_estado_gtm,
 )
-from guarida_manager.telemetry import MetricasTelemetria, MonitorTelemetriaHardware
+from guarida_manager.telemetry import MetricasTelemetria
 from guarida_manager.web.tunnel import GestorTunelRemoto
 
 logger = obtener_logger("web")
@@ -387,15 +387,24 @@ class ControladorWebGuarida:
 
     def _resolver_modo_bunker_inicial(self) -> bool:
         pref_bunker = self.cache.obtener_preferencia("modo_bunker", None)
-        if pref_bunker in ("abierto", False):
+        if isinstance(pref_bunker, str):
+            norm = pref_bunker.strip().lower()
+            if norm in ("cerrado", "abierto", "autorizable"):
+                self.modo_bunker = norm
+                return norm != "abierto"
+        if pref_bunker is False:
+            self.modo_bunker = "abierto"
             return False
-        if pref_bunker in ("cerrado", True):
+        if pref_bunker is True:
+            self.modo_bunker = "cerrado"
             return True
-        return os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() != "0"
+        cerrado_env = os.environ.get("GUARIDA_MODO_OFFLINE", "").strip() != "0"
+        self.modo_bunker = "cerrado" if cerrado_env else "abierto"
+        return cerrado_env
 
     @staticmethod
     def _consola(msg: str, categoria: str = "INFO") -> None:
-        """Registra actividad en guarida.log y la muestra en la consola viva si está disponible."""
+        """Registra actividad en guarida.log y la muestra enriquecida en la consola lanzadora."""
         cat = (categoria or "INFO").strip().upper()
         if cat == "ERROR":
             logger.error(msg)
@@ -403,7 +412,21 @@ class ControladorWebGuarida:
             logger.info(f"[{cat}] {msg}")
         if sys.stdout:
             hora = time.strftime("%H:%M:%S")
-            linea = f"[{hora}] [GuarIdA][{cat}] {msg}"
+            colores = {
+                "ERROR": "\033[91m",
+                "SISTEMA": "\033[96m",
+                "MOTOR": "\033[92m",
+                "TESTS": "\033[95m",
+                "V2": "\033[92m",
+                "BÚNKER": "\033[93m",
+                "BUNKER": "\033[93m",
+                "DESCARGA": "\033[94m",
+                "MANTENIMIENTO": "\033[90m",
+            }
+            usa_ansi = getattr(sys.stdout, "isatty", lambda: False)()
+            c_ini = colores.get(cat, "") if usa_ansi else ""
+            c_fin = "\033[0m" if c_ini else ""
+            linea = f"[{hora}] {c_ini}[GuarIdA][{cat}]{c_fin} {msg}"
             with _CONSOLA_LOCK:
                 try:
                     print(linea, flush=True)
@@ -451,78 +474,161 @@ class ControladorWebGuarida:
         return self._auth.validar_cookie(firma_candidata, self._token_tunel_activo())
 
     def obtener_estado_bunker(self) -> dict[str, Any]:
-        """Devuelve el estado actual del Modo Búnker (cerrado/offline por defecto u abierto)."""
-        cerrado = bool(self.modo_bunker_cerrado)
-        return {
-            "cerrado": cerrado,
-            "abierto": not cerrado,
-            "modo": "cerrado" if cerrado else "abierto",
-            "etiqueta": (
-                "Búnker cerrado (100% Offline)"
-                if cerrado
-                else "Búnker abierto (Desarrollo / Red)"
+        """Devuelve el estado actual del Modo Búnker (cerrado | autorizable | abierto)."""
+        modo = getattr(self, "modo_bunker", None)
+        if modo not in ("cerrado", "autorizable", "abierto"):
+            modo = "cerrado" if bool(self.modo_bunker_cerrado) else "abierto"
+        auth_act = getattr(self, "_bunker_autorizacion_activa", None)
+        cerrado_efectivo = (modo == "cerrado") or (modo == "autorizable" and not auth_act)
+        etiquetas = {
+            "cerrado": "Búnker cerrado (100% Offline)",
+            "autorizable": (
+                f"Búnker autorizable (abierto temporalmente: {auth_act.get('accion')})"
+                if auth_act
+                else "Búnker autorizable (pide permiso puntual y se cierra al terminar)"
             ),
-            "offline_forzado": cerrado,
+            "abierto": "Búnker abierto (Desarrollo / Red)",
         }
+        return {
+            "cerrado": cerrado_efectivo,
+            "abierto": modo == "abierto",
+            "autorizable": modo == "autorizable",
+            "autorizacion_en_curso": auth_act,
+            "modo": modo,
+            "etiqueta": etiquetas[modo],
+            "offline_forzado": cerrado_efectivo,
+        }
+
+    def autorizar_accion_bunker(self, accion: str, *, autorizado_explicito: bool = False):
+        """Context manager para acciones de red: bloquea en 'cerrado'; en 'autorizable' exige permiso y cierra en finally."""
+        from contextlib import contextmanager
+
+        @contextmanager
+        def _ctx():
+            modo = getattr(self, "modo_bunker", "cerrado" if self.modo_bunker_cerrado else "abierto")
+            if modo == "cerrado":
+                raise ValueError(
+                    f"Búnker CERRADO (100% offline): cambia a 'Búnker autorizable' o 'Búnker abierto' para ejecutar '{accion}'."
+                )
+            if modo == "autorizable":
+                if not autorizado_explicito:
+                    raise PermissionError(
+                        f"AUTORIZACION_BUNKER_REQUERIDA: El búnker está en modo autorizable. Confirma permiso puntual para '{accion}'."
+                    )
+                with self._lock_web:
+                    self._bunker_auth_refs = int(getattr(self, "_bunker_auth_refs", 0)) + 1
+                    self._bunker_autorizacion_activa = {"accion": accion, "inicio_ts": time.time()}
+                    self.modo_bunker_cerrado = False
+                    os.environ["GUARIDA_MODO_OFFLINE"] = "0"
+                self._consola(
+                    f"Autorización puntual concedida para '{accion}'. El búnker se cerrará automáticamente al finalizar.",
+                    "BUNKER",
+                )
+                try:
+                    yield
+                finally:
+                    cerrar_ahora = False
+                    with self._lock_web:
+                        refs = max(0, int(getattr(self, "_bunker_auth_refs", 1)) - 1)
+                        self._bunker_auth_refs = refs
+                        if refs == 0:
+                            self._bunker_autorizacion_activa = None
+                            if getattr(self, "modo_bunker", "autorizable") == "autorizable":
+                                self.modo_bunker_cerrado = True
+                                os.environ["GUARIDA_MODO_OFFLINE"] = "1"
+                                cerrar_ahora = True
+                    if cerrar_ahora:
+                        self._consola(
+                            f"Acción '{accion}' finalizada: Búnker cerrado automáticamente.",
+                            "BUNKER",
+                        )
+            else:
+                yield
+
+        return _ctx()
 
     def configurar_modo_bunker(
         self,
         cerrado: Optional[bool] = None,
         modo: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Activa o abre opcionalmente el Modo Búnker, persistiendo la preferencia."""
+        """Configura el Modo Búnker entre 'cerrado', 'autorizable' y 'abierto', persistiendo la preferencia."""
+        modo_actual = getattr(self, "modo_bunker", "cerrado" if self.modo_bunker_cerrado else "abierto")
         if modo is not None and str(modo).strip():
             m = str(modo).strip().lower()
             if m in ("cerrado", "offline", "bunker", "1", "true"):
-                nuevo_cerrado = True
+                nuevo_modo = "cerrado"
+            elif m in ("autorizable", "puntual", "ask", "solicitar"):
+                nuevo_modo = "autorizable"
             elif m in ("abierto", "desarrollo", "online", "dev", "0", "false"):
-                nuevo_cerrado = False
+                nuevo_modo = "abierto"
             else:
-                raise ValueError(f"Modo de búnker no válido: '{modo}'. Usa 'cerrado' o 'abierto'.")
+                raise ValueError(
+                    f"Modo de búnker no válido: '{modo}'. Usa 'cerrado', 'autorizable' o 'abierto'."
+                )
         elif cerrado is not None:
-            nuevo_cerrado = bool(cerrado)
+            nuevo_modo = "cerrado" if bool(cerrado) else "abierto"
         else:
-            nuevo_cerrado = not bool(self.modo_bunker_cerrado)
+            orden = {"cerrado": "autorizable", "autorizable": "abierto", "abierto": "cerrado"}
+            nuevo_modo = orden.get(modo_actual, "cerrado")
 
+        self.modo_bunker = nuevo_modo
+        self._bunker_autorizacion_activa = None
+        nuevo_cerrado = nuevo_modo != "abierto"
         self.modo_bunker_cerrado = nuevo_cerrado
-        self.cache.guardar_preferencia("modo_bunker", "cerrado" if nuevo_cerrado else "abierto")
+        self.cache.guardar_preferencia("modo_bunker", nuevo_modo)
         os.environ["GUARIDA_MODO_OFFLINE"] = "1" if nuevo_cerrado else "0"
 
-        if nuevo_cerrado:
+        if nuevo_modo == "cerrado":
             if self.gestor_tunel.estado().get("activo"):
                 self.detener_tunel_remoto()
-            self._consola("Modo Búnker CERRADO (aislamiento 100% offline activo).", "SISTEMA")
+            self._consola("Modo Búnker CERRADO (aislamiento 100% offline activo).", "BUNKER")
+        elif nuevo_modo == "autorizable":
+            if self.gestor_tunel.estado().get("activo"):
+                self.detener_tunel_remoto()
+            self._consola(
+                "Modo Búnker AUTORIZABLE: permanece cerrado y pedirá permiso puntual antes de cada acción con Internet.",
+                "BUNKER",
+            )
         else:
             self._consola(
                 "Modo Búnker ABIERTO (modo desarrollo/red habilitado). Recuerda cerrarlo al terminar.",
-                "SISTEMA",
+                "BUNKER",
             )
             self.iniciar_comprobacion_actualizaciones_asincrona()
             self.iniciar_sincronizacion_catalogo_asincrona()
         return self.obtener_estado_bunker()
 
-    def iniciar_sincronizacion_catalogo_asincrona(self) -> bool:
+    def iniciar_sincronizacion_catalogo_asincrona(self, autorizado_bunker: bool = False) -> bool:
         """Lanza en segundo plano la verificacion de URLs y hashes SHA-256 del catalogo."""
-        if self.modo_bunker_cerrado:
+        modo = getattr(self, "modo_bunker", "cerrado" if self.modo_bunker_cerrado else "abierto")
+        if modo == "cerrado":
             return False
+        if modo == "autorizable" and not autorizado_bunker:
+            raise PermissionError(
+                "AUTORIZACION_BUNKER_REQUERIDA: El búnker está en modo autorizable. Confirma permiso puntual para 'sincronizar catálogo online'."
+            )
         if getattr(self, "_sync_catalogo_en_curso", False):
             return False
         self._sync_catalogo_en_curso = True
 
         def _worker() -> None:
             try:
-                self._consola(
-                    "Sincronizando URLs y hashes SHA-256 del catálogo en SQLite...",
-                    "DESCARGA",
-                )
-                res = DescargadorModelos.sincronizar_catalogo_online(gestor_cache=self.cache)
-                self._invalidar_caches_modelos()
-                self._consola(
-                    f"Catálogo verificado: {res['modelos_verificados']} modelo(s) "
-                    f"({res['modelos_corregidos']} ruta(s) corregida(s)), "
-                    f"{res['herramientas_verificadas']} herramienta(s).",
-                    "DESCARGA",
-                )
+                with self.autorizar_accion_bunker(
+                    "sincronizar catálogo online", autorizado_explicito=True
+                ):
+                    self._consola(
+                        "Sincronizando URLs y hashes SHA-256 del catálogo en SQLite...",
+                        "DESCARGA",
+                    )
+                    res = DescargadorModelos.sincronizar_catalogo_online(gestor_cache=self.cache)
+                    self._invalidar_caches_modelos()
+                    self._consola(
+                        f"Catálogo verificado: {res['modelos_verificados']} modelo(s) "
+                        f"({res['modelos_corregidos']} ruta(s) corregida(s)), "
+                        f"{res['herramientas_verificadas']} herramienta(s).",
+                        "DESCARGA",
+                    )
             except Exception as exc:
                 self._consola(f"Error al sincronizar catálogo online: {exc}", "ERROR")
             finally:
@@ -987,30 +1093,27 @@ class ControladorWebGuarida:
             name="guarida-update-check",
         ).start()
 
-    def actualizar_guarida(self) -> dict[str, Any]:
-        """Aplica una actualizacion incremental de GuarIdA desde GitHub (solo archivos nuevos/modificados)."""
-        if self.modo_bunker_cerrado:
-            raise ValueError(
-                "El Modo Búnker está cerrado (100% offline). Ábrelo temporalmente desde la barra superior o Fase 7 para actualizar GuarIdA."
-            )
-        res = GestorActualizacionGuarida.aplicar_actualizacion()
-        if res.get("actualizado"):
-            tipo_r = str(res.get("tipo_reinicio") or "completo")
-            if tipo_r == "interfaz":
-                aviso_r = "Solo cambio la interfaz: recarga automatica de la ventana."
-            elif tipo_r == "ninguno":
-                aviso_r = "Solo documentacion/metadatos: no requiere reinicio."
+    def actualizar_guarida(self, autorizado_bunker: bool = False) -> dict[str, Any]:
+        """Aplica una actualizacion incremental de GuarIdA desde GitHub respetando el Búnker de 3 modos."""
+        with self.autorizar_accion_bunker("actualizar GuarIdA desde GitHub", autorizado_explicito=autorizado_bunker):
+            res = GestorActualizacionGuarida.aplicar_actualizacion()
+            if res.get("actualizado"):
+                tipo_r = str(res.get("tipo_reinicio") or "completo")
+                if tipo_r == "interfaz":
+                    aviso_r = "Solo cambio la interfaz: recarga automatica de la ventana."
+                elif tipo_r == "ninguno":
+                    aviso_r = "Solo documentacion/metadatos: no requiere reinicio."
+                else:
+                    aviso_r = "Requiere reinicio completo de GuarIdA."
+                self._consola(
+                    f"GuarIdA actualizado a '{res.get('version_nueva')}' "
+                    f"({len(res.get('archivos_actualizados') or [])} archivo(s) nuevos/modificados). {aviso_r}",
+                    "SISTEMA",
+                )
             else:
-                aviso_r = "Requiere reinicio completo de GuarIdA."
-            self._consola(
-                f"GuarIdA actualizado a '{res.get('version_nueva')}' "
-                f"({len(res.get('archivos_actualizados') or [])} archivo(s) nuevos/modificados). {aviso_r}",
-                "SISTEMA",
-            )
-        else:
-            self._consola(res.get("mensaje") or "GuarIdA ya esta actualizado.", "SISTEMA")
-        self._ultimas_actualizaciones = self.comprobar_actualizaciones_sistema()
-        return res
+                self._consola(res.get("mensaje") or "GuarIdA ya esta actualizado.", "SISTEMA")
+            self._ultimas_actualizaciones = self.comprobar_actualizaciones_sistema()
+            return res
 
     def _liberar_binarios_llama_en_uso(self) -> Optional[str]:
         """Detiene el servidor llama.cpp activo y procesos residuales en binarios/ para liberar DLLs en Windows."""
@@ -1060,11 +1163,18 @@ class ControladorWebGuarida:
         self,
         build_tag: Optional[str] = None,
         sha256_esperado: Optional[str] = None,
+        autorizado_bunker: bool = False,
     ) -> dict[str, Any]:
         """Delega la actualización verificada de llama-server en `web.servicios.descargas`."""
         from guarida_manager.web.servicios.descargas import actualizar_llama_server_ctrl
 
-        return actualizar_llama_server_ctrl(self, build_tag=build_tag, sha256_esperado=sha256_esperado)
+        with self.autorizar_accion_bunker(
+            f"actualizar llama-server ({build_tag or 'latest'})",
+            autorizado_explicito=autorizado_bunker,
+        ):
+            return actualizar_llama_server_ctrl(
+                self, build_tag=build_tag, sha256_esperado=sha256_esperado
+            )
 
     def _hidratar_modelos_locales_en_catalogo(self, locales: dict[str, dict[str, Any]]) -> None:
         """Delega la rehidratacion de modelos locales en `web.servicios.catalogo`."""
@@ -1394,8 +1504,9 @@ class ControladorWebGuarida:
         en_segundo_plano: bool = False,
         temperaturas: Optional[list[float]] = None,
         modo: str = "auto",
+        especialidades: Optional[list[str]] = None,
     ) -> dict[str, Any]:
-        """Delega la evaluacion de especialidades ('tecnicas' 16 | 'creativas' 10 | 'auto' 26) en `web.servicios.calibracion`."""
+        """Delega la evaluacion de especialidades ('tecnicas' 16 | 'creativas' 10 | 'auto' 26 | lista explicita) en `web.servicios.calibracion`."""
         from guarida_manager.web.servicios.calibracion import evaluar_especialidades_modelo_ctrl
 
         return evaluar_especialidades_modelo_ctrl(
@@ -1405,6 +1516,7 @@ class ControladorWebGuarida:
             en_segundo_plano=en_segundo_plano,
             temperaturas=temperaturas,
             modo=modo,
+            especialidades=especialidades,
         )
 
     def _obtener_resumen_especialidades_modelo(self, modelo_id: str) -> Optional[dict[str, Any]]:
@@ -1503,8 +1615,9 @@ class ControladorWebGuarida:
         modo_clinico: bool = False,
         tiene_proyecto: bool = False,
     ) -> dict[str, Any]:
-        """Resuelve el perfil CAM optimo para una consulta verificando vigencia de hardware y backend."""
+        """Resuelve el perfil CAM optimo para una consulta leyendo prioritariamente v2_cam (`evaluacion_v2.db`)."""
         from guarida_manager.calibracion import GestorPerfilesCAM
+        from guarida_manager.evaluacion_v2.persistencia_v2 import AlmacenEvaluacionV2
 
         target_id = str(modelo_id or self.modelo_activo_id or "").strip()
         hw = self._obtener_hw()
@@ -1513,11 +1626,40 @@ class ControladorWebGuarida:
             if h.id == "llama-server":
                 ver_llama = str(h.version or "")
                 break
-        ficha = (
-            self.cache.obtener_preferencia(f"{PREF_PREFIJO_CAM_FICHA}{target_id}_{hw.hash_hardware}", None)
-            if target_id
-            else None
-        )
+
+        ficha: Optional[dict[str, Any]] = None
+        if target_id:
+            ruta_v2 = Path(DIRECTORIO_RAIZ_GUARIDA) / "evaluacion_v2.db"
+            if ruta_v2.is_file():
+                try:
+                    filas_cam = AlmacenEvaluacionV2(ruta_v2).obtener_ultimos_cam(target_id)
+                    if filas_cam:
+                        c = filas_cam[0]
+                        t_prec = float(c.get("temperatura_precision", 0.1))
+                        t_eq = float(c.get("temperatura_equilibrada", 0.35))
+                        t_crea = float(c.get("temperatura_creativa", 0.65))
+                        lim_deg = c.get("umbral_degradacion_temp")
+                        ficha = {
+                            "modelo_id": target_id,
+                            "version_backend": str(c.get("version_motor") or ver_llama),
+                            "hash_hardware": str(c.get("hash_hardware") or hw.hash_hardware),
+                            "version_bateria": str(c.get("version_bateria") or "v2_estricta"),
+                            "limites_detectados": {
+                                "limite_fiabilidad": float(lim_deg) if lim_deg is not None else t_prec
+                            },
+                            "perfiles_descubiertos": {
+                                "precision": {"etiqueta": "Precisión v2", "temperature": t_prec},
+                                "matematicas": {"etiqueta": "Matemáticas v2", "temperature": t_prec},
+                                "codigo_refactor": {"etiqueta": "Código v2", "temperature": t_prec},
+                                "equilibrado": {"etiqueta": "Equilibrado v2", "temperature": t_eq},
+                                "analisis": {"etiqueta": "Análisis v2", "temperature": t_eq},
+                                "creatividad": {"etiqueta": "Creativa v2", "temperature": t_crea},
+                                "redaccion": {"etiqueta": "Redacción v2", "temperature": t_crea},
+                                "exploracion": {"etiqueta": "Exploración v2", "temperature": t_crea},
+                            },
+                        }
+                except Exception as exc:
+                    logger.debug("Error leyendo v2_cam para '%s': %s", target_id, exc)
         return GestorPerfilesCAM.resolver_configuracion_tarea(
             ficha_cam=ficha,
             consulta=consulta,
@@ -1878,11 +2020,20 @@ class ControladorWebGuarida:
             for e in estados
         ]
 
-    def descargar_herramienta_bunker(self, herramienta_id: str, forzar: bool = False) -> dict[str, Any]:
+    def descargar_herramienta_bunker(
+        self,
+        herramienta_id: str,
+        forzar: bool = False,
+        autorizado_bunker: bool = False,
+    ) -> dict[str, Any]:
         """Delega la descarga de herramientas del bunker en `web.servicios.descargas`."""
         from guarida_manager.web.servicios.descargas import descargar_herramienta_bunker_ctrl
 
-        return descargar_herramienta_bunker_ctrl(self, herramienta_id=herramienta_id, forzar=forzar)
+        with self.autorizar_accion_bunker(
+            f"descargar herramienta '{herramienta_id}'",
+            autorizado_explicito=autorizado_bunker,
+        ):
+            return descargar_herramienta_bunker_ctrl(self, herramienta_id=herramienta_id, forzar=forzar)
 
     @staticmethod
     def _extraer_mb_progreso(msg: str) -> tuple[Optional[float], Optional[float]]:
@@ -1985,57 +2136,90 @@ class ControladorWebGuarida:
             "parciales_eliminados": eliminados,
         }
 
-    def descargar_modelo(self, modelo_id: str, en_segundo_plano: bool = False) -> dict[str, Any]:
+    def descargar_modelo(
+        self,
+        modelo_id: str,
+        en_segundo_plano: bool = False,
+        autorizado_bunker: bool = False,
+    ) -> dict[str, Any]:
         """Descarga un modelo del catálogo (síncrono o en segundo plano con progreso vivo)."""
         if not modelo_id:
             raise ValueError("Se requiere 'modelo_id'.")
-        if en_segundo_plano:
-            with self._lock_descargas:
-                prev = self._descargas_activas.get(modelo_id)
-                if (
-                    modelo_id in self._descargas_en_ejecucion
-                    or (prev and prev.get("estado") in ("descargando", "en_cola"))
+        # Validar política de búnker antes de encolar o iniciar descarga
+        with self.autorizar_accion_bunker(
+            f"descargar modelo '{modelo_id}'",
+            autorizado_explicito=autorizado_bunker,
+        ):
+            if not en_segundo_plano:
+                return self._ejecutar_descarga_modelo_sync(modelo_id)
+        with self._lock_descargas:
+            prev = self._descargas_activas.get(modelo_id)
+            if (
+                modelo_id in self._descargas_en_ejecucion
+                or (prev and prev.get("estado") in ("descargando", "en_cola"))
+            ):
+                return {"ok": True, "iniciado": True, "modelo_id": modelo_id, "duplicada": True}
+        mod_def = CatalogoModelos.obtener_modelo(modelo_id)
+        self._registrar_trabajo_descarga(
+            job_id=modelo_id,
+            nombre=mod_def.nombre_legible if mod_def else modelo_id,
+            tipo="modelo",
+            estado="en_cola",
+            pct=0.0,
+            mensaje="En cola...",
+            reiniciar_si_inactivo=True,
+        )
+
+        def _worker() -> None:
+            try:
+                with self.autorizar_accion_bunker(
+                    f"descargar modelo '{modelo_id}'",
+                    autorizado_explicito=True,
                 ):
-                    return {"ok": True, "iniciado": True, "modelo_id": modelo_id, "duplicada": True}
-            mod_def = CatalogoModelos.obtener_modelo(modelo_id)
-            self._registrar_trabajo_descarga(
-                job_id=modelo_id,
-                nombre=mod_def.nombre_legible if mod_def else modelo_id,
-                tipo="modelo",
-                estado="en_cola",
-                pct=0.0,
-                mensaje="En cola...",
-                reiniciar_si_inactivo=True,
-            )
-
-            def _worker() -> None:
-                try:
                     self._ejecutar_descarga_modelo_sync(modelo_id)
-                except Exception as _exc_ign:
-                    logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
+            except Exception as _exc_ign:
+                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
-            threading.Thread(target=_worker, daemon=True).start()
-            return {"ok": True, "iniciado": True, "modelo_id": modelo_id}
-        return self._ejecutar_descarga_modelo_sync(modelo_id)
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"ok": True, "iniciado": True, "modelo_id": modelo_id}
 
-    def descargar_embeddings_conformes(self, en_segundo_plano: bool = False) -> dict[str, Any]:
+    def descargar_embeddings_conformes(
+        self,
+        en_segundo_plano: bool = False,
+        autorizado_bunker: bool = False,
+    ) -> dict[str, Any]:
         """Delega la descarga de embeddings conformes en `web.servicios.descargas`."""
         from guarida_manager.web.servicios.descargas import descargar_embeddings_conformes_ctrl
 
-        return descargar_embeddings_conformes_ctrl(self, en_segundo_plano=en_segundo_plano)
+        with self.autorizar_accion_bunker(
+            "descargar embeddings conformes",
+            autorizado_explicito=autorizado_bunker,
+        ):
+            if not en_segundo_plano:
+                return descargar_embeddings_conformes_ctrl(self, en_segundo_plano=False)
+        return descargar_embeddings_conformes_ctrl(self, en_segundo_plano=True)
 
     def descargar_modelos_seleccionados(
         self,
         modelos_ids: Optional[list[str]] = None,
         en_segundo_plano: bool = False,
+        autorizado_bunker: bool = False,
     ) -> dict[str, Any]:
         """Delega la descarga por lotes de modelos seleccionados en `web.servicios.descargas`."""
         from guarida_manager.web.servicios.descargas import descargar_modelos_seleccionados_ctrl
 
+        with self.autorizar_accion_bunker(
+            "descargar modelos seleccionados",
+            autorizado_explicito=autorizado_bunker,
+        ):
+            if not en_segundo_plano:
+                return descargar_modelos_seleccionados_ctrl(
+                    self, modelos_ids=modelos_ids, en_segundo_plano=False
+                )
         return descargar_modelos_seleccionados_ctrl(
             self,
             modelos_ids=modelos_ids,
-            en_segundo_plano=en_segundo_plano,
+            en_segundo_plano=True,
         )
 
     def iniciar_motor(
@@ -2076,6 +2260,25 @@ class ControladorWebGuarida:
             salida.append(item)
         return salida
 
+    def _obtener_funcion_embedding_activa(self) -> Optional[Callable[[str], list[float]]]:
+        """Devuelve una funcion de embedding real si el servidor de embeddings esta activo."""
+        cli_emb = getattr(self, "cliente_emb", None)
+        gestor_emb = getattr(self, "gestor_emb", None)
+        if cli_emb is None or not hasattr(cli_emb, "calcular_embedding"):
+            return None
+        if gestor_emb is not None and not gestor_emb.esta_activo():
+            return None
+
+        def _embed(texto: str) -> list[float]:
+            try:
+                vec = cli_emb.calcular_embedding(texto)
+                return list(vec) if vec else []
+            except Exception as exc:
+                logger.debug("Fallo transitorio obteniendo embedding RAG: %s", exc)
+                return []
+
+        return _embed
+
     def crear_proyecto(
         self,
         nombre: str,
@@ -2092,12 +2295,15 @@ class ControladorWebGuarida:
             raise ValueError(f"La ruta no existe o no es una carpeta válida: {ruta_limpia}")
         reg = self.proyectos.crear_proyecto(nombre_limpio, ruta_p, descripcion)
         self._consola(f"Indexando proyecto '{nombre_limpio}' ({ruta_p})...", "RAG")
+        fn_emb = self._obtener_funcion_embedding_activa()
         resumen = self.proyectos.escanear_e_indexar_proyecto(
-            reg.id, modelo_emb_id=self.motor_emb_id
+            reg.id,
+            funcion_embedding=fn_emb,
+            modelo_emb_id=self.motor_emb_id,
         )
         self._consola(
             f"Proyecto '{nombre_limpio}' indexado: {resumen.get('archivos_procesados', 0)} archivo(s), "
-            f"{resumen.get('fragmentos_totales', resumen.get('chunks', 0))} fragmentos.",
+            f"{resumen.get('fragmentos_totales', resumen.get('chunks_texto', resumen.get('chunks', 0)))} fragmentos.",
             "RAG",
         )
         return {"proyecto": asdict(reg), "indexacion": resumen}
@@ -2107,8 +2313,11 @@ class ControladorWebGuarida:
         if not proyecto_id:
             raise ValueError("Se requiere 'proyecto_id'.")
         self._consola(f"Reindexando proyecto '{proyecto_id}' (AST + RAG)...", "RAG")
+        fn_emb = self._obtener_funcion_embedding_activa()
         resumen = self.proyectos.escanear_e_indexar_proyecto(
-            proyecto_id, modelo_emb_id=self.motor_emb_id
+            proyecto_id,
+            funcion_embedding=fn_emb,
+            modelo_emb_id=self.motor_emb_id,
         )
         self._consola(
             f"Reindexación completada para '{proyecto_id}': {resumen.get('archivos_procesados', 0)} archivo(s).",
@@ -2656,15 +2865,27 @@ class ControladorWebGuarida:
         self,
         consentimiento: bool,
         url_colector: Optional[str] = None,
+        autorizado_bunker: bool = False,
     ) -> dict[str, Any]:
         """Exporta y envia metricas anonimas tras consentimiento explicito."""
         hw = self._obtener_hw()
-        res = enviar_contribucion_comunidad(
-            gestor_cache=self.cache,
-            consentimiento_explicito=bool(consentimiento),
-            hw=hw,
-            url_colector=url_colector,
-        )
+        if url_colector:
+            with self.autorizar_accion_bunker(
+                "enviar contribución comunitaria", autorizado_explicito=autorizado_bunker
+            ):
+                res = enviar_contribucion_comunidad(
+                    gestor_cache=self.cache,
+                    consentimiento_explicito=bool(consentimiento),
+                    hw=hw,
+                    url_colector=url_colector,
+                )
+        else:
+            res = enviar_contribucion_comunidad(
+                gestor_cache=self.cache,
+                consentimiento_explicito=bool(consentimiento),
+                hw=hw,
+                url_colector=None,
+            )
         self._consola(
             f"Contribucion comunitaria anonima exportada en {res['archivo_exportado']}",
             "SISTEMA",
@@ -2994,6 +3215,15 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
         cuerpo = json.dumps(_serializar_json(payload), ensure_ascii=False).encode("utf-8")
         self._enviar_bytes(codigo, "application/json; charset=utf-8", cuerpo, cabeceras_extra=cabeceras_extra)
 
+    def _enviar_html(
+        self,
+        codigo: int,
+        html_texto: str,
+        cabeceras_extra: Optional[list[tuple[str, str]]] = None,
+    ) -> None:
+        cuerpo = str(html_texto or "").encode("utf-8")
+        self._enviar_bytes(codigo, "text/html; charset=utf-8", cuerpo, cabeceras_extra=cabeceras_extra)
+
     def _es_peticion_loopback_real(self) -> bool:
         """Comprueba la IP real del socket TCP mediante ipaddress (no la cabecera Host)."""
         return es_ip_loopback(self.client_address)
@@ -3070,11 +3300,20 @@ class ManejadorHTTPGuarida(BaseHTTPRequestHandler):
                 if tok_canje:
                     ctrl.registrar_resultado_auth(ip_cli, True)
                     return True, ctrl.firma_cookie_remota(tok_canje, rol=ROL_ADMIN), ROL_ADMIN
+                ctrl.registrar_resultado_auth(ip_cli, False)
+                if not ctrl.permite_intento_auth(ip_cli):
+                    self._auth_rate_limited = True
+                return False, None, ""
             token_qs = (qs.get("token") or [""])[0]
-            rol_qs = ctrl.resolver_rol_token(token_qs) if token_qs else None
-            if rol_qs:
-                ctrl.registrar_resultado_auth(ip_cli, True)
-                return True, ctrl.firma_cookie_remota(token_qs, rol=rol_qs), rol_qs
+            if token_qs:
+                rol_qs = ctrl.resolver_rol_token(token_qs)
+                if rol_qs:
+                    ctrl.registrar_resultado_auth(ip_cli, True)
+                    return True, ctrl.firma_cookie_remota(token_qs, rol=rol_qs), rol_qs
+                ctrl.registrar_resultado_auth(ip_cli, False)
+                if not ctrl.permite_intento_auth(ip_cli):
+                    self._auth_rate_limited = True
+                return False, None, ""
 
         return False, None, ""
 
@@ -3221,6 +3460,15 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             self._despachar_get_autenticado(ruta, qs)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             return
+        except PermissionError as exc:
+            msg = str(exc)
+            self._enviar_json(
+                HTTPStatus.FORBIDDEN,
+                {
+                    "error": msg,
+                    "bunker_requiere_autorizacion": "AUTORIZACION_BUNKER_REQUERIDA" in msg,
+                },
+            )
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
@@ -3285,6 +3533,15 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             self._despachar_post_autenticado(ruta)
         except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
             return
+        except PermissionError as exc:
+            msg = str(exc)
+            self._enviar_json(
+                HTTPStatus.FORBIDDEN,
+                {
+                    "error": msg,
+                    "bunker_requiere_autorizacion": "AUTORIZACION_BUNKER_REQUERIDA" in msg,
+                },
+            )
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
@@ -3335,6 +3592,15 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 if router.manejar_delete(self, ruta, qs, body):
                     return
             self._enviar_json(HTTPStatus.NOT_FOUND, {"error": f"Endpoint no encontrado: {ruta}"})
+        except PermissionError as exc:
+            msg = str(exc)
+            self._enviar_json(
+                HTTPStatus.FORBIDDEN,
+                {
+                    "error": msg,
+                    "bunker_requiere_autorizacion": "AUTORIZACION_BUNKER_REQUERIDA" in msg,
+                },
+            )
         except (ValueError, FileNotFoundError) as exc:
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
@@ -3442,16 +3708,20 @@ def _registrar_resumen_arranque(ctrl: ControladorWebGuarida) -> None:
         logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
 
 
-def _imprimir_banner_web(url: str) -> None:
+def _imprimir_banner_web(url: str, ctrl: Optional[ControladorWebGuarida] = None, t_arranque_s: float = 0.0) -> None:
     if not sys.stdout:
         return
-    print("=" * 75, flush=True)
-    print("  GUARIDA // CONSOLA EN VIVO & INTERFAZ WEB", flush=True)
-    print("=" * 75, flush=True)
-    print(f"  URL local soberana:  {url}", flush=True)
-    print("  Estado:              100% offline / loopback local", flush=True)
-    print("  Cierre mutuo:        Cerrar la web cierra esta consola (y viceversa)", flush=True)
-    print("=" * 75, flush=True)
+    bunker_est = ctrl.obtener_estado_bunker()["etiqueta"] if ctrl is not None else "100% offline / loopback local"
+    idle_on = ctrl.obtener_cierre_inactividad_activo() if ctrl is not None else True
+    print("=" * 78, flush=True)
+    print("  GUARIDA v2 (v2_estricta) // CONSOLA EN VIVO & SERVIDOR WEB", flush=True)
+    print("=" * 78, flush=True)
+    print(f"  URL local soberana:  {url}  (arranque en {t_arranque_s:.2f}s)", flush=True)
+    print(f"  Modo Búnker:         {bunker_est}", flush=True)
+    print(f"  Cierre inactividad:  {'Activo (30 min; avisará en la web al parar)' if idle_on else 'Desactivado'}", flush=True)
+    print("  Leyenda consola:     [MOTOR] inferencia · [V2]/[TESTS] evaluación · [BUNKER] red · [ERROR]", flush=True)
+    print("  Atajo salida limpia: Ctrl+C aquí o cerrar todas las pestañas de GuarIdA", flush=True)
+    print("=" * 78, flush=True)
 
 
 def _cerrar_servidor_web_bg(srv: Any) -> None:
@@ -3498,14 +3768,23 @@ def ejecutar_web_hasta_cierre(
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             url = f"http://{host}:{int(srv.server_address[1])}"
 
+    t_boot_ini = time.perf_counter()
     srv.controlador.reiniciar_monitor_cierre()
+    logger.info("=== SESION GUARIDA v2_estricta ===")
     logger.info(f"Interfaz Web Autoalojada activa en: {url} (cierre automático al cerrar navegador)")
-    _imprimir_banner_web(url)
-    _registrar_resumen_arranque(srv.controlador)
+    _imprimir_banner_web(url, srv.controlador, time.perf_counter() - t_boot_ini)
 
     if abrir_navegador:
         sufijo = ruta_inicial if ruta_inicial.startswith("/") else f"/{ruta_inicial}"
         webbrowser.open(url if sufijo == "/" else f"{url}{sufijo}")
+
+    # Mantenimiento y diagnóstico de arranque en segundo plano para abrir el navegador al instante
+    threading.Thread(
+        target=_registrar_resumen_arranque,
+        args=(srv.controlador,),
+        daemon=True,
+        name="guarida-boot-summary",
+    ).start()
 
     try:
         while not srv.controlador.debe_finalizar_por_cierre_web():
@@ -3633,7 +3912,8 @@ def _relanzar_proceso_guarida() -> None:
     args = [sys.executable, *sys.argv]
     if "--no-browser" not in args:
         args.append("--no-browser")
-    cwd = str(DIRECTORIO_RAIZ_GUARIDA)
+    raiz_proyecto = Path(DIRECTORIO_RAIZ_GUARIDA).parent
+    cwd = str(raiz_proyecto if (raiz_proyecto / "src").is_dir() else DIRECTORIO_RAIZ_GUARIDA)
     kwargs: dict[str, Any] = {"cwd": cwd, "close_fds": True}
     if os.name == "nt":
         flags = getattr(_sp, "DETACHED_PROCESS", 0x00000008) | getattr(_sp, "CREATE_NEW_PROCESS_GROUP", 0x00000200)

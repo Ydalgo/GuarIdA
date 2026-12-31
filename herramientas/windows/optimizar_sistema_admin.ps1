@@ -23,6 +23,8 @@ $GuidBalanced = "381b4222-f694-41f0-9685-ff5bb260df2e"
 $SubProcessor = "54533251-82be-4824-96c1-47b60b740d00"
 $SettingMin = "893dee8e-2bef-41e0-89c6-b55d0929964c"
 $SettingMax = "bc5038f7-23e0-4960-96da-33abaf5935ec"
+$SubPcie = "501a4d13-42af-4429-9fd1-a8218c268e20"
+$SettingAspm = "ee12f906-d277-404b-b6da-e5fa1a576df5"
 $NombrePlanTurbo = "GuarIdA Turbo"
 $NombrePlanEnfriamiento = "GuarIdA Enfriamiento"
 
@@ -49,7 +51,7 @@ function Mostrar-AvisoYBeneficios {
     Write-Host "  2. Exclusion en Windows Defender para 'binarios\' y 'datos\models\':"
     Write-Host "     acelera la carga y el cambio de modelos GGUF de varios GB."
     Write-Host "  3. Esquemas de energia gestionados por GuarIdA (sin volver a pedir admin):"
-    Write-Host "     - 'GuarIdA Turbo' (min 5%, max 100%) para inferencia y afinamiento."
+    Write-Host "     - 'GuarIdA Turbo' (min 5%, max 100%, PCIe ASPM desactivado) para inferencia y afinamiento."
     Write-Host "     - 'GuarIdA Enfriamiento' (min 5%, max 65% AC / 55% DC) para pausas termicas."
     Write-Host "     Se guardan sus GUID en 'datos\planes_energia.json'."
     Write-Host ""
@@ -215,7 +217,14 @@ $planes = (& powercfg /list) -join "`n"
 if ($planes -notmatch $GuidHighPerf) {
     & powercfg -duplicatescheme $GuidHighPerf | Out-Null
 }
-$guidTurbo = Asegurar-PlanEnergia -Nombre $NombrePlanTurbo -GuidBase $GuidHighPerf -Descripcion "Perfil GuarIdA de alto rendimiento para inferencia y afinamiento (min 5%, max 100%)." -MinAc 5 -MaxAc 100 -MinDc 5 -MaxDc 100
+$guidTurbo = Asegurar-PlanEnergia -Nombre $NombrePlanTurbo -GuidBase $GuidHighPerf -Descripcion "Perfil GuarIdA de alto rendimiento para inferencia y afinamiento (min 5%, max 100%, PCIe ASPM off)." -MinAc 5 -MaxAc 100 -MinDc 5 -MaxDc 100
+try {
+    # Desactiva PCIe Link State Power Management (ASPM = 0) unicamente en 'GuarIdA Turbo' para evitar latencias de despertar GPU
+    & powercfg /setacvalueindex $guidTurbo $SubPcie $SettingAspm 0 | Out-Null
+    & powercfg /setdcvalueindex $guidTurbo $SubPcie $SettingAspm 0 | Out-Null
+} catch {
+    Write-Host "      [AVISO] No se pudo ajustar PCIe ASPM en 'GuarIdA Turbo': $($_.Exception.Message)" -ForegroundColor DarkYellow
+}
 $guidEnfriamiento = Asegurar-PlanEnergia -Nombre $NombrePlanEnfriamiento -GuidBase $GuidBalanced -Descripcion "Perfil GuarIdA de enfriamiento activo sin Turbo Boost (min 5%, max 65% AC / 55% DC)." -MinAc 5 -MaxAc 65 -MinDc 5 -MaxDc 55
 $infoPlanes = @{
     fecha_iso         = (Get-Date).ToUniversalTime().ToString("o")

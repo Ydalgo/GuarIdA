@@ -52,6 +52,14 @@ class InformacionHardware:
     reserva_sistema_gb: float = 0.0             # Reserva minima vital para que el SO no sufra OOM
     extensiones_isa_cpu: tuple[str, ...] = ()   # Extensiones SIMD detectadas (T2)
 
+    @property
+    def ram_libre_gb(self) -> float:
+        """RAM disponible real en GB (leida al vuelo sin coste de subproceso)."""
+        try:
+            return round(psutil.virtual_memory().available / (1024**3), 2)
+        except Exception:
+            return max(0.0, round(self.ram_total_gb - self.reserva_sistema_gb, 2))
+
 
 def obtener_modelo_cpu() -> str:
     sistema = platform.system()
@@ -314,9 +322,29 @@ def calcular_hash_hardware(
     return hashlib.sha256(huella_cruda.encode("utf-8")).hexdigest()
 
 
+_HW_CACHE_VALOR: Optional[InformacionHardware] = None
+_HW_CACHE_TS: float = 0.0
+_HW_CACHE_CLAVE: str = ""
+
+
 def obtener_informacion_hardware(
     ruta_binario_llama: Optional[Path | str] = None,
+    *,
+    forzar: bool = False,
 ) -> InformacionHardware:
+    global _HW_CACHE_VALOR, _HW_CACHE_TS, _HW_CACHE_CLAVE
+    import time as _time
+
+    clave = str(ruta_binario_llama or "")
+    ahora = _time.monotonic()
+    if (
+        not forzar
+        and _HW_CACHE_VALOR is not None
+        and _HW_CACHE_CLAVE == clave
+        and (ahora - _HW_CACHE_TS) < 120.0
+    ):
+        return _HW_CACHE_VALOR
+
     modelo_cpu = obtener_modelo_cpu()
     nucleos_fisicos, nucleos_logicos = obtener_nucleos_cpu()
     ram_total_bytes = obtener_memoria_ram_total()
@@ -350,7 +378,7 @@ def obtener_informacion_hardware(
         nombre_gpu=nombre_gpu_principal,
     )
 
-    return InformacionHardware(
+    info = InformacionHardware(
         modelo_cpu=modelo_cpu,
         nucleos_fisicos=nucleos_fisicos,
         nucleos_logicos=nucleos_logicos,
@@ -366,6 +394,10 @@ def obtener_informacion_hardware(
         reserva_sistema_gb=reserva_so_gb,
         extensiones_isa_cpu=hwd.detectar_extensiones_isa_cpu(),
     )
+    _HW_CACHE_VALOR = info
+    _HW_CACHE_TS = _time.monotonic()
+    _HW_CACHE_CLAVE = clave
+    return info
 
 
 def recomendar_motores_por_hardware(

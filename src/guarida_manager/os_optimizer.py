@@ -117,10 +117,27 @@ def establecer_ecoqos_proceso(pid: Optional[int] = None, activar: bool = True) -
                 _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
 
 
-def activar_temporizador_1ms() -> bool:
-    """Fija resolucion multimedia de 1 ms en Windows (reduce jitter de latencia y polling)."""
+def desactivar_temporizador_1ms() -> bool:
+    """Restaura la resolucion estandar del temporizador de Windows para permitir estados C profundos."""
+    global _TIMER_1MS_ACTIVO
+    if platform.system() != "Windows" or not _TIMER_1MS_ACTIVO:
+        return False
+    try:
+        winmm = ctypes.windll.winmm
+        winmm.timeEndPeriod(1)
+        _TIMER_1MS_ACTIVO = False
+        return True
+    except Exception as _exc_ign:
+        _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
+    return False
+
+
+def activar_temporizador_1ms(forzar: bool = False) -> bool:
+    """Fija resolucion multimedia de 1 ms en Windows solo bajo opt-in (GUARIDA_TIMER_1MS=1 o forzar=True)."""
     global _TIMER_1MS_ACTIVO
     if platform.system() != "Windows":
+        return False
+    if not forzar and os.environ.get("GUARIDA_TIMER_1MS", "0").strip() != "1":
         return False
     if _TIMER_1MS_ACTIVO:
         return True
@@ -128,7 +145,7 @@ def activar_temporizador_1ms() -> bool:
         winmm = ctypes.windll.winmm
         if winmm.timeBeginPeriod(1) == 0:
             _TIMER_1MS_ACTIVO = True
-            atexit.register(lambda: winmm.timeEndPeriod(1))
+            atexit.register(desactivar_temporizador_1ms)
             return True
     except Exception as _exc_ign:
         _logger_os.debug("Excepcion controlada en os_optimizer.py: %s", _exc_ign)
@@ -168,6 +185,7 @@ def restaurar_plan_energia() -> bool:
             ["powercfg", "/setactive", guid],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=4,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
         )
@@ -206,6 +224,7 @@ def establecer_plan_energia(guid: str) -> bool:
             ["powercfg", "/setactive", str(guid).strip()],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=4,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
         )

@@ -43,7 +43,11 @@ class TestCrypto(unittest.TestCase):
             datos_cifrados_b64=base64.b64encode(cifrado).decode("ascii"),
             mac_autenticacion_hex=mac,
         )
-        recuperado = BovedaCriptograficaPostcuantica.descifrar_datos(sobre_v1, clave)
+        with self.assertRaises(ValueError):
+            BovedaCriptograficaPostcuantica.descifrar_datos(sobre_v1, clave)
+        recuperado = BovedaCriptograficaPostcuantica.descifrar_datos(
+            sobre_v1, clave, permitir_v1_heredado=True
+        )
         self.assertEqual(recuperado.decode("utf-8"), mensaje)
 
     def test_falla_autenticacion_si_clave_es_erronea(self):

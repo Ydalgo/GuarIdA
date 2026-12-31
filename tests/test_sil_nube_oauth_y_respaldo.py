@@ -139,7 +139,10 @@ class TestSILNubeOAuthYRespaldo(unittest.TestCase):
     def test_web_ui_incluye_tarjeta_oauth(self):
         raiz = Path(__file__).resolve().parent.parent / "src" / "guarida_manager" / "web" / "static"
         html = (raiz / "index.html").read_text(encoding="utf-8")
-        js = (raiz / "app.js").read_text(encoding="utf-8")
+        js = "\n".join(
+            (raiz / p).read_text(encoding="utf-8")
+            for p in ("app.js", "js/integraciones_ui.js", "js/services/sistema_api.js")
+        )
         self.assertIn("phase9-oauth-card", html)
         self.assertIn("btn-oauth-connect", html)
         self.assertIn("/api/oauth/start", js)

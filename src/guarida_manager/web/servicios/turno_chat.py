@@ -196,12 +196,19 @@ def preparar_turno_chat(
     rag_desactivado_por_seleccion = modo_rag_norm == "general"
 
     if proy_activo:
+        fn_emb_activa = (
+            ctrl._obtener_funcion_embedding_activa()
+            if hasattr(ctrl, "_obtener_funcion_embedding_activa")
+            else None
+        )
         if (
             proy_activo["id"] not in ctrl.proyectos._chunks_texto
             and proy_activo["id"] not in ctrl.proyectos._arboles_codigo
         ):
             ctrl.proyectos.escanear_e_indexar_proyecto(
-                proy_activo["id"], modelo_emb_id=ctrl.motor_emb_id
+                proy_activo["id"],
+                funcion_embedding=fn_emb_activa,
+                modelo_emb_id=ctrl.motor_emb_id,
             )
 
         docs_idx = ctrl.cache.listar_documentos_proyecto(proy_activo["id"])
@@ -275,6 +282,7 @@ def preparar_turno_chat(
                     proyecto_id=proy_activo["id"],
                     consulta=consulta_rag,
                     top_k=top_k_turno,
+                    funcion_embedding=fn_emb_activa,
                     presupuesto_tokens=decision_rag.presupuesto_tokens_rag,
                     decision_presupuesto=decision_rag,
                     archivos_seleccionados=seleccion_archivos,
@@ -434,6 +442,7 @@ def preparar_turno_chat(
     return {
         "comando_resultado": None,
         "msg": msg,
+        "proyecto_id": proy_activo["id"] if proy_activo else proyecto_id,
         "sesion_id_activa": sesion_id_activa,
         "mensajes_envio": mensajes_envio,
         "max_tokens": max_tokens_turno,

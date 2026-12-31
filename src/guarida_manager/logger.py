@@ -3,6 +3,7 @@
 
 import logging
 import logging.handlers
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -65,15 +66,22 @@ def inicializar_logging(
 
                 msg_error = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
                 logger.critical(f"EXCEPCIÓN NO CONTROLADA:\n{msg_error}")
-                print("\n" + "!" * 75)
-                print(f"[ERROR CRÍTICO]: Se produjo un error no controlado en el sistema.")
-                print(f"Detalle: {exc_value}")
-                print(f"El informe detallado del fallo se ha registrado en:\n  {archivo_log}")
-                print("!" * 75)
-                try:
-                    input("\nPresiona [Enter] para continuar...")
-                except Exception:
-                    pass
+                # Escribir siempre a stderr (nunca stdout) para no corromper MCP JSON-RPC ni CLI --json
+                print("\n" + "!" * 75, file=sys.stderr)
+                print("[ERROR CRÍTICO]: Se produjo un error no controlado en el sistema.", file=sys.stderr)
+                print(f"Detalle: {exc_value}", file=sys.stderr)
+                print(f"El informe detallado del fallo se ha registrado en:\n  {archivo_log}", file=sys.stderr)
+                print("!" * 75, file=sys.stderr)
+                es_interactivo = (
+                    os.environ.get("GUARIDA_HEADLESS", "0") != "1"
+                    and getattr(sys.stdin, "isatty", lambda: False)()
+                    and getattr(sys.stderr, "isatty", lambda: False)()
+                )
+                if es_interactivo:
+                    try:
+                        input("\nPresiona [Enter] para continuar...")
+                    except (EOFError, OSError):
+                        pass
 
             sys.excepthook = _excepthook_personalizado
 

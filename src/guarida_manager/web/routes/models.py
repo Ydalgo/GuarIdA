@@ -32,13 +32,39 @@ def _get_models_search(handler: Any, qs: dict[str, list[str]]) -> None:
 
 
 def _get_models_list(handler: Any, qs: dict[str, list[str]]) -> None:
+    from guarida_manager.motores.taxonomia_hf import clasificar_pipeline_tags_modelo
+    from guarida_manager.web.servicios.calibracion_v2 import obtener_resultados_v2_ctrl
+
     ctrl = handler.controlador
     modelos = ctrl.listar_catalogo_modelos()
     if _es_verdadero(qs, "solo_viables"):
         modelos = [m for m in modelos if m.get("viable_hardware", True) or m.get("en_disco")]
+    try:
+        por_modelo_v2 = obtener_resultados_v2_ctrl(ctrl).get("por_modelo") or {}
+    except (OSError, RuntimeError, ValueError):
+        por_modelo_v2 = {}
+    enriquecidos: list[dict[str, Any]] = []
+    for m in modelos:
+        item = dict(m)
+        mid = str(item.get("id") or "")
+        item["evaluacion_v2"] = por_modelo_v2.get(mid)
+        try:
+            item["taxonomia_hf"] = clasificar_pipeline_tags_modelo(
+                mid,
+                ruta_local=item.get("ruta_local") if item.get("en_disco") else None,
+                categoria_catalogo=item.get("categoria"),
+                filename=item.get("filename"),
+                repo_hf=item.get("repo_hf") or item.get("repo_origen"),
+                pipeline_tag_hf=item.get("pipeline_tag"),
+                tags_hf=item.get("tags") if isinstance(item.get("tags"), list) else None,
+                tamano_gb=item.get("tamano_gb"),
+            )
+        except Exception:
+            item["taxonomia_hf"] = None
+        enriquecidos.append(item)
     handler._enviar_json(
         HTTPStatus.OK,
-        {"modelos": modelos, "emb_ganadores": ctrl.obtener_ganadores_embedding()},
+        {"modelos": enriquecidos, "emb_ganadores": ctrl.obtener_ganadores_embedding()},
     )
 
 
@@ -87,7 +113,222 @@ def _get_b2_matrix(handler: Any, qs: dict[str, list[str]]) -> None:
     )
 
 
+def _get_motores_estado(handler: Any, _qs: dict[str, list[str]]) -> None:
+    from guarida_manager.motores import listar_motores_con_estado
+
+    handler._enviar_json(HTTPStatus.OK, {"ok": True, "motores": listar_motores_con_estado()})
+
+
+def _post_motores_descargar(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.motores import descargar_y_desplegar_motor
+
+    motor_id = str(body.get("motor_id") or "").strip()
+    if not motor_id:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Falta 'motor_id'."})
+        return
+    autorizado = bool(body.get("autorizado_bunker"))
+    with handler.controlador.autorizar_accion_bunker(
+        f"descargar motor '{motor_id}'", autorizado_explicito=autorizado
+    ):
+        try:
+            asset = descargar_y_desplegar_motor(
+                motor_id, forzar_cpu=bool(body.get("forzar_cpu", False))
+            )
+            handler._enviar_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "motor_id": asset.motor_id,
+                    "tag_name": asset.tag_name,
+                    "nombre_archivo": asset.nombre_archivo,
+                    "directorio_destino": str(asset.directorio_destino),
+                    "sha256_esperado": asset.sha256_esperado,
+                    "es_vulkan": asset.es_vulkan,
+                },
+            )
+        except Exception as exc:
+            handler._enviar_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": str(exc)})
+
+
+def _post_motores_plan_barrido(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.hardware import obtener_informacion_hardware
+    from guarida_manager.motores import (
+        definir_bateria_tests_motor,
+        generar_plan_barrido_hardware,
+        resolver_motor_para_modelo,
+    )
+
+    modelo_id = str(body.get("modelo_id") or "").strip()
+    motor_id = str(body.get("motor_id") or "").strip()
+    if not motor_id and modelo_id:
+        motor_id = resolver_motor_para_modelo(modelo_id).id
+    if not motor_id:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Falta 'motor_id' o 'modelo_id'."})
+        return
+    hw = obtener_informacion_hardware()
+    plan = generar_plan_barrido_hardware(
+        motor_id,
+        nucleos_cpu=int(getattr(hw, "nucleos_logicos", None) or getattr(hw, "nucleos_fisicos", 4) or 4),
+        ram_total_gb=float(getattr(hw, "ram_total_gb", 16.0) or 16.0),
+        vram_gb=float(getattr(hw, "gtt_disponible_gb", 0.0) or 0.0),
+        tamano_gb=float(body.get("tamano_gb") or 0.0),
+        tiene_gpu=bool(getattr(hw, "tiene_aceleracion_gpu", False)),
+    )
+    handler._enviar_json(
+        HTTPStatus.OK,
+        {
+            "ok": True,
+            "motor_id": motor_id,
+            "plan_barrido": plan,
+            "bateria_tests": definir_bateria_tests_motor(motor_id),
+        },
+    )
+
+
+def _resolver_ruta_modelo_local(ctrl: Any, modelo_id: str) -> str:
+    from guarida_manager import menu_actions
+
+    locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(ctrl.cache)}
+    reg = locales.get(modelo_id)
+    if not reg or not reg.get("ruta_local"):
+        raise FileNotFoundError(f"Modelo '{modelo_id}' no encontrado en disco local.")
+    return str(reg["ruta_local"])
+
+
+def _post_motores_ejecutar_barrido(handler: Any, body: dict[str, Any]) -> None:
+    from dataclasses import asdict
+    from guarida_manager.motores import ejecutar_barrido_motor, resolver_motor_para_modelo
+
+    modelo_id = str(body.get("modelo_id") or "").strip()
+    motor_id = str(body.get("motor_id") or "").strip()
+    if not motor_id and modelo_id:
+        motor_id = resolver_motor_para_modelo(modelo_id).id
+    if not motor_id or not modelo_id:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Se requieren 'motor_id' y 'modelo_id'."})
+        return
+    try:
+        ruta_local = _resolver_ruta_modelo_local(handler.controlador, modelo_id)
+        res = ejecutar_barrido_motor(
+            motor_id,
+            modelo_id,
+            ruta_local,
+            hw=handler.controlador._obtener_hw(),
+        )
+        status = HTTPStatus.OK if res.exito else HTTPStatus.BAD_REQUEST
+        handler._enviar_json(status, {"ok": res.exito, **asdict(res)})
+    except (FileNotFoundError, ValueError) as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
+def _post_motores_ejecutar_test(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.motores import ejecutar_test_multimodal_motor, resolver_motor_para_modelo
+
+    modelo_id = str(body.get("modelo_id") or "").strip()
+    motor_id = str(body.get("motor_id") or "").strip()
+    if not motor_id and modelo_id:
+        motor_id = resolver_motor_para_modelo(modelo_id).id
+    if not motor_id or not modelo_id:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Se requieren 'motor_id' y 'modelo_id'."})
+        return
+    raw_seeds = body.get("seeds")
+    seeds = tuple(int(s) for s in raw_seeds) if isinstance(raw_seeds, list) and len(raw_seeds) >= 2 else (101, 202)
+    try:
+        ruta_local = _resolver_ruta_modelo_local(handler.controlador, modelo_id)
+        res = ejecutar_test_multimodal_motor(
+            motor_id,
+            modelo_id,
+            ruta_local,
+            seeds=seeds,
+            config_hw=body.get("config_hw") if isinstance(body.get("config_hw"), dict) else None,
+            hw=handler.controlador._obtener_hw(),
+        )
+        handler.controlador._catalogo_cache = None
+        handler._enviar_json(HTTPStatus.OK, res)
+    except (FileNotFoundError, ValueError) as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
+def _get_v2_status(handler: Any, _qs: dict[str, list[str]]) -> None:
+    from guarida_manager.web.servicios.calibracion_v2 import obtener_estado_v2_ctrl
+
+    handler._enviar_json(HTTPStatus.OK, obtener_estado_v2_ctrl(handler.controlador))
+
+
+def _get_v2_results(handler: Any, qs: dict[str, list[str]]) -> None:
+    from guarida_manager.web.servicios.calibracion_v2 import obtener_resultados_v2_ctrl
+
+    modelo_id = (qs.get("modelo_id") or [""])[0].strip() or None
+    handler._enviar_json(
+        HTTPStatus.OK,
+        obtener_resultados_v2_ctrl(handler.controlador, modelo_id=modelo_id),
+    )
+
+
+def _post_v2_run_specialties(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.web.servicios.calibracion_v2 import ejecutar_especialidades_v2_ctrl
+
+    try:
+        res = ejecutar_especialidades_v2_ctrl(
+            handler.controlador,
+            modelo_id=body.get("modelo_id"),
+            especialidades=body.get("especialidades") if isinstance(body.get("especialidades"), list) else None,
+            grupo=str(body.get("grupo") or "tecnicas"),
+            modo_ejecucion=str(body.get("modo_ejecucion") or "escalera_adaptativa"),
+            temperatura=float(body.get("temperatura") or 0.0),
+            en_segundo_plano=bool(body.get("async", True)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+    except ValueError as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
+def _post_v2_run_cam(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.web.servicios.calibracion_v2 import ejecutar_cam_v2_ctrl
+
+    try:
+        res = ejecutar_cam_v2_ctrl(
+            handler.controlador,
+            modelo_id=body.get("modelo_id"),
+            en_segundo_plano=bool(body.get("async", True)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+    except ValueError as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
+def _post_v2_run_embedding(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.web.servicios.calibracion_v2 import ejecutar_embedding_v2_ctrl
+
+    try:
+        res = ejecutar_embedding_v2_ctrl(
+            handler.controlador,
+            modelo_id=body.get("modelo_id"),
+            en_segundo_plano=bool(body.get("async", True)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+    except ValueError as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
+def _post_v2_run_auto(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.web.servicios.calibracion_v2 import ejecutar_auto_v2_ctrl
+
+    try:
+        res = ejecutar_auto_v2_ctrl(
+            handler.controlador,
+            modelo_id=str(body.get("modelo_id") or ""),
+            modo_ejecucion=str(body.get("modo_ejecucion") or "escalera_adaptativa"),
+            incluir_barrido_hw=bool(body.get("incluir_barrido_hw", True)),
+            en_segundo_plano=bool(body.get("async", True)),
+        )
+        handler._enviar_json(HTTPStatus.OK, res)
+    except ValueError as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
 _GET_ROUTES: dict[str, GetHandler] = {
+    "/api/v2/status": _get_v2_status,
+    "/api/v2/results": _get_v2_results,
     "/api/settings/fine-tuning": lambda h, _q: h._enviar_json(
         HTTPStatus.OK, h.controlador.obtener_ajuste_fino()
     ),
@@ -112,6 +353,7 @@ _GET_ROUTES: dict[str, GetHandler] = {
     "/api/inference-server/profile": _get_inference_profile,
     "/api/models/filter": _get_models_filter,
     "/api/evaluation/b2-matrix": _get_b2_matrix,
+    "/api/motores": _get_motores_estado,
 }
 
 
@@ -136,23 +378,37 @@ def _post_calibrate_precision(handler: Any, body: dict[str, Any]) -> None:
 
 
 def _post_calibrate_embeddings(handler: Any, body: dict[str, Any]) -> None:
+    """Redirige la calibracion de embeddings directamente a v2_estricta (evaluacion_v2.db)."""
+    from guarida_manager.web.servicios.calibracion_v2 import ejecutar_embedding_v2_ctrl
+
     ctrl = handler.controlador
-    if bool(body.get("async")) or bool(body.get("todos")) or isinstance(body.get("modelos"), list):
-        raw_mods = body.get("modelos")
-        mods_list = [str(m) for m in raw_mods] if isinstance(raw_mods, list) else None
-        res = ctrl.calibrar_embeddings_lote(
-            modelos_ids=mods_list,
-            en_segundo_plano=bool(body.get("async", True)),
-            auto=bool(body.get("auto", False)),
-            nivel=str(body.get("nivel") or "quick"),
-            perfil=str(body.get("perfil") or "rapido"),
-        )
+    raw_mods = body.get("modelos")
+    if bool(body.get("todos")) and not isinstance(raw_mods, list):
+        locales = [
+            m["id"]
+            for m in ctrl.listar_catalogo_modelos()
+            if m.get("en_disco") and m.get("categoria") == "embedding"
+        ]
+    elif isinstance(raw_mods, list):
+        locales = [str(m) for m in raw_mods if str(m).strip()]
     else:
-        res = ctrl.calibrar_embedding(
-            modelo_id=str(body.get("modelo_id") or ""),
-            nivel=str(body.get("nivel") or "quick"),
+        mid = str(body.get("modelo_id") or "").strip()
+        locales = [mid] if mid else []
+
+    if not locales:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "No hay modelos de embeddings seleccionados."})
+        return
+
+    resultados = []
+    for mid in locales:
+        resultados.append(
+            ejecutar_embedding_v2_ctrl(
+                ctrl,
+                modelo_id=mid,
+                en_segundo_plano=bool(body.get("async", True)),
+            )
         )
-    handler._enviar_json(HTTPStatus.OK, res)
+    handler._enviar_json(HTTPStatus.OK, {"ok": True, "version_bateria": "v2_estricta", "trabajos": resultados})
 
 
 def _post_download_selected(handler: Any, body: dict[str, Any]) -> None:
@@ -161,6 +417,7 @@ def _post_download_selected(handler: Any, body: dict[str, Any]) -> None:
     res = handler.controlador.descargar_modelos_seleccionados(
         modelos_ids=ids_list,
         en_segundo_plano=bool(body.get("async")),
+        autorizado_bunker=bool(body.get("autorizado_bunker", False)),
     )
     handler._enviar_json(HTTPStatus.OK, res)
 
@@ -189,6 +446,9 @@ def _evaluar_rechazos_perfil(
             continue
         metricas = cfg.get("metricas") if isinstance(cfg.get("metricas"), dict) else {}
         if not metricas and cfg.get("tamano_gb") is None:
+            rechazos[modo_nombre] = [
+                "Faltan metricas verificadas o tamano_gb para evaluar admision de forma segura (fail-closed)."
+            ]
             continue
         clave_gate = (
             "guarida-rapido-hibrido"
@@ -239,7 +499,28 @@ def _post_inference_profile(handler: Any, body: dict[str, Any]) -> None:
     guardar_perfil_servidor(handler.controlador.cache, perfil)
     opencode_res = None
     if bool(body.get("sincronizar_opencode", False)):
-        ruta_oc = body.get("ruta_opencode") or resolver_ruta_config_global_opencode()
+        ruta_oc_raw = body.get("ruta_opencode")
+        if ruta_oc_raw:
+            from pathlib import Path as _Path
+
+            ruta_oc_s = str(ruta_oc_raw).strip()
+            if ".." in ruta_oc_s.replace("\\", "/").split("/"):
+                handler._enviar_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": "Ruta opencode invalida (path traversal)."},
+                )
+                return
+            ruta_oc_path = _Path(ruta_oc_s).resolve()
+            partes_low = {p.lower() for p in ruta_oc_path.parts}
+            if ruta_oc_path.suffix.lower() != ".json" or partes_low.intersection({"windows", "system32", ".ssh", "etc"}):
+                handler._enviar_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"ok": False, "error": "Solo se permite escribir archivos .json fuera de rutas de sistema."},
+                )
+                return
+            ruta_oc: Any = ruta_oc_path
+        else:
+            ruta_oc = resolver_ruta_config_global_opencode()
         opencode_res = sincronizar_perfiles_opencode(
             ruta_oc,
             modos_in,
@@ -263,6 +544,21 @@ def _post_deprecate_model(handler: Any, body: dict[str, Any]) -> None:
         handler._enviar_json(HTTPStatus.OK, {"ok": True, "modelo": res})
 
 
+def _post_catalog_refresh(handler: Any, body: dict[str, Any]) -> None:
+    from guarida_manager.downloader.catalog_pipeline import PipelineActualizacionCatalogo
+
+    with handler.controlador.autorizar_accion_bunker(
+        "refrescar catálogo de modelos en red",
+        autorizado_explicito=bool(body.get("autorizado_bunker", False)),
+    ):
+        res = PipelineActualizacionCatalogo(handler.controlador).ejecutar(
+            consultas=body.get("consultas") if isinstance(body.get("consultas"), list) else None,
+            auto_anadir=bool(body.get("auto_anadir", False)),
+            limite_por_consulta=int(body.get("limite_por_consulta") or 8),
+        )
+    handler._enviar_json(HTTPStatus.OK, res)
+
+
 _POST_ROUTES: dict[str, PostHandler] = {
     "/api/models/tune": lambda h, b: h._enviar_json(
         HTTPStatus.OK, {"afinados": h.controlador.afinar_modelos(modelo_id=b.get("modelo_id"))}
@@ -275,39 +571,13 @@ _POST_ROUTES: dict[str, PostHandler] = {
             en_segundo_plano=bool(b.get("async", False)),
         ),
     ),
-    "/api/models/calibrate-cam": lambda h, b: h._enviar_json(
-        HTTPStatus.OK,
-        h.controlador.calibrar_adaptativo_cam(
-            modelo_id=b.get("modelo_id"),
-            modo=str(b.get("modo") or "rapido"),
-            en_segundo_plano=bool(b.get("async", False)),
-        ),
-    ),
-    "/api/models/evaluate-specialties": lambda h, b: h._enviar_json(
-        HTTPStatus.OK,
-        h.controlador.evaluar_especialidades_modelo(
-            modelo_id=b.get("modelo_id"),
-            capa=str(b.get("capa") or "rapida"),
-            en_segundo_plano=bool(b.get("async", False)),
-            temperaturas=b.get("temperaturas"),
-            modo=str(b.get("modo") or "auto"),
-        ),
-    ),
+    "/api/models/calibrate-cam": _post_v2_run_cam,
+    "/api/models/evaluate-specialties": _post_v2_run_specialties,
     "/api/calibration/cancel": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
         h.controlador.cancelar_calibracion(modelo_id=b.get("modelo_id")),
     ),
-    "/api/models/auto-calibrate": lambda h, b: h._enviar_json(
-        HTTPStatus.OK,
-        h.controlador.ejecutar_auto_completo_modelo(
-            modelo_id=str(b.get("modelo_id") or ""),
-            perfil=str(b.get("perfil") or "rapido"),
-            nivel=str(b.get("nivel") or "quick"),
-            modo_evaluacion=str(b.get("modo_evaluacion") or "auto"),
-            modo_cam=str(b.get("modo_cam") or "rapido"),
-            en_segundo_plano=bool(b.get("async", False)),
-        ),
-    ),
+    "/api/models/auto-calibrate": _post_v2_run_auto,
     "/api/evaluation/b2-matrix": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
         h.controlador.evaluar_matriz_b2(
@@ -318,6 +588,8 @@ _POST_ROUTES: dict[str, PostHandler] = {
             categoria_norma=b.get("categoria_norma"),
         ),
     ),
+    "/api/motores/descargar": _post_motores_descargar,
+    "/api/motores/plan-barrido": _post_motores_plan_barrido,
     "/api/evaluation/b3-bca": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
         h.controlador.evaluar_agentico_b3(
@@ -365,6 +637,7 @@ _POST_ROUTES: dict[str, PostHandler] = {
         h.controlador.descargar_modelo(
             str(b.get("modelo_id") or ""),
             en_segundo_plano=bool(b.get("async")),
+            autorizado_bunker=bool(b.get("autorizado_bunker", False)),
         ),
     ),
     "/api/downloads/cancel": lambda h, b: h._enviar_json(
@@ -376,7 +649,10 @@ _POST_ROUTES: dict[str, PostHandler] = {
     ),
     "/api/models/download-compliant-embeddings": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
-        h.controlador.descargar_embeddings_conformes(en_segundo_plano=bool(b.get("async"))),
+        h.controlador.descargar_embeddings_conformes(
+            en_segundo_plano=bool(b.get("async")),
+            autorizado_bunker=bool(b.get("autorizado_bunker", False)),
+        ),
     ),
     "/api/models/download-selected": _post_download_selected,
     "/api/server/start": lambda h, b: h._enviar_json(
@@ -391,26 +667,19 @@ _POST_ROUTES: dict[str, PostHandler] = {
     "/api/server/stop": lambda h, _b: h._enviar_json(
         HTTPStatus.OK, {"servidor": h.controlador.detener_motor()}
     ),
-    "/api/catalog/sync": lambda h, _b: h._enviar_json(
+    "/api/catalog/sync": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
-        {"ok": True, "iniciado": h.controlador.iniciar_sincronizacion_catalogo_asincrona()},
+        {
+            "ok": True,
+            "iniciado": h.controlador.iniciar_sincronizacion_catalogo_asincrona(
+                autorizado_bunker=bool(b.get("autorizado_bunker", False))
+            ),
+        },
     ),
     "/api/models/catalog/add": lambda h, b: h._enviar_json(
         HTTPStatus.OK, {"ok": True, "modelo": h.controlador.registrar_modelo_remoto(b)}
     ),
-    "/api/models/catalog/refresh": lambda h, b: h._enviar_json(
-        HTTPStatus.OK,
-        __import__(
-            "guarida_manager.downloader.catalog_pipeline",
-            fromlist=["PipelineActualizacionCatalogo"],
-        )
-        .PipelineActualizacionCatalogo(h.controlador)
-        .ejecutar(
-            consultas=b.get("consultas") if isinstance(b.get("consultas"), list) else None,
-            auto_anadir=bool(b.get("auto_anadir", False)),
-            limite_por_consulta=int(b.get("limite_por_consulta") or 8),
-        ),
-    ),
+    "/api/models/catalog/refresh": _post_catalog_refresh,
     "/api/models/catalog/discard-candidate": lambda h, b: h._enviar_json(
         HTTPStatus.OK,
         {
@@ -442,6 +711,12 @@ _POST_ROUTES: dict[str, PostHandler] = {
     ),
     "/api/inference-server/profile": _post_inference_profile,
     "/api/models/deprecate": _post_deprecate_model,
+    "/api/v2/run-specialties": _post_v2_run_specialties,
+    "/api/v2/run-cam": _post_v2_run_cam,
+    "/api/v2/run-embedding": _post_v2_run_embedding,
+    "/api/v2/run-auto": _post_v2_run_auto,
+    "/api/motores/ejecutar-barrido": _post_motores_ejecutar_barrido,
+    "/api/motores/ejecutar-test": _post_motores_ejecutar_test,
 }
 
 

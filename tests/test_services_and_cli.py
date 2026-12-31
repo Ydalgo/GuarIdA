@@ -121,7 +121,7 @@ class TestServicesAndCli(unittest.TestCase):
                 self.assertEqual(r2.status, 200)
                 self.assertIn("simple-nav-bar", html)
                 self.assertIn("btn-toggle-ux-mode", html)
-                self.assertIn("wizard-5-card", html)
+                self.assertIn("btn-bunker-toggle", html)
             finally:
                 srv.shutdown()
                 srv.server_close()

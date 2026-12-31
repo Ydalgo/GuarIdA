@@ -294,7 +294,7 @@ def afinar_modelo_automatico(
         ctx = 2048 if hw.ram_total_gb < 8.0 else 4096
         batch = 256
         ubatch = 128
-        kv = "q8_0"
+        kv = "f16"
         fa = 0
         extra: list[str] = []
     elif excede_vram or (es_igpu and tamano_gb >= 6.0):
@@ -303,7 +303,7 @@ def afinar_modelo_automatico(
         ctx = 2048
         batch = 256
         ubatch = 128
-        kv = "q8_0"
+        kv = "f16"
         fa = 0
         extra = ["-nkvo", "--no-repack", "-dev", "none"]
     elif tamano_gb <= vram_util or tamano_gb <= 1.0:
@@ -311,8 +311,8 @@ def afinar_modelo_automatico(
         ctx = 8192 if hw.gtt_disponible_gb >= 12.0 else 4096
         batch = 512
         ubatch = 512
-        kv = "f16" if hw.gtt_disponible_gb >= 8.0 else "q8_0"
         fa = 1 if (hw.tipo_gpu_principal == "NVIDIA" and hw.tiene_aceleracion_gpu) else 0
+        kv = "f16" if (hw.gtt_disponible_gb >= 8.0 or fa == 0) else "q8_0"
         extra = []
     else:
         proporcion = max(0.20, min(0.85, vram_util / max(tamano_gb, 1.0)))
@@ -320,7 +320,7 @@ def afinar_modelo_automatico(
         ctx = 2048 if hw.gtt_disponible_gb < 8.0 else 4096
         batch = 256
         ubatch = 256
-        kv = "q8_0"
+        kv = "f16"
         fa = 0
         extra = []
 
@@ -459,7 +459,7 @@ def calcular_afinamiento_combinado(
 
 
 def obtener_mejores_parejas_combinadas(gestor_cache: GestorCache) -> list[dict[str, Any]]:
-    """Calcula y ordena el ranking de todas las combinaciones generativo + embedding locales."""
+    """Calcula y ordena el ranking de combinaciones generativo + embedding locales en O(1) consultas SQLite."""
     locales = obtener_modelos_locales(gestor_cache)
     def _es_emb(m_id: str) -> bool:
         ml = m_id.lower()
@@ -470,17 +470,78 @@ def obtener_mejores_parejas_combinadas(gestor_cache: GestorCache) -> list[dict[s
     if not embs or not gens:
         return []
 
+    hw = obtener_informacion_hardware()
+    hash_hw = hw.hash_hardware
+    cfgs_map: dict[str, dict[str, Any]] = {}
+    try:
+        with gestor_cache.sesion() as conn:
+            for row in conn.execute(
+                "SELECT * FROM configuraciones_optimas WHERE hash_hardware = ?;",
+                (hash_hw,),
+            ).fetchall():
+                d = dict(row)
+                mid = str(d.get("modelo_id") or "")
+                if mid and mid not in cfgs_map:
+                    cfgs_map[mid] = d
+    except Exception:
+        cfgs_map = {}
+
+    hilos_totales = max(1, hw.nucleos_fisicos) if hw.nucleos_fisicos > 0 else 4
+    hilos_emb = max(1, min(4, hilos_totales // 2))
+    hilos_gen = hilos_totales
+
     parejas = []
     for g in gens:
+        gid = g["id"]
+        cfg_gen = cfgs_map.get(gid) or {}
+        mem_gen = float(cfg_gen.get("gtt_pico_mb") or 4000.0)
+        score_gen = float(cfg_gen.get("tok_s_medido") or 20.0)
+        es_coder = "coder" in gid.lower() or "code" in gid.lower()
+        es_chat = "chat" in gid.lower() or "instruct" in gid.lower()
         for e in embs:
-            p = calcular_afinamiento_combinado(
-                gestor_cache,
-                g["id"],
-                e["id"],
-                Path(g["ruta_local"]),
-                Path(e["ruta_local"]),
+            eid = e["id"]
+            cfg_emb = cfgs_map.get(eid) or {}
+            mem_emb = float(cfg_emb.get("gtt_pico_mb") or 300.0)
+            score_emb = float(cfg_emb.get("tok_s_medido") or 25.0)
+            emb_lower = eid.lower()
+            bono = 5.0
+            rec = "Pareja balanceada para tareas mixtas de inferencia y embeddings"
+            if es_coder:
+                if "jina" in emb_lower and "code" in emb_lower:
+                    bono, rec = 8.5, "Óptimo para refactorización AST profunda y contexto amplio de código (8k)"
+                elif "bge" in emb_lower:
+                    bono, rec = 7.0, "Excelente equilibrio multilingüe y comprensión sintáctica densa"
+                elif "minilm" in emb_lower:
+                    bono, rec = 6.0, "Ultraligero: latencia mínima de vectorización en CPU/iGPU limitada"
+                else:
+                    rec = "Adecuado para asistencia de programación y búsqueda semántica"
+            elif es_chat:
+                if "bge" in emb_lower:
+                    bono, rec = 8.0, "Máxima precisión en diálogo contextual y recuperación RAG multilingüe"
+                elif "nomic" in emb_lower or "snowflake" in emb_lower:
+                    bono, rec = 7.5, "Alta fidelidad semántica en razonamiento y documentación técnica"
+                elif "minilm" in emb_lower:
+                    bono, rec = 6.5, "Respuesta instantánea para chat interactivo con bajo consumo de RAM"
+                else:
+                    rec = "Uso general equilibrado"
+            parejas.append(
+                {
+                    "modelo_gen_id": gid,
+                    "modelo_emb_id": eid,
+                    "score_conjunto": round((0.60 * score_gen) + (0.25 * score_emb) + bono, 2),
+                    "score_gen": score_gen,
+                    "score_emb": score_emb,
+                    "memoria_conjunta_mb": round(mem_gen + mem_emb, 1),
+                    "estrategia_cooperacion": "Secuencial (Caché SHA-256 AST + 100% Coder)",
+                    "hilos_emb": hilos_emb,
+                    "hilos_gen": hilos_gen,
+                    "ctx_emb": cfg_emb.get("ctx_size", 2048),
+                    "ctx_gen": cfg_gen.get("ctx_size", 4096),
+                    "ngl_emb": cfg_emb.get("n_gpu_layers", 0),
+                    "ngl_gen": cfg_gen.get("n_gpu_layers", 0),
+                    "recomendacion_uso": rec,
+                }
             )
-            parejas.append(p)
 
     parejas.sort(key=lambda x: x["score_conjunto"], reverse=True)
     return parejas

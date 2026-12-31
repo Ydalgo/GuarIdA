@@ -148,7 +148,33 @@
     const resp = await fetch(path, opts);
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.error || `Error HTTP ${resp.status}`);
+      const msg = String(data.error || `Error HTTP ${resp.status}`);
+      if (msg.includes("AUTORIZACION_BUNKER_REQUERIDA") && !options._bunkerRetried) {
+        const detalle = msg.replace("AUTORIZACION_BUNKER_REQUERIDA:", "").trim();
+        const ok = window.confirm(
+          `${detalle}\n\n¿Autorizas abrir el Búnker temporalmente SOLO para esta acción? Se volverá a cerrar automáticamente al terminar.`
+        );
+        if (ok) {
+          let nextBody = options.body;
+          if (typeof nextBody === "string" && nextBody.trim().startsWith("{")) {
+            try {
+              const parsed = JSON.parse(nextBody);
+              parsed.autorizado_bunker = true;
+              nextBody = JSON.stringify(parsed);
+            } catch (_) {
+              // Mantener body original si no es JSON objeto
+            }
+          } else if (!nextBody && String(options.method || "GET").toUpperCase() === "POST") {
+            nextBody = JSON.stringify({ autorizado_bunker: true });
+          }
+          const sep = path.includes("?") ? "&" : "?";
+          const retryPath = String(options.method || "GET").toUpperCase() === "GET"
+            ? `${path}${sep}autorizado_bunker=1`
+            : path;
+          return api(retryPath, { ...options, body: nextBody, _bunkerRetried: true });
+        }
+      }
+      throw new Error(msg);
     }
     return data;
   }
@@ -181,13 +207,14 @@
       refreshTunnelStatus();
       refreshStatus();
     } else if (num === 4) {
-      loadProjects();
-      loadSessions();
-    } else if (num === 5) {
       loadMemory();
       refreshOpenCodeStatus();
       refreshCoordinadorStatus();
       refreshMultiAgentStatus();
+      loadCatalog();
+    } else if (num === 5) {
+      loadProjects();
+      loadSessions();
       loadCatalog();
     }
   });
@@ -502,8 +529,10 @@
     api,
     classifyGenerativeSpeed,
     esc,
+    formatTuningDateTime,
     loadBook,
     loadCatalog,
+    openModelDetailInspector,
     refreshStatus,
     showToast,
     state,
@@ -645,21 +674,24 @@
   async function toggleBunkerMode() {
     const topBtn = $("btn-bunker-toggle-top");
     const p7Btn = $("btn-bunker-toggle-phase7");
-    const nextCerrado = !(state.status?.bunker?.cerrado !== false);
+    const modoActual = state.status?.bunker?.modo || (state.status?.bunker?.cerrado !== false ? "cerrado" : "abierto");
+    const siguiente = { cerrado: "autorizable", autorizable: "abierto", abierto: "cerrado" }[modoActual] || "cerrado";
     if (topBtn) topBtn.disabled = true;
     if (p7Btn) p7Btn.disabled = true;
     try {
-      const res = await api("/api/bunker/mode", { method: "POST", body: JSON.stringify({ cerrado: nextCerrado }) });
+      const res = await api("/api/bunker/mode", { method: "POST", body: JSON.stringify({ modo: siguiente }) });
       if (state.status) {
         state.status.bunker = res;
         updateStatusUI(state.status);
       }
-      showToast(
-        res.cerrado ? "Búnker cerrado: aislamiento 100% offline restaurado." : "Búnker abierto: modo desarrollo y acceso de red habilitados.",
-        res.cerrado ? "ok" : "info"
-      );
+      const toastMsg = res.modo === "cerrado"
+        ? "Búnker CERRADO: aislamiento 100% offline restaurado."
+        : res.modo === "autorizable"
+          ? "Búnker AUTORIZABLE: cerrado por defecto; pedirá permiso puntual por acción y volverá a cerrarse al terminar."
+          : "Búnker ABIERTO: modo desarrollo y acceso de red habilitados.";
+      showToast(toastMsg, res.modo === "cerrado" ? "ok" : "info");
       await Promise.all([refreshStatus(), refreshTunnelStatus(), loadBook(false), loadTools()]);
-      if (!res.cerrado) {
+      if (res.modo === "abierto") {
         api("/api/updates").then((upd) => {
           if (state.status) {
             state.status.actualizaciones = upd;
@@ -824,9 +856,15 @@
       state.discardColSort = { key: null, dir: "desc" }; renderPhase6ArchiveTable(true);
     });
     $("btn-toggle-activity")?.addEventListener("click", async () => {
-      const panel = $("right-activity-panel"), opening = panel ? panel.classList.contains("hidden") : true;
+      const opening = !Boolean(state.rightActivityVisible);
       setRightActivityVisible(opening, true);
-      if (opening) { try { renderCalibrationBanner(await api("/api/calibration/progress")); } catch (_) {} }
+      if (opening) {
+        try {
+          renderCalibrationBanner(await api("/api/calibration/progress"));
+        } catch (errAct) {
+          console.debug("[GuarIdA] Error refrescando actividad:", errAct);
+        }
+      }
     });
     osTuningModal?.addEventListener("click", (ev) => { if (ev.target === osTuningModal) cerrarOsTuningModal(); });
     initWorkbenchSplitters();
@@ -930,23 +968,28 @@
 
   function wireCalibrationAndTuningActions(bindAsync) {
     bindAsync("btn-calibrate-all-phase4", async () => {
-      const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
-      if (!locales.length) { showToast("No hay modelos descargados para probar.", "info"); return; }
-      showToast(`Iniciando Auto (4 en 1) de ${locales.length} modelo(s) en disco...`, "info");
+      const isNoLlama = window.GuarIdAAfinamientoReglas?.esModeloNoLlama || (() => false);
+      const locales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding" && !isNoLlama(m));
+      if (!locales.length) { showToast("No hay modelos generativos descargados para probar.", "info"); return; }
+      const modoEj = $("launch-v2-mode")?.value || "escalera_adaptativa";
+      showToast(`Iniciando Auto v2 (${modoEj}) de ${locales.length} modelo(s) en disco...`, "info");
       setRightActivityVisible(true, false);
-      const nivel = $("phase4-benchmark-level")?.value || "quick";
-      const modoEval = $("phase4-eval-profile")?.value || "auto";
       for (const m of locales) {
-        await api("/api/models/auto-calibrate", { method: "POST", body: JSON.stringify({ modelo_id: m.id, perfil: "rapido", nivel, modo_evaluacion: modoEval, modo_cam: "rapido", async: true }) });
+        await api("/api/v2/run-auto", {
+          method: "POST",
+          body: JSON.stringify({ modelo_id: m.id, modo_ejecucion: modoEj, incluir_barrido_hw: true, async: true }),
+        });
       }
       startCalibrationPolling();
     });
     bindAsync("btn-calibrate-embeddings-phase4", async () => {
       const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding");
       if (!embs.length) { showToast("No hay motores de embeddings descargados para probar.", "info"); return; }
-      showToast(`Iniciando Auto 2-en-1 (Barrido -> Tests RAG) de ${embs.length} embedding(s)...`, "info");
+      showToast(`Iniciando Embeddings v2 (v2_estricta) de ${embs.length} modelo(s)...`, "info");
       setRightActivityVisible(true, false);
-      await api("/api/embeddings/calibrate", { method: "POST", body: JSON.stringify({ todos: true, async: true, auto: true, nivel: $("phase4-benchmark-level")?.value || "quick" }) });
+      for (const m of embs) {
+        await api("/api/v2/run-embedding", { method: "POST", body: JSON.stringify({ modelo_id: m.id, async: true }) });
+      }
       startCalibrationPolling();
     });
     bindAsync("btn-tune-all-main", async () => {
@@ -1049,6 +1092,34 @@
       const msg = $("phase1-os-tuning-msg");
       if (msg) msg.textContent = "Revertido. Reinicia Windows para restaurar TDR original.";
       showToast("Optimización revertida", "info");
+      await loadOsTuningStatus();
+    });
+    bindAsync(
+      "btn-gpu-prefs-apply",
+      async () => {
+        const res = await api("/api/system/gpu-drivers/optimize", {
+          method: "POST",
+          body: JSON.stringify({ revertir: false }),
+        });
+        const n = (res.aplicados || []).length;
+        const msg = $("phase1-os-tuning-msg");
+        if (msg) {
+          msg.textContent = n > 0
+            ? `Preferencia GPU Alto Rendimiento aplicada a ${n} ejecutable(s) sin administrador.`
+            : "Todos los ejecutables de motor ya tenían GPU Alto Rendimiento.";
+        }
+        await loadOsTuningStatus();
+      },
+      { okMessage: "Preferencias GPU aplicadas sin admin" }
+    );
+    bindAsync("btn-gpu-prefs-revert", async () => {
+      const res = await api("/api/system/gpu-drivers/optimize", {
+        method: "POST",
+        body: JSON.stringify({ revertir: true }),
+      });
+      const msg = $("phase1-os-tuning-msg");
+      if (msg) msg.textContent = `Preferencias GPU revertidas (${(res.revertidos || []).length} entrada/s).`;
+      showToast("Preferencias GPU revertidas", "info");
       await loadOsTuningStatus();
     });
     bindAsync("btn-idle-shutdown-toggle", async () => {
@@ -1477,6 +1548,7 @@
   }
 
   async function init() {
+    window.GuarIdAState = state;
     applyTheme(state.theme);
     wireActions();
     wireIntegrationButtons();

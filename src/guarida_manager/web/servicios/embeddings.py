@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 import threading
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from guarida_manager import menu_actions
 from guarida_manager.comun.constantes import PREF_EMB_GANADORES
@@ -31,7 +32,10 @@ METRICAS_EMBEDDING_GANADORES: list[tuple[str, str, str, bool]] = [
 
 
 def calcular_ganadores_embedding(cache: Any, hash_hardware: str) -> dict[str, Any]:
-    """Calcula y persiste los embeddings ganadores (global, idioma, codigo AST y por metrica)."""
+    """Calcula y persiste los embeddings ganadores exclusivamente desde evaluacion_v2.db (`v2_embeddings`)."""
+    from guarida_manager import DIRECTORIO_RAIZ_GUARIDA
+    from guarida_manager.evaluacion_v2.persistencia_v2 import AlmacenEvaluacionV2
+
     modelos_locales = menu_actions.obtener_modelos_locales(cache)
     locales = {
         m["id"]
@@ -49,58 +53,58 @@ def calcular_ganadores_embedding(cache: Any, hash_hardware: str) -> dict[str, An
             if mod.categoria == "embedding"
         }
 
-    with cache.sesion() as conn:
-        filas = conn.execute(
-            """
-            SELECT modelo_id, tok_s_medido, precision_pct, score_general, precision_desglose_json
-            FROM configuraciones_optimas
-            WHERE hash_hardware = ? AND precision_desglose_json IS NOT NULL;
-            """,
-            (hash_hardware,),
-        ).fetchall()
+    ruta_v2 = Path(DIRECTORIO_RAIZ_GUARIDA) / "evaluacion_v2.db"
+    filas_v2: list[dict[str, Any]] = []
+    if ruta_v2.is_file():
+        try:
+            almacen = AlmacenEvaluacionV2(ruta_v2)
+            filas_v2 = almacen.obtener_ultimos_embeddings()
+        except Exception as _exc_ign:
+            logger.debug("No se pudo leer v2_embeddings para ganadores: %s", _exc_ign)
 
     locales_map = {m["id"]: m for m in modelos_locales}
     vistos: dict[str, dict[str, Any]] = {}
-    for f in filas:
-        mid = str(f["modelo_id"])
-        if mid not in locales:
+    for f in filas_v2:
+        mid = str(f.get("modelo_id") or "")
+        if not mid or (locales and mid not in locales):
             continue
-        try:
-            desg = json.loads(f["precision_desglose_json"] or "{}")
-        except Exception as _exc_ign:
-            logger.debug("JSON invalido en precision_desglose_json para embedding '%s': %s", mid, _exc_ign)
-            desg = {}
-        if desg.get("tipo") != "embedding":
+        if hash_hardware and f.get("hash_hardware") and str(f.get("hash_hardware")) != str(hash_hardware):
+            # Si existen resultados de este HW concreto, priorizarlos; en multi-HW no mezclar silenciosamente
             continue
         mod_def = CatalogoModelos.obtener_modelo(mid)
         tam_mb = float((locales_map.get(mid) or {}).get("tamano_mb") or 0.0)
         tam_gb = round(tam_mb / 1024.0, 2) if tam_mb > 0 else float(mod_def.tamano_gb if mod_def else 0.5)
-        emb_s = float(desg.get("emb_por_s") or f["tok_s_medido"] or 0.0)
-        lat_p95 = float(desg.get("latencia_p95_ms") or desg.get("latencia_ms") or 0.0)
-        vel_score = float(
-            desg.get("rendimiento_pct") or (100.0 * (emb_s / (emb_s + 15.0)) if emb_s > 0 else 0.0)
-        )
+        emb_s = float(f.get("frag_por_s") or 0.0)
+        lat_p95 = float(f.get("latencia_p95_ms") or 0.0)
+        vel_score = 100.0 * (emb_s / (emb_s + 15.0)) if emb_s > 0 else 0.0
         lat_score = (100.0 * (250.0 / (lat_p95 + 250.0))) if lat_p95 > 0 else vel_score
-        tam_score = float(desg.get("eficiencia_pct") or max(30.0, min(100.0, 100.0 - (tam_gb * 20.0))))
+        tam_score = max(30.0, min(100.0, 100.0 - (tam_gb * 20.0)))
         agilidad_pct = round((0.50 * vel_score) + (0.25 * lat_score) + (0.25 * tam_score), 1)
+        score_puro = float(f.get("score_calidad_puro") or 0.0)
+        robustez_v2 = round(
+            0.5 * float(f.get("hard_negatives_pct") or 0.0)
+            + 0.5 * float(f.get("negacion_pct") or 0.0),
+            1,
+        )
         entry = {
             "modelo_id": mid,
             "nombre": mod_def.nombre_legible if mod_def else mid,
-            "score_general": float(f["score_general"] or 0.0),
-            "precision_pct": float(f["precision_pct"] or 0.0),
-            "idioma_pct": float(desg.get("idioma_pct") or 0.0),
-            "codigo_pct": float(desg.get("codigo_pct") or 0.0),
-            "top1_pct": float(desg.get("top1_pct") or 0.0),
-            "recall3_pct": float(desg.get("recall3_pct") or 0.0),
-            "recall5_pct": float(desg.get("recall5_pct") or 0.0),
-            "mrr_pct": float(desg.get("mrr_pct") or 0.0),
-            "ndcg5_pct": float(desg.get("ndcg5_pct") or 0.0),
-            "robustez_pct": float(desg.get("robustez_pct") or 0.0),
-            "margen_coseno": float(desg.get("margen_coseno") or 0.0),
+            "score_general": score_puro,
+            "precision_pct": score_puro,
+            "idioma_pct": float(f.get("idioma_pct") or 0.0),
+            "codigo_pct": float(f.get("codigo_pct") or 0.0),
+            "top1_pct": float(f.get("top1_pct") or 0.0),
+            "recall3_pct": float(f.get("recall3_pct") or 0.0),
+            "recall5_pct": float(f.get("recall5_pct") or 0.0),
+            "mrr_pct": float(f.get("mrr_pct") or 0.0),
+            "ndcg5_pct": float(f.get("ndcg5_pct") or 0.0),
+            "robustez_pct": robustez_v2,
+            "margen_coseno": float(f.get("margen_hard_negative") or 0.0),
             "emb_por_s": emb_s,
             "latencia_p95_ms": round(lat_p95, 1),
             "tamano_gb": tam_gb,
             "agilidad_pct": agilidad_pct,
+            "version_bateria": str(f.get("version_bateria") or "v2_estricta"),
         }
         prev = vistos.get(mid)
         if prev is None or entry["score_general"] > prev["score_general"]:

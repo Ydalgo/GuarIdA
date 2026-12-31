@@ -67,19 +67,47 @@
     `;
   }
 
+  function renderTarjetaMotorEspecializado(esc, m) {
+    const badge = m.instalado
+      ? `<span class="badge badge-emerald">Instalado</span>`
+      : `<span class="badge badge-muted">Motor especializado</span>`;
+    const formatos = Array.isArray(m.formatos) ? m.formatos.join(", ").toUpperCase() : "";
+    const tipos = Array.isArray(m.tipos_modelo) ? m.tipos_modelo.join(", ") : "";
+    const btnDescarga = m.instalado
+      ? `<span class="muted-text">Listo en búnker</span>`
+      : `<button class="btn btn-primary btn-xs btn-dl-motor-esp" data-motor-id="${esc(m.id)}" type="button" title="Descargar última release oficial desde ${esc(m.repo_origen || "GitHub")}">Descargar motor</button>`;
+    return `
+      <div class="dl-card">
+        <div class="dl-card-head">
+          <strong>${esc(m.nombre || m.id)}</strong>
+          ${badge}
+        </div>
+        <div class="muted-text">${esc(m.descripcion || "")}</div>
+        <div class="muted-text" style="font-size:11px;margin-top:4px;">Tipos: ${esc(tipos)} · Formatos: ${esc(formatos)} · Repo: ${esc(m.repo_origen || "-")}</div>
+        <div class="row-between" style="margin-top:8px;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-xs btn-plan-motor-esp" data-motor-id="${esc(m.id)}" type="button" title="Ver plan de optimización hardware y batería de tests">Plan HW</button>
+          ${btnDescarga}
+        </div>
+      </div>
+    `;
+  }
+
   function renderPhase3Tools(ctx) {
     const { $, api, esc, loadBook, showToast, startDownloadPolling, state } = ctx;
     const grid = $("phase3-tools-grid");
     if (!grid) return;
-    const bunkerCerrado = state.status?.bunker?.cerrado !== false;
+    const bunkerCerrado = state.status?.bunker?.modo === "cerrado" || (
+      !state.status?.bunker?.modo && state.status?.bunker?.cerrado !== false
+    );
     const listaUpd = state.status?.actualizaciones?.herramientas || [];
     const updMap = new Map(listaUpd.map((u) => [u.herramienta, u]));
     const pendientesUpd = listaUpd.filter((u) => u.hay_actualizacion);
 
     actualizarBotonesHerramientas(ctx, bunkerCerrado, pendientesUpd);
-    grid.innerHTML = state.tools
-      .map((t) => renderTarjetaHerramienta(esc, t, updMap.get(t.id)))
-      .join("");
+    const tarjetasBase = (state.tools || []).map((t) => renderTarjetaHerramienta(esc, t, updMap.get(t.id)));
+    const motoresEsp = (state.motoresEspecializados || []).filter((m) => m && m.id !== "llama-server");
+    const tarjetasMotores = motoresEsp.map((m) => renderTarjetaMotorEspecializado(esc, m));
+    grid.innerHTML = [...tarjetasBase, ...tarjetasMotores].join("");
 
     grid.querySelectorAll(".btn-dl-tool").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -103,12 +131,59 @@
         }
       });
     });
+
+    grid.querySelectorAll(".btn-dl-motor-esp").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-motor-id");
+        if (!mid) return;
+        btn.disabled = true;
+        const orig = btn.textContent;
+        btn.textContent = "Descargando...";
+        showToast(`Descargando motor '${mid}'...`, "info");
+        try {
+          const res = await api("/api/motores/descargar", {
+            method: "POST",
+            body: JSON.stringify({ motor_id: mid }),
+          });
+          const dataMot = await api("/api/motores");
+          state.motoresEspecializados = dataMot.motores || [];
+          renderPhase3Tools(ctx);
+          showToast(`Motor '${mid}' instalado (${res?.tag_name || "latest"}).`, "ok");
+        } catch (err) {
+          showToast(`Error descargando '${mid}': ${err.message || err}`, "err");
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+    });
+
+    grid.querySelectorAll(".btn-plan-motor-esp").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const mid = btn.getAttribute("data-motor-id");
+        if (!mid) return;
+        try {
+          const res = await api("/api/motores/plan-barrido", {
+            method: "POST",
+            body: JSON.stringify({ motor_id: mid, tamano_gb: 2.0 }),
+          });
+          const etapas = (res?.plan_barrido || []).map((p) => p.etapa).join(", ");
+          const tests = (res?.bateria_tests || []).map((t) => t.nombre).join(" · ");
+          showToast(`Plan ${mid}: [${etapas}] | Tests: ${tests}`, "info");
+        } catch (err) {
+          showToast(`Error consultando plan HW de '${mid}': ${err.message || err}`, "err");
+        }
+      });
+    });
   }
 
   function crear(ctx) {
     async function loadTools() {
-      const data = await ctx.api("/api/tools");
-      ctx.state.tools = data.herramientas || [];
+      const [dataTools, dataMotores] = await Promise.all([
+        ctx.api("/api/tools"),
+        ctx.api("/api/motores").catch(() => ({ motores: [] })),
+      ]);
+      ctx.state.tools = dataTools.herramientas || [];
+      ctx.state.motoresEspecializados = dataMotores.motores || [];
       renderPhase3Tools(ctx);
     }
     return {

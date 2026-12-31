@@ -193,30 +193,43 @@
     const liveProgress = testing ? `<div class="dl-progress-track"><div class="dl-progress-fill" style="width:${Math.min(100, Math.max(8, job.pct || 0))}%"></div></div><div class="muted-text">${esc(job.paso_texto || "Evaluando...")}</div>` : errMsg ? `<div class="muted-text" style="color:#fda4af;">${esc(errMsg)}</div>` : "";
     const tokSEst = hasScores && desg.emb_por_s ? Number(desg.tok_s_medio ?? (Number(desg.emb_por_s) * 120)) : null;
     const velMediaEmb = hasScores && desg.emb_por_s ? `${Number(desg.emb_por_s).toFixed(1)} frag/s${tokSEst != null ? ` (~${Math.round(tokSEst)} tok/s)` : ""}` : "--";
+    const v2Emb = m.evaluacion_v2?.embedding || null;
+    const v2Badge = v2Emb
+      ? `<span class="badge badge-emerald" title="Calidad Pura v2_estricta (evaluacion_v2.db)">v2: ${Number(v2Emb.score_calidad_puro).toFixed(1)}%</span>`
+      : "";
+    const selSet = state.selectedTestModels || (state.selectedTestModels = new Set());
+    const chkEmbHtml = `<input type="checkbox" class="phase2-model-chk" data-select-model="${esc(m.id)}" ${selSet.has(m.id) ? "checked" : ""} aria-label="Seleccionar ${esc(m.id)} para lanzar pruebas v2" style="margin-right:8px;margin-top:3px;cursor:pointer;" />`;
 
     if (!isExpanded) {
-      return `<div class="card phase4-card phase4-card-collapsed ${hasScores ? "phase4-card-complete" : "phase4-card-untouched"} ${state.selectedDetailModelId === m.id ? "phase4-card-selected" : ""}" data-emb-toggle="${esc(m.id)}" title="Clic para expandir métricas">
+      return `<div class="card phase4-card phase4-card-collapsed ${v2Emb || hasScores ? "phase4-card-complete" : "phase4-card-untouched"} ${state.selectedDetailModelId === m.id ? "phase4-card-selected" : ""}" data-emb-toggle="${esc(m.id)}" title="Clic para expandir métricas">
         <div class="row-between" style="align-items:flex-start;">
-          <div>
-            <strong style="font-size:14.5px;">${esc(m.id)}</strong>
-            <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+          <div style="display:flex;align-items:flex-start;">
+            ${chkEmbHtml}
+            <div>
+              <strong style="font-size:14.5px;">${esc(m.id)}</strong>
+              <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+            </div>
           </div>
-          <div style="display:flex;gap:4px;align-items:center;">${statusBadge}<span class="muted-text" style="font-size:11px;">&#9662;</span></div>
+          <div style="display:flex;gap:4px;align-items:center;">${v2Badge}${statusBadge}<span class="muted-text" style="font-size:11px;">&#9662;</span></div>
         </div>
-        <div class="phase4-compact-score">${hasScores && scoreGen != null ? `<strong>Score: ${Number(scoreGen).toFixed(1)}/100</strong>` : `<span class="muted-text">Score: --/100</span>`} <span class="badge badge-muted">Temp: N/A (determinista)</span></div>
+        <div class="phase4-compact-score">${v2Emb ? `<strong>Calidad v2: ${Number(v2Emb.score_calidad_puro).toFixed(1)}/100</strong>` : hasScores && scoreGen != null ? `<span class="muted-text">Archivo v1: ${Number(scoreGen).toFixed(1)}/100</span>` : `<span class="muted-text">Calidad v2: --/100</span>`} <span class="badge badge-muted">Temp: N/A (determinista)</span></div>
         <div class="phase4-param-pills">
-          <span class="param-chip badge-muted">Top-1 ${hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--"}</span>
-          <span class="param-chip badge-muted">P95 ${hasScores && desg.latencia_p95_ms ? `${Math.round(Number(desg.latencia_p95_ms))} ms` : "--"}</span>
-          <span class="param-chip badge-muted">Vel. Media ${esc(velMediaEmb)}</span>
+          <span class="param-chip badge-muted">Top-1 ${v2Emb ? `${v2Emb.top1_pct}%` : (hasScores && desg.top1_pct != null ? `${desg.top1_pct}%` : "--")}</span>
+          <span class="param-chip badge-muted">HN ${v2Emb ? `${v2Emb.hard_negatives_pct}%` : "--"}</span>
+          <span class="param-chip badge-muted">P95 ${v2Emb ? `${Math.round(Number(v2Emb.latencia_p95_ms))} ms` : (hasScores && desg.latencia_p95_ms ? `${Math.round(Number(desg.latencia_p95_ms))} ms` : "--")}</span>
+          <span class="param-chip badge-muted">Vel. Media ${v2Emb ? `${Number(v2Emb.frag_por_s).toFixed(1)} frag/s` : esc(velMediaEmb)}</span>
         </div>
         ${liveProgress}
       </div>`;
     }
 
-    return `<div class="card phase4-card ${hasScores ? "phase4-card-complete" : "phase4-card-untouched"} ${state.selectedDetailModelId === m.id ? "phase4-card-selected" : ""}" data-model-detail="${esc(m.id)}">
+    return `<div class="card phase4-card ${v2Emb || hasScores ? "phase4-card-complete" : "phase4-card-untouched"} ${state.selectedDetailModelId === m.id ? "phase4-card-selected" : ""}" data-model-detail="${esc(m.id)}">
       <div class="row-between" style="align-items:flex-start;">
-        <div><strong style="font-size:14.5px;">${esc(m.id)}</strong><div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div>
-        <div style="display:flex;gap:4px;align-items:center;">${statusBadge}<button type="button" class="btn btn-ghost btn-xs" data-action="emb-collapse" data-model="${esc(m.id)}">&#9652; Comprimir</button></div>
+        <div style="display:flex;align-items:flex-start;">
+          ${chkEmbHtml}
+          <div><strong style="font-size:14.5px;">${esc(m.id)}</strong><div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(2)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div>
+        </div>
+        <div style="display:flex;gap:4px;align-items:center;">${v2Badge}${statusBadge}<button type="button" class="btn btn-ghost btn-xs" data-action="emb-collapse" data-model="${esc(m.id)}">&#9652; Comprimir</button></div>
       </div>
       ${liveProgress}
       <div class="phase4-scores">
@@ -316,14 +329,14 @@
       "emb-detail": (btn) => { const mid = btn.getAttribute("data-model"); if (mid) openModelDetailInspector(mid); },
       "emb-auto": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando Auto 2-en-1 para '${mid}' (progreso en Consola / calibración activa)...`, "info");
-        await modelosApi.autoCalibrate(mid, { nivel: $("phase4-benchmark-level")?.value || "quick" });
+        showToast(`Iniciando Embeddings v2 (v2_estricta) para '${mid}'...`, "info");
+        await modelosApi.runV2Embedding(mid, { async: true });
         bus.emit("calibration:poll");
       },
       "emb-calibrate": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando tests RAG de '${mid}'...`, "info");
-        await modelosApi.calibrateEmbeddings([mid], { nivel: $("phase4-benchmark-level")?.value || "quick" });
+        showToast(`Iniciando batería Embeddings v2 (Hard Negatives + código) de '${mid}'...`, "info");
+        await modelosApi.runV2Embedding(mid, { async: true });
         bus.emit("calibration:poll");
       },
       "emb-sweep": async (btn) => {
@@ -333,11 +346,24 @@
         bus.emit("calibration:poll");
       },
     }, { key: "phase4-embeddings-grid", showToast });
+    grid.querySelectorAll(".phase2-model-chk").forEach((chk) => {
+      chk.addEventListener("click", (ev) => ev.stopPropagation());
+      chk.addEventListener("change", (ev) => {
+        ev.stopPropagation();
+        const mid = chk.getAttribute("data-select-model");
+        const sel = state.selectedTestModels || (state.selectedTestModels = new Set());
+        if (chk.checked && mid) sel.add(mid);
+        else if (mid) sel.delete(mid);
+        global.GuarIdALanzador?.actualizarContadorSeleccion?.(ctx);
+      });
+    });
     global.GuarIdAActions.delegateActions(grid, {}, {
       key: "phase4-embeddings-toggle",
       attr: "data-emb-toggle",
       autoDisable: false,
-      defaultHandler: (card) => {
+      defaultHandler: (card, ev) => {
+        if (ev?.target?.closest?.("input, button")) return;
+        if (String(window.getSelection?.()?.toString?.() || "").trim()) return;
         const mid = card.getAttribute("data-emb-toggle");
         if (!mid) return;
         const set = state.expandedEmbCards || (state.expandedEmbCards = new Set());
@@ -350,7 +376,8 @@
       attr: "data-model-detail",
       autoDisable: false,
       defaultHandler: (card, ev) => {
-        if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+        if (ev.target && ev.target.closest && ev.target.closest("button, input")) return;
+        if (String(window.getSelection?.()?.toString?.() || "").trim()) return;
         const mid = card.getAttribute("data-model-detail");
         if (mid) openModelDetailInspector(mid);
       },

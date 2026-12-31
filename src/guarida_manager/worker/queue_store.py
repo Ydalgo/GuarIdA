@@ -240,34 +240,48 @@ class WorkerQueueStore:
             return [self._fila_a_dict(f) for f in filas]
 
     def reclamar_siguiente_tarea(self) -> Optional[dict[str, Any]]:
-        """Reclama atomicamente la siguiente tarea queued priorizando la cola reactiva."""
+        """Reclama atomicamente la siguiente tarea queued usando transaccion BEGIN IMMEDIATE."""
         ahora = time.time()
         with self._sesion() as conn:
-            fila = conn.execute(
-                """
-                SELECT * FROM worker_tasks
-                WHERE status = 'queued'
-                  AND (expires_at IS NULL OR expires_at > ?)
-                ORDER BY
-                    CASE WHEN queue_type = 'reactive' THEN 0 ELSE 1 END ASC,
-                    priority DESC,
-                    created_at ASC
-                LIMIT 1
-                """,
-                (ahora,),
-            ).fetchone()
-            if fila is None:
-                return None
-            task_id = fila["task_id"]
-            conn.execute(
-                "UPDATE worker_tasks SET status = 'running', updated_at = ? WHERE task_id = ? AND status = 'queued'",
-                (ahora, task_id),
-            )
-            actualizada = conn.execute(
-                "SELECT * FROM worker_tasks WHERE task_id = ?",
-                (task_id,),
-            ).fetchone()
-            return self._fila_a_dict(actualizada) if actualizada is not None else None
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                fila = conn.execute(
+                    """
+                    SELECT * FROM worker_tasks
+                    WHERE status = 'queued'
+                      AND (expires_at IS NULL OR expires_at > ?)
+                    ORDER BY
+                        CASE WHEN queue_type = 'reactive' THEN 0 ELSE 1 END ASC,
+                        priority DESC,
+                        created_at ASC
+                    LIMIT 1
+                    """,
+                    (ahora,),
+                ).fetchone()
+                if fila is None:
+                    conn.execute("COMMIT")
+                    return None
+                task_id = fila["task_id"]
+                cur = conn.execute(
+                    "UPDATE worker_tasks SET status = 'running', updated_at = ? WHERE task_id = ? AND status = 'queued'",
+                    (ahora, task_id),
+                )
+                if cur.rowcount != 1:
+                    conn.execute("ROLLBACK")
+                    return None
+                actualizada = conn.execute(
+                    "SELECT * FROM worker_tasks WHERE task_id = ?",
+                    (task_id,),
+                ).fetchone()
+                conn.execute("COMMIT")
+                return self._fila_a_dict(actualizada) if actualizada is not None else None
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK")
+                except sqlite3.Error as _exc_rb:
+                    _ = _exc_rb
+                raise
 
     def completar_tarea(
         self,

@@ -29,12 +29,19 @@ def conectar_sqlite_lectura_segura(
 ) -> Generator[sqlite3.Connection, None, None]:
     """Abre SQLite en solo lectura con fallback `?mode=ro&immutable=1` si WAL no puede abrir `-shm`."""
     ruta = Path(ruta_db)
+    conn: sqlite3.Connection | None = None
     try:
         conn = _abrir_sqlite_ro_uri(ruta, timeout_s=timeout_s, immutable=False)
         # Fuerza una lectura minima para detectar si WAL falla por falta de permisos sobre -shm
         conn.execute("SELECT 1 FROM sqlite_master LIMIT 1;").fetchall()
     except sqlite3.OperationalError:
+        if conn is not None:
+            conn.close()
         conn = _abrir_sqlite_ro_uri(ruta, timeout_s=timeout_s, immutable=True)
+    except Exception:
+        if conn is not None:
+            conn.close()
+        raise
     try:
         yield conn
     finally:
@@ -54,16 +61,24 @@ def conexion_sqlite_wal(
     """
     ruta = Path(ruta_db)
     en_solo_lectura = False
+    conn: sqlite3.Connection | None = None
     try:
         ruta.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(ruta), timeout=timeout_s)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
     except (sqlite3.OperationalError, OSError):
+        if conn is not None:
+            conn.close()
+            conn = None
         if not solo_lectura_fallback or not ruta.exists():
             raise
         conn = _abrir_sqlite_ro_uri(ruta, timeout_s=min(timeout_s, 0.5), immutable=True)
         en_solo_lectura = True
+    except Exception:
+        if conn is not None:
+            conn.close()
+        raise
     try:
         yield conn
         if not en_solo_lectura:

@@ -17,11 +17,11 @@ from guarida_manager.chat import obtener_parejas_recomendadas
 from guarida_manager.downloader.tools import GestorHerramientasBunker
 from guarida_manager.hardware import recomendar_motores_por_hardware
 from guarida_manager.motor_contexto_hibrido import determinar_perfil_hardware_rag
-from guarida_manager.telemetry import MetricasTelemetria
+from guarida_manager.telemetry import MetricasTelemetria, MonitorTelemetriaHardware
 
 
 def capturar_telemetria_rapida(hw: Any) -> MetricasTelemetria:
-    """Captura telemetría del sistema sin invocar subprocesos externos en cada sondeo."""
+    """Captura telemetría real no bloqueante (VRAM por nvidia-smi/RSS motor y temp caché/bg)."""
     cpu = psutil.cpu_percent(interval=None)
     vm = psutil.virtual_memory()
     ram_usada = (vm.total - vm.available) / (1024 ** 3)
@@ -29,22 +29,8 @@ def capturar_telemetria_rapida(hw: Any) -> MetricasTelemetria:
     ram_pct = vm.percent
 
     vram_total = hw.gtt_disponible_gb if hw.tiene_aceleracion_gpu else 0.0
-    vram_usada = min(vram_total, ram_usada * 0.4) if vram_total > 0 else 0.0
-
-    temp: Optional[float] = None
-    try:
-        if hasattr(psutil, "sensors_temperatures"):
-            temps = psutil.sensors_temperatures()
-            if temps:
-                for entradas in temps.values():
-                    for entrada in entradas:
-                        if entrada.current and entrada.current > 0:
-                            temp = float(entrada.current)
-                            break
-                    if temp is not None:
-                        break
-    except Exception:
-        temp = None
+    vram_usada = min(vram_total, MonitorTelemetriaHardware.obtener_vram_usada_real_gb()) if vram_total > 0 else 0.0
+    temp = MonitorTelemetriaHardware.obtener_temperatura_actual(no_bloquear=True)
 
     try:
         du = shutil.disk_usage(os.getcwd())

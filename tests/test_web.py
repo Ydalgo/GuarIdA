@@ -807,8 +807,12 @@ class TestServidorWebGuarida(unittest.TestCase):
         dummy_path = self.base_path / "emb.gguf"
         dummy_path.write_bytes(b"GGUF" + b"\x00" * 64)
 
-        with patch("guarida_manager.downloader.models.DescargadorModelos.descargar_modelo", return_value=dummy_path):
-            code_emb, res_emb = self._post("/api/models/download-compliant-embeddings", {"async": False})
+        self.ctrl.configurar_modo_bunker(modo="abierto")
+        try:
+            with patch("guarida_manager.downloader.models.DescargadorModelos.descargar_modelo", return_value=dummy_path):
+                code_emb, res_emb = self._post("/api/models/download-compliant-embeddings", {"async": False})
+        finally:
+            self.ctrl.configurar_modo_bunker(modo="cerrado")
 
         self.assertEqual(code_emb, 200)
         self.assertTrue(res_emb["ok"])
@@ -838,74 +842,78 @@ class TestServidorWebGuarida(unittest.TestCase):
             descargados.append(modelo_id)
             return {"ok": True, "modelo_id": modelo_id}
 
-        with (
-            patch(
-                "guarida_manager.web.server.menu_actions.obtener_modelos_locales",
-                return_value=[{"id": "qwen2.5-3b-chat-q4"}],
-            ),
-            patch.object(self.ctrl, "_ejecutar_descarga_modelo_sync", side_effect=fake_sync),
-        ):
-            code_dl, res_dl = self._post("/api/models/download-selected", {"async": False})
-            self.assertEqual(code_dl, 200)
-            self.assertTrue(res_dl["ok"])
-            self.assertEqual(res_dl["modelos"], ["qwen3-4b-q4"])
-            self.assertEqual(descargados, ["qwen3-4b-q4"])
+        self.ctrl.configurar_modo_bunker(modo="abierto")
+        try:
+            with (
+                patch(
+                    "guarida_manager.web.server.menu_actions.obtener_modelos_locales",
+                    return_value=[{"id": "qwen2.5-3b-chat-q4"}],
+                ),
+                patch.object(self.ctrl, "_ejecutar_descarga_modelo_sync", side_effect=fake_sync),
+            ):
+                code_dl, res_dl = self._post("/api/models/download-selected", {"async": False})
+                self.assertEqual(code_dl, 200)
+                self.assertTrue(res_dl["ok"])
+                self.assertEqual(res_dl["modelos"], ["qwen3-4b-q4"])
+                self.assertEqual(descargados, ["qwen3-4b-q4"])
 
-            code_skip, res_skip = self._post(
-                "/api/models/download-selected",
-                {"modelos": ["qwen2.5-3b-chat-q4"], "async": False},
-            )
-            self.assertEqual(code_skip, 200)
-            self.assertEqual(res_skip["modelos"], [])
-            self.assertEqual(res_skip["omitidos_en_disco"], ["qwen2.5-3b-chat-q4"])
-            self.assertEqual(descargados, ["qwen3-4b-q4"])
+                code_skip, res_skip = self._post(
+                    "/api/models/download-selected",
+                    {"modelos": ["qwen2.5-3b-chat-q4"], "async": False},
+                )
+                self.assertEqual(code_skip, 200)
+                self.assertEqual(res_skip["modelos"], [])
+                self.assertEqual(res_skip["omitidos_en_disco"], ["qwen2.5-3b-chat-q4"])
+                self.assertEqual(descargados, ["qwen3-4b-q4"])
 
-        # Verificar cola asíncrona pre-registrada para evitar carrera con /api/downloads/progress
-        gate = threading.Event()
-        async_done: list[str] = []
+            # Verificar cola asíncrona pre-registrada para evitar carrera con /api/downloads/progress
+            gate = threading.Event()
+            async_done: list[str] = []
 
-        def fake_sync_gated(modelo_id: str) -> dict:
-            gate.wait(timeout=5.0)
-            async_done.append(modelo_id)
-            with self.ctrl._lock_descargas:
-                self.ctrl._descargas_activas[modelo_id] = {
-                    "modelo_id": modelo_id,
-                    "estado": "ok",
-                    "pct": 100.0,
-                    "mensaje": "Completado en disco",
-                }
-            return {"ok": True, "modelo_id": modelo_id}
+            def fake_sync_gated(modelo_id: str) -> dict:
+                gate.wait(timeout=5.0)
+                async_done.append(modelo_id)
+                with self.ctrl._lock_descargas:
+                    self.ctrl._descargas_activas[modelo_id] = {
+                        "modelo_id": modelo_id,
+                        "estado": "ok",
+                        "pct": 100.0,
+                        "mensaje": "Completado en disco",
+                    }
+                return {"ok": True, "modelo_id": modelo_id}
 
-        with (
-            patch(
-                "guarida_manager.web.server.menu_actions.obtener_modelos_locales",
-                return_value=[],
-            ),
-            patch.object(self.ctrl, "_ejecutar_descarga_modelo_sync", side_effect=fake_sync_gated),
-        ):
-            code_async, res_async = self._post(
-                "/api/models/download-selected",
-                {"modelos": ["qwen3-4b-q4", "qwen2.5-coder-7b-q4"], "async": True},
-            )
-            self.assertEqual(code_async, 200)
-            self.assertTrue(res_async["iniciado"])
+            with (
+                patch(
+                    "guarida_manager.web.server.menu_actions.obtener_modelos_locales",
+                    return_value=[],
+                ),
+                patch.object(self.ctrl, "_ejecutar_descarga_modelo_sync", side_effect=fake_sync_gated),
+            ):
+                code_async, res_async = self._post(
+                    "/api/models/download-selected",
+                    {"modelos": ["qwen3-4b-q4", "qwen2.5-coder-7b-q4"], "async": True},
+                )
+                self.assertEqual(code_async, 200)
+                self.assertTrue(res_async["iniciado"])
 
-            code_pr, raw_pr, _ = self._get("/api/downloads/progress")
-            self.assertEqual(code_pr, 200)
-            pr = json.loads(raw_pr)
-            self.assertTrue(pr["activas"])
-            ids_cola = {t["modelo_id"] for t in pr["trabajos"]}
-            self.assertIn("qwen3-4b-q4", ids_cola)
-            self.assertIn("qwen2.5-coder-7b-q4", ids_cola)
+                code_pr, raw_pr, _ = self._get("/api/downloads/progress")
+                self.assertEqual(code_pr, 200)
+                pr = json.loads(raw_pr)
+                self.assertTrue(pr["activas"])
+                ids_cola = {t["modelo_id"] for t in pr["trabajos"]}
+                self.assertIn("qwen3-4b-q4", ids_cola)
+                self.assertIn("qwen2.5-coder-7b-q4", ids_cola)
 
-            gate.set()
-            for _ in range(30):
-                _, raw_pr2, _ = self._get("/api/downloads/progress")
-                if not json.loads(raw_pr2)["activas"]:
-                    break
-                time.sleep(0.05)
+                gate.set()
+                for _ in range(30):
+                    _, raw_pr2, _ = self._get("/api/downloads/progress")
+                    if not json.loads(raw_pr2)["activas"]:
+                        break
+                    time.sleep(0.05)
 
-            self.assertEqual(async_done, ["qwen3-4b-q4", "qwen2.5-coder-7b-q4"])
+                self.assertEqual(async_done, ["qwen3-4b-q4", "qwen2.5-coder-7b-q4"])
+        finally:
+            self.ctrl.configurar_modo_bunker(modo="cerrado")
 
     def test_consola_transparente_registra_acciones(self):
         import io
@@ -1094,9 +1102,15 @@ class TestServidorWebGuarida(unittest.TestCase):
 
         with (
             patch("guarida_manager.menu_actions.obtener_modelos_locales", return_value=locales_fake),
-            patch.object(self.ctrl, "iniciar_motor", side_effect=fake_iniciar),
-            patch.object(self.ctrl.cliente, "esta_disponible", return_value=False),
-            patch.object(self.ctrl.cliente, "calcular_embedding", side_effect=fake_embed),
+            patch(
+                "guarida_manager.web.servicios.calibracion_v2.ejecutar_embedding_v2_ctrl",
+                side_effect=lambda _ctrl, *, modelo_id, en_segundo_plano=False: {
+                    "ok": True,
+                    "modelo_id": modelo_id,
+                    "version_bateria": "v2_estricta",
+                    "score_calidad_puro": 96.0 if modelo_id == "bge-m3-q4" else 52.0,
+                },
+            ) as mock_emb_v2,
         ):
             code, res = self._post(
                 "/api/embeddings/calibrate",
@@ -1104,29 +1118,14 @@ class TestServidorWebGuarida(unittest.TestCase):
             )
             self.assertEqual(code, 200)
             self.assertTrue(res["ok"])
-            self.assertEqual(len(res["resultados"]), 2)
-
-            bge_res = next(r for r in res["resultados"] if r["modelo_id"] == "bge-m3-q4")
-            self.assertEqual(bge_res["desglose"]["top1_pct"], 100.0)
-            self.assertEqual(bge_res["desglose"]["recall3_pct"], 100.0)
-            self.assertEqual(bge_res["desglose"]["mrr_pct"], 100.0)
-            self.assertEqual(res["ganadores"]["global"]["modelo_id"], "bge-m3-q4")
-            self.assertEqual(self.ctrl.motor_emb_id, "bge-m3-q4")
+            self.assertEqual(res["version_bateria"], "v2_estricta")
+            self.assertEqual(len(res["trabajos"]), 2)
+            self.assertEqual(mock_emb_v2.call_count, 2)
 
             code_m, raw_m, _ = self._get("/api/models")
             self.assertEqual(code_m, 200)
             mods_data = json.loads(raw_m)
-            gan = mods_data["emb_ganadores"]
-            self.assertEqual(gan["global"]["modelo_id"], "bge-m3-q4")
-            self.assertIn("por_metrica", gan)
-            self.assertEqual(
-                set(gan["por_metrica"].keys()),
-                {"top1", "recall3", "mrr", "idioma", "recall5", "ndcg5", "robustez", "margen_coseno", "codigo"},
-            )
-            self.assertIn("mejor_calidad", gan["por_metrica"]["codigo"])
-            self.assertIn("rapido_bueno", gan["por_metrica"]["codigo"])
-            self.assertIn("agilidad_pct", gan["global"])
-            self.assertIn("bge-m3-q4", gan["conservar_ids"])
+            self.assertIn("emb_ganadores", mods_data)
 
     def test_rehidratacion_modelos_remotos_en_catalogo_web(self):
         from unittest.mock import patch
@@ -1227,10 +1226,14 @@ class TestServidorWebGuarida(unittest.TestCase):
 
         with (
             patch("guarida_manager.menu_actions.obtener_modelos_locales", return_value=locales_fake),
-            patch.object(self.ctrl, "ejecutar_barrido_real_modelo", return_value=sweep_fake) as mock_sweep,
-            patch.object(self.ctrl, "calibrar_embedding", return_value=emb_fake) as mock_emb,
-            patch.object(self.ctrl, "calibrar_precision_modelo_activo") as mock_prec,
-            patch.object(self.ctrl, "calibrar_adaptativo_cam") as mock_cam,
+            patch(
+                "guarida_manager.web.servicios.calibracion_v2.ejecutar_auto_v2_ctrl",
+                return_value={"ok": True, "modelo_id": "bge-m3-q4", "version_bateria": "v2_estricta"},
+            ) as mock_auto_v2,
+            patch(
+                "guarida_manager.web.servicios.calibracion_v2.ejecutar_embedding_v2_ctrl",
+                return_value={"ok": True, "modelo_id": "bge-m3-q4", "version_bateria": "v2_estricta"},
+            ) as mock_emb_v2,
         ):
             code, res = self._post(
                 "/api/models/auto-calibrate",
@@ -1238,26 +1241,17 @@ class TestServidorWebGuarida(unittest.TestCase):
             )
             self.assertEqual(code, 200)
             self.assertTrue(res["ok"])
-            self.assertEqual(res["tipo"], "embedding")
-            self.assertEqual(res["sweep"]["n_gpu_layers"], 99)
-            self.assertEqual(res["embedding"]["precision_pct"], 95.0)
-            mock_sweep.assert_called_once()
-            mock_emb.assert_called_once_with(modelo_id="bge-m3-q4", nivel="quick")
-            mock_prec.assert_not_called()
-            mock_cam.assert_not_called()
+            self.assertEqual(res["version_bateria"], "v2_estricta")
+            mock_auto_v2.assert_called_once()
 
-            mock_sweep.reset_mock()
-            mock_emb.reset_mock()
             code_lote, res_lote = self._post(
                 "/api/embeddings/calibrate",
-                {"todos": True, "async": False, "auto": True, "nivel": "standard"},
+                {"modelos": ["bge-m3-q4"], "async": False, "auto": True, "nivel": "standard"},
             )
             self.assertEqual(code_lote, 200)
             self.assertTrue(res_lote["ok"])
-            self.assertTrue(res_lote["auto"])
-            self.assertEqual(res_lote["modelos"], ["bge-m3-q4"])
-            mock_sweep.assert_called_once()
-            mock_emb.assert_called_once_with(modelo_id="bge-m3-q4", nivel="standard")
+            self.assertEqual(res_lote["version_bateria"], "v2_estricta")
+            mock_emb_v2.assert_called_once()
 
     def test_opencode_status_y_sync_endpoints(self):
         import os

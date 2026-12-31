@@ -180,8 +180,10 @@ class TestDbSandboxYDoctor(unittest.TestCase):
         with redirect_stdout(buf):
             with self.assertRaises(SystemExit) as cm:
                 parser.parse_args(["-V"])
+        from guarida_manager.comun.dependencias import APP_VERSION
+
         self.assertEqual(cm.exception.code, 0)
-        self.assertIn("0.2.0", buf.getvalue())
+        self.assertIn(APP_VERSION, buf.getvalue())
 
         with tempfile.TemporaryDirectory() as tmp:
             dir_datos = Path(tmp) / "datos"

@@ -48,6 +48,8 @@ class BovedaCriptograficaPostcuantica:
         cls, clave_maestra: str, salt: bytes, longitud_bytes: int = 64
     ) -> bytes:
         """Deriva material de clave postcuántica usando scrypt (N=131072) combinado con SHAKE-256."""
+        if not isinstance(clave_maestra, str) or not clave_maestra.strip():
+            raise ValueError("La clave maestra no puede estar vacía.")
         material_base = hashlib.scrypt(
             clave_maestra.encode("utf-8"),
             salt=salt,
@@ -73,6 +75,8 @@ class BovedaCriptograficaPostcuantica:
     @classmethod
     def cifrar_datos(cls, texto_plano: str | bytes, clave_maestra: str) -> SobreCriptografico:
         """Cifra datos con clave postcuántica y genera un sobre criptográfico autenticado."""
+        if not isinstance(clave_maestra, str) or not clave_maestra.strip():
+            raise ValueError("La clave maestra no puede estar vacía.")
         if isinstance(texto_plano, str):
             datos_bytes = texto_plano.encode("utf-8")
         else:
@@ -107,8 +111,16 @@ class BovedaCriptograficaPostcuantica:
         )
 
     @classmethod
-    def descifrar_datos(cls, sobre: SobreCriptografico, clave_maestra: str) -> bytes:
+    def descifrar_datos(
+        cls,
+        sobre: SobreCriptografico,
+        clave_maestra: str,
+        *,
+        permitir_v1_heredado: bool = False,
+    ) -> bytes:
         """Descifra el sobre y verifica la autenticidad e integridad de los datos."""
+        if not isinstance(clave_maestra, str) or not clave_maestra.strip():
+            raise ValueError("La clave maestra no puede estar vacía.")
         salt = bytes.fromhex(sobre.salt_hex)
         nonce = bytes.fromhex(sobre.nonce_hex)
         cifrado = base64.b64decode(sobre.datos_cifrados_b64.encode("ascii"))
@@ -135,6 +147,11 @@ class BovedaCriptograficaPostcuantica:
                 raise ValueError("Fallo de autenticación criptográfica: el sobre ha sido alterado o la clave es incorrecta.") from e
 
         if sobre.algoritmo == cls.ALGORITMO_IDENTIFICADOR_V1:
+            if not permitir_v1_heredado:
+                raise ValueError(
+                    "Algoritmo heredado V1 deshabilitado por defecto contra downgrade. "
+                    "Use permitir_v1_heredado=True explícitamente para migrar sobres antiguos."
+                )
             material_clave = cls.derivar_clave_postcuantica_v1(
                 clave_maestra=clave_maestra,
                 salt=salt + nonce,

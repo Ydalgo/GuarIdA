@@ -208,7 +208,8 @@ class GestorActualizacionGuarida:
         if not rel_norm or rel_norm.startswith("/") or ".." in rel_norm.split("/"):
             raise ValueError(f"Ruta de actualizacion invalida o insegura: '{rel_path}'")
         partes = [p for p in rel_norm.split("/") if p]
-        if not partes or partes[0] in cls.CARPETAS_PROTEGIDAS:
+        protegidas_low = {p.lower() for p in cls.CARPETAS_PROTEGIDAS}
+        if not partes or partes[0].lower() in protegidas_low:
             raise ValueError(f"Ruta protegida no modificable por el actualizador: '{rel_path}'")
         destino = (raiz / Path(*partes)).resolve()
         raiz_res = raiz.resolve()
@@ -493,8 +494,9 @@ class GestorActualizacionGuarida:
         sha_remoto = str(comp["sha_remoto"])
         sha_local = str(comp.get("sha_local") or "")
 
-        a_descargar: list[str] = []
+        a_descargar: list[tuple[str, Optional[str]]] = []
         a_eliminar: list[str] = []
+        protegidas_low = {p.lower() for p in cls.CARPETAS_PROTEGIDAS}
 
         if sha_local:
             datos_comp = lector_json(
@@ -505,43 +507,69 @@ class GestorActualizacionGuarida:
                 estado_f = str(f.get("status") or "").lower()
                 fname = str(f.get("filename") or "").strip()
                 prev_name = str(f.get("previous_filename") or "").strip()
-                if not fname or any(fname.startswith(f"{p}/") or fname == p for p in cls.CARPETAS_PROTEGIDAS):
+                sha_blob = str(f.get("sha") or "").strip().lower() or None
+                primer_seg = fname.replace("\\", "/").split("/", 1)[0].lower() if fname else ""
+                if not fname or primer_seg in protegidas_low:
                     continue
                 if estado_f == "removed":
                     a_eliminar.append(fname)
                 else:
                     if estado_f == "renamed" and prev_name:
                         a_eliminar.append(prev_name)
-                    a_descargar.append(fname)
+                    a_descargar.append((fname, sha_blob))
         else:
-            a_descargar = list(comp.get("archivos_cambiados") or [])
+            a_descargar = [(rel, None) for rel in (comp.get("archivos_cambiados") or [])]
 
         actualizados: list[str] = []
         eliminados: list[str] = []
+        respaldos: list[tuple[Path, Optional[bytes]]] = []
 
-        for rel in a_descargar:
-            dest = cls._validar_ruta_relativa_segura(rel, raiz)
-            url_raw = f"https://raw.githubusercontent.com/{repo_obj}/{sha_remoto}/{urllib.parse.quote(rel, safe='/')}"
-            contenido = lector_bytes(url_raw, timeout_s)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_name(f".{dest.name}.guarida.tmp")
-            tmp.write_bytes(contenido)
-            os.replace(tmp, dest)
-            if os.name != "nt" and dest.suffix in {".sh", ".py"}:
+        try:
+            for rel, sha_esperado in a_descargar:
+                dest = cls._validar_ruta_relativa_segura(rel, raiz)
+                url_raw = f"https://raw.githubusercontent.com/{repo_obj}/{sha_remoto}/{urllib.parse.quote(rel, safe='/')}"
+                contenido = lector_bytes(url_raw, timeout_s)
+                if sha_esperado and re.fullmatch(r"[0-9a-f]{40}", sha_esperado):
+                    cab = f"blob {len(contenido)}\0".encode("utf-8")
+                    sha_calc = hashlib.sha1(cab + contenido).hexdigest()
+                    if sha_calc != sha_esperado:
+                        raise RuntimeError(
+                            f"Fallo de integridad Git blob SHA-1 en '{rel}': esperado {sha_esperado}, obtenido {sha_calc}"
+                        )
+                prev_bytes = dest.read_bytes() if dest.is_file() else None
+                respaldos.append((dest, prev_bytes))
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_name(f".{dest.name}.guarida.tmp")
+                tmp.write_bytes(contenido)
+                os.replace(tmp, dest)
+                if os.name != "nt" and dest.suffix in {".sh", ".py"}:
+                    try:
+                        os.chmod(dest, 0o755 if dest.suffix == ".sh" else 0o644)
+                    except OSError:
+                        pass
+                actualizados.append(rel)
+
+            for rel in a_eliminar:
                 try:
-                    os.chmod(dest, 0o755 if dest.suffix == ".sh" else 0o644)
+                    dest_del = cls._validar_ruta_relativa_segura(rel, raiz)
+                    if dest_del.is_file():
+                        respaldos.append((dest_del, dest_del.read_bytes()))
+                        dest_del.unlink()
+                        eliminados.append(rel)
+                except ValueError:
+                    continue
+        except Exception:
+            for dest_bak, prev_bytes in reversed(respaldos):
+                try:
+                    if prev_bytes is None:
+                        if dest_bak.is_file():
+                            dest_bak.unlink()
+                    else:
+                        dest_bak.parent.mkdir(parents=True, exist_ok=True)
+                        dest_bak.write_bytes(prev_bytes)
                 except OSError:
                     pass
-            actualizados.append(rel)
-
-        for rel in a_eliminar:
-            try:
-                dest_del = cls._validar_ruta_relativa_segura(rel, raiz)
-                if dest_del.is_file():
-                    dest_del.unlink()
-                    eliminados.append(rel)
-            except ValueError:
-                continue
+            raise
 
         cls._guardar_estado_version(
             {

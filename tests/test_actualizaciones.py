@@ -314,9 +314,13 @@ class TestActualizacionesOnline(unittest.TestCase):
                     "requiere_reafinamiento": False,
                 }
 
-            with patch.object(GestorBinariosLlama, "actualizar_con_validacion_y_rollback", side_effect=_fake_update), \
-                 patch.object(ctrl, "iniciar_motor", side_effect=lambda mid: orden_llamadas.append(f"iniciar:{mid}")):
-                res = ctrl.actualizar_llama_server(build_tag="b13335")
+            ctrl.configurar_modo_bunker(modo="abierto")
+            try:
+                with patch.object(GestorBinariosLlama, "actualizar_con_validacion_y_rollback", side_effect=_fake_update), \
+                     patch.object(ctrl, "iniciar_motor", side_effect=lambda mid: orden_llamadas.append(f"iniciar:{mid}")):
+                    res = ctrl.actualizar_llama_server(build_tag="b13335")
+            finally:
+                ctrl.configurar_modo_bunker(modo="cerrado")
 
         self.assertTrue(res["promovida"])
         self.assertEqual(orden_llamadas, ["detener", "actualizar", "iniciar:qwen3-4b-q4"])

@@ -105,6 +105,9 @@
     } = ctx;
     const expandedSet = state.expandedGenCards || (state.expandedGenCards = new Set());
     const isExpanded = expandedSet.has(m.id);
+    const selSet = state.selectedTestModels || (state.selectedTestModels = new Set());
+    const isChecked = selSet.has(m.id);
+    const chkHtml = `<input type="checkbox" class="phase2-model-chk" data-select-model="${esc(m.id)}" ${isChecked ? "checked" : ""} title="Seleccionar modelo para el lanzador de pruebas" aria-label="Seleccionar ${esc(m.id)}" style="margin-right:6px;cursor:pointer;transform:scale(1.1);" />`;
     const af = m.afinamiento || {};
     const job = state.calibrationJobs[m.id];
     const testing = job && job.estado === "probando";
@@ -177,9 +180,12 @@
       return `
         <div class="card phase4-card phase4-card-collapsed ${cardStatusCls} ${selectedCls}" data-card-toggle="${esc(m.id)}" title="Clic para expandir métricas">
           <div class="row-between" style="align-items:flex-start;">
-            <div>
-              <strong style="font-size:14.5px;">${esc(m.id)}</strong>
-              <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(1)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+            <div style="display:flex;align-items:flex-start;">
+              ${chkHtml}
+              <div>
+                <strong style="font-size:14.5px;">${esc(m.id)}</strong>
+                <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(1)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+              </div>
             </div>
             <div style="display:flex;gap:4px;align-items:center;">${precBadge}<span class="muted-text" style="font-size:11px;">&#9662;</span></div>
           </div>
@@ -236,9 +242,12 @@
     return `
       <div class="card phase4-card ${cardStatusCls} ${selectedCls}" data-model-detail="${esc(m.id)}">
         <div class="row-between" style="align-items:flex-start;">
-          <div>
-            <strong style="font-size:14.5px;">${esc(m.id)}</strong>
-            <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(1)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+          <div style="display:flex;align-items:flex-start;">
+            ${chkHtml}
+            <div>
+              <strong style="font-size:14.5px;">${esc(m.id)}</strong>
+              <div class="muted-text" style="font-size:11.5px;">${Number(m.tamano_gb).toFixed(1)} GB · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div>
+            </div>
           </div>
           <div style="display:flex;gap:4px;align-items:center;">
             ${precBadge}
@@ -257,32 +266,7 @@
         </div>
         <div class="phase4-scores" style="margin-top:4px;">${espTilesHtml}</div>
         ${creatTilesHtml ? `<div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">10 Creativas / Humanas</div><div class="phase4-scores" style="margin-top:4px;">${creatTilesHtml}</div>` : ""}
-        <div class="row-actions" style="gap:6px;flex-wrap:wrap;margin-top:6px;">
-          <button type="button" class="btn btn-primary btn-sm btn-phase4-auto" data-action="gen-auto" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} style="flex:1;" title="Ejecuta: 1) Barrido -> 2) Tests Precisión -> 3) CAM -> 4) 26 Especialidades">
-            ${testing ? `Probando (${job.paso}/${job.total_pasos})...` : queued ? "En cola..." : "⚡ Auto (4 en 1)"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-specialties-all" data-action="gen-specialties-all" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Evalúa directamente las 26 especialidades (16 técnicas + 10 creativas) con la escala única conservadora [0.0, 0.1, 0.2, 0.4, 0.7, 1.0]">
-            ${hasTec && hasCreat ? "Repetir 26 Esp." : "26 Especialidades (16+10)"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-calibrate" data-action="gen-calibrate" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-            ${prec != null ? "Repetir Tests" : "Tests Precisión"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-cam" data-action="gen-cam" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-            ${m.cam_ficha ? "Repetir CAM" : "Calibrar CAM"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-specialties" data-action="gen-specialties" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-            ${hasTec ? "Repetir 16 Esp." : "16 Especialidades"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-creative" data-action="gen-creative" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-            ${hasCreat ? "Repetir 10 Creat." : "10 Creativas"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-sweep" data-action="gen-sweep" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""}>
-            ${hasLlama ? "Repetir Barrido HW" : "Barrido llama.cpp"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm btn-phase4-affinity" data-action="gen-affinity" data-model="${esc(m.id)}" ${testing || queued ? "disabled" : ""} title="Evalúa este modelo generativo contra todos los embeddings disponibles (endpoint /api/evaluation/b2-matrix)">
-            Medir afinidad (Embeddings)
-          </button>
-        </div>
+        <div class="muted-text" style="font-size:11px;margin-top:6px;">Selecciona este modelo con su checkbox superior y elige las pruebas en el <strong>Lanzador de pruebas por selección</strong>.</div>
         ${affRowsHtml}
         <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-action="gen-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Abrir ficha maestra y gráficas DEEP &rarr;</button>
       </div>
@@ -440,7 +424,8 @@
     };
     btnRef?.addEventListener("click", cargarGuardados);
     btnAll?.addEventListener("click", async () => {
-      const gens = state.models.filter((m) => m.en_disco && m.categoria !== "embedding").map((m) => m.id);
+      const isNoLlama = global.GuarIdAAfinamientoReglas?.esModeloNoLlama || (() => false);
+      const gens = state.models.filter((m) => m.en_disco && m.categoria !== "embedding" && !isNoLlama(m)).map((m) => m.id);
       const embs = state.models.filter((m) => m.en_disco && m.categoria === "embedding").map((m) => m.id);
       if (!gens.length || !embs.length) {
         showToast("Necesitas al menos 1 modelo generativo y 1 embedding descargados en disco.", "info");
@@ -465,14 +450,49 @@
     cargarGuardados();
   }
 
+  function wireExportButtons(ctx) {
+    const { $, showToast, state } = ctx;
+    if (state._exportButtonsWired) return;
+    const btnGen = $("btn-gen-export");
+    const btnEmb = $("btn-emb-export");
+    if (!btnGen && !btnEmb) return;
+    state._exportButtonsWired = true;
+    const isNoLlama = global.GuarIdAAfinamientoReglas?.esModeloNoLlama || (() => false);
+    btnGen?.addEventListener("click", () => {
+      const fmt = $("gen-export-format")?.value || "csv";
+      const modelos = (state.models || []).filter((m) => m.en_disco && m.categoria !== "embedding" && !isNoLlama(m));
+      if (!modelos.length) {
+        showToast("No hay modelos generativos en disco para exportar.", "info");
+        return;
+      }
+      const res = global.GuarIdAExport?.exportarMetricas("generativo", fmt, modelos);
+      if (res) showToast(`Exportado ${res.filas} modelo(s) generativo(s) · ${res.columnas} columnas (${res.formato.toUpperCase()}).`, "ok");
+    });
+    btnEmb?.addEventListener("click", () => {
+      const fmt = $("emb-export-format")?.value || "csv";
+      const modelos = (state.models || []).filter((m) => m.en_disco && m.categoria === "embedding");
+      if (!modelos.length) {
+        showToast("No hay modelos de embeddings en disco para exportar.", "info");
+        return;
+      }
+      const res = global.GuarIdAExport?.exportarMetricas("embedding", fmt, modelos);
+      if (res) showToast(`Exportado ${res.filas} embedding(s) · ${res.columnas} columnas (${res.formato.toUpperCase()}).`, "ok");
+    });
+  }
+
   function renderPhase4TestsGrid(ctx, modelosApi, bus, openModelDetailInspector) {
     const { $, ESP_TILES, computeMetricWinners, esc, showToast, state } = ctx;
     wireAffinityMatrixControls(ctx, modelosApi);
+    wireExportButtons(ctx);
     const grid = $("phase4-models-grid");
     if (!grid) return;
     const reRender = () => renderPhase4TestsGrid(ctx, modelosApi, bus, openModelDetailInspector);
     wireGenFilterControls(ctx, reRender);
-    const todosLocales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding");
+    const isNoLlama = global.GuarIdAAfinamientoReglas?.esModeloNoLlama || (() => false);
+    const todosLocales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding" && !isNoLlama(m));
+    global.GuarIdALanzador?.wireLanzadorSeleccion?.(ctx, modelosApi, bus, reRender);
+    global.GuarIdAAfinamientoMetricas?.renderEstudioMetricas?.({ ...ctx, modelosApi, bus });
+    global.GuarIdAAfinamientoMetricas?.renderEspecializadosNoLlama?.(ctx);
     if (!todosLocales.length) {
       grid.innerHTML = `<div class="card analytics-card"><p class="muted-text">No hay modelos generativos en disco. Vuelve a la Fase 1 para descargar uno.</p></div>`;
       return;
@@ -499,11 +519,25 @@
       key: "phase4-models-grid",
       showToast,
     });
+    grid.querySelectorAll(".phase2-model-chk").forEach((chk) => {
+      chk.addEventListener("click", (ev) => ev.stopPropagation());
+      chk.addEventListener("change", (ev) => {
+        ev.stopPropagation();
+        const mid = chk.getAttribute("data-select-model");
+        const sel = state.selectedTestModels || (state.selectedTestModels = new Set());
+        if (chk.checked && mid) sel.add(mid);
+        else if (mid) sel.delete(mid);
+        global.GuarIdALanzador?.actualizarContadorSeleccion?.(ctx);
+      });
+    });
+
     global.GuarIdAActions.delegateActions(grid, {}, {
       key: "phase4-models-toggle",
       attr: "data-card-toggle",
       autoDisable: false,
-      defaultHandler: (card) => {
+      defaultHandler: (card, ev) => {
+        if (ev?.target?.closest?.("input, button")) return;
+        if (String(window.getSelection?.()?.toString?.() || "").trim()) return;
         const mid = card.getAttribute("data-card-toggle");
         if (!mid) return;
         const set = state.expandedGenCards || (state.expandedGenCards = new Set());
@@ -516,7 +550,8 @@
       attr: "data-model-detail",
       autoDisable: false,
       defaultHandler: (card, ev) => {
-        if (ev.target && ev.target.closest && ev.target.closest("button")) return;
+        if (ev.target && ev.target.closest && ev.target.closest("button, input")) return;
+        if (String(window.getSelection?.()?.toString?.() || "").trim()) return;
         const mid = card.getAttribute("data-model-detail");
         if (mid) openModelDetailInspector(mid);
       },

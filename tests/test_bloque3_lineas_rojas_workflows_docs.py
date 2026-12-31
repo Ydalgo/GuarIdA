@@ -124,7 +124,10 @@ class TestBloque3LineasRojasWorkflowsDocs(unittest.TestCase):
     def test_web_ui_incluye_lineas_rojas(self):
         raiz = Path(__file__).resolve().parent.parent / "src" / "guarida_manager" / "web" / "static"
         html = (raiz / "index.html").read_text(encoding="utf-8")
-        js = (raiz / "app.js").read_text(encoding="utf-8")
+        js = "\n".join(
+            (raiz / p).read_text(encoding="utf-8")
+            for p in ("app.js", "js/integraciones_ui.js", "js/services/sistema_api.js")
+        )
         self.assertIn("phase7-red-lines-card", html)
         self.assertIn("btn-save-red-lines", html)
         self.assertIn("/api/security/red-lines", js)

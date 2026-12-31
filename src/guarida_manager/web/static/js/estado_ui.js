@@ -7,25 +7,45 @@
   "use strict";
 
   function actualizarControlesBunker($, status, bunkerCerrado) {
+    const bunkerObj = status.bunker || {};
+    const modoBunker = bunkerObj.modo || (bunkerCerrado ? "cerrado" : "abierto");
+    const esCerradoPuro = modoBunker === "cerrado";
+    const esAutorizable = modoBunker === "autorizable";
     const topBunkerBtn = $("btn-bunker-toggle-top");
     if (topBunkerBtn) {
-      topBunkerBtn.className = bunkerCerrado
+      const nextCls = esCerradoPuro
         ? "pill pill-offline bunker-pill-btn"
-        : "pill pill-bunker-open bunker-pill-btn";
-      topBunkerBtn.title = bunkerCerrado
-        ? "Búnker cerrado (100% offline por defecto). Clic para abrir en modo desarrollo."
-        : "Búnker abierto (modo desarrollo/red activo). Clic para volver a cerrar.";
-      topBunkerBtn.innerHTML = bunkerCerrado
-        ? `<span class="dot dot-emerald"></span> <span id="bunker-top-label">Búnker cerrado</span>`
-        : `<span class="dot dot-amber"></span> <span id="bunker-top-label">Búnker abierto</span>`;
+        : esAutorizable
+          ? "pill pill-indigo bunker-pill-btn"
+          : "pill pill-bunker-open bunker-pill-btn";
+      if (topBunkerBtn.className !== nextCls) topBunkerBtn.className = nextCls;
+      topBunkerBtn.title = esCerradoPuro
+        ? "Búnker CERRADO (100% offline). Clic para cambiar a Búnker Autorizable."
+        : esAutorizable
+          ? "Búnker AUTORIZABLE: permanece cerrado y pide permiso puntual por acción, cerrándose al terminar. Clic para abrir en modo desarrollo."
+          : "Búnker ABIERTO (red habilitada). Clic para volver a cerrar (100% offline).";
+      const lbl = $("bunker-top-label");
+      const targetTxt = esCerradoPuro ? "Búnker: Cerrado" : esAutorizable ? "Búnker: Autorizable" : "Búnker: Abierto";
+      if (!lbl || lbl.textContent !== targetTxt) {
+        const dotCls = esCerradoPuro ? "dot-emerald" : esAutorizable ? "dot-cyan" : "dot-amber";
+        topBunkerBtn.innerHTML = `<span class="dot ${dotCls}"></span> <span id="bunker-top-label">${targetTxt}</span>`;
+      }
     }
     const p7Badge = $("phase7-bunker-badge");
     if (p7Badge) {
-      p7Badge.className = bunkerCerrado ? "badge badge-emerald" : "badge badge-amber";
-      p7Badge.textContent = bunkerCerrado ? "Búnker cerrado · 100% Offline" : "Búnker abierto · Desarrollo / Red";
+      p7Badge.className = esCerradoPuro ? "badge badge-emerald" : esAutorizable ? "badge badge-indigo" : "badge badge-amber";
+      p7Badge.textContent = esCerradoPuro
+        ? "Búnker cerrado · 100% Offline"
+        : esAutorizable
+          ? "Búnker autorizable · Permiso por acción"
+          : "Búnker abierto · Desarrollo / Red";
     }
     if ($("bunker-mode-label")) {
-      $("bunker-mode-label").textContent = bunkerCerrado ? "Cerrado (Offline)" : "Abierto (Desarrollo)";
+      $("bunker-mode-label").textContent = esCerradoPuro
+        ? "Cerrado (Offline)"
+        : esAutorizable
+          ? "Autorizable (Puntual)"
+          : "Abierto (Desarrollo)";
     }
     if ($("idle-shutdown-label")) {
       $("idle-shutdown-label").textContent =
@@ -33,24 +53,41 @@
     }
     const chkWeb = $("chk-web-search");
     if (chkWeb) {
-      chkWeb.disabled = bunkerCerrado;
-      if (bunkerCerrado) chkWeb.checked = false;
-      chkWeb.title = bunkerCerrado
-        ? "No se puede consultar a internet mientras el Modo Búnker esté activo."
-        : "Autorizar consulta a internet para obtener información actualizada";
+      chkWeb.disabled = esCerradoPuro;
+      if (esCerradoPuro) chkWeb.checked = false;
+      chkWeb.title = esCerradoPuro
+        ? "No se puede consultar a internet mientras el Búnker esté CERRADO."
+        : esAutorizable
+          ? "Búnker autorizable: pedirá confirmación puntual antes de salir a internet y se cerrará al terminar."
+          : "Autorizar consulta a internet para obtener información actualizada";
     }
     const webPill = $("btn-web-auth-pill");
     if (webPill) {
-      webPill.classList.toggle("hidden", bunkerCerrado);
-      const activoWeb = !bunkerCerrado && Boolean(chkWeb?.checked);
+      webPill.classList.toggle("hidden", esCerradoPuro);
+      const activoWeb = !esCerradoPuro && Boolean(chkWeb?.checked);
       webPill.textContent = activoWeb ? "🌐 Web: ON" : "🌐 Web: OFF";
       webPill.classList.toggle("pill-active", activoWeb);
     }
     const discEl = $("composer-disclaimer");
     if (discEl) {
-      discEl.textContent = bunkerCerrado
-        ? "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. No se podrá consultar a internet mientras el búnker esté activo."
-        : "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. Búnker abierto: puedes autorizar consultas a internet desde las opciones del chat o con /web.";
+      const textoBase = esCerradoPuro
+        ? "GuarIdA ejecuta tus modelos 100 % en local. Comprueba siempre las respuestas y referencias citadas. Búnker cerrado: sin acceso a internet."
+        : esAutorizable
+          ? "GuarIdA ejecuta tus modelos 100 % en local. Búnker autorizable: cualquier salida a internet pedirá permiso explícito y se cerrará al terminar."
+          : "GuarIdA ejecuta tus modelos 100 % en local. Búnker abierto: puedes autorizar consultas a internet desde el chat o /web.";
+      let txtSpan = discEl.querySelector(".disclaimer-status-text");
+      if (!txtSpan) {
+        const enlaceExistente = discEl.querySelector("a");
+        discEl.textContent = "";
+        txtSpan = document.createElement("span");
+        txtSpan.className = "disclaimer-status-text";
+        discEl.appendChild(txtSpan);
+        if (enlaceExistente) {
+          discEl.appendChild(document.createTextNode(" · "));
+          discEl.appendChild(enlaceExistente);
+        }
+      }
+      txtSpan.textContent = textoBase;
     }
   }
 
@@ -154,8 +191,61 @@
     `;
   }
 
+  function _renderGpuDriversPanel($, esc, gpu) {
+    const badge = $("gpu-drivers-pref-badge");
+    const body = $("gpu-drivers-diag-body");
+    const btnAp = $("btn-gpu-prefs-apply");
+    const btnRev = $("btn-gpu-prefs-revert");
+    if (!body || !gpu) return;
+    const drivers = Array.isArray(gpu.controladores) ? gpu.controladores : [];
+    const exes = Array.isArray(gpu.ejecutables_gpu) ? gpu.ejecutables_gpu : [];
+    const recs = Array.isArray(gpu.recomendaciones) ? gpu.recomendaciones : [];
+    const okCount = exes.filter((e) => e.alto_rendimiento_activo).length;
+    const pend = Number(gpu.pendientes_preferencia_alto_rendimiento || 0);
+    if (badge) {
+      if (!exes.length) {
+        badge.className = "badge badge-muted";
+        badge.textContent = "Sin binarios GPU";
+      } else if (pend === 0) {
+        badge.className = "badge badge-emerald";
+        badge.textContent = `Alto rendimiento (${okCount}/${exes.length})`;
+      } else {
+        badge.className = "badge badge-amber";
+        badge.textContent = `${pend} motor(es) pendientes`;
+      }
+    }
+    if (btnAp) btnAp.disabled = !exes.length || pend === 0;
+    if (btnRev) btnRev.disabled = okCount === 0;
+
+    const drvHtml = drivers.length
+      ? drivers
+          .map((d) => {
+            const ageBadge = d.desactualizado
+              ? `<span class="badge badge-amber" style="margin-left:6px;">${Number(d.antiguedad_dias || 0)} días · actualizar</span>`
+              : `<span class="badge badge-emerald" style="margin-left:6px;">Al día</span>`;
+            return `<div style="margin-bottom:4px;"><strong>${esc(d.nombre)}</strong> · v<code>${esc(d.version || "--")}</code> (${esc(d.fecha_iso || d.fecha_raw || "--")})${ageBadge}</div>`;
+          })
+          .join("")
+      : `<div>Sin controladores de pantalla detectados.</div>`;
+
+    const recsHtml = recs.length
+      ? `<ul style="margin:6px 0 0 16px;padding:0;">${recs
+          .map(
+            (r) =>
+              `<li style="margin-bottom:4px;"><strong>${esc(r.titulo)}:</strong> ${esc(r.detalle)}${
+                r.url_referencia
+                  ? ` <a href="${esc(r.url_referencia)}" target="_blank" rel="noopener noreferrer">Driver oficial</a>`
+                  : ""
+              }</li>`
+          )
+          .join("")}</ul>`
+      : `<div style="margin-top:4px;">Sin avisos pendientes para los controladores detectados.</div>`;
+
+    body.innerHTML = `${drvHtml}<div>Motores con GPU Alto Rendimiento (<code>HKCU</code>): <strong>${okCount}/${exes.length}</strong></div>${recsHtml}`;
+  }
+
   async function loadOsTuningStatus(ctx) {
-    const { $, api } = ctx;
+    const { $, api, esc } = ctx;
     const openBtn = $("btn-open-os-tuning-modal");
     try {
       const ost = await api("/api/system/os-tuning");
@@ -178,13 +268,22 @@
         if (openBtn) {
           openBtn.className = "btn btn-outline btn-sm";
           openBtn.textContent = "Optimización SO ✓";
-          openBtn.title = "Windows optimizado (puedes ver detalles o revertir cuando quieras)";
+          openBtn.title = "Windows optimizado (puedes ver detalles, drivers GPU o revertir cuando quieras)";
         }
         if (badge) { badge.className = "badge badge-emerald"; badge.textContent = ost.planes_energia_configurados ? "Aplicada (Turbo/Frío activos)" : "Aplicada"; }
         btnApply?.classList.add("hidden");
         btnRev?.classList.remove("hidden");
       }
-    } catch (_) {}
+      try {
+        const gpu = await api("/api/system/gpu-drivers");
+        _renderGpuDriversPanel($, esc, gpu);
+      } catch (errGpu) {
+        const body = $("gpu-drivers-diag-body");
+        if (body) body.textContent = `No se pudo leer diagnóstico GPU (${errGpu?.message || "error"}).`;
+      }
+    } catch (errOs) {
+      console.debug("No se pudo cargar estado OS tuning:", errOs);
+    }
   }
 
   function crear(ctx) {
@@ -217,9 +316,44 @@
       updateStatusUI,
       renderPhase1Hardware: (hw, tel, tier, motoresRec) => renderPhase1Hardware($, esc, hw, tel, tier, motoresRec),
       refreshStatus: async () => {
-        const st = await api("/api/status");
-        updateStatusUI(st);
-        return st;
+        const _setServerStoppedBanner = (mostrar) => {
+          let banner = document.getElementById("guarida-server-stopped-banner");
+          if (mostrar) {
+            if (!banner) {
+              banner = document.createElement("div");
+              banner.id = "guarida-server-stopped-banner";
+              banner.setAttribute("role", "alert");
+              banner.style.cssText =
+                "position:fixed;top:0;left:0;right:0;z-index:9999;padding:12px 18px;background:#7f1d1d;color:#fff;border-bottom:2px solid #f59e0b;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,0.45);";
+              banner.innerHTML =
+                `<div><strong>⚠ Motor y servidor de GuarIdA detenidos</strong> · Se ha parado por cierre automático por inactividad (30 min) o cierre de la consola lanzadora. Vuelve a arrancar GuarIdA (<code>.\\runtime\\python\\python.exe src\\main.py --web</code>) para continuar.</div>` +
+                `<button type="button" class="btn btn-primary btn-xs" id="btn-reload-after-stop">Recargar conexión</button>`;
+              document.body.prepend(banner);
+              banner.querySelector("#btn-reload-after-stop")?.addEventListener("click", () => window.location.reload());
+            }
+            banner.classList.remove("hidden");
+            const pill = $("server-status-pill");
+            if (pill) {
+              pill.className = "pill pill-offline";
+              pill.innerHTML = `<span class="dot dot-rose"></span> Servidor detenido`;
+            }
+          } else if (banner) {
+            banner.classList.add("hidden");
+          }
+        };
+        try {
+          const st = await api("/api/status");
+          state._statusFailCount = 0;
+          _setServerStoppedBanner(false);
+          updateStatusUI(st);
+          return st;
+        } catch (err) {
+          state._statusFailCount = Number(state._statusFailCount || 0) + 1;
+          if (state._statusFailCount >= 2) {
+            _setServerStoppedBanner(true);
+          }
+          throw err;
+        }
       },
       loadOsTuningStatus: () => loadOsTuningStatus(ctx),
       loadLocaleConfig: async () => {

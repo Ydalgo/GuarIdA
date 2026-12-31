@@ -1774,12 +1774,25 @@ class DescargadorModelos:
         dir_destino_base = self.directorio_embeddings if es_emb else self.directorio_modelos
         dir_destino_base.mkdir(parents=True, exist_ok=True)
         es_pesos_nativos = getattr(modelo, "formato", "gguf") in ("safetensors", "pytorch")
+        mod_id_limpio = str(getattr(modelo, "id", "") or "").strip()
+        fname_limpio = str(getattr(modelo, "filename", "") or "").strip()
+        if not mod_id_limpio or not re.fullmatch(r"[A-Za-z0-9._-]{1,160}", mod_id_limpio):
+            raise ValueError(f"ID de modelo invalido o inseguro: '{mod_id_limpio}'")
+        fname_norm = fname_limpio.replace("\\", "/")
+        if not fname_norm or fname_norm.startswith("/") or ":" in fname_norm or ".." in fname_norm.split("/"):
+            raise ValueError(f"Ruta de archivo de modelo invalida o insegura: '{fname_limpio}'")
+        base_resuelta = dir_destino_base.resolve()
         if es_pesos_nativos:
-            dir_destino_pesos = dir_destino_base / modelo.id
+            dir_destino_pesos = (dir_destino_base / mod_id_limpio).resolve()
+            if not dir_destino_pesos.is_relative_to(base_resuelta):
+                raise ValueError(f"Path traversal detectado en directorio de modelo: '{mod_id_limpio}'")
             dir_destino_pesos.mkdir(parents=True, exist_ok=True)
-            ruta_archivo_final = dir_destino_pesos / modelo.filename
+            ruta_archivo_final = (dir_destino_pesos / fname_norm).resolve()
         else:
-            ruta_archivo_final = dir_destino_base / modelo.filename
+            ruta_archivo_final = (dir_destino_base / fname_norm).resolve()
+        if not ruta_archivo_final.is_relative_to(base_resuelta):
+            raise ValueError(f"Path traversal detectado en archivo de modelo: '{fname_limpio}'")
+        ruta_archivo_final.parent.mkdir(parents=True, exist_ok=True)
 
         # Limpiar posibles restos de versiones antiguas (.partial)
         ruta_antigua_partial = ruta_archivo_final.with_name(f"{ruta_archivo_final.name}.partial")
@@ -2043,6 +2056,7 @@ class DescargadorModelos:
         filename: str,
         revision: str = "main",
         fetch_fn: Optional[Callable[[str, Optional[bytes], int], bytes]] = None,
+        timeout_s: float = 10.0,
     ) -> Optional[str]:
         """Resuelve el hash SHA-256 LFS de un archivo en Hugging Face Hub antes de descargarlo."""
         import json
@@ -2057,6 +2071,8 @@ class DescargadorModelos:
             repo_limpio = validar_repo_hf(repo_hf)
         except ValueError:
             return None
+
+        timeout_int = max(2, int(timeout_s))
 
         def _fetch_default(url: str, data: Optional[bytes], timeout: int) -> bytes:
             headers = {"User-Agent": "GuarIdA-Bunker-Downloader/1.0"}
@@ -2074,7 +2090,7 @@ class DescargadorModelos:
         try:
             api_url = f"https://huggingface.co/api/models/{repo_limpio}/paths-info/{rev_enc}"
             payload = json.dumps({"paths": [filename]}).encode("utf-8")
-            raw_json = lector(api_url, payload, 10)
+            raw_json = lector(api_url, payload, timeout_int)
             items = json.loads(raw_json.decode("utf-8"))
             if isinstance(items, list):
                 for item in items:

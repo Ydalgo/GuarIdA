@@ -210,14 +210,14 @@ class GestorCache:
     @contextmanager
     def _abrir_sesion_sqlite(self, ruta_archivo: Path) -> Generator[sqlite3.Connection, None, None]:
         conexion = sqlite3.connect(str(ruta_archivo), timeout=30.0)
-        conexion.row_factory = sqlite3.Row
-        conexion.execute("PRAGMA foreign_keys = ON;")
         try:
-            conexion.execute("PRAGMA journal_mode = WAL;")
-        except sqlite3.OperationalError:
-            # Si el disco esta lleno o en solo lectura, evitar abortar lecturas por WAL
-            pass
-        try:
+            conexion.row_factory = sqlite3.Row
+            conexion.execute("PRAGMA foreign_keys = ON;")
+            try:
+                conexion.execute("PRAGMA journal_mode = WAL;")
+            except sqlite3.OperationalError:
+                # Si el disco esta lleno o en solo lectura, evitar abortar lecturas por WAL
+                pass
             yield conexion
             conexion.commit()
         finally:
@@ -992,7 +992,7 @@ class GestorCache:
                         "batch_size": args.get("batch_size", 512),
                         "ubatch_size": args.get("ubatch_size", 512),
                         "threads": args.get("threads", 4),
-                        "kv_cache_tipo": args.get("kv_cache_tipo", "f16"),
+                        "kv_cache_tipo": args.get("kv_cache_type") or args.get("kv_cache_tipo") or "f16",
                         "flash_attn": 1 if args.get("flash_attn") else 0,
                         "tok_s_medido": 0.0,
                         "gtt_pico_mb": fb["gtt_pico_mb"] or 0.0,

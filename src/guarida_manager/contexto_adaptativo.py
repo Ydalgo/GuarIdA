@@ -112,18 +112,37 @@ class EstadoCacheSesion:
         ctx_size: int = 4096,
         ratio_maximo: float = 0.72,
     ) -> bool:
-        """Compacta turnos antiguos de `historial_kv` antes de enviar si el total supera el margen seguro."""
+        """Compacta y expulsa turnos antiguos de `historial_kv` si el total supera el margen seguro."""
         if len(self.historial_kv) <= 2:
             return False
-        tokens_hist = sum(max(1, len(m.get("content", "")) // 3) for m in self.historial_kv)
+
+        def _tokens_actuales() -> int:
+            return sum(max(1, len(m.get("content", "")) // 3) for m in self.historial_kv)
+
         umbral = max(512, int(max(1024, int(ctx_size)) * ratio_maximo))
-        if tokens_hist + max(0, int(tokens_extra_est)) <= umbral:
+        extra = max(0, int(tokens_extra_est))
+        if _tokens_actuales() + extra <= umbral:
             return False
+
         compactado = False
         for m in self.historial_kv[:-2]:
             if m.get("role") == "user" and "_limpio" in m and m["content"] != m["_limpio"]:
                 m["content"] = m["_limpio"]
                 compactado = True
+
+        # Si no quedaban bloques RAG que compactar en turnos previos, expulsar pares antiguos para evitar desbordamiento HTTP 400
+        if not compactado:
+            while len(self.historial_kv) > 2 and (_tokens_actuales() + extra) > umbral:
+                if (
+                    len(self.historial_kv) >= 4
+                    and self.historial_kv[0].get("role") == "user"
+                    and self.historial_kv[1].get("role") == "assistant"
+                ):
+                    del self.historial_kv[:2]
+                else:
+                    self.historial_kv.pop(0)
+                compactado = True
+
         if compactado:
             self.huellas_rag_en_kv.clear()
             self.compactaciones_kv += 1

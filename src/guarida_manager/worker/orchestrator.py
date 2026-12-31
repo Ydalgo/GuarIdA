@@ -126,9 +126,16 @@ class OrquestadorWorker:
         ruta_raw = payload.get("workspace_dir") or payload.get("project_dir")
         if not ruta_raw:
             return self.repo_root
-        candidato = Path(str(ruta_raw)).resolve()
+        raw_str = str(ruta_raw).strip()
+        if ".." in raw_str.replace("\\", "/").split("/"):
+            raise ValueError(f"Path traversal rechazado en workspace_dir: '{raw_str}'")
+        candidato = Path(raw_str).resolve()
         if not candidato.is_dir():
             raise FileNotFoundError(f"Directorio de proyecto inexistente: {candidato}")
+        if not candidato.is_relative_to(self.repo_root):
+            raise PermissionError(
+                f"Directorio fuera del workspace autorizado ({self.repo_root}): '{candidato}'"
+            )
         return candidato
 
     def _validar_documentacion(self, raiz: Path) -> dict[str, Any]:

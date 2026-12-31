@@ -44,6 +44,9 @@ def iniciar_motor_ctrl(
         raise ValueError("Se requiere 'modelo_id'.")
 
     with ctrl._lock_motor:
+        if ctrl.modelo_activo_id and ctrl.modelo_activo_id != modelo_id:
+            if hasattr(ctrl, "_estados_cache_sesion") and isinstance(ctrl._estados_cache_sesion, dict):
+                ctrl._estados_cache_sesion.clear()
         ctrl._consola(f"Preparando motor de inferencia para '{modelo_id}'...", "MOTOR")
         try:
             from guarida_manager.os_optimizer import liberar_memoria_previa_carga
@@ -65,6 +68,29 @@ def iniciar_motor_ctrl(
             raise ValueError(f"Modelo '{modelo_id}' no disponible en disco.")
 
         ruta_m = Path(mod_reg["ruta_local"])
+        # Verificacion preventiva por cabecera GGUF / formato: evita lanzar ASR/Difusion/OCR/mllama/ONNX en llama-server
+        if ruta_m.suffix.lower() == ".onnx":
+            raise ValueError(
+                f"El modelo '{modelo_id}' está en formato ONNX (.onnx) y aún no tiene runner ONNX Runtime integrado; no puede ejecutarse con llama-server."
+            )
+        try:
+            from guarida_manager.motores.clasificador_gguf import clasificar_modelo_preventivo
+
+            clasif = clasificar_modelo_preventivo(
+                modelo_id,
+                ruta_local=str(ruta_m) if ruta_m.is_file() else None,
+            )
+            if not clasif.get("compatible_llama_server", True):
+                motor_req = clasif.get("motor_requerido") or "motor especializado"
+                motivo_c = clasif.get("motivo_incompatibilidad") or "arquitectura incompatible con llama-server"
+                raise ValueError(
+                    f"El modelo '{modelo_id}' requiere '{motor_req}' ({motivo_c}). Descarga/configura su motor dedicado antes de iniciarlo."
+                )
+        except ValueError:
+            raise
+        except Exception as _exc_cl:
+            logger.debug("Clasificacion preventiva omitida para '%s': %s", modelo_id, _exc_cl)
+
         es_tensores = (
             ruta_m.suffix.lower() in (".safetensors", ".bin", ".pt")
             or ruta_m.is_dir()
@@ -126,12 +152,20 @@ def iniciar_motor_ctrl(
                     spec_type=None,
                 )
             else:
+                # Auto-emparejar proyector visual --mmproj si existe junto al GGUF para modelos VL
+                if ruta_m.is_file() and getattr(cfg, "mmproj_path", None) is None:
+                    stem_low = ruta_m.stem.lower()
+                    for cand_mm in sorted(ruta_m.parent.glob("*mmproj*.gguf")):
+                        mm_low = cand_mm.stem.lower()
+                        if stem_low.split("-")[0] in mm_low or modelo_id.lower().split("-")[0] in mm_low:
+                            cfg.mmproj_path = str(cand_mm)
+                            break
                 hw_info = ctrl._obtener_hw()
                 if hasattr(cfg, "aplicar_optimizaciones_seguras"):
                     cfg.aplicar_optimizaciones_seguras(
                         getattr(hw_info, "nucleos_logicos", None),
                         ram_libre_gb=getattr(hw_info, "ram_libre_gb", None),
-                        desactivar_razonamiento_rapido=True,
+                        desactivar_razonamiento_rapido=False,
                     )
             host_cfg = cfg.host if isinstance(getattr(cfg, "host", None), str) else "127.0.0.1"
             port_cfg = (

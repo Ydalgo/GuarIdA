@@ -262,18 +262,43 @@ class BuscadorModelosRemotos:
         limit: int = 15,
         timeout_s: float = 8.0,
         fetch_json: Optional[Callable[[str, float], Any]] = None,
+        sort: str = "downloads",
     ) -> list[dict[str, Any]]:
         fn_json = fetch_json or cls._http_get_json
         q_limpia = (query or "").strip()
         if q_limpia == "*":
             q_limpia = ""
         q_enc = urllib.parse.quote(q_limpia or "gguf")
+        lim = int(max(1, min(30, limit)))
+        sort_val = sort if sort in ("downloads", "lastModified", "trendingScore", "likes") else "downloads"
         url = (
             f"https://huggingface.co/api/models?search={q_enc}"
-            f"&filter=gguf&sort=downloads&direction=-1&full=true&limit={int(max(1, min(30, limit)))}"
+            f"&filter=gguf&sort={sort_val}&direction=-1&full=true&limit={lim}"
         )
         datos = fn_json(url, timeout_s)
         if not isinstance(datos, list):
+            datos = []
+        # Combina resultados recientes (lastModified) cuando la busqueda usa sort=downloads
+        # para no ocultar modelos recien publicados con pocas descargas acumuladas.
+        if sort_val == "downloads" and fetch_json is None:
+            try:
+                url_recientes = (
+                    f"https://huggingface.co/api/models?search={q_enc}"
+                    f"&filter=gguf&sort=lastModified&direction=-1&full=true&limit={min(15, lim)}"
+                )
+                recientes = fn_json(url_recientes, timeout_s)
+                if isinstance(recientes, list):
+                    vistos = {str(it.get("id") or it.get("modelId") or "") for it in datos if isinstance(it, dict)}
+                    for it in recientes:
+                        if not isinstance(it, dict):
+                            continue
+                        rid = str(it.get("id") or it.get("modelId") or "")
+                        if rid and rid not in vistos:
+                            datos.append(it)
+                            vistos.add(rid)
+            except (OSError, ValueError, RuntimeError) as exc_rec:
+                logger.debug("Consulta de modelos recientes HF omitida: %s", exc_rec)
+        if not datos:
             return []
 
         resultados: list[dict[str, Any]] = []
@@ -600,6 +625,16 @@ class BuscadorModelosRemotos:
         filename = str(item.get("filename") or "").strip()
         if not mod_id or not repo_origen or not filename:
             raise ValueError("Datos incompletos para registrar el modelo en el catalogo.")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,160}", mod_id):
+            raise ValueError(f"ID de modelo invalido o inseguro: '{mod_id}'")
+        fname_norm = filename.replace("\\", "/")
+        if (
+            fname_norm.startswith("/")
+            or ":" in fname_norm
+            or ".." in fname_norm.split("/")
+            or any(seg in ("", ".", "..") for seg in fname_norm.split("/"))
+        ):
+            raise ValueError(f"Nombre de archivo invalido o con path traversal: '{filename}'")
         motivo_incomp = motivo_ollama_incompatible_llama_cpp(repo_origen)
         if motivo_incomp and (
             str(item.get("repositorio") or "").lower() == "ollama"

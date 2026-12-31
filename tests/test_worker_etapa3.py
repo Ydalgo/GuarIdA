@@ -76,13 +76,26 @@ class TestWorkerEtapa3CapacidadesYAutoridad(unittest.TestCase):
         self.assertEqual(cap_mala.state, "SANDBOXED")
 
     def test_reversibilidad_ante_version_defectuosa(self):
-        c1 = self.builder.construir_en_sandbox("cap_rev", "1.0.0", "def ok(): return 1\n")
-        EvaluadorCapacidades.evaluar(c1, registry=self.registry)
+        pruebas_min = (
+            "import unittest\n"
+            "from capability import ok\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_ok(self):\n"
+            "        self.assertIn(ok(), (1, 2))\n"
+        )
+        c1 = self.builder.construir_en_sandbox(
+            "cap_rev", "1.0.0", "def ok(): return 1\n", codigo_pruebas=pruebas_min
+        )
+        ev1 = EvaluadorCapacidades.evaluar(c1, registry=self.registry)
+        self.assertTrue(ev1.aprobado, msg=f"Hallazgos c1: {ev1.hallazgos}")
         self.registry.transicionar("cap_rev", "1.0.0", "APPROVED", actor="humano")
         self.registry.transicionar("cap_rev", "1.0.0", "ACTIVE", actor="humano")
 
-        c2 = self.builder.construir_en_sandbox("cap_rev", "2.0.0", "def ok(): return 2\n")
-        EvaluadorCapacidades.evaluar(c2, registry=self.registry)
+        c2 = self.builder.construir_en_sandbox(
+            "cap_rev", "2.0.0", "def ok(): return 2\n", codigo_pruebas=pruebas_min
+        )
+        ev2 = EvaluadorCapacidades.evaluar(c2, registry=self.registry)
+        self.assertTrue(ev2.aprobado, msg=f"Hallazgos c2: {ev2.hallazgos}")
         self.registry.transicionar("cap_rev", "2.0.0", "APPROVED", actor="humano")
         self.registry.transicionar("cap_rev", "2.0.0", "ACTIVE", actor="humano")
         self.assertEqual(self.registry.obtener_activa("cap_rev").version, "2.0.0")

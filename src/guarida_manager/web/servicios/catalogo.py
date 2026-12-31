@@ -155,16 +155,17 @@ def calcular_score_y_pilares_modelo(
 
 
 def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
-    """Lista todos los modelos del catálogo con evaluación hardware, cumplimiento legal y afinamiento."""
+    """Lista todos los modelos del catálogo en O(1) consultas SQLite y solo con métricas limpias v2_estricta."""
     if ctrl._catalogo_cache is not None:
         return ctrl._catalogo_cache
-    from guarida_manager.tuning.scoring import EvaluadorScoring
+    from guarida_manager.comun.repositorio_sql import listar_estados_modelos
+    from guarida_manager.web.servicios.calibracion_v2 import obtener_resultados_v2_ctrl
+
     hw = ctrl._obtener_hw()
     loc_cfg = ctrl.obtener_config_idioma_normativa()
     region_str = loc_cfg["region_normativa"]
     locales = {m["id"]: m for m in menu_actions.obtener_modelos_locales(ctrl.cache)}
     ctrl._hidratar_modelos_locales_en_catalogo(locales)
-    from guarida_manager.comun.repositorio_sql import listar_estados_modelos
 
     estados_reg = listar_estados_modelos(ctrl.cache)
     descartados_remotos = {
@@ -174,44 +175,132 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
     }
     if descartados_remotos:
         ctrl._hidratar_modelos_locales_en_catalogo(descartados_remotos)
+
+    # 1 sola consulta batch a configuraciones_optimas (solo parametros HW; cero metricas obsoletas v1)
+    opts_hw_map: dict[str, dict[str, Any]] = {}
+    try:
+        with ctrl.cache.sesion() as conn:
+            filas_opt = conn.execute(
+                "SELECT * FROM configuraciones_optimas WHERE hash_hardware = ? ORDER BY fecha_afinamiento DESC;",
+                (hw.hash_hardware,),
+            ).fetchall()
+            for f in filas_opt:
+                row_d = dict(f)
+                mid_f = str(row_d.get("modelo_id") or "")
+                if mid_f and mid_f not in opts_hw_map:
+                    opts_hw_map[mid_f] = row_d
+    except Exception as exc:
+        logger.debug("No se pudo cargar batch de configuraciones_optimas: %s", exc)
+
+    # 1 sola consulta batch a evaluacion_v2.db (cero lecturas ni recreacion de metricas_especialidades.db v1)
+    try:
+        por_modelo_v2 = obtener_resultados_v2_ctrl(ctrl).get("por_modelo") or {}
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        logger.debug("Sin resultados v2 cargados: %s", exc)
+        por_modelo_v2 = {}
+
+    with ctrl._lock_calibracion:
+        hist_por_modelo: dict[str, list[dict[str, Any]]] = {}
+        for h in reversed(ctrl._calibracion_historial):
+            mid_h = str(h.get("modelo_id") or "")
+            if mid_h:
+                lst = hist_por_modelo.setdefault(mid_h, [])
+                if len(lst) < 10:
+                    lst.append(dict(h))
+
     catalogo = []
     for mod in list(CatalogoModelos.MODELOS.values()):
+        opt = opts_hw_map.get(mod.id)
         ev = ComparadorModelosHardware.evaluar_modelo_completo(
-            mod.id, mod.tamano_gb, hw, ctrl.cache
+            mod.id, mod.tamano_gb, hw, gestor_cache=None
         )
+        tok_medido = float(opt.get("tok_s_medido") or 0.0) if opt else 0.0
+        tok_eff = round(tok_medido, 1) if tok_medido > 0 else ev.tok_s_estimado
+        es_medido = tok_medido > 0
+
         viable_hw, motivo_inviable = ComparadorModelosHardware.evaluar_viabilidad_hardware(
             mod.tamano_gb, hw
         )
-        opt = ctrl.cache.obtener_configuracion_optima(mod.id, hw.hash_hardware)
         loc = locales.get(mod.id)
         reg_m = estados_reg.get(mod.id) or {}
         es_descartado = es_registro_descartado(reg_m, loc is not None)
         cump = ctrl._evaluar_cumplimiento_modelo(mod, region_str)
-        desglose_opt, extra_args_opt = parsear_desglose_y_args(opt)
-        perfil_cap = (
-            EvaluadorScoring.construir_perfil_capacidades(
-                desglose_opt,
-                score_general=opt.get("score_general"),
-                tok_s=opt.get("tok_s_medido"),
-                ttft_ms=(desglose_opt or {}).get("ttft_p50_ms"),
-            )
-            if opt
+        _, extra_args_opt = parsear_desglose_y_args(opt)
+
+        ev2 = por_modelo_v2.get(mod.id)
+        v2_cam = (ev2 or {}).get("cam")
+        v2_emb = (ev2 or {}).get("embedding")
+        v2_esps = (ev2 or {}).get("especialidades") or {}
+        v2_scores = (ev2 or {}).get("especialidades_scores") or {}
+        v2_toks = (ev2 or {}).get("especialidades_tok_s") or {}
+
+        # Proyeccion limpia 100% desde v2_estricta (nunca datos v1 obsoletos)
+        esp_res_v2 = (
+            {
+                "modelo_id": mod.id,
+                "version_bateria": "v2_estricta",
+                "score_global": ev2.get("score_global_v2"),
+                "nivel_techo_medio": ev2.get("nivel_techo_medio"),
+                "especialidades_evaluadas": len(v2_scores),
+                "especialidades_scores": v2_scores,
+                "especialidades_tok_s": v2_toks,
+                "especialidades_temps": {k: v.get("temperatura") for k, v in v2_esps.items()},
+                "especialidades_latencias": {},
+            }
+            if v2_scores
             else None
         )
-        with ctrl._lock_calibracion:
-            hist_mod = [
-                dict(h)
-                for h in reversed(ctrl._calibracion_historial)
-                if h.get("modelo_id") == mod.id
-            ][:10]
-        esp_res = ctrl._obtener_resumen_especialidades_modelo(mod.id)
-        score_gen_opt, score_gen_base, pilares_globales = calcular_score_y_pilares_modelo(
-            modelo_id=mod.id,
-            categoria=mod.categoria,
-            opt=opt,
-            desglose_opt=desglose_opt,
-            esp_res=esp_res,
+        cam_ficha_v2 = (
+            {
+                "version_bateria": "v2_estricta",
+                "temperatura_precision": v2_cam.get("temperatura_precision"),
+                "temperatura_equilibrada": v2_cam.get("temperatura_equilibrada"),
+                "temperatura_creativa": v2_cam.get("temperatura_creativa"),
+                "umbral_degradacion_temp": v2_cam.get("umbral_degradacion_temp"),
+                "seguridad_fiabilidad": {
+                    "seguridad_score_pct": v2_cam.get("holdout_score_fiable"),
+                    "estabilidad_pass_k": v2_cam.get("holdout_pass_k"),
+                },
+                "perfiles_descubiertos": {
+                    "precision": {"temperature": v2_cam.get("temperatura_precision")},
+                    "equilibrado": {"temperature": v2_cam.get("temperatura_equilibrada")},
+                    "creativo": {"temperature": v2_cam.get("temperatura_creativa")},
+                },
+            }
+            if v2_cam
+            else None
         )
+
+        desglose_v2: Optional[dict[str, Any]] = None
+        score_v2: Optional[float] = None
+        prec_v2: Optional[float] = None
+        if mod.categoria == "embedding" and v2_emb:
+            score_v2 = float(v2_emb["score_calidad_puro"])
+            prec_v2 = score_v2
+            desglose_v2 = {
+                "tipo": "embedding",
+                "version_bateria": "v2_estricta",
+                "top1_pct": v2_emb.get("top1_pct"),
+                "recall3_pct": v2_emb.get("recall3_pct"),
+                "recall5_pct": v2_emb.get("recall5_pct"),
+                "mrr_pct": v2_emb.get("mrr_pct"),
+                "ndcg5_pct": v2_emb.get("ndcg5_pct"),
+                "robustez_pct": v2_emb.get("hard_negatives_pct"),
+                "hard_negatives_pct": v2_emb.get("hard_negatives_pct"),
+                "negacion_pct": v2_emb.get("negacion_pct"),
+                "contexto_largo_pct": v2_emb.get("contexto_largo_pct"),
+                "idioma_pct": v2_emb.get("idioma_pct"),
+                "codigo_pct": v2_emb.get("codigo_pct"),
+                "margen_coseno": v2_emb.get("margen_hard_negative"),
+                "dimensiones": v2_emb.get("dimensiones"),
+                "latencia_p50_ms": v2_emb.get("latencia_p50_ms"),
+                "latencia_p95_ms": v2_emb.get("latencia_p95_ms"),
+                "emb_por_s": v2_emb.get("frag_por_s"),
+            }
+        elif ev2 and ev2.get("score_global_v2") is not None:
+            score_v2 = float(ev2["score_global_v2"])
+            prec_v2 = score_v2
+
         catalogo.append(
             {
                 "id": mod.id,
@@ -229,41 +318,41 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
                 "motivo_descarte": str(reg_m.get("motivo_descarte") or ""),
                 "ruta_local": loc.get("ruta_local", "") if loc else "",
                 "tamano_mb": loc.get("tamano_mb") if loc else None,
-                "tok_s_estimado": ev.tok_s_estimado,
-                "es_medido_real": ev.es_medido_real,
+                "tok_s_estimado": tok_eff,
+                "es_medido_real": es_medido,
                 "clasificacion_chat": ev.clasificacion_chat,
                 "clasificacion_coding": ev.clasificacion_coding,
                 "estrategia_vram": ev.estrategia_vram,
                 "vram_requerida_4k_gb": ev.vram_requerida_4k_gb,
                 "viable_hardware": bool(viable_hw),
                 "motivo_inviable": motivo_inviable,
-                "perfil_capacidades": perfil_cap,
-                "cam_ficha": ctrl.cache.obtener_preferencia(
-                    f"{PREF_PREFIJO_CAM_FICHA}{mod.id}_{hw.hash_hardware}", None
-                ),
-                "especialidades_resumen": esp_res,
-                "pilares_globales": pilares_globales,
-                "afinamiento_historial": hist_mod,
+                "perfil_capacidades": None,
+                "evaluacion_v2": ev2,
+                "cam_ficha": cam_ficha_v2,
+                "especialidades_resumen": esp_res_v2,
+                "pilares_globales": None,
+                "afinamiento_historial": hist_por_modelo.get(mod.id, []),
                 "afinamiento": (
                     {
-                        "n_gpu_layers": opt.get("n_gpu_layers", 0),
-                        "ctx_size": opt.get("ctx_size", 4096),
-                        "batch_size": opt.get("batch_size", 512),
-                        "ubatch_size": opt.get("ubatch_size"),
-                        "kv_cache_tipo": opt.get("kv_cache_tipo", "f16"),
-                        "flash_attn": opt.get("flash_attn"),
+                        "n_gpu_layers": opt.get("n_gpu_layers", 0) if opt else 0,
+                        "ctx_size": opt.get("ctx_size", 4096) if opt else 4096,
+                        "batch_size": opt.get("batch_size", 512) if opt else 512,
+                        "ubatch_size": opt.get("ubatch_size") if opt else None,
+                        "kv_cache_tipo": opt.get("kv_cache_tipo", "f16") if opt else "f16",
+                        "flash_attn": opt.get("flash_attn") if opt else None,
                         "extra_args": extra_args_opt,
-                        "tok_s_medido": opt.get("tok_s_medido", 0.0),
-                        "gtt_pico_mb": opt.get("gtt_pico_mb"),
-                        "threads": opt.get("threads"),
-                        "fecha_afinamiento": opt.get("fecha_afinamiento"),
-                        "nota": opt.get("motivo_descarte_o_nota"),
-                        "precision_pct": opt.get("precision_pct"),
-                        "score_general": score_gen_opt,
-                        "score_general_base": score_gen_base,
-                        "precision_desglose": desglose_opt,
+                        "tok_s_medido": tok_medido,
+                        "gtt_pico_mb": opt.get("gtt_pico_mb") if opt else None,
+                        "threads": opt.get("threads") if opt else None,
+                        "fecha_afinamiento": opt.get("fecha_afinamiento") if opt else None,
+                        "nota": opt.get("motivo_descarte_o_nota") if opt else None,
+                        "precision_pct": prec_v2,
+                        "score_general": score_v2,
+                        "score_general_base": score_v2,
+                        "precision_desglose": desglose_v2,
+                        "version_bateria": "v2_estricta" if ev2 else None,
                     }
-                    if opt
+                    if (opt or ev2)
                     else None
                 ),
             }

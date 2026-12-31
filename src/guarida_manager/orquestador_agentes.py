@@ -303,7 +303,38 @@ class GestorWorktreeAislado:
                 check=False,
             )
             return df.stdout, archivos
-        return "(Directorio aislado sin Git; cambios listos en sandbox)", []
+
+        # Respaldo real sin Git: calcular diff unificado contra el repositorio origen para revisar secretos y cambios
+        import difflib as _difflib
+
+        archivos_mod: list[str] = []
+        bloques_diff: list[str] = []
+        for ruta_wt in sorted(self.ruta_worktree.rglob("*")):
+            if not ruta_wt.is_file():
+                continue
+            rel = ruta_wt.relative_to(self.ruta_worktree)
+            if any(p in {".git", "__pycache__", ".venv", "venv", "node_modules"} for p in rel.parts):
+                continue
+            rel_posix = rel.as_posix()
+            orig = self.repo_origen / rel
+            try:
+                nuevo_txt = ruta_wt.read_text(encoding="utf-8", errors="replace")
+                viejo_txt = orig.read_text(encoding="utf-8", errors="replace") if orig.is_file() else ""
+            except OSError:
+                continue
+            if not orig.is_file() or nuevo_txt != viejo_txt:
+                archivos_mod.append(rel_posix)
+                lineas_diff = list(
+                    _difflib.unified_diff(
+                        viejo_txt.splitlines(keepends=True),
+                        nuevo_txt.splitlines(keepends=True),
+                        fromfile=f"a/{rel_posix}",
+                        tofile=f"b/{rel_posix}",
+                    )
+                )
+                if lineas_diff:
+                    bloques_diff.append("".join(lineas_diff))
+        return "".join(bloques_diff), archivos_mod
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         if self.usa_git_worktree and self.git_bin and self.ruta_worktree:
@@ -497,6 +528,8 @@ class OrquestadorMultiAgente:
         comando_test: Optional[list[str]] = None,
         max_iteraciones: int = 2,
         ficha_cam: Optional[dict[str, Any]] = None,
+        aplicar_cambios: bool = False,
+        guardar_parche_dir: Optional[Path] = None,
     ) -> ResultadoOrquestacionAgente:
         """Ejecuta el bucle Coordinador -> Coder -> Tester -> Reviewer en worktree aislado."""
         raiz_repo = Path(repo_origen).resolve()
@@ -658,6 +691,22 @@ class OrquestadorMultiAgente:
 
                 if res_rev.aprobado:
                     aprobado = True
+                    # Conservar el parche aprobado ANTES de que __exit__ destruya el worktree
+                    if guardar_parche_dir is not None and diff_final:
+                        dir_p = Path(guardar_parche_dir)
+                        dir_p.mkdir(parents=True, exist_ok=True)
+                        (dir_p / f"parche_{trace_id}.diff").write_text(diff_final, encoding="utf-8")
+                    if aplicar_cambios and wt.ruta_worktree is not None:
+                        for rel_f in archivos_finales:
+                            src_wt = (wt.ruta_worktree / rel_f).resolve()
+                            dst_repo = (raiz_repo / rel_f).resolve()
+                            if (
+                                src_wt.is_file()
+                                and src_wt.is_relative_to(wt.ruta_worktree.resolve())
+                                and dst_repo.is_relative_to(raiz_repo)
+                            ):
+                                dst_repo.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(src_wt, dst_repo)
                     break
                 feedback = "; ".join(res_rev.hallazgos) + (f"\nSalida tests:\n{res_tester.salida}" if not res_tester.exito else "")
 

@@ -60,17 +60,27 @@ def abrir_ventana_log(categoria: str) -> dict[str, Any]:
     titulo = cfg["titulo"]
     ruta_str = str(ruta_log.resolve()).replace("'", "''")
     patron = cfg["patron"]
+    # Muestra solo desde la ultima sesion v2 (sin arrastrar trazas obsoletas de v1) y sigue en vivo
+    filtro_sesion = (
+        f"$lineas = Get-Content -LiteralPath '{ruta_str}' -Tail 400 -ErrorAction SilentlyContinue; "
+        "$idx = -1; for ($i = $lineas.Count - 1; $i -ge 0; $i--) { if ($lineas[$i] -match 'SESION GUARIDA v2_estricta') { $idx = $i; break } }; "
+        "$recientes = if ($idx -ge 0) { $lineas[$idx..($lineas.Count - 1)] } else { $lineas | Select-Object -Last 60 }; "
+    )
     if patron:
         cmd_ps = (
             f"$Host.UI.RawUI.WindowTitle='{titulo}'; "
-            f"Write-Host '=== {titulo} (cierra esta ventana cuando quieras; no afecta a GuarIdA) ===' -ForegroundColor Cyan; "
-            f"Get-Content -LiteralPath '{ruta_str}' -Tail 80 -Wait | Select-String -Pattern '{patron}'"
+            f"Write-Host '=== {titulo} (solo sesión v2 actual; cerrar esta ventana no afecta a GuarIdA) ===' -ForegroundColor Cyan; "
+            f"{filtro_sesion}"
+            f"$recientes | Select-String -Pattern '{patron}'; "
+            f"Get-Content -LiteralPath '{ruta_str}' -Tail 0 -Wait | Select-String -Pattern '{patron}'"
         )
     else:
         cmd_ps = (
             f"$Host.UI.RawUI.WindowTitle='{titulo}'; "
-            f"Write-Host '=== {titulo} (cierra esta ventana cuando quieras; no afecta a GuarIdA) ===' -ForegroundColor Cyan; "
-            f"Get-Content -LiteralPath '{ruta_str}' -Tail 80 -Wait"
+            f"Write-Host '=== {titulo} (solo sesión v2 actual; cerrar esta ventana no afecta a GuarIdA) ===' -ForegroundColor Cyan; "
+            f"{filtro_sesion}"
+            f"$recientes; "
+            f"Get-Content -LiteralPath '{ruta_str}' -Tail 0 -Wait"
         )
 
     creationflags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)

@@ -120,8 +120,16 @@ class MotorTensoresLocales:
         try:
             from transformers import AutoTokenizer
 
+            import os as _os
+
+            permitir_codigo_remoto = bool(
+                getattr(self, "trust_remote_code", False)
+                or _os.environ.get("GUARIDA_PERMITIR_TRUST_REMOTE_CODE", "0") == "1"
+            )
             ruta_dir = self.ruta_modelo.parent if self.ruta_modelo.is_file() else self.ruta_modelo
-            self._tokenizador = AutoTokenizer.from_pretrained(str(ruta_dir), trust_remote_code=True)
+            self._tokenizador = AutoTokenizer.from_pretrained(
+                str(ruta_dir), trust_remote_code=permitir_codigo_remoto
+            )
             self._usa_openvino = False
 
             # Preferir OpenVINO (optimum-intel) si no se forzo CUDA y esta instalado
@@ -150,7 +158,7 @@ class MotorTensoresLocales:
                                 str(origen_ov),
                                 export=not tiene_cache,
                                 device=ov_dev,
-                                trust_remote_code=True,
+                                trust_remote_code=permitir_codigo_remoto,
                             )
                             if not tiene_cache:
                                 try:
@@ -176,7 +184,7 @@ class MotorTensoresLocales:
             self._modelo = AutoModelForCausalLM.from_pretrained(
                 str(ruta_dir),
                 torch_dtype=torch.float16 if dispositivo == "cuda" else torch.float32,
-                trust_remote_code=True,
+                trust_remote_code=permitir_codigo_remoto,
                 low_cpu_mem_usage=True,
             )
             self._modelo.to(dispositivo)

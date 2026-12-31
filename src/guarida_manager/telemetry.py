@@ -63,6 +63,130 @@ class MonitorTelemetriaHardware:
     _pausa_termica_temp_c: Optional[float] = None
     _ultima_temp_c: Optional[float] = None
     _ultima_temp_ts: float = 0.0
+    _lock_lector_ps = threading.Lock()
+    _ps_proc: Optional[subprocess.Popen] = None
+    _ps_queue: Any = None
+    _temp_refresh_activo: bool = False
+    _hw_cache: Any = None
+    _hw_cache_ts: float = 0.0
+
+    @classmethod
+    def _cerrar_lector_ps(cls) -> None:
+        proc = cls._ps_proc
+        cls._ps_proc = None
+        cls._ps_queue = None
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    proc.kill()
+                except OSError as exc_kill:
+                    _logger_tel.debug("Fallo al forzar cierre de lector termico: %s", exc_kill)
+
+    @classmethod
+    def _leer_temp_windows_persistente(cls, timeout_s: float = 2.5) -> Optional[float]:
+        """Lector persistente con timeout estricto: evita spawnear PowerShell y nunca bloquea."""
+        import atexit
+        import queue
+
+        with cls._lock_lector_ps:
+            if cls._ps_proc is None or cls._ps_proc.poll() is not None or cls._ps_queue is None:
+                ps_loop = (
+                    "$ErrorActionPreference='SilentlyContinue';"
+                    "while ($null -ne ($ln = [Console]::In.ReadLine())) {"
+                    " $t=@();"
+                    " try { $t += Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | ForEach-Object { ($_.CurrentTemperature - 2732)/10.0 } } catch {};"
+                    " if (-not $t) { try { $t += Get-CimInstance -Namespace root/cimv2 -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation | ForEach-Object { if ($_.HighPrecisionTemperature -gt 2000) { ($_.HighPrecisionTemperature - 2732)/10.0 } elseif ($_.Temperature -gt 200) { $_.Temperature - 273.15 } else { $_.Temperature } } } catch {} };"
+                    " if (-not $t) { foreach ($ns in @('root/LibreHardwareMonitor','root/OpenHardwareMonitor')) { try { $t += Get-CimInstance -Namespace $ns -ClassName Sensor | Where-Object { $_.SensorType -eq 'Temperature' } | Select-Object -ExpandProperty Value } catch {} } };"
+                    " $v = $t | Where-Object { $_ -gt 0 -and $_ -lt 120 };"
+                    " if ($v) { [Console]::Out.WriteLine((($v | Measure-Object -Maximum).Maximum)) } else { [Console]::Out.WriteLine('NONE') };"
+                    " [Console]::Out.Flush();"
+                    "}"
+                )
+                try:
+                    proc = subprocess.Popen(
+                        ["powershell", "-NoProfile", "-Command", ps_loop],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        errors="replace",
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+                    )
+                    q: queue.Queue[str] = queue.Queue()
+
+                    def _pump(p: subprocess.Popen, dest: queue.Queue[str]) -> None:
+                        try:
+                            assert p.stdout is not None
+                            for line in p.stdout:
+                                dest.put(line)
+                        except OSError as exc_pump:
+                            _logger_tel.debug("Lectura de tuberia termica cerrada: %s", exc_pump)
+
+                    threading.Thread(target=_pump, args=(proc, q), daemon=True, name="tel-ps-reader").start()
+                    cls._ps_proc = proc
+                    cls._ps_queue = q
+                    atexit.register(cls._cerrar_lector_ps)
+                except Exception as exc:
+                    _logger_tel.debug("No se pudo iniciar lector termico persistente: %s", exc)
+                    cls._ps_proc = None
+                    cls._ps_queue = None
+                    return None
+            try:
+                assert cls._ps_proc.stdin is not None
+                # Vaciar posibles respuestas viejas antes de pedir una nueva
+                while not cls._ps_queue.empty():
+                    try:
+                        cls._ps_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                cls._ps_proc.stdin.write("READ\n")
+                cls._ps_proc.stdin.flush()
+                linea = cls._ps_queue.get(timeout=timeout_s).strip().replace(",", ".")
+                if linea and linea != "NONE":
+                    val = float(linea)
+                    if 0 < val < 120:
+                        return val
+            except queue.Empty:
+                _logger_tel.debug("Timeout (%ss) leyendo temperatura en lector persistente; reiniciando.", timeout_s)
+                cls._cerrar_lector_ps()
+            except Exception as exc:
+                _logger_tel.debug("Fallo leyendo temperatura en lector persistente: %s", exc)
+                cls._cerrar_lector_ps()
+        return None
+
+    @classmethod
+    def obtener_vram_usada_real_gb(cls) -> float:
+        """Obtiene VRAM usada real (nvidia-smi o RSS real del proceso llama-server/sd-server; nunca inventa ram*0.4)."""
+        try:
+            p = subprocess.run(
+                ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=1.5,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if platform.system() == "Windows" else 0,
+            )
+            vals = [float(ln.strip()) for ln in (p.stdout or "").splitlines() if ln.strip().replace(".", "", 1).isdigit()]
+            if vals:
+                return round(sum(vals) / 1024.0, 2)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc_nv:
+            _logger_tel.debug("nvidia-smi no disponible para lectura de VRAM: %s", exc_nv)
+        # Fallback honesto en iGPU/UMA: suma RSS real de los procesos de inferencia activos (0.0 si no hay ninguno)
+        try:
+            total_bytes = 0
+            for proc in psutil.process_iter(["name", "memory_info"]):
+                nom = str((proc.info or {}).get("name") or "").lower()
+                if any(k in nom for k in ("llama-server", "llama-bench", "sd-server", "sd-cli")):
+                    mi = (proc.info or {}).get("memory_info")
+                    if mi:
+                        total_bytes += int(mi.rss)
+            return round(total_bytes / (1024 ** 3), 2)
+        except Exception:
+            return 0.0
 
     @classmethod
     def obtener_segundos_pausa_termica(cls) -> float:
@@ -95,11 +219,31 @@ class MonitorTelemetriaHardware:
         return valor
 
     @classmethod
-    def obtener_temperatura_actual(cls, usar_cache_s: float = 2.0, tolerancia_fallback_s: float = 20.0) -> Optional[float]:
-        """Intenta leer la temperatura de CPU/GPU a través de psutil, nvidia-smi o WMI en Windows/Linux."""
+    def obtener_temperatura_actual(
+        cls,
+        usar_cache_s: float = 4.0,
+        tolerancia_fallback_s: float = 20.0,
+        no_bloquear: bool = False,
+    ) -> Optional[float]:
+        """Intenta leer la temperatura de CPU/GPU a través de psutil, nvidia-smi o WMI sin bloquear HTTP."""
         ahora = time.monotonic()
         if cls._ultima_temp_c is not None and usar_cache_s > 0 and (ahora - cls._ultima_temp_ts) < usar_cache_s:
             return cls._ultima_temp_c
+
+        if no_bloquear:
+            if not cls._temp_refresh_activo:
+                cls._temp_refresh_activo = True
+
+                def _bg_temp() -> None:
+                    try:
+                        cls.obtener_temperatura_actual(usar_cache_s=0.0, tolerancia_fallback_s=tolerancia_fallback_s, no_bloquear=False)
+                    finally:
+                        cls._temp_refresh_activo = False
+
+                threading.Thread(target=_bg_temp, daemon=True, name="tel-temp-bg").start()
+            if cls._ultima_temp_c is not None and (ahora - cls._ultima_temp_ts) <= max(tolerancia_fallback_s, 60.0):
+                return cls._ultima_temp_c
+            return None
 
         # 1. psutil sensors (Linux / macOS / algunos sistemas Windows con soporte)
         try:
@@ -119,6 +263,7 @@ class MonitorTelemetriaHardware:
                 ["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
                 capture_output=True,
                 text=True,
+                errors="replace",
                 timeout=2,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if platform.system() == "Windows" else 0,
@@ -129,38 +274,11 @@ class MonitorTelemetriaHardware:
         except Exception as _exc_ign:
             _logger_tel.debug("Excepcion controlada en telemetry.py: %s", _exc_ign)
 
-        # 3. WMI / CIM en Windows (ACPI, ThermalZoneInformation sin Admin y LibreHardwareMonitor)
+        # 3. WMI / CIM en Windows mediante lector persistente (cero spawns repetidos de powershell.exe)
         if platform.system() == "Windows":
-            ps_script = (
-                "$temps = @();"
-                "try { $temps += Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | ForEach-Object { ($_.CurrentTemperature - 2732) / 10.0 } } catch {};"
-                "if (-not $temps) { try { $temps += Get-CimInstance -Namespace root/cimv2 -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction Stop | ForEach-Object { if ($_.HighPrecisionTemperature -gt 2000) { ($_.HighPrecisionTemperature - 2732) / 10.0 } elseif ($_.Temperature -gt 200) { $_.Temperature - 273.15 } else { $_.Temperature } } } catch {} };"
-                "if (-not $temps) { foreach ($ns in @('root/LibreHardwareMonitor','root/OpenHardwareMonitor')) { try { $temps += Get-CimInstance -Namespace $ns -ClassName Sensor -Filter \"SensorType='Temperature'\" -ErrorAction Stop | Select-Object -ExpandProperty Value } catch {} } };"
-                "$valid = $temps | Where-Object { $_ -gt 0 -and $_ -lt 120 };"
-                "if ($valid) { ($valid | Measure-Object -Maximum).Maximum }"
-            )
-            try:
-                cmd = ["powershell", "-NoProfile", "-Command", ps_script]
-                p = subprocess.run(
-                    cmd,
-                    capture_output=True,
-                    text=True,
-                    timeout=8,
-                    check=False,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
-                )
-                for linea in (p.stdout or "").splitlines():
-                    txt = linea.strip().replace(",", ".")
-                    if not txt:
-                        continue
-                    try:
-                        celsius = float(txt)
-                        if 0 < celsius < 120:
-                            return cls._registrar_temp_cache(celsius)
-                    except ValueError:
-                        continue
-            except Exception as _exc_ign:
-                _logger_tel.debug("Excepcion controlada en telemetry.py: %s", _exc_ign)
+            val_win = cls._leer_temp_windows_persistente()
+            if val_win is not None:
+                return cls._registrar_temp_cache(val_win)
 
         # Si el sensor tardó demasiado bajo carga CPU alta, conservar brevemente la última lectura válida
         if cls._ultima_temp_c is not None and (time.monotonic() - cls._ultima_temp_ts) <= tolerancia_fallback_s:
@@ -176,11 +294,15 @@ class MonitorTelemetriaHardware:
         ram_total = vm.total / (1024 ** 3)
         ram_pct = vm.percent
 
-        hw = obtener_informacion_hardware()
+        ahora_hw = time.monotonic()
+        if cls._hw_cache is None or (ahora_hw - cls._hw_cache_ts) > 300.0:
+            cls._hw_cache = obtener_informacion_hardware()
+            cls._hw_cache_ts = ahora_hw
+        hw = cls._hw_cache
         vram_total = hw.gtt_disponible_gb if hw.tiene_aceleracion_gpu else 0.0
-        vram_usada = min(vram_total, ram_usada * 0.4) if vram_total > 0 else 0.0
+        vram_usada = min(vram_total, cls.obtener_vram_usada_real_gb()) if vram_total > 0 else 0.0
 
-        temp = cls.obtener_temperatura_actual()
+        temp = cls.obtener_temperatura_actual(no_bloquear=True)
         es_critica = temp is not None and temp >= 82.0
 
         try:
@@ -263,17 +385,28 @@ class MonitorTelemetriaHardware:
             try:
                 from guarida_manager.os_optimizer import (
                     activar_plan_enfriamiento_temporal,
+                    desactivar_temporizador_1ms,
                     establecer_ecoqos_proceso,
                     _obtener_plan_energia_activo,
                 )
 
+                desactivar_temporizador_1ms()
                 plan_previo_pausa = _obtener_plan_energia_activo() or None
                 activar_plan_enfriamiento_temporal()
                 if establecer_ecoqos_proceso(pid=None, activar=True):
                     ecoqos_pids_activados.append(None)
-                for pid_hijo in (pids_carga or []):
-                    if pid_hijo and establecer_ecoqos_proceso(pid=int(pid_hijo), activar=True):
-                        ecoqos_pids_activados.append(int(pid_hijo))
+                # Detecta automaticamente cualquier proceso llama-server / llama-bench activo aunque no venga en pids_carga
+                pids_objetivo: set[int] = {int(x) for x in (pids_carga or []) if x}
+                try:
+                    for proc in psutil.process_iter(["pid", "name"]):
+                        nom = str((proc.info or {}).get("name") or "").lower()
+                        if any(k in nom for k in ("llama-server", "llama-bench", "sd-server", "sd-cli")):
+                            pids_objetivo.add(int(proc.info["pid"]))
+                except (psutil.Error, OSError, ValueError) as exc_ps:
+                    logger.debug("No se pudieron enumerar procesos para EcoQoS: %s", exc_ps)
+                for pid_hijo in pids_objetivo:
+                    if establecer_ecoqos_proceso(pid=pid_hijo, activar=True):
+                        ecoqos_pids_activados.append(pid_hijo)
             except Exception as exc:
                 logger.debug("No se pudo activar enfriamiento de energía: %s", exc)
 
@@ -285,13 +418,22 @@ class MonitorTelemetriaHardware:
                 temp_actual = cls.obtener_temperatura_actual()
                 with cls._lock_pausa_termica:
                     cls._pausa_termica_temp_c = float(temp_actual) if temp_actual is not None else None
-                if temp_actual is None or temp_actual <= umbral_recuperacion_c or segundos_espera >= max_espera_s:
-                    msg_ok = f">> Silicio estabilizado ({temp_actual or 'N/D'}°C). Reanudando ejecución."
+                if temp_actual is not None and temp_actual <= umbral_recuperacion_c:
+                    msg_ok = f">> Silicio estabilizado ({temp_actual:.1f}°C). Reanudando ejecución."
                     logger.info(msg_ok)
                     if callback_aviso:
                         callback_aviso(msg_ok)
                     else:
                         print(msg_ok)
+                    break
+                if temp_actual is None or segundos_espera >= max_espera_s:
+                    razon = "sensor no disponible" if temp_actual is None else f"tiempo máximo de espera agotado ({max_espera_s}s, temp={temp_actual:.1f}°C)"
+                    msg_warn = f"[!] Fin de pausa térmica sin confirmar enfriamiento completo ({razon}). Reanudando con precaución."
+                    logger.warning(msg_warn)
+                    if callback_aviso:
+                        callback_aviso(msg_warn)
+                    else:
+                        print(msg_warn)
                     break
         finally:
             if gestionar_energia:

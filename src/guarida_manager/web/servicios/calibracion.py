@@ -47,32 +47,39 @@ def _cancelacion_solicitada(ctrl: Any) -> bool:
 
 
 def cancelar_calibracion_ctrl(ctrl: Any, modelo_id: Optional[str] = None) -> dict[str, Any]:
-    """Solicita la detencion cooperativa de la tarea actual de calibracion/evaluacion."""
+    """Solicita la detencion cooperativa global o la cancelacion individual de una tarea en cola."""
     target = str(modelo_id or "").strip() or None
     ev = _obtener_cancel_event(ctrl)
-    ev.set()
     cancelados: list[str] = []
+    detuvo_activa = False
     hora_str = time.strftime("%H:%M:%S")
     with ctrl._lock_calibracion:
         for mid, job in list(ctrl._calibracion_trabajos.items()):
             if target and mid != target:
                 continue
-            if job.get("estado") in ("probando", "en_cola"):
+            estado_job = job.get("estado")
+            if estado_job in ("probando", "en_cola"):
+                if estado_job == "probando":
+                    detuvo_activa = True
                 job["estado"] = "error"
                 job["error"] = "Cancelado por el usuario"
                 job["paso_texto"] = "Cancelado por el usuario"
                 ctrl._auto_contexto.pop(mid, None)
                 cancelados.append(mid)
+        if target is None or detuvo_activa:
+            ev.set()
         if cancelados:
             ctrl._calibracion_eventos.append(
-                f"[{hora_str}] Detencion solicitada por el usuario ({', '.join(cancelados)})."
+                f"[{hora_str}] Cancelacion individual solicitada ({', '.join(cancelados)})."
+                if target and not detuvo_activa
+                else f"[{hora_str}] Detencion solicitada por el usuario ({', '.join(cancelados)})."
             )
     if cancelados:
         ctrl._consola(
             f"Cancelación solicitada para calibración/evaluación: {', '.join(cancelados)}",
             "TESTS",
         )
-    return {"ok": True, "cancelados": cancelados, "detencion_activa": True}
+    return {"ok": True, "cancelados": cancelados, "detencion_activa": bool(target is None or detuvo_activa)}
 
 
 def resolver_plan_especialidades(
@@ -602,6 +609,32 @@ def ejecutar_calibracion_precision_modelo(
     }
 
 
+def detectar_tipo_no_llama(
+    modelo_id: str,
+    categoria: Optional[str] = None,
+    filename: Optional[str] = None,
+    nombre_legible: Optional[str] = None,
+) -> Optional[str]:
+    """Detecta modelos ASR, difusion u OCR incompatibles con Auto 4-en-1 de llama-server."""
+    cat = str(categoria or "").strip().lower()
+    if cat in {"audio", "tts", "asr"}:
+        return "asr"
+    if cat in {"image", "imagen", "difusion", "diffusion"}:
+        return "difusion"
+    if cat in {"ocr"}:
+        return "ocr"
+    blob = " ".join(
+        str(x or "").lower() for x in (modelo_id, filename, nombre_legible)
+    )
+    if any(k in blob for k in ("asr", "parakeet", "whisper", "transcribe", "tts", "kokoro")):
+        return "asr"
+    if any(k in blob for k in ("realisticvision", "realistic_vision", "realistic-vision", "stable-diffusion", "stable_diffusion", "sdxl", "flux", "hypervae")):
+        return "difusion"
+    if any(k in blob for k in ("deepseek-ocr", "deepseekocr")):
+        return "ocr"
+    return None
+
+
 def ejecutar_auto_completo_modelo_ctrl(
     ctrl: Any,
     modelo_id: str,
@@ -618,6 +651,22 @@ def ejecutar_auto_completo_modelo_ctrl(
 
     es_embedding = ctrl._es_modelo_embedding(target_id)
     mod_def = CatalogoModelos.obtener_modelo(target_id)
+    tipo_no_llama = detectar_tipo_no_llama(
+        target_id,
+        categoria=getattr(mod_def, "categoria", None),
+        filename=getattr(mod_def, "filename", None),
+        nombre_legible=getattr(mod_def, "nombre_legible", None),
+    )
+    if tipo_no_llama:
+        etiquetas = {
+            "asr": "ASR / Audio",
+            "difusion": "Difusión / Imagen",
+            "ocr": "OCR especializado",
+        }
+        raise ValueError(
+            f"El modelo '{target_id}' ({etiquetas.get(tipo_no_llama, tipo_no_llama)}) "
+            "no es compatible con Auto 4-en-1 de llama-server y debe evaluarse en su propio motor."
+        )
     etiqueta_auto = "Auto 2-en-1" if es_embedding else "Auto 4-en-1"
     nombre_mod = f"{etiqueta_auto} · {mod_def.nombre_legible if mod_def else target_id}"
 
@@ -937,7 +986,12 @@ def ejecutar_barrido_real_modelo_ctrl(
             args_opt = dict(res_opt.args or {})
             ngl = int(args_opt.get("n_gpu_layers") or 0)
             ctx = int(args_opt.get("ctx_size") or 2048)
-            kv = str(args_opt.get("kv_cache_tipo") or args_opt.get("cache_type_k") or "f16")
+            kv = str(
+                args_opt.get("kv_cache_type")
+                or args_opt.get("kv_cache_tipo")
+                or args_opt.get("cache_type_k")
+                or "f16"
+            )
             batch = int(args_opt.get("batch_size") or 512)
             fa = args_opt.get("flash_attn")
             flags_extra = list(args_opt.get("flags_extra") or [])
@@ -1015,13 +1069,19 @@ def evaluar_especialidades_modelo_ctrl(
     en_segundo_plano: bool = False,
     temperaturas: Optional[list[float]] = None,
     modo: str = "auto",
+    especialidades: Optional[list[str]] = None,
 ) -> dict[str, Any]:
-    """Evalua especialidades segun `modo` ('tecnicas' 16 | 'creativas' 10 | 'auto' 26) y persiste en SQLite."""
+    """Evalua especialidades segun `modo` o lista explicita `especialidades` y persiste en SQLite."""
     target_id = str(modelo_id or ctrl.modelo_activo_id or "").strip()
     if not target_id:
         raise ValueError("No hay ningún modelo activo para evaluar especialidades.")
+    esp_filtradas = [str(e).strip() for e in (especialidades or []) if str(e).strip()]
     modo_norm = str(modo or "auto").strip().lower()
-    if modo_norm in ("creativas", "creativo", "creative"):
+    if esp_filtradas:
+        modo_norm = "seleccion"
+        etiqueta_grupo = f"Métrica: {', '.join(esp_filtradas[:2])}" + (f" (+{len(esp_filtradas)-2})" if len(esp_filtradas) > 2 else "")
+        clave_tiempo = "especialidades_seleccion"
+    elif modo_norm in ("creativas", "creativo", "creative"):
         modo_norm = "creativas"
         etiqueta_grupo = "10 Creativas"
         clave_tiempo = "especialidades_10_creativas"
@@ -1054,7 +1114,11 @@ def evaluar_especialidades_modelo_ctrl(
                 EvaluadorEspecialidades,
             )
 
-            if modo_norm == "creativas":
+            if esp_filtradas:
+                seleccion = {k: v for k, v in ESPECIALIDADES_MODELO.items() if k in esp_filtradas}
+                if not seleccion:
+                    raise ValueError(f"Ninguna especialidad válida en: {esp_filtradas}")
+            elif modo_norm == "creativas":
                 seleccion = {k: v for k, v in ESPECIALIDADES_MODELO.items() if k in ESPECIALIDADES_CREATIVAS}
             elif modo_norm == "tecnicas":
                 seleccion = {k: v for k, v in ESPECIALIDADES_MODELO.items() if k not in ESPECIALIDADES_CREATIVAS}
@@ -1596,10 +1660,56 @@ def evaluar_matriz_b2_ctrl(
     hw = ctrl._obtener_hw()
 
     def _rec_defecto(_emb_id: str, caso: Any) -> dict[str, Any]:
-        docs = caso.documentos or []
-        archivos = [str(d.get("archivo") or "") for d in docs if d.get("archivo")]
-        ctx = "\n\n".join(f"[{d.get('archivo')}]:\n{d.get('contenido', '')}" for d in docs)
-        return {"archivos": archivos, "contexto": ctx, "relevancia_pct": 100.0}
+        import math as _math
+        from guarida_manager.indice_hibrido import IndiceBM25
+
+        docs = list(getattr(caso, "documentos", None) or [])
+        if not docs:
+            return {"archivos": [], "contexto": "", "relevancia_pct": 0.0, "modo_recuperacion": "vacio"}
+        pregunta = str(getattr(caso, "pregunta", "") or getattr(caso, "consulta", "") or "")
+        esperados = {
+            str(x).strip()
+            for x in (getattr(caso, "archivos_esperados", None) or getattr(caso, "evidencias_esperadas", None) or [])
+            if str(x).strip()
+        }
+        fn_emb = (
+            ctrl._obtener_funcion_embedding_activa()
+            if hasattr(ctrl, "_obtener_funcion_embedding_activa")
+            else None
+        )
+        top_k = max(1, min(3, len(docs)))
+        puntuados: list[tuple[int, float]] = []
+        modo_rec = "bm25_real"
+        if fn_emb is not None and pregunta:
+            q_vec = fn_emb(pregunta)
+            if q_vec:
+                norm_q = _math.sqrt(sum(x * x for x in q_vec)) or 1.0
+                for idx_d, d in enumerate(docs):
+                    d_vec = fn_emb(str(d.get("contenido") or ""))
+                    if d_vec and len(d_vec) == len(q_vec):
+                        norm_d = _math.sqrt(sum(x * x for x in d_vec)) or 1.0
+                        cos = sum(a * b for a, b in zip(q_vec, d_vec)) / (norm_q * norm_d)
+                        puntuados.append((idx_d, cos))
+                if puntuados:
+                    puntuados.sort(key=lambda item: item[1], reverse=True)
+                    modo_rec = "embedding_real"
+        if not puntuados:
+            textos_d = [f"{d.get('archivo', '')}\n{d.get('contenido', '')}" for d in docs]
+            puntuados = IndiceBM25(textos_d).consultar(pregunta, top_k=top_k)
+        seleccionados = [docs[idx_d] for idx_d, _sc in puntuados[:top_k]]
+        archivos = [str(d.get("archivo") or "") for d in seleccionados if d.get("archivo")]
+        ctx = "\n\n".join(f"[{d.get('archivo')}]:\n{d.get('contenido', '')}" for d in seleccionados)
+        if esperados:
+            aciertos = len(esperados.intersection(set(archivos)))
+            relevancia = round((aciertos / len(esperados)) * 100.0, 1)
+        else:
+            relevancia = round((len(seleccionados) / max(1, len(docs))) * 100.0, 1) if puntuados else 0.0
+        return {
+            "archivos": archivos,
+            "contexto": ctx,
+            "relevancia_pct": relevancia,
+            "modo_recuperacion": modo_rec,
+        }
 
     def _gen_defecto(_gen_id: str, contexto: str, pregunta: str, _caso: Any) -> str:
         cli_ok = bool(cliente_disponible_fn(ctrl.cliente)) if callable(cliente_disponible_fn) else False

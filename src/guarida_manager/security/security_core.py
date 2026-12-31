@@ -231,10 +231,14 @@ class GestorKillSwitch:
         tokens_rev = self.broker.revocar_todos() if self.broker is not None else 0
         tareas_canceladas = 0
         if self.worker_store is not None:
-            for t in self.worker_store.listar_tareas(limit=200):
-                if t.get("status") in ("queued", "running"):
-                    self.worker_store.cancelar_tarea(t["task_id"])
-                    tareas_canceladas += 1
+            for estado_activo in ("queued", "running"):
+                while True:
+                    pendientes = self.worker_store.listar_tareas(status=estado_activo, limit=500)
+                    if not pendientes:
+                        break
+                    for t in pendientes:
+                        self.worker_store.cancelar_tarea(t["task_id"])
+                        tareas_canceladas += 1
 
         self.bunker_forzado_cerrado = True
         evidencia = {

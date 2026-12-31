@@ -247,8 +247,10 @@ class TestEspecialidadesMetricas(unittest.TestCase):
             self.assertGreater(len(catalogo), 0)
             mod_q = next((m for m in catalogo if m["id"] == "qwen2.5-3b-chat-q4"), None)
             self.assertIsNotNone(mod_q)
-            self.assertIsNotNone(mod_q["pilares_globales"])
-            self.assertIsNotNone(mod_q["pilares_globales"]["viabilidad_operativa"])
+            self.assertIsNotNone(mod_q["afinamiento"])
+            self.assertEqual(mod_q["afinamiento"]["tok_s_medido"], 5.0)
+            # En v2_estricta no se filtran pilares obsoletos de v1 desde config.db
+            self.assertIsNone(mod_q["pilares_globales"])
 
 
 if __name__ == "__main__":

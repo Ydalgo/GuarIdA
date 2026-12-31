@@ -34,14 +34,15 @@ FLAGS_PERMITIDOS_EXTRA_ARGS = {
     "-sm", "--split-mode", "-mg", "-ts",
     "--device", "-dev",
     "-cmoe", "--cpu-moe", "-ncmoe", "--n-cpu-moe", "-ot",
-    "--moe-cache-mib", "--moe-cache-cpu-share",
+    "--moe-cache-mib", "--moe-cache-cpu-share", "--moe-cache-fit",
     "-fit", "--fit", "-fitt", "--fit-target", "-fitc", "--fit-ctx",
     "-kvu", "--kv-unified", "-no-kvu", "--no-kv-unified",
     "--jinja", "--no-jinja",
     "-rea", "--reasoning", "--reasoning-format", "--reasoning-budget", "--reasoning-effort",
     "-C", "--cpu-mask", "-Cr", "--cpu-range",
     "--prio", "--poll",
-    "--verbose", "-v", "--log-disable",
+    "--verbose", "-v", "--log-disable", "-lv", "--log-verbosity",
+    "--mmproj",
     "--defrag-thold", "--n-predict", "-n",
     "--temp", "--top-p", "--top-k",
     "--ctx-shift", "--cache-reuse", "--cache-ram",
@@ -67,11 +68,33 @@ def es_modelo_razonamiento_hibrido(nombre: str) -> bool:
     return any(tok in low for tok in ("qwen3", "deepseek-r1", "qwq", "r1-distill"))
 
 
+def _inferir_backend_gpu_binario(dir_bin: str) -> str:
+    """Infiere el backend GPU (cuda/rocm/sycl/vulkan/cpu) a partir de las DLL/bibliotecas junto al binario."""
+    try:
+        carpeta = Path(dir_bin)
+        nombres = {p.name.lower() for p in carpeta.iterdir() if p.is_file()} if carpeta.is_dir() else set()
+    except OSError:
+        nombres = set()
+    if any("cuda" in n or "cublas" in n for n in nombres):
+        return "cuda"
+    if any("hip" in n or "rocm" in n for n in nombres):
+        return "rocm"
+    if any("sycl" in n for n in nombres):
+        return "sycl"
+    if any("vulkan" in n for n in nombres) or "gpu" in str(dir_bin).lower():
+        return "vulkan"
+    return "cpu"
+
+
 def construir_entorno_binario_llama(
     ruta_binario: str | Path,
     env_base: Optional[dict[str, str]] = None,
+    *,
+    backend_gpu: Optional[str] = None,
+    gpu_index: Optional[int] = None,
+    desactivar_f16: bool = False,
 ) -> dict[str, str]:
-    """Construye el entorno de ejecucion para binarios llama.cpp (LD_LIBRARY_PATH en Linux/macOS y filtro N9)."""
+    """Construye el entorno de ejecucion para binarios llama.cpp (PATH/LD_LIBRARY_PATH, filtro N9 y entorno GPU)."""
     base = env_base if env_base is not None else dict(os.environ)
     env = {k: v for k, v in base.items() if not k.startswith("LLAMA_ARG_")}
     try:
@@ -90,6 +113,19 @@ def construir_entorno_binario_llama(
         partes = [p for p in lib_actual.split(os.pathsep) if p]
         if dir_bin not in partes:
             env[var_lib] = f"{dir_bin}{os.pathsep}{lib_actual}" if lib_actual else dir_bin
+    bk = backend_gpu or _inferir_backend_gpu_binario(dir_bin)
+    if bk != "cpu":
+        try:
+            from guarida_manager.gpu_driver_optimizer import construir_entorno_gpu_motor
+
+            env = construir_entorno_gpu_motor(
+                bk,
+                gpu_index=gpu_index,
+                desactivar_f16=desactivar_f16,
+                env_base=env,
+            )
+        except (ImportError, OSError, ValueError) as exc:
+            _logger_srv.debug("Fallback sin entorno GPU extendido: %s", exc)
     return env
 
 
@@ -258,6 +294,9 @@ class LlamaServerConfig:
     n_cpu_moe: Optional[int] = None
     moe_cache_mib: Optional[int] = None
     moe_cache_cpu_share: Optional[float] = None
+    moe_cache_fit: bool = False
+    mmproj_path: Optional[str] = None
+    log_verbosity: Optional[int] = None
     parallel: Optional[int] = None
     device: Optional[str] = None
     fit_mode: Optional[str] = None
@@ -293,7 +332,7 @@ class LlamaServerConfig:
         ):
             self.threads = nucleos_fisicos
         if (
-            not self.mlock and self.n_gpu_layers == 0 and "--mlock" in ayuda
+            not self.mlock and self.n_gpu_layers == 0 and platform.system() != "Windows" and "--mlock" in ayuda
             and isinstance(ram_libre_gb, (int, float)) and not isinstance(ram_libre_gb, bool)
         ):
             try:
@@ -442,6 +481,12 @@ class LlamaServerConfig:
             cmd.extend(["--slot-save-path", str(self.slot_save_path)])
         if self.cpu_moe and (not ayuda or "-cmoe" in ayuda or "--cpu-moe" in ayuda):
             cmd.append("-cmoe")
+        if self.moe_cache_fit and (not ayuda or "--moe-cache-fit" in ayuda):
+            cmd.append("--moe-cache-fit")
+        if self.mmproj_path and Path(self.mmproj_path).is_file() and (not ayuda or "--mmproj" in ayuda):
+            cmd.extend(["--mmproj", str(self.mmproj_path)])
+        if self.log_verbosity is not None and (not ayuda or "-lv" in ayuda or "--log-verbosity" in ayuda):
+            cmd.extend(["-lv", str(int(self.log_verbosity))])
         for cond, flag, val in (
             (self.n_cpu_moe is not None and self.n_cpu_moe > 0 and (not ayuda or "--n-cpu-moe" in ayuda or "-ncmoe" in ayuda), "--n-cpu-moe", self.n_cpu_moe),
             (self.moe_cache_mib is not None and self.moe_cache_mib > 0 and (not ayuda or "--moe-cache-mib" in ayuda), "--moe-cache-mib", self.moe_cache_mib),
@@ -535,7 +580,12 @@ class LlamaServerConfig:
 
     @staticmethod
     def _parsear_extra_args_optima(optima: dict[str, Any]) -> dict[str, Any]:
-        datos: dict[str, Any] = {"extra": [], "kv_cache_type_v": None, "spec_type": None, "poll": None, "cache_ram_mib": None, "reasoning_mode": None}
+        claves_meta = (
+            "kv_cache_type_v", "spec_type", "poll", "cache_ram_mib", "reasoning_mode",
+            "cpu_moe", "n_cpu_moe", "moe_cache_mib", "moe_cache_cpu_share", "moe_cache_fit",
+            "ctx_shift", "lookup_cache", "model_draft_path", "draft_max", "fit_mode",
+        )
+        datos: dict[str, Any] = {"extra": [], **{k: None for k in claves_meta}}
         if not optima.get("extra_args_json"):
             return datos
         try:
@@ -545,7 +595,7 @@ class LlamaServerConfig:
             if isinstance(parsed, list):
                 datos["extra"] = parsed
             elif isinstance(parsed, dict):
-                for clave in ("kv_cache_type_v", "spec_type", "poll", "cache_ram_mib", "reasoning_mode"):
+                for clave in claves_meta:
                     datos[clave] = parsed.get(clave)
                 if isinstance(parsed.get("extra_args"), list):
                     datos["extra"] = parsed["extra_args"]
@@ -567,17 +617,22 @@ class LlamaServerConfig:
         host: str,
         api_key: Optional[str],
     ) -> "LlamaServerConfig":
-        kv_opt = optima.get("kv_cache_tipo", "f16")
+        kv_opt = optima.get("kv_cache_tipo") or optima.get("kv_cache_type") or "f16"
         fa = bool(optima.get("flash_attn", 0))
         if kv_opt != "f16" and info_hw.tiene_aceleracion_gpu:
             fa = True
-        if not info_hw.tiene_aceleracion_gpu and kv_opt == "f16":
-            fa = False
+        if not info_hw.tiene_aceleracion_gpu:
+            # En CPU pura sin Flash Attention, KV q8_0/q4_0 es invalido en llama.cpp -> forzar f16 si fa=False
+            if not fa and kv_opt != "f16":
+                kv_opt = "f16"
         bin_ref = binario_path or GestorHerramientasBunker.resolver_ruta_ejecutable("llama-server")
         ayuda_ref = obtener_ayuda_binario(Path(bin_ref) if bin_ref else None)
         if fa and ayuda_ref and "-fa" not in ayuda_ref and "--flash-attn" not in ayuda_ref:
             fa = False
+            if kv_opt != "f16":
+                kv_opt = "f16"
         parsed = cls._parsear_extra_args_optima(optima)
+        draft_p = Path(parsed["model_draft_path"]) if parsed.get("model_draft_path") else None
         return cls(
             modelo_path=modelo_path,
             binario_path=binario_path,
@@ -588,7 +643,7 @@ class LlamaServerConfig:
             batch_size=optima.get("batch_size", 512),
             threads=optima.get("threads") or hilos,
             kv_cache_type=kv_opt,
-            kv_cache_type_v=parsed["kv_cache_type_v"],
+            kv_cache_type_v=parsed["kv_cache_type_v"] if fa else None,
             alias=modelo_id,
             api_key=api_key,
             ubatch_size=optima.get("ubatch_size"),
@@ -597,6 +652,16 @@ class LlamaServerConfig:
             poll=parsed["poll"],
             cache_ram_mib=parsed["cache_ram_mib"],
             reasoning_mode=parsed["reasoning_mode"],
+            cpu_moe=bool(parsed.get("cpu_moe")),
+            n_cpu_moe=parsed.get("n_cpu_moe"),
+            moe_cache_mib=parsed.get("moe_cache_mib"),
+            moe_cache_cpu_share=parsed.get("moe_cache_cpu_share"),
+            moe_cache_fit=bool(parsed.get("moe_cache_fit")),
+            ctx_shift=bool(parsed.get("ctx_shift")),
+            lookup_cache=parsed.get("lookup_cache"),
+            model_draft_path=draft_p,
+            draft_max=parsed.get("draft_max"),
+            fit_mode=parsed.get("fit_mode"),
             slot_save_path=cls._resolver_slot_dir(ayuda_ref),
             extra_args=parsed["extra"],
         ).aplicar_optimizaciones_seguras(
@@ -623,9 +688,9 @@ class LlamaServerConfig:
         vram_util_gb = max(0.0, info_hw.gtt_disponible_gb - 1.5)
         extra_fallback: list[str] = []
         if not info_hw.tiene_aceleracion_gpu:
-            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 0, 2048, 256, 256, "q8_0"
+            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 0, 2048, 256, 256, "f16"
         elif debe_forzar_cpu:
-            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 0, 2048, 256, 128, "q8_0"
+            ngl_def, ctx_def, batch_def, ubatch_def, kv_def = 0, 2048, 256, 128, "f16"
             extra_fallback = ["-nkvo", "--no-repack", "-dev", "none"]
         elif tamano_gb > 0 and tamano_gb > vram_util_gb:
             proporcion = max(0.15, min(0.85, vram_util_gb / tamano_gb))
@@ -691,7 +756,8 @@ class LlamaServerConfig:
             info_hw=info_hw, hilos=hilos, modelo_path=modelo_path, modelo_id=modelo_id,
             binario_path=binario_path, port=port, host=host, api_key=api_key,
         )
-        if optima and not debe_forzar_cpu:
+        tiene_medicion_real = bool(optima and float(optima.get("tok_s_medido") or 0.0) > 0.0)
+        if optima and (tiene_medicion_real or not debe_forzar_cpu):
             return cls._construir_desde_optima(optima=optima, **kwargs)
         return cls._construir_fallback_hardware(tamano_gb=tamano_gb, debe_forzar_cpu=debe_forzar_cpu, **kwargs)
 

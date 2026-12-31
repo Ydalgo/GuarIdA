@@ -10,6 +10,7 @@ Implementa:
 4. ejecutar_benchmark_indices: Herramienta de medición comparativa entre búsqueda secuencial e híbrida.
 """
 
+import logging
 import math
 import os
 import re
@@ -18,6 +19,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
+
+logger = logging.getLogger("guarida.indice_hibrido")
 
 try:
     import numpy as np
@@ -312,6 +315,10 @@ class IndiceVectorial:
         """Calcula el producto escalar vectorizado (coseno) en float32 o int8 cuantizado."""
         if not vector_consulta:
             return []
+        if self.dimensiones > 0 and len(vector_consulta) != self.dimensiones:
+            raise ValueError(
+                f"Dimension de vector de consulta incompatible ({len(vector_consulta)} != {self.dimensiones})."
+            )
 
         if self._modo_activo == "int8":
             if _TIENE_NUMPY and self._matriz_int8 is not None and self._escalas_int8 is not None:
@@ -432,9 +439,19 @@ class MotorBusquedaHibrida:
             for rank, (doc_idx, _sc) in enumerate(res_bm25, start=1):
                 puntuacion_rrf[doc_idx] += peso_lexico / (self.k_rrf + rank)
 
-        # 2. Ranking Denso Vectorial
-        if vector_consulta and self.indice_vec._matriz is not None and peso_denso > 0.0:
-            res_vec = self.indice_vec.consultar(vector_consulta, top_k=top_k * 4)
+        # 2. Ranking Denso Vectorial (soportado en float32, int8 y fallback puro Python)
+        tiene_indice_vec = (
+            self.indice_vec._matriz is not None
+            or self.indice_vec._matriz_int8 is not None
+            or self.indice_vec._vectores_py is not None
+            or self.indice_vec._vectores_int8_py is not None
+        )
+        if vector_consulta and tiene_indice_vec and peso_denso > 0.0:
+            try:
+                res_vec = self.indice_vec.consultar(vector_consulta, top_k=top_k * 4)
+            except ValueError as exc_dim:
+                logger.warning("Busqueda vectorial omitida por incompatibilidad de dimensiones: %s", exc_dim)
+                res_vec = []
             for rank, (pos_matriz, _sc) in enumerate(res_vec, start=1):
                 if pos_matriz < len(self._indices_con_vector):
                     orig_idx = self._indices_con_vector[pos_matriz]

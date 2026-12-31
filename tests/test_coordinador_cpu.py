@@ -36,11 +36,13 @@ class TestCoordinadorCPU(unittest.TestCase):
                     ram_libre_gb=12.0,
                     puerto_gpu_ocupado=8083,
                 )
+            import os
+
             self.assertEqual(cfg.n_gpu_layers, 0)
             self.assertNotEqual(cfg.port, 8083)
             self.assertEqual(cfg.threads, 4)
             self.assertEqual(cfg.poll, 50)
-            self.assertTrue(cfg.mlock)
+            self.assertEqual(cfg.mlock, os.name != "nt")
 
     def test_clasificacion_e_inter_modelo(self):
         coord = CoordinadorCPU()

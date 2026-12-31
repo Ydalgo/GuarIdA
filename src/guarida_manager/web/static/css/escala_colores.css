@@ -163,7 +163,7 @@
   border: 1px solid var(--border-subtle);
 }
 .discard-th {
-  user-select: none;
+  user-select: text;
   cursor: grab;
   vertical-align: top;
   white-space: nowrap;

@@ -8,10 +8,24 @@
 - **Identificador:** TST-ESTRATEGIA-GLOBAL
 - **Versión:** 1.1
 - **Fecha de creación:** 2026-11-01
-- **Última modificación:** 2026-12-29
+- **Última modificación:** 2026-12-31
 - **Estado:** Implementado
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
+
+> **Registro 2026-12-31 (Saneamiento Integral Pre-v2 — Oleadas P0, P1 y P2):**
+> - Nueva suite [`tests/test_p0_p1_p2_saneamiento.py`](../../tests/test_p0_p1_p2_saneamiento.py): **`12/12 OK`** (`8.223s`, cubriendo Búnker 3 estados + autocierre `finally:`, flags MoE/`--mmproj`/`-lv 4`/`kv_cache_type`, `GestorActualizacionGuarida` case-insensitive + SHA-1 + rollback, *path traversal*, HTTPS/symlinks ZIP, `EvaluadorCapacidades` fail-closed + `GeneradorWrapperCLI` + `OrquestadorWorker`, `GestorKillSwitch` >200 tareas, `BovedaCriptograficaPostcuantica`, búsqueda híbrida `int8` + dimensiones, compactación KV, diff sin Git + conservación de parches en `OrquestadorMultiAgente` y ventanas de logs `v2`).
+> - Baterías de regresión ejecutadas con `.\runtime\python\python.exe -m unittest discover -s tests ...`: `test_web*.py` (**`41/41 OK`**, `79.736s`), `test_tuning*.py` (**`30/30 OK`**, `4.238s`), `test_*v2*.py` (**`22/22 OK`**, `1.925s`), `test_security*.py` (**`20/20 OK`**, `9.294s`), `test_downloader.py` (**`19/19 OK`**, `4.113s`), `test_contexto_adaptativo.py` (**`15/15 OK`**, `3.135s`), `test_indice_hibrido.py` (**`9/9 OK`**, `0.085s`), `test_gpu_driver_optimizer.py` (**`6/6 OK`**, `0.127s`), `test_self_updater.py` (**`6/6 OK`**, `2.034s`), `test_motores_multimotor.py` (**`5/5 OK`**, `0.006s`), `test_crypto.py` (**`5/5 OK`**, `3.838s`), `test_orquestador_agentes.py` (**`5/5 OK`**, `3.581s`), `test_worker_etapa3.py` (**`3/3 OK`**), `test_agentes_y_factory.py` (**`3/3 OK`**, `0.279s`) — total **201 tests `OK`, `0` fallos**.
+> - **Ejecutor multimotor + E2E Playwright CLI + SBOM (`2026-12-31`):** `test_motores_multimotor.py` (**`6/6 OK`**, `0.808s`, barrido HW y test multimodal `v2` para `stable-diffusion-cpp` con validación PNG IHDR y persistencia en `v2_multimodal`/`v2_perfil_global_motor`), `herramientas/e2e_playwright_cli.py --json` (**`ok: true`**, `25s`, `4/4` endpoints `200 OK`, `11/11` pasos Playwright `rc=0`, **`0` errores / `0` advertencias** en escritorio `1440×900`, `/facil` y móvil `390×844`), `norma sbom generar` + `comprobar` (**`actualizado: true`**, `13` paquetes) y alineación de los 14 tests heredados en la suite global de `585` tests.
+> - **Calidad estática y humo:** `herramientas/verificar_todo.py --skip-tests` **`8/8 OK` (`11.01s`)**, `ruff check --select E9,F63,F7,F82 src/guarida_manager/ tests/test_p0_p1_p2_saneamiento.py` **`0` errores**, `node --check` **`9/9 OK`** en JS modificados.
+> - Sonda HTTP real sobre `ServidorWebGuarida`: `init=0.731s`, `/api/status=1.749s` (`vram_real_gb=0.0`), `/api/models=0.334s` (`en_disco=54`, `v1_leaked=0`), `/api/v2/status=0.108s`, `/api/phases=0.180s` (`fase2_req_ok=true`), `/api/motores` (`5` motores), `/api/system/gpu-drivers=200` y `POST /api/motores/descargar` en modo `autorizable` devuelve `HTTP 403` con `bunker_requiere_autorizacion=true`.
+
+> **Registro 2026-12-31 (Evaluación v2 `v2_estricta`, telemetría real, migración `v0.x`/`v1.x` y Modo Web v2):**
+> - `test_evaluacion_v2_nucleo.py` + `test_evaluacion_v2_tecnicas_y_migracion.py`: **`9/9 OK`** (`0.384s`, las 16 especialidades técnicas pasan Meta-Auditor de 6 atacantes `<= 15.0/100`).
+> - `test_v2_dinamico_creativas_multimodal.py` + `test_v2_web_y_telemetria.py`: **`9/9 OK`** (`1.565s`, las 10 creativas pasan Meta-Auditor + Elo ciego, 9 suites multimodales, `llama-server.exe --help` real, `obtener_vram_usada_real_gb`, `activar_temporizador_1ms` opt-in, protección térmica + EcoQoS sin `UnicodeDecodeError`, `evaluar_necesidad_rebarrido_tras_update`, migración `v0.x`/`v1.x` y `/api/v2/*`).
+> - `test_motores_multimotor.py` (`5/5`), `test_clasificador_gguf.py` (`4/4`), `test_taxonomia_hf.py` (`4/4`), `test_roadmap_f1_f9.py` (`6/6`), `test_web_*.py` (`6/6`): todos **`OK`**.
+> - Sonda HTTP real sobre `ServidorWebGuarida`: `GET /`, `GET /api/v2/status` (`llama-server 1.2.0-dev`, 373 flags, `3.951` filas v1 archivadas, `evaluacion_v2.db` limpia), `GET /api/v2/results` y `GET /api/models` (`116` modelos con `evaluacion_v2`) **`OK`**; `node --check` **`6/6 OK`** en Fase 2 JS.
+> - **Optimizador seguro de controladores GPU (`2026-12-31`):** `test_gpu_driver_optimizer.py` (**`6/6 OK`** en `0.159s`), `ruff check` `0` errores, AST PowerShell de `optimizar_sistema_admin.ps1` `0` errores, `node --check` en `app.js` y `estado_ui.js` `OK`, y sonda HTTP real `GET /api/system/gpu-drivers` verificada.
 
 > **Registro 2026-12-30 (menú global Logs y fix contador `Cola`):** `node --check` OK en `layout_ui.js`, `descargas_ui.js` y `calibracion_ui.js`.
 

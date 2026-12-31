@@ -106,27 +106,32 @@ class EjecutorIntentoLlama:
 
     @staticmethod
     def parsear_memoria_log(texto_log: str) -> tuple[float, float, float]:
-        """Parsea los tamaños de buffer de modelo, kv y compute reportados por llama.cpp en MB."""
-        m_mb = 0.0
-        kv_mb = 0.0
-        c_mb = 0.0
+        """Parsea y acumula los tamaños de buffer de modelo, kv y compute reportados por llama.cpp en MB."""
+        from guarida_manager.tuning.adaptador_dinamico import parsear_memoria_llama_v2
+
+        mem = parsear_memoria_llama_v2(texto_log)
+        m_mb = float(mem.get("model_mb") or 0.0)
+        kv_mb = float(mem.get("kv_mb") or 0.0)
+        c_mb = float(mem.get("compute_mb") or 0.0)
+        if m_mb > 0 or kv_mb > 0 or c_mb > 0:
+            return m_mb, kv_mb, c_mb
 
         for match in re.finditer(r"model buffer size\s*=\s*([\d\.]+)\s*(MiB|GiB|MB|GB)", texto_log, re.IGNORECASE):
             val = float(match.group(1))
             unit = match.group(2).upper()
-            m_mb = val * 1024 if "G" in unit else val
+            m_mb += val * 1024 if "G" in unit else val
 
         for match in re.finditer(r"kv buffer size\s*=\s*([\d\.]+)\s*(MiB|GiB|MB|GB)", texto_log, re.IGNORECASE):
             val = float(match.group(1))
             unit = match.group(2).upper()
-            kv_mb = val * 1024 if "G" in unit else val
+            kv_mb += val * 1024 if "G" in unit else val
 
         for match in re.finditer(r"compute buffer size\s*=\s*([\d\.]+)\s*(MiB|GiB|MB|GB)", texto_log, re.IGNORECASE):
             val = float(match.group(1))
             unit = match.group(2).upper()
-            c_mb = val * 1024 if "G" in unit else val
+            c_mb += val * 1024 if "G" in unit else val
 
-        return m_mb, kv_mb, c_mb
+        return round(m_mb, 2), round(kv_mb, 2), round(c_mb, 2)
 
     @staticmethod
     def clasificar_fallo(texto_log: str, returncode: Optional[int]) -> tuple[str, str]:

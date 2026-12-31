@@ -64,12 +64,17 @@ class GeneradorWrapperCLI:
         *,
         descripcion: str = "Wrapper CLI-JSON generado en sandbox",
     ) -> CapacidadRegistrada:
+        import re as _re
+
+        fn_limpia = str(nombre_funcion or "").strip()
+        if not fn_limpia or not _re.fullmatch(r"[A-Za-z0-9_.\-]{1,80}", fn_limpia):
+            raise ValueError(f"Nombre de funcion invalido o inseguro para wrapper: {nombre_funcion!r}")
         codigo = (
             "import json\n"
             "def ejecutar_wrapper(entrada: dict) -> str:\n"
             "    if not isinstance(entrada, dict):\n"
             "        raise ValueError('Se esperaba un diccionario JSON')\n"
-            f"    return json.dumps({{'ok': True, 'accion': '{nombre_funcion}', 'entrada': entrada}})\n"
+            f"    return json.dumps({{'ok': True, 'accion': {fn_limpia!r}, 'entrada': entrada}})\n"
         )
         pruebas = (
             "import json, unittest\n"

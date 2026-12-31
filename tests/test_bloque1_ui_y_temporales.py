@@ -238,7 +238,8 @@ class TestLimpiezaTemporalesYUI(unittest.TestCase):
             self.assertIn("tdr_delay_s", tdr)
         if platform.system() == "Windows":
             self.assertTrue(res_act["ecoqos_desactivado"])
-            self.assertTrue(res_act["timer_1ms"])
+            # timer_1ms es opt-in por defecto (GUARIDA_TIMER_1MS=1) para evitar consumo base en portatiles
+            self.assertFalse(res_act["timer_1ms"])
             self.assertTrue(res_mem["working_set_recortado"])
             self.assertTrue(res_hijo["ecoqos_desactivado"])
 

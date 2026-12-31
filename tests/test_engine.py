@@ -710,10 +710,12 @@ class TestBaseUniversalYPrecedenciaAfinador(unittest.TestCase):
                     ram_libre_gb=12.0,
                     nucleos_fisicos=4,
                 )
+                import os as _os
+
                 self.assertEqual(cfg_holgada.poll, 50)
                 self.assertEqual(cfg_holgada.threads, 4)
                 self.assertEqual(cfg_holgada.threads_batch, 8)
-                self.assertTrue(cfg_holgada.mlock)
+                self.assertEqual(cfg_holgada.mlock, _os.name != "nt")
 
                 # Con RAM ajustada (< 4.0 GB libres): mantiene mlock=False pero conserva poll=50 y threads=4
                 cfg_justa = LlamaServerConfig(

@@ -415,12 +415,16 @@ def _ejecutar_lote_modelos_descarga(
 ) -> dict[str, Any]:
     def _lote() -> list[str]:
         ok_ids: list[str] = []
-        for mid in modelos_ids:
-            try:
-                ctrl._ejecutar_descarga_modelo_sync(mid)
-                ok_ids.append(mid)
-            except Exception as _exc_ign:
-                logger.debug("Excepcion controlada en descargas.py: %s", _exc_ign)
+        with ctrl.autorizar_accion_bunker(
+            f"descargar lote de {len(modelos_ids)} modelo(s)",
+            autorizado_explicito=True,
+        ):
+            for mid in modelos_ids:
+                try:
+                    ctrl._ejecutar_descarga_modelo_sync(mid)
+                    ok_ids.append(mid)
+                except Exception as _exc_ign:
+                    logger.debug("Excepcion controlada en descargas.py: %s", _exc_ign)
         return ok_ids
 
     base = {"ok": True, **(extra or {})}

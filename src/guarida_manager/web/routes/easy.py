@@ -92,8 +92,27 @@ def _post_connect_opencode(handler: Any, body: dict[str, Any]) -> None:
             "guarida-chat": {"modelo_id": mid, "nombre_legible": nombre_leg, "tamano_gb": tam, "ctx_size": 4096},
             "guarida-rapido": {"modelo_id": mid, "nombre_legible": nombre_leg, "tamano_gb": tam, "ctx_size": 4096},
         }
+    ruta_oc_raw = body.get("ruta_opencode")
+    if ruta_oc_raw:
+        from pathlib import Path as _Path
+
+        ruta_oc_s = str(ruta_oc_raw).strip()
+        if ".." in ruta_oc_s.replace("\\", "/").split("/"):
+            handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Ruta opencode invalida (path traversal)."})
+            return
+        ruta_oc_path = _Path(ruta_oc_s).resolve()
+        partes_low = {p.lower() for p in ruta_oc_path.parts}
+        if ruta_oc_path.suffix.lower() != ".json" or partes_low.intersection({"windows", "system32", ".ssh", "etc"}):
+            handler._enviar_json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "Solo se permite escribir archivos de configuracion .json fuera de rutas de sistema."},
+            )
+            return
+        ruta_oc_dest: Any = ruta_oc_path
+    else:
+        ruta_oc_dest = resolver_ruta_config_global_opencode()
     res = sincronizar_perfiles_opencode(
-        body.get("ruta_opencode") or resolver_ruta_config_global_opencode(),
+        ruta_oc_dest,
         modos,
         base_url=_resolver_base_url_ctrl(ctrl),
     )

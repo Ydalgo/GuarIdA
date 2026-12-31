@@ -72,6 +72,9 @@
         <button id="btn-open-feedback" class="btn btn-ghost btn-sm btn-pill" type="button" title="Reportar un fallo o enviar una sugerencia con capturas">
           &#9998; Reportar
         </button>
+        <button id="btn-top-info" class="btn btn-ghost btn-sm btn-pill" type="button" title="Información del proyecto, GitHub, PayPal, licencias y agradecimientos">
+          &#9432; Info
+        </button>
         <button id="btn-toggle-inspector" class="btn btn-ghost btn-sm btn-icon-only" type="button" title="Mostrar u ocultar monitor técnico de hardware" aria-label="Monitor HW">
           HW
         </button>
@@ -564,10 +567,72 @@
               </div>
               <div id="phase4-calibration-banner" class="download-live-banner hidden" style="margin:8px 0 0 0;" aria-live="polite"></div>
             </div>
+            <div class="card analytics-card" id="phase2-selective-launcher" style="margin-bottom:12px;">
+              <div class="row-between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                <div>
+                  <h3 style="margin:0;">Lanzador de pruebas por selección · <span class="badge badge-emerald">v2_estricta</span></h3>
+                  <div class="muted-text" style="font-size:12px;">Marca los modelos con su checkbox y elige aquí qué ejecutar sobre <code>evaluacion_v2.db</code> (<strong>Auto v2</strong> es exclusivo; el resto se pueden combinar).</div>
+                </div>
+                <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+                  <span id="launch-selected-count" class="badge badge-indigo">0 seleccionado(s)</span>
+                  <button id="btn-launch-sel-all" class="btn btn-outline btn-xs" type="button">Todos</button>
+                  <button id="btn-launch-sel-pending" class="btn btn-outline btn-xs" type="button">Pendientes</button>
+                  <button id="btn-launch-sel-none" class="btn btn-ghost btn-xs" type="button">Ninguno</button>
+                </div>
+              </div>
+              <div id="phase2-v2-status-bar" class="muted-text" style="font-size:12px;margin-bottom:8px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);">
+                Evaluación v2 (<code>v2_estricta</code>): comprobando estado de base limpia y binario <code>llama-server</code>...
+              </div>
+              <div class="phase4-filter-bar" style="flex-wrap:wrap;gap:10px;align-items:center;">
+                <select id="launch-v2-mode" class="compact-select" aria-label="Modo de evaluación v2" style="max-width:225px;">
+                  <option value="escalera_adaptativa">v2 · Escalera adaptativa (k=2)</option>
+                  <option value="certificacion_completa">v2 · Certificación L1–L10 (k=3)</option>
+                </select>
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Exclusivo: ejecuta el flujo completo v2 (Barrido HW + CAM v2 + 16 Técnicas + 10 Creativas; o Embeddings v2) sin otros parámetros">
+                  <input id="launch-opt-auto" type="checkbox" />
+                  <strong>⚡ Auto v2 (exclusivo)</strong>
+                </label>
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                  <input id="launch-opt-llama" type="checkbox" />
+                  <span>Barrido HW (llama)</span>
+                </label>
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="16 Especialidades Técnicas L1–L10 (o Embeddings v2 en modelos embedding)">
+                  <input id="launch-opt-score" type="checkbox" />
+                  <span>16 Técnicas v2 / Emb v2</span>
+                </label>
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                  <input id="launch-opt-cam" type="checkbox" />
+                  <span>CAM v2</span>
+                </label>
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                  <input id="launch-opt-creativas" type="checkbox" />
+                  <span>10 Creativas v2</span>
+                </label>
+                <select id="launch-opt-esp-select" class="compact-select" aria-label="Añadir métrica individual" style="max-width:210px;">
+                  <option value="">Añadir métrica individual...</option>
+                </select>
+                <button id="btn-launch-add-metric" class="btn btn-outline btn-xs" type="button">+ Añadir</button>
+                <button id="btn-launch-run-selected" class="btn btn-primary btn-sm" type="button" style="margin-left:auto;" disabled>▶ Selecciona modelos primero</button>
+              </div>
+              <div id="launch-selected-metrics-chips" class="phase4-param-pills" style="margin-top:8px;">
+                <span class="muted-text" style="font-size:11.5px;">Ninguna métrica individual añadida.</span>
+              </div>
+            </div>
+
             <div class="downloads-section card" id="phase2-gen-models-section" style="margin-top:8px;">
-              <div class="card-header row-between">
-                <h3>Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
-                <span class="muted-text" style="font-size:11.5px;">1 clic: expandir/comprimir · 2º clic en ficha expandida: ficha maestra completa</span>
+              <div class="card-header row-between" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                  <h3>Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
+                  <span class="muted-text" style="font-size:11.5px;">1 clic: expandir/comprimir · 2º clic en ficha expandida: ficha maestra completa</span>
+                </div>
+                <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+                  <select id="gen-export-format" class="compact-select" aria-label="Formato de exportación generativos" style="max-width:86px;">
+                    <option value="csv">CSV</option>
+                    <option value="xls">XLS</option>
+                    <option value="ods">ODS</option>
+                  </select>
+                  <button id="btn-gen-export" class="btn btn-outline btn-xs" type="button" title="Exporta las 38 columnas (fila 2 con descripción) de modelos generativos">Exportar generativos</button>
+                </div>
               </div>
               <div id="phase2-gen-filters-bar" class="phase4-filter-bar">
                 <select id="gen-filter-estado" class="compact-select" aria-label="Filtrar por estado de afinamiento">
@@ -625,15 +690,60 @@
               <div id="phase4-models-grid" class="phase4-grid"></div>
             </div>
 
+            <div class="downloads-section card" id="phase2-metrics-study-section" style="margin-top:12px;">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;flex-wrap:wrap;gap:8px;">
+                <div>
+                  <h3 style="margin:0;">Estudio de Métricas y Rankings</h3>
+                  <p class="muted-text" style="margin:4px 0 0 0;">Compara <strong>generativos</strong>, <strong>embeddings</strong> y <strong>ASR / difusión / OCR</strong> con barras visuales y tabla.</p>
+                </div>
+                <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-primary btn-xs" data-study-tipo="generativo">Generativos</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-study-tipo="embedding">Embeddings</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-study-tipo="especializados">ASR / Difusión / OCR</button>
+                </div>
+              </div>
+              <div class="phase4-filter-bar" style="margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+                <button type="button" class="btn btn-primary btn-xs" data-study-vista="top3_empates">Top 3 (empates entran todos)</button>
+                <button type="button" class="btn btn-outline btn-xs" data-study-vista="top10_vel">Top 10 (desempate t/s)</button>
+                <button type="button" class="btn btn-outline btn-xs" data-study-vista="rapidos80">Top 3 más rápidos (80%–100%)</button>
+                <label class="composer-model-wrap" style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="Oculta modelos que no han completado toda la batería de pruebas">
+                  <input id="study-only-complete" type="checkbox" checked />
+                  <span>Solo completos</span>
+                </label>
+                <select id="study-metric-filter" class="compact-select" aria-label="Filtrar métrica en estudio" style="margin-left:auto;">
+                  <option value="">Todas las métricas</option>
+                </select>
+              </div>
+              <div id="phase2-metrics-study-body" class="muted-text" style="font-size:12px;">Cargando rankings desde las métricas guardadas...</div>
+            </div>
+
+            <div class="downloads-section card" id="phase2-specialized-section" style="margin-top:12px;">
+              <div class="subview-toolbar" style="padding:0 0 10px 0;">
+                <div>
+                  <h3 style="margin:0;">Modelos Especializados (ASR / Difusión / OCR)</h3>
+                  <p class="muted-text" style="margin:4px 0 0 0;">Detectados automáticamente como incompatibles con <code>Auto 4-en-1</code> de <code>llama-server</code>. El botón queda deshabilitado hasta contar con su motor y métricas propias.</p>
+                </div>
+              </div>
+              <div id="phase2-specialized-grid" class="phase4-grid"></div>
+            </div>
+
             <div class="downloads-section card" style="margin-top:12px;">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
                   <h3>Motores de Embeddings (Búsqueda Semántica RAG)</h3>
                   <p class="muted-text">Mide Top-1, Recall@3, MRR (Idioma y Código AST) y velocidad; GuarIdA selecciona automáticamente el ganador para tus proyectos.</p>
                 </div>
-                <button id="btn-calibrate-embeddings-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta en todos los embeddings en disco: 1) Barrido llama.cpp -> 2) Tests de Embedding (RAG)">
-                  Probar todos los Embeddings (Auto 2 en 1)
-                </button>
+                <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+                  <select id="emb-export-format" class="compact-select" aria-label="Formato de exportación embeddings" style="max-width:86px;">
+                    <option value="csv">CSV</option>
+                    <option value="xls">XLS</option>
+                    <option value="ods">ODS</option>
+                  </select>
+                  <button id="btn-emb-export" class="btn btn-outline btn-xs" type="button" title="Exporta las 19 columnas (fila 2 con descripción) de motores de embeddings">Exportar embeddings</button>
+                  <button id="btn-calibrate-embeddings-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta en todos los embeddings en disco: 1) Barrido llama.cpp -> 2) Tests de Embedding (RAG)">
+                    Probar todos los Embeddings (Auto 2 en 1)
+                  </button>
+                </div>
               </div>
               <div id="phase4-emb-winner" class="mini-card hidden" style="margin-bottom:10px;"></div>
               <div id="phase2-emb-filters-bar" class="phase4-filter-bar">
@@ -957,6 +1067,7 @@
               <div class="composer-dock">
                 <div id="os-permissions-bar" class="os-permissions-bar hidden" aria-live="polite"></div>
                 <div id="chat-queue-bar" class="chat-queue-bar hidden" aria-live="polite"></div>
+                <div id="chat-modality-bar" class="chat-queue-bar hidden" aria-live="polite"></div>
                 <div id="composer-tools-drawer" class="composer-tools-drawer hidden">
                   <div class="composer-tools-row">
                     <label class="composer-model-wrap" title="Modelo activo en el chat (arranca automáticamente al enviar)">
@@ -1323,6 +1434,66 @@
             </button>
           </div>
         </section>
+
+        <!-- VISTA INTEGRADA: INFORMACIÓN DEL PROYECTO -->
+        <section class="phase-page" id="phase-info" data-phase="info" aria-label="Información del proyecto GuarIdA">
+          <div class="phase-header">
+            <div>
+              <span class="phase-kicker">ACERCA DE GUARIDA</span>
+              <h1>Información del proyecto</h1>
+              <p class="muted-text">Entorno de Inteligencia Artificial <strong>100 % local, privado y offline-first</strong>: detecta tu hardware, gestiona y afina modelos, evalúa métricas reproducibles y protege tus datos sin telemetría.</p>
+            </div>
+            <div class="toolbar-actions" style="flex-wrap:wrap;align-items:center;gap:8px;">
+              <a href="https://github.com/Ydalgo/GuarIdA" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Repositorio en GitHub</a>
+              <a href="https://paypal.me/ydalgo" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="background:#00457c;color:#ffffff;border:1px solid #003561;">&#9749; Donar en PayPal</a>
+              <button id="btn-info-back" class="btn btn-outline btn-sm" type="button">&larr; Volver</button>
+            </div>
+          </div>
+          <div class="phase-body">
+            <div class="phase7-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;">
+              <div class="card analytics-card">
+                <h3>Licencias</h3>
+                <p class="muted-text" style="line-height:1.55;">GuarIdA se distribuye bajo <strong>doble licencia libre disyuntiva</strong> sobre una única base de código:</p>
+                <ul class="tuning-guide-list" style="margin-top:6px;">
+                  <li><a href="https://eupl.eu/" target="_blank" rel="noopener noreferrer"><strong>EUPL-1.2</strong></a> (European Union Public Licence v1.2)</li>
+                  <li><a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener noreferrer"><strong>AGPL-3.0-only</strong></a> (GNU Affero General Public License v3.0)</li>
+                </ul>
+                <p class="muted-text" style="font-size:12px;margin-top:8px;">SPDX: <code>EUPL-1.2 OR AGPL-3.0-only</code> · Conformidad con <strong>REUSE</strong> y <strong>DCO 1.1</strong>.</p>
+              </div>
+              <div class="card analytics-card">
+                <h3>Colaboraciones y comunidad</h3>
+                <p class="muted-text" style="line-height:1.55;">Cualquier aportación es bienvenida en el repositorio público:</p>
+                <ul class="tuning-guide-list" style="margin-top:6px;">
+                  <li><strong>Issues y métricas:</strong> <a href="https://github.com/Ydalgo/GuarIdA/issues/new" target="_blank" rel="noopener noreferrer">solicitar nuevos tests o reportar fallos</a> para categorías Hugging Face (<code>pipeline_tag</code>).</li>
+                  <li><strong>Pull Requests:</strong> mejoras de código, pruebas unitarias y documentación siguiendo <code>DCO 1.1</code>.</li>
+                  <li><strong>Modelos colaboradores (<em>vibecoding</em>):</strong> DeepSeek, Claude, Gemini y ChatGPT.</li>
+                </ul>
+              </div>
+              <div class="card analytics-card">
+                <h3>Agradecimientos y tecnologías base</h3>
+                <ul class="tuning-guide-list" style="margin-top:4px;">
+                  <li><strong>GitHub, Git y MinGit:</strong> alojamiento abierto, releases y worktrees aislados.</li>
+                  <li><strong>llama.cpp y formato GGUF:</strong> inferencia local en CPU y GPU domésticas.</li>
+                  <li><strong>OpenVINO y PyTorch:</strong> aceleración local de modelos Safetensors.</li>
+                  <li><strong>ripgrep, ast-grep, cloudflared y GitHub Token Manager:</strong> búsqueda rápida, AST, túnel HTTPS opcional y autenticación segura.</li>
+                  <li><strong>Python, JavaScript, HTML, CSS, SQLite, <code>unittest</code>, <code>cryptography</code> y <code>psutil</code>.</strong></li>
+                </ul>
+              </div>
+              <div class="card analytics-card">
+                <h3>Apoya el desarrollo (PayPal)</h3>
+                <p class="muted-text" style="line-height:1.55;">GuarIdA es software libre, 100 % local y sin telemetría. Si te resulta útil y quieres apoyar de forma voluntaria las pruebas en hardware doméstico y el desarrollo, puedes invitarme a un café:</p>
+                <div class="toolbar-actions" style="margin-top:10px;flex-wrap:wrap;">
+                  <a href="https://paypal.me/ydalgo" target="_blank" rel="noopener noreferrer" class="btn btn-sm" style="background:#00457c;color:#ffffff;border:1px solid #003561;">&#9749; paypal.me/ydalgo</a>
+                  <a href="https://github.com/Ydalgo/GuarIdA" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Ver código fuente</a>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="phase-footer">
+            <span class="phase-footer-note">GuarIdA · Software libre bajo <code>EUPL-1.2 OR AGPL-3.0-only</code> · Sin telemetría ni rastreadores.</span>
+            <button id="btn-info-back-footer" class="btn btn-primary" type="button">&larr; Volver a la vista anterior</button>
+          </div>
+        </section>
       </main>
 
       <!-- Monitor Técnico de Hardware (Oculto por defecto para mantener la vista limpia) -->
@@ -1481,6 +1652,19 @@
           <strong>¿Afecta a mi PC cuando cierre GuarIdA?</strong>
           <p class="muted-text" style="margin:4px 0 0 0;"><strong>No.</strong> Cuando cierras GuarIdA, tu PC vuelve automáticamente a tu plan de energía normal y no queda nada funcionando en segundo plano. Además, puedes revertirlo al 100 % en cualquier momento desde aquí.</p>
         </div>
+        <div class="card" id="os-gpu-drivers-card" style="padding:10px 12px;">
+          <div class="row-between" style="gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong>Controladores GPU y preferencia sin administrador</strong>
+            <span id="gpu-drivers-pref-badge" class="badge badge-muted">Comprobando...</span>
+          </div>
+          <div id="gpu-drivers-diag-body" class="muted-text" style="font-size:12px;line-height:1.45;">
+            Leyendo controladores instalados y preferencias de GPU de Windows...
+          </div>
+          <div class="row-actions" style="gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <button id="btn-gpu-prefs-apply" class="btn btn-primary btn-xs" type="button">Optimizar GPU para motores (sin admin)</button>
+            <button id="btn-gpu-prefs-revert" class="btn btn-outline btn-xs" type="button">Revertir preferencia GPU</button>
+          </div>
+        </div>
         <p id="phase1-os-tuning-msg" class="muted-text" style="margin:0;"></p>
       </div>
       <div class="modal-actions" style="justify-content:flex-end;gap:8px;">
@@ -1515,15 +1699,20 @@
   <script src="/js/calibracion_ui.js"></script>
   <script src="/js/afinamiento_inspector.js"></script>
   <script src="/js/afinamiento_embeddings.js"></script>
+  <script src="/js/afinamiento_export.js"></script>
+  <script src="/js/afinamiento_lanzador.js"></script>
+  <script src="/js/afinamiento_metricas.js"></script>
   <script src="/js/afinamiento.js"></script>
   <script src="/js/archivo.js"></script>
   <script src="/js/metricas_chat_ui.js"></script>
+  <script src="/js/chat_modo_ui.js"></script>
   <script src="/js/chat_ui.js"></script>
   <script src="/js/proyectos_ui.js"></script>
   <script src="/js/cuadernos_ui.js"></script>
   <script src="/js/permisos_so_ui.js"></script>
   <script src="/js/feedback_ui.js"></script>
   <script src="/js/integraciones_ui.js"></script>
+  <script src="/js/info_ui.js"></script>
   <script src="/js/navegacion_ui.js"></script>
   <script src="/js/fases_ui.js"></script>
   <script src="/js/busqueda_modelos_ui.js"></script>

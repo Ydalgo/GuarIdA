@@ -137,10 +137,11 @@ class TestBinariosCuda(unittest.TestCase):
                 },
             ],
         }
-        res = GestorBinariosLlama.comprobar_actualizacion_online(
-            version_instalada="b13132",
-            fetch_json=lambda _u, _t: release,
-        )
+        with patch.dict(os.environ, {"GUARIDA_MODO_OFFLINE": "0"}, clear=False):
+            res = GestorBinariosLlama.comprobar_actualizacion_online(
+                version_instalada="b13132",
+                fetch_json=lambda _u, _t: release,
+            )
         self.assertTrue(res["hay_actualizacion"])
         self.assertEqual(res["backend"], "cuda")
         self.assertEqual(res["nombre_archivo"], "llama-b14000-bin-win-cuda-13.1-x64.zip")

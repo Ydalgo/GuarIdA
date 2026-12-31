@@ -37,9 +37,19 @@ logger = obtener_logger("tuning.buscador")
 
 
 def es_modelo_moe(modelo_id: str, modelo_path: Optional[Path] = None) -> bool:
-    """Detecta heurísticamente si el modelo es Mixture of Experts (T10)."""
+    """Detecta si el modelo es Mixture of Experts por cabecera GGUF y pistas de nombre (T10)."""
+    if modelo_path and str(modelo_path).lower().endswith(".gguf") and Path(modelo_path).is_file():
+        try:
+            from guarida_manager.motores.clasificador_gguf import inspeccionar_cabecera_gguf
+
+            cab = inspeccionar_cabecera_gguf(modelo_path)
+            arq = str(cab.get("arquitectura") or "").lower()
+            if any(k in arq for k in ("moe", "mixtral", "qwen3next")):
+                return True
+        except (OSError, ValueError, ImportError) as exc_moe:
+            _log_exc.debug("Inspeccion GGUF MoE omitida para '%s': %s", modelo_id, exc_moe)
     nombre = f"{modelo_id} {modelo_path.name if modelo_path else ''}".lower()
-    indicadores = ("moe", "-a3b", "-a2b", "-a14b", "30b-a3b", "mixtral", "8x7b", "8x22b", "16x")
+    indicadores = ("moe", "-a3b", "-a2b", "-a4b", "-a14b", "30b-a3b", "mixtral", "8x7b", "8x22b", "16x")
     return any(ind in nombre for ind in indicadores)
 
 
@@ -115,8 +125,14 @@ class BuscadorAfinamientoEtapas:
             "threads": args_dict.get("threads", 4),
             "batch_size": args_dict.get("batch_size", 512),
             "ubatch_size": args_dict.get("ubatch_size", 512),
-            "kv_cache_tipo": args_dict.get("kv_cache_tipo", "f16"),
-            "kv_cache_tipo_v": args_dict.get("kv_cache_tipo_v") or args_dict.get("kv_cache_tipo", "f16"),
+            "kv_cache_tipo": args_dict.get("kv_cache_type") or args_dict.get("kv_cache_tipo") or "f16",
+            "kv_cache_tipo_v": (
+                args_dict.get("kv_cache_type_v")
+                or args_dict.get("kv_cache_tipo_v")
+                or args_dict.get("kv_cache_type")
+                or args_dict.get("kv_cache_tipo")
+                or "f16"
+            ),
             "flash_attn": bool(args_dict.get("flash_attn", False)),
             "ctx_size": args_dict.get("ctx_size", 4096),
             "spec_type": args_dict.get("spec_type"),
@@ -565,6 +581,7 @@ class BuscadorAfinamientoEtapas:
             ctx_size=ctx_size,
             batch_size=batch_size,
             threads=threads,
+            parallel=1,
             kv_cache_type=kv_cache_tipo,
             kv_cache_type_v=kv_v_efectivo,
             embedding=self.es_modelo_embedding,
@@ -580,6 +597,8 @@ class BuscadorAfinamientoEtapas:
             draft_max=draft_max,
             cpu_moe=usar_cpu_moe,
             moe_cache_mib=moe_cache_intento,
+            moe_cache_fit=usar_cpu_moe,
+            log_verbosity=4,
             extra_args=extra_args_intento,
         )
 
@@ -662,7 +681,7 @@ class BuscadorAfinamientoEtapas:
                         n_gpu_layers=res.args.get("n_gpu_layers", 0),
                         ctx_size=res.args.get("ctx_size", ctx_size),
                         batch_size=res.args.get("batch_size", 512),
-                        kv_cache_tipo=res.args.get("kv_cache_tipo", "f16"),
+                        kv_cache_tipo=res.args.get("kv_cache_type") or res.args.get("kv_cache_tipo") or "f16",
                         tok_s_medido=round(tg or 0.0, 2),
                         gtt_pico_mb=res.metricas_memoria.gtt_pico_mb,
                         fecha_afinamiento=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -921,25 +940,26 @@ class BuscadorAfinamientoEtapas:
 
         best_ngl = ranking_ngl[0]["ngl"]
         hilos_cand = [hilos_def]
-        kv_cand = ["f16"]
-        fa_cand = ["0", "1"] if getattr(self.capacidades, "soporta_flash_attn", False) else ["0"]
+        soporta_fa = bool(getattr(self.capacidades, "soporta_flash_attn", False))
+        kv_cand = ["f16", "q8_0"] if soporta_fa else ["f16"]
+        fa_cand = ["0", "1"] if soporta_fa else ["0"]
         self._notificar(
-            f"Pre-filtro llama-bench: afinando hilos/batch/KV en ngl={best_ngl}...",
+            f"Pre-filtro llama-bench: afinando hilos/batch/FA/KV en ngl={best_ngl}...",
             0.28,
         )
-        filas_det = self._ejecutar_llama_bench_json(
-            [
-                "-ngl",
-                str(best_ngl),
-                "-t",
-                ",".join(str(x) for x in hilos_cand),
-                "-b",
-                str(poda["batches_bench"]),
-                "-ctk",
-                ",".join(kv_cand),
-            ],
-            timeout_s=180,
-        )
+        args_det = [
+            "-ngl",
+            str(best_ngl),
+            "-t",
+            ",".join(str(x) for x in hilos_cand),
+            "-b",
+            str(poda["batches_bench"]),
+            "-ctk",
+            ",".join(kv_cand),
+        ]
+        if soporta_fa:
+            args_det.extend(["-fa", ",".join(fa_cand)])
+        filas_det = self._ejecutar_llama_bench_json(args_det, timeout_s=180)
         ranking_det = _puntuar_grupos(filas_det) if filas_det else ranking_ngl
         candidatos = ranking_det[:2]
         if ranking_ngl[0]["ngl"] != candidatos[0]["ngl"]:
@@ -1053,8 +1073,16 @@ class BuscadorAfinamientoEtapas:
             hilos_opt = int(args_g.get("threads", candidatos_bench[0]["threads"]))
             b_opt = int(args_g.get("batch_size", candidatos_bench[0]["batch"]))
             ub_opt = int(args_g.get("ubatch_size", min(512, b_opt)))
-            kv_opt = str(args_g.get("kv_cache_tipo", candidatos_bench[0]["kv"]))
-            kv_v_opt = str(args_g.get("kv_cache_tipo_v", kv_opt))
+            kv_opt = str(
+                args_g.get("kv_cache_type")
+                or args_g.get("kv_cache_tipo")
+                or candidatos_bench[0]["kv"]
+            )
+            kv_v_opt = str(
+                args_g.get("kv_cache_type_v")
+                or args_g.get("kv_cache_tipo_v")
+                or kv_opt
+            )
             fa_opt = bool(args_g.get("flash_attn", candidatos_bench[0]["flash_attn"]))
 
             if not self.es_modelo_embedding and self.capacidades.soporta_spec_ngram and not self._presupuesto_agotado():
@@ -1100,16 +1128,24 @@ class BuscadorAfinamientoEtapas:
                 args = self.mejor_resultado.args
                 metricas = EvaluadorScoring.extraer_metricas_resumen(self.mejor_resultado.ejecuciones_crudo)
                 tg_tok_s = metricas["tg_stats"]["mediana"] or 15.0
+                kv_gan = str(args.get("kv_cache_type") or args.get("kv_cache_tipo") or kv_opt)
+                kv_v_gan = str(args.get("kv_cache_type_v") or args.get("kv_cache_tipo_v") or kv_gan)
                 extra_meta = {
-                    "kv_cache_type_v": args.get("kv_cache_tipo_v") or args.get("kv_cache_tipo", kv_opt),
+                    "kv_cache_type_v": kv_v_gan,
                     "spec_type": args.get("spec_type"),
                     "poll": args.get("poll"),
                     "cache_ram_mib": args.get("cache_ram_mib"),
                     "reasoning_mode": args.get("reasoning_mode"),
-                    "ctx_shift": args.get("ctx_shift", False),
+                    "ctx_shift": bool(args.get("ctx_shift", False)),
                     "lookup_cache": args.get("lookup_cache"),
                     "model_draft_path": args.get("model_draft_path"),
                     "draft_max": args.get("draft_max"),
+                    "cpu_moe": bool(args.get("cpu_moe", False)),
+                    "n_cpu_moe": args.get("n_cpu_moe"),
+                    "moe_cache_mib": args.get("moe_cache_mib"),
+                    "moe_cache_cpu_share": args.get("moe_cache_cpu_share"),
+                    "moe_cache_fit": bool(args.get("moe_cache_fit", False)),
+                    "fit_mode": args.get("fit_mode"),
                     "extra_args": list(args.get("extra_args") or []),
                     "sesion_id": sesion_id,
                     "pre_filtrado_llama_bench": True,
@@ -1120,7 +1156,7 @@ class BuscadorAfinamientoEtapas:
                     n_gpu_layers=args.get("n_gpu_layers", 0),
                     ctx_size=args.get("ctx_size", 2048),
                     batch_size=args.get("batch_size", 512),
-                    kv_cache_tipo=args.get("kv_cache_tipo", kv_opt),
+                    kv_cache_tipo=kv_gan,
                     tok_s_medido=round(tg_tok_s, 2),
                     gtt_pico_mb=self.mejor_resultado.metricas_memoria.gtt_pico_mb,
                     fecha_afinamiento=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -1128,8 +1164,8 @@ class BuscadorAfinamientoEtapas:
                     es_recomendada=True,
                     threads=args.get("threads", hilos_opt),
                     ubatch_size=args.get("ubatch_size", 512),
-                    flash_attn=bool(args.get("flash_attn", False)),
-                    extra_args_json=json.dumps(extra_meta),
+                    flash_attn=1 if args.get("flash_attn") else 0,
+                    extra_args_json=json.dumps(extra_meta, ensure_ascii=False),
                 )
                 self.cache.guardar_configuracion_optima(opt_reg)
             self._notificar("Afinamiento y benchmarking completado.", 1.0)
@@ -1651,8 +1687,10 @@ class BuscadorAfinamientoEtapas:
             metricas = EvaluadorScoring.extraer_metricas_resumen(self.mejor_resultado.ejecuciones_crudo)
             tg_tok_s = metricas["tg_stats"]["mediana"] or 15.0
 
+            kv_gan_f = str(args.get("kv_cache_type") or args.get("kv_cache_tipo") or kv_opt)
+            kv_v_gan_f = str(args.get("kv_cache_type_v") or args.get("kv_cache_tipo_v") or kv_gan_f)
             extra_meta = {
-                "kv_cache_type_v": args.get("kv_cache_tipo_v") or args.get("kv_cache_tipo", kv_opt),
+                "kv_cache_type_v": kv_v_gan_f,
                 "spec_type": args.get("spec_type"),
                 "poll": args.get("poll"),
                 "cache_ram_mib": args.get("cache_ram_mib"),
@@ -1661,6 +1699,12 @@ class BuscadorAfinamientoEtapas:
                 "lookup_cache": args.get("lookup_cache"),
                 "model_draft_path": args.get("model_draft_path"),
                 "draft_max": args.get("draft_max"),
+                "cpu_moe": bool(args.get("cpu_moe", False)),
+                "n_cpu_moe": args.get("n_cpu_moe"),
+                "moe_cache_mib": args.get("moe_cache_mib"),
+                "moe_cache_cpu_share": args.get("moe_cache_cpu_share"),
+                "moe_cache_fit": bool(args.get("moe_cache_fit", False)),
+                "fit_mode": args.get("fit_mode"),
                 "extra_args": list(args.get("extra_args") or []),
                 "sesion_id": sesion_id,
             }
@@ -1670,7 +1714,7 @@ class BuscadorAfinamientoEtapas:
                 n_gpu_layers=args.get("n_gpu_layers", 0),
                 ctx_size=args.get("ctx_size", ctx_opt),
                 batch_size=args.get("batch_size", b_opt),
-                kv_cache_tipo=args.get("kv_cache_tipo", kv_opt),
+                kv_cache_tipo=kv_gan_f,
                 tok_s_medido=round(tg_tok_s, 2),
                 gtt_pico_mb=self.mejor_resultado.metricas_memoria.gtt_pico_mb,
                 fecha_afinamiento=datetime.datetime.now(datetime.timezone.utc).isoformat(),

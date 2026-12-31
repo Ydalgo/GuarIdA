@@ -76,5 +76,6 @@
 | **ADR-070** | Modos Bunker Activo vs Semi-Bunker Seguro y Prefiltro Determinista Anti-Inyeccion | Implementado y Verificado | [`ADR-070`](ADR-070-modos-bunker-semi-bunker-y-prefiltro-inyeccion.md) |
 | **ADR-071** | Herramientas Externas (`gt`, `gtm`, `norma`) y Contrato Asincrono No Bloqueante de Dos Carriles | Propuesto | [`ADR-071`](ADR-071-herramientas-externas-gt-gtm-norma-y-contrato-asincrono.md) |
 | **ADR-072** | Estudio de Grafo AST, RAG Hibrido Posicional (`HYB2/HYB3`) y Protocolos MCP (`E4`) | Aceptado | [`ADR-072`](ADR-072-estudio-grafo-ast-rag-hibrido-y-protocolos-mcp.md) |
+| **ADR-073** | Postmortem de Evaluacion v1, Arquitectura `v2_estricta` (L1–L10) y Migracion Segura | Implementado | [`ADR-073`](ADR-073-evaluacion-v2-estricta-y-migracion-segura.md) |
 
 [Volver al indice principal de documentacion](../README.md)
