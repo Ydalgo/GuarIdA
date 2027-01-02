@@ -30,9 +30,31 @@
     const { $, esc, formatSizeMb, syncRightActivityState } = ctx;
     const banner = $("global-download-banner");
     if (!banner) return;
-    if (!progressData || !progressData.activas) {
+    const trabajosAll = Array.isArray(progressData?.trabajos) ? progressData.trabajos : [];
+    const erroresAll = trabajosAll.filter((t) => t.estado === "error");
+    if (!progressData || (!progressData.activas && erroresAll.length === 0)) {
       banner.classList.add("hidden");
       banner.innerHTML = "";
+      syncRightActivityState(0, undefined);
+      return;
+    }
+    if (!progressData.activas && erroresAll.length > 0) {
+      const itemsErr = erroresAll
+        .map((t) => `<div style="margin-top:4px;font-size:12px;"><strong>✗ ${esc(t.nombre || t.modelo_id)}:</strong> ${esc(t.mensaje || "Error desconocido")}</div>`)
+        .join("");
+      banner.innerHTML = `<div class="row-between" style="gap:8px;align-items:flex-start;">
+        <div>
+          <strong style="color:#b91c1c;">⚠ ${erroresAll.length} error(es) de descarga registrados (ver 🪟 Logs → Descargas / Errores)</strong>
+          ${itemsErr}
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" id="btn-dismiss-dl-errors">Cerrar aviso</button>
+      </div>
+      <div class="dl-live-queue" style="margin-top:8px;">${construirChipsDescarga(esc, trabajosAll)}</div>`;
+      banner.querySelector("#btn-dismiss-dl-errors")?.addEventListener("click", () => {
+        banner.classList.add("hidden");
+        banner.innerHTML = "";
+      });
+      banner.classList.remove("hidden");
       syncRightActivityState(0, undefined);
       return;
     }
@@ -170,16 +192,16 @@
           renderPhase3Embeddings(); renderPhase3Models();
           if (!data.activas) {
             clearInterval(state.dlPollTimer); state.dlPollTimer = null;
-            renderDownloadBanner(ctx, null, cancelarDescargaModelo);
-            await Promise.allSettled([loadCatalog(), loadTools(), loadBook(false), refreshStatus()]);
             const errores = (data.trabajos || []).filter((t) => t.estado === "error");
+            renderDownloadBanner(ctx, errores.length ? data : null, cancelarDescargaModelo);
+            await Promise.allSettled([loadCatalog(), loadTools(), loadBook(false), refreshStatus()]);
             if (state.autoAdvancePhase3) {
               state.autoAdvancePhase3 = false;
               if (errores.length) showToast(`Error descargando '${errores[0].modelo_id}': ${errores[0].mensaje || "fallo de red"}`, "err");
               else await completePhase(1);
               return;
             }
-            showToast(errores.length ? `Descarga finalizada con ${errores.length} error(es): ${errores[0].modelo_id}` : "Descarga finalizada", errores.length ? "err" : "ok");
+            showToast(errores.length ? `Error en descarga (${errores[0].nombre || errores[0].modelo_id}): ${errores[0].mensaje || "revisa Logs"}` : "Descarga finalizada", errores.length ? "err" : "ok");
           }
         } catch (err) {
           pollErrors += 1;

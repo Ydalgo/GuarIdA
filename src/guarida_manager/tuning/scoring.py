@@ -443,7 +443,12 @@ class EvaluadorScoring:
         ttft_aporte = componente_ttft * pesos.get("peso_ttft", 0.25)
 
         factor_memoria = 1.0 - min(0.3, (memoria_mb / 32768.0) * pesos.get("penalizacion_mem", 0.05))
-        factor_ctx = (ctx_size / 4096.0) if "bonus_ctx" in pesos else 1.0
+        if "bonus_ctx" in pesos:
+            factor_ctx = ctx_size / 4096.0
+        elif ctx_size >= 4096:
+            factor_ctx = min(1.06, 1.0 + 0.03 * (min(ctx_size, 8192) / 4096.0))
+        else:
+            factor_ctx = 1.0
 
         precision_efectiva = float(metricas.get("precision_pct", metricas.get("calidad_media", 100.0)))
         factor_calidad = max(0.35, precision_efectiva / 100.0) * max(0.5, metricas.get("exito_ratio", 1.0))

@@ -189,6 +189,21 @@ class MonitorTelemetriaHardware:
             return 0.0
 
     @classmethod
+    def obtener_ram_inferencia_mb(cls) -> float:
+        """Devuelve la RAM real (RSS en MiB) consumida por los procesos activos de inferencia local."""
+        try:
+            total_bytes = 0
+            for proc in psutil.process_iter(["name", "memory_info"]):
+                nom = str((proc.info or {}).get("name") or "").lower()
+                if any(k in nom for k in ("llama-server", "llama-bench", "sd-server", "sd-cli", "ollama", "whisper")):
+                    mi = (proc.info or {}).get("memory_info")
+                    if mi:
+                        total_bytes += int(mi.rss)
+            return round(total_bytes / (1024 ** 2), 1)
+        except (OSError, psutil.Error, ValueError):
+            return 0.0
+
+    @classmethod
     def obtener_segundos_pausa_termica(cls) -> float:
         """Devuelve el tiempo acumulado (s) en pausas de enfriamiento térmico."""
         with cls._lock_pausa_termica:

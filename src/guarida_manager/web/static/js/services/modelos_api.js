@@ -53,7 +53,8 @@
       sweepModel: (modeloId, opts = {}) =>
         _post("/api/models/sweep", {
           modelo_id: modeloId,
-          perfil: opts.perfil || "rapido",
+          perfil: opts.perfil || "estandar",
+          ...(opts.objetivo_scoring ? { objetivo_scoring: opts.objetivo_scoring } : {}),
           async: opts.async !== false,
         }),
       getAffinityMatrix: (modeloId = "") =>
@@ -95,7 +96,7 @@
             : {}),
           grupo: opts.grupo || "tecnicas",
           modo_ejecucion: opts.modo_ejecucion || "escalera_adaptativa",
-          temperatura: opts.temperatura ?? 0.0,
+          ...(opts.temperatura !== undefined && opts.temperatura !== null ? { temperatura: opts.temperatura } : {}),
           async: opts.async !== false,
         }),
       runV2Cam: (modeloId, opts = {}) =>
@@ -113,6 +114,8 @@
           modelo_id: modeloId,
           modo_ejecucion: opts.modo_ejecucion || "escalera_adaptativa",
           incluir_barrido_hw: opts.incluir_barrido_hw !== false,
+          perfil_barrido: opts.perfil_barrido || "estandar",
+          objetivo_scoring: opts.objetivo_scoring || "equilibrado",
           async: opts.async !== false,
         }),
     };

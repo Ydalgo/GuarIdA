@@ -73,14 +73,14 @@
     const razones = [];
     if (bestScoreMod?.id === m.id) razones.push("Mejor Score General");
     if (bestPrecMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Mayor precisión");
-    if (bestCodeMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Mejor Código AST");
+    if (bestCodeMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Mejor Código (Tests)");
     if (bestFastMod?.id === m.id && bestScoreMod?.id !== m.id) razones.push("Más rápido sin timeouts");
     if (razones.length) {
       return { esConservar: true, prioridad: 2, html: `<span class="badge badge-emerald">★ Conservar</span><div class="muted-text" style="font-size:11px;">${esc(razones.join(" · "))}</div>` };
     }
     const af = m.afinamiento || {};
     if (af.score_general == null && af.precision_pct == null) {
-      return { esConservar: false, prioridad: 1, html: `<span class="badge badge-muted">Sin evaluar en Fase 4</span><div class="muted-text" style="font-size:11px;">Ejecuta Auto 3-en-1 antes de decidir</div>` };
+      return { esConservar: false, prioridad: 1, html: `<span class="badge badge-muted">Sin evaluar en Fase 2</span><div class="muted-text" style="font-size:11px;">Ejecuta Auto v2 antes de decidir</div>` };
     }
     const myTok = Number(af.tok_s_medido || 0);
     const notaVel = myTok > 0 && myTok < 5 ? "Lento (riesgo timeout)" : myTok >= 15 ? "Rápido, menor calidad" : "Rendimiento intermedio";

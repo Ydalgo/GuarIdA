@@ -107,17 +107,17 @@
       }
       if (mejor) superadoEn.push(`${r.nombre} (${mejor.id}: ${mejor.score}% vs ${r.score}%)`);
     }
-    const miScore3p = mod?.pilares_globales?.score_3pilares;
-    if (miScore3p != null) {
+    const miScoreRef = mod?.evaluacion_v2?.score_global_v2 ?? mod?.pilares_globales?.score_3pilares;
+    if (miScoreRef != null) {
       for (const o of otros) {
-        const sp = o.pilares_globales?.score_3pilares;
-        if (sp != null && sp > miScore3p + 3) {
+        const sp = o.evaluacion_v2?.score_global_v2 ?? o.pilares_globales?.score_3pilares;
+        if (sp != null && sp > miScoreRef + 3) {
           if (!dominadoPor || sp > dominadoPor.score) dominadoPor = { id: o.id, score: sp };
         }
       }
     }
     const motivoSugerido = superadoEn.length
-      ? `Superado en ${superadoEn.length} rol(es)${dominadoPor ? ` y en Score 3 Pilares por ${dominadoPor.id} (${dominadoPor.score})` : ""}.`
+      ? `Superado en ${superadoEn.length} rol(es)${dominadoPor ? ` y en Score v2 por ${dominadoPor.id} (${dominadoPor.score})` : ""}.`
       : "Descartado manualmente desde la guía de modelo.";
     return { misRoles, superadoEn, dominadoPor, motivoSugerido };
   }

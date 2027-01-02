@@ -25,7 +25,7 @@ class DescargaCanceladaError(RuntimeError):
 
 
 _MAX_ZIP_ENTRADAS = 5000
-_MAX_ZIP_BYTES_DESCOMPRIMIDOS = 4 * 1024 * 1024 * 1024  # 4 GiB
+_MAX_ZIP_BYTES_DESCOMPRIMIDOS = 8 * 1024 * 1024 * 1024  # 8 GiB (soporta runtimes GPU portables como Ollama)
 
 
 def extraer_zip_seguro(archivo_zip: Path, destino: Path) -> None:
@@ -42,7 +42,7 @@ def extraer_zip_seguro(archivo_zip: Path, destino: Path) -> None:
                 raise ValueError(f"Archivo ZIP rechazado por contener enlace simbólico: {info.filename}")
             total_bytes += max(0, int(info.file_size or 0))
             if total_bytes > _MAX_ZIP_BYTES_DESCOMPRIMIDOS:
-                raise ValueError("Archivo ZIP rechazado: tamaño descomprimido excede el límite seguro (4 GiB).")
+                raise ValueError("Archivo ZIP rechazado: tamaño descomprimido excede el límite seguro (8 GiB).")
             ruta_extraida = (destino / info.filename).resolve()
             if not (str(ruta_extraida) == str(destino) or str(ruta_extraida).startswith(str(destino) + os.sep)):
                 raise ValueError(f"Detección de Zip Slip / Path Traversal malicioso en archivo: {info.filename}")

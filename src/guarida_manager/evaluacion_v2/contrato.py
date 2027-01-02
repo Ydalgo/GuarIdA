@@ -5,11 +5,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 VERSION_BATERIA_V2 = "v2_estricta"
+
+ESTADO_EVAL_CRIBADO = "cribado_completo"
+ESTADO_EVAL_CERTIFICADO = "certificado_completo"
+ESTADO_EVAL_PARCIAL_CANCELADO = "parcial_cancelado"
+ESTADO_EVAL_PARCIAL_ERROR = "parcial_error"
 
 # Ponderacion progresiva L1..L10 (suma exacta = 100.0).
 # Aprobar solo L1-L4 da como maximo 24/100: elimina el efecto techo de modelos pequenos.
@@ -106,7 +112,7 @@ class CasoV2:
     max_tokens: int
     verdad_terreno: dict[str, Any]
     trampas_criticas: list[str]
-    verificador: Callable[[Any], "ResultadoCasoV2"]
+    verificador: Callable[[Any], ResultadoCasoV2]
     activos: dict[str, Any] = field(default_factory=dict)  # bytes PNG/WAV o rutas temporales
 
 
@@ -156,10 +162,17 @@ class ResultadoEspecialidadV2:
     tok_s_mediana: float = 0.0
     ttft_p95_ms: float = 0.0
     vram_pico_mb: float = 0.0
+    ram_pico_mb: float = 0.0
+    latencia_total_p95_ms: float = 0.0
+    ttft_es_real: bool = False
+    run_id: str = ""
+    estado_evaluacion: str = ESTADO_EVAL_CRIBADO
+    cobertura_niveles: int = 0
+    contexto_efectivo_tokens: int | None = None
     config_hw: dict[str, Any] = field(default_factory=dict)
     version_bateria: str = VERSION_BATERIA_V2
     es_valido_ranking: bool = True
-    timestamp_utc: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    timestamp_utc: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -190,8 +203,9 @@ def calcular_metricas_escalera_v2(
     penalizacion_total = 0.0
     desglose: dict[str, dict[str, Any]] = {}
 
-    # Para nivel_techo continuo: el mayor nivel L tal que el modelo aprobo con consistencia
-    # y no ha encadenado 2 fallos previos sin recuperarse.
+    # Para nivel_techo continuo: avanza mientras no haya >= 2 niveles seguidos sin consistencia
+    huecos_seguidos = 0
+    techo_cerrado = False
     for nivel in range(1, 11):
         peso = PESOS_L1_L10[nivel - 1]
         runs = resultados_por_nivel.get(nivel) or []
@@ -221,10 +235,36 @@ def calcular_metricas_escalera_v2(
         pass_k = (min_lvl >= umbral_aprobado_nivel) and (criticos_lvl == 0)
         if pass_k:
             niveles_consistentes += 1
-            nivel_techo = max(nivel_techo, nivel)
+            if not techo_cerrado:
+                nivel_techo = max(nivel_techo, nivel)
+                huecos_seguidos = 0
+        else:
+            huecos_seguidos += 1
+            if huecos_seguidos >= 2:
+                techo_cerrado = True
 
         # Contribucion ponderada por dificultad (escala 0..peso)
         score_bruto += (media_lvl / 100.0) * peso
+        errores_fmt_lvl = sum(1 for r in runs if r.error_formato)
+        motivos_crit_lvl = sorted({str(fc) for r in runs for fc in (r.fallos_criticos or []) if str(fc)})
+        trazas_fallo: list[dict[str, Any]] = []
+        for r in runs:
+            if (not r.ok) or float(r.score_bruto) < umbral_aprobado_nivel or r.fallos_criticos or r.error_formato:
+                item_traza: dict[str, Any] = {
+                    "score": round(float(r.score_bruto), 1),
+                    "error_formato": bool(r.error_formato),
+                }
+                if r.fallos_criticos:
+                    item_traza["criticos"] = list(r.fallos_criticos)
+                if isinstance(r.traza, dict) and r.traza:
+                    item_traza["traza"] = {
+                        k: (v[:160] if isinstance(v, str) else v)
+                        for k, v in list(r.traza.items())[:6]
+                    }
+                trazas_fallo.append(item_traza)
+                if len(trazas_fallo) >= 2:
+                    break
+
         desglose[f"L{nivel}"] = {
             "peso": peso,
             "estado": "aprobado_pass_k" if pass_k else ("inestable" if max(scores) >= umbral_aprobado_nivel else "fallado"),
@@ -232,6 +272,9 @@ def calcular_metricas_escalera_v2(
             "min_score": round(min_lvl, 2),
             "pass_k": pass_k,
             "fallos_criticos": criticos_lvl,
+            "errores_formato": errores_fmt_lvl,
+            "motivos_criticos": motivos_crit_lvl,
+            "trazas_fallo": trazas_fallo,
             "n_seeds": len(runs),
         }
 
@@ -245,8 +288,10 @@ def calcular_metricas_escalera_v2(
 
     return {
         "nivel_techo": int(nivel_techo),
+        "cobertura_niveles": int(niveles_evaluados),
         "score_bruto": round(score_bruto, 2),
         "estabilidad_pass_k": round(estabilidad * 100.0, 2),
+        "consistencia_variantes_pct": round(estabilidad * 100.0, 2),
         "score_fiable": round(score_fiable, 2),
         "tasa_fallos_criticos": round(tasa_criticos, 2),
         "casos_ejecutados": total_casos,

@@ -186,6 +186,23 @@ def _get_constantes_ui(handler: Any, _qs: dict[str, list[str]]) -> None:
     handler._enviar_json(HTTPStatus.OK, exportar_constantes_ui())
 
 
+def _get_logs_tail(handler: Any, qs: dict[str, list[str]]) -> None:
+    from guarida_manager.web.servicios.log_windows import leer_cola_log
+
+    categoria = (qs.get("categoria") or ["errores"])[0]
+    raw_n = (qs.get("lineas") or ["120"])[0]
+    try:
+        max_lineas = max(10, min(500, int(raw_n)))
+    except ValueError:
+        max_lineas = 120
+    solo_sesion = _es_verdadero(qs, "solo_sesion")
+    try:
+        res = leer_cola_log(categoria, max_lineas=max_lineas, solo_sesion=solo_sesion)
+        handler._enviar_json(HTTPStatus.OK, res)
+    except ValueError as exc:
+        handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+
+
 _GET_ROUTES: dict[str, GetHandler] = {
     "/api/status": lambda h, _q: h._enviar_json(HTTPStatus.OK, h.controlador.obtener_estado_sistema()),
     "/api/phases": lambda h, _q: h._enviar_json(HTTPStatus.OK, h.controlador.obtener_libro_fases()),
@@ -217,6 +234,7 @@ _GET_ROUTES: dict[str, GetHandler] = {
     ),
     "/api/oauth/callback": _get_oauth_callback,
     "/api/config/constantes": _get_constantes_ui,
+    "/api/logs/tail": _get_logs_tail,
     "/api/security/red-lines": lambda h, _q: h._enviar_json(
         HTTPStatus.OK, _obtener_verificador_lineas_rojas(h.controlador).obtener_estado()
     ),

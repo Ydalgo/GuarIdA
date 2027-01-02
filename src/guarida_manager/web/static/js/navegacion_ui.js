@@ -161,6 +161,9 @@
       applyCollapsed(next);
       savedMap[secKey] = next;
       saveState();
+      if (!next) {
+        card.dispatchEvent(new CustomEvent("guarida:section-expanded", { bubbles: true, detail: { id: card.id || "", secKey } }));
+      }
     };
     const ignorar = (t) => t.closest("button, a, input, select, textarea, label, summary");
 

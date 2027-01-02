@@ -23,8 +23,13 @@ from guarida_manager.hardware import obtener_informacion_hardware
 from guarida_manager.logger import obtener_logger
 from guarida_manager.telemetry import MonitorTelemetriaHardware
 from guarida_manager.tuning.bateria import BateriaEstresLlama
+from guarida_manager.tuning.barrido_progresivo import (
+    calibrar_perfil_hardware_llama,
+    explorar_modelo_progresivo_bench,
+)
 from guarida_manager.tuning.capacidades import CapacidadesBinario, DescubridorCapacidades
 from guarida_manager.tuning.ejecutor import EjecutorIntentoLlama, ResultadoIntentoConfig
+from guarida_manager.tuning.perfil_hardware_motor import formatear_mensaje_fase
 from guarida_manager.tuning.perfiles import (
     GestorPerfilesTuning,
     PerfilBarrido,
@@ -119,6 +124,15 @@ class BuscadorAfinamientoEtapas:
         transcurrido_min = (time.time() - self.tiempo_inicio) / 60.0
         return transcurrido_min >= self.perfil_barrido.presupuesto_minutos
 
+    def _timeout_acotado_presupuesto(self, timeout_s: int) -> int:
+        """Acota el timeout de cada prueba al tiempo restante del presupuesto global."""
+        if self.perfil_barrido.presupuesto_minutos <= 0 or self.tiempo_inicio <= 0:
+            return max(10, int(timeout_s))
+        restante_s = (self.perfil_barrido.presupuesto_minutos * 60.0) - (time.time() - self.tiempo_inicio)
+        if restante_s <= 0:
+            return 10
+        return max(10, min(int(timeout_s), int(restante_s)))
+
     def _crear_hash_config(self, args_dict: dict[str, Any]) -> str:
         claves_relevantes = {
             "n_gpu_layers": args_dict.get("n_gpu_layers", 0),
@@ -137,6 +151,9 @@ class BuscadorAfinamientoEtapas:
             "ctx_size": args_dict.get("ctx_size", 4096),
             "spec_type": args_dict.get("spec_type"),
             "poll": args_dict.get("poll"),
+            "load_mode": args_dict.get("load_mode"),
+            "no_kv_offload": bool(args_dict.get("no_kv_offload", False)),
+            "repack": bool(args_dict.get("repack", True)),
             "cache_ram_mib": args_dict.get("cache_ram_mib"),
             "reasoning_mode": args_dict.get("reasoning_mode"),
             "ctx_shift": bool(args_dict.get("ctx_shift", False)),
@@ -469,6 +486,9 @@ class BuscadorAfinamientoEtapas:
         kv_cache_tipo_v: Optional[str] = None,
         spec_type: Optional[str] = None,
         poll: Optional[int] = None,
+        load_mode: Optional[str] = None,
+        no_kv_offload: bool = False,
+        repack: bool = True,
         cache_ram_mib: Optional[int] = None,
         reasoning_mode: Optional[str] = None,
         ctx_shift: bool = False,
@@ -501,6 +521,9 @@ class BuscadorAfinamientoEtapas:
             "ctx_size": ctx_size,
             "spec_type": spec_type_intento,
             "poll": poll,
+            "load_mode": load_mode,
+            "no_kv_offload": bool(no_kv_offload),
+            "repack": bool(repack),
             "cache_ram_mib": cache_ram_mib,
             "reasoning_mode": reasoning_mode,
             "ctx_shift": bool(ctx_shift),
@@ -518,9 +541,24 @@ class BuscadorAfinamientoEtapas:
         )
         telemetria_str = MonitorTelemetriaHardware.formatear_linea_telemetria()
 
+        fase_num = 6
+        et_low = str(etapa or "").lower()
+        if any(k in et_low for k in ("etapa_0", "baseline", "hw", "threads")):
+            fase_num = 1
+        elif "etapa_1" in et_low or "ngl" in et_low:
+            fase_num = 2
+        elif "etapa_4" in et_low or "kv" in et_low:
+            fase_num = 3
+        elif "etapa_3" in et_low or "batch" in et_low or "poll" in et_low:
+            fase_num = 4
+        elif "etapa_6" in et_low or "ctx" in et_low:
+            fase_num = 5
         self._notificar(
-            f"-> Probando {etapa}: ngl={n_gpu_layers}, hilos={threads}, batch={batch_size}/{ubatch_size}, "
-            f"kv={kv_cache_tipo}, fa={flash_attn}, ctx={ctx_size}",
+            formatear_mensaje_fase(
+                fase_num,
+                f"Probando {etapa}: ngl={n_gpu_layers}, hilos={threads}, batch={batch_size}/{ubatch_size}, "
+                f"kv={kv_cache_tipo}/{kv_v_efectivo}, fa={flash_attn}, ctx={ctx_size}",
+            ),
             progreso_etapa,
         )
 
@@ -563,11 +601,16 @@ class BuscadorAfinamientoEtapas:
                 extra_args_intento.append("--no-repack")
             elif self.capacidades.tiene_flag("-nr"):
                 extra_args_intento.append("-nr")
-        if getattr(self, "_forzar_no_repack", False):
+        if getattr(self, "_forzar_no_repack", False) or not repack:
             if self.capacidades.tiene_flag("--no-repack") and "--no-repack" not in extra_args_intento:
                 extra_args_intento.append("--no-repack")
             elif self.capacidades.tiene_flag("-nr") and "-nr" not in extra_args_intento:
                 extra_args_intento.append("-nr")
+        if no_kv_offload:
+            if self.capacidades.tiene_flag("-nkvo") and "-nkvo" not in extra_args_intento:
+                extra_args_intento.append("-nkvo")
+            elif self.capacidades.tiene_flag("--no-kv-offload") and "--no-kv-offload" not in extra_args_intento:
+                extra_args_intento.append("--no-kv-offload")
 
         estrategia_moe = self.evaluar_estrategia_moe(hw_info, tamano_modelo_gb)
         usar_cpu_moe = bool(estrategia_moe["usar_moe_offload"] and n_gpu_layers > 0)
@@ -589,6 +632,7 @@ class BuscadorAfinamientoEtapas:
             flash_attn=flash_attn if self.capacidades.soporta_flash_attn else False,
             spec_type=spec_type_intento,
             poll=poll,
+            load_mode=load_mode if self.capacidades.soporta_load_mode else None,
             cache_ram_mib=cache_ram_mib,
             reasoning_mode=reasoning_mode,
             ctx_shift=bool(ctx_shift),
@@ -799,7 +843,6 @@ class BuscadorAfinamientoEtapas:
             "24",
             "-r",
             "1",
-            "--no-warmup",
             "-o",
             "json",
             *args_extra,
@@ -811,7 +854,7 @@ class BuscadorAfinamientoEtapas:
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=timeout_s,
+                timeout=self._timeout_acotado_presupuesto(timeout_s),
                 check=False,
                 env=construir_entorno_binario_llama(cmd[0]),
             )
@@ -1013,59 +1056,140 @@ class BuscadorAfinamientoEtapas:
         from guarida_manager.engine.server import GestorLlamaServer
 
         GestorLlamaServer.terminar_procesos_huerfanos("llama-server")
-        self._notificar("Iniciando afinamiento por etapas...", 0.05)
+        self._notificar(formatear_mensaje_fase(1, "Iniciando afinamiento progresivo en dos niveles..."), 0.05)
 
-        # ETAPA 0: Poda previa por hardware (P5-2) + Pre-filtro rapido con llama-bench
+        # NIVEL 1: Poda previa por hardware + techo nativo GGUF (n_ctx_train) + Perfil permanente HW/Motor
         tamano_inicio_gb = 0.0
+        n_ctx_train_gguf: int | None = None
         try:
             if self.modelo_path.exists():
                 tamano_inicio_gb = self.modelo_path.stat().st_size / (1024**3)
+                from guarida_manager.motores.clasificador_gguf import inspeccionar_cabecera_gguf
+
+                cab_gguf = inspeccionar_cabecera_gguf(self.modelo_path)
+                if cab_gguf.get("ok") and isinstance(cab_gguf.get("context_length"), int) and cab_gguf["context_length"] > 0:
+                    n_ctx_train_gguf = int(cab_gguf["context_length"])
         except OSError:
             tamano_inicio_gb = 0.0
         poda_hw = self.podar_espacio_por_hardware(hw, tamano_inicio_gb)
-        self.perfil_barrido.ctx_escalones = list(poda_hw["ctx_escalones"])
+        ctx_escs_eff = list(poda_hw["ctx_escalones"])
+        if n_ctx_train_gguf is not None:
+            ctx_filtrados = [c for c in ctx_escs_eff if int(c) <= n_ctx_train_gguf]
+            ctx_escs_eff = ctx_filtrados or [min(2048, n_ctx_train_gguf)]
+            poda_hw["ctx_escalones"] = ctx_escs_eff
+        self.perfil_barrido.ctx_escalones = ctx_escs_eff
         self.perfil_barrido.batch_sizes = list(poda_hw["batch_sizes"])
         self.perfil_barrido.ubatch_sizes = list(poda_hw["ubatch_sizes"])
+        self.ruta_barrido_usada = "pendiente"
         if poda_hw["equipo_modesto"]:
             self._notificar(
-                f"Poda por hardware modesto: ctx={self.perfil_barrido.ctx_escalones}, "
-                f"batch={self.perfil_barrido.batch_sizes}, ngl={poda_hw['ngl_lista']}",
+                formatear_mensaje_fase(
+                    1,
+                    f"Poda por hardware modesto: ctx={self.perfil_barrido.ctx_escalones}, "
+                    f"batch={self.perfil_barrido.batch_sizes}, ngl={poda_hw['ngl_lista']}",
+                ),
                 0.07,
             )
 
-        hilos_def = hw.nucleos_fisicos if hw.nucleos_fisicos > 0 else 4
+        tiene_bench = bool(
+            getattr(self.capacidades, "soporta_llama_bench", False)
+            and getattr(self.capacidades, "ruta_llama_bench", None)
+            and self.modelo_path.exists()
+            and getattr(self.perfil_barrido, "usar_llama_bench_si_disponible", True)
+        )
+        perfil_hw = calibrar_perfil_hardware_llama(
+            hw=hw,
+            capacidades=self.capacidades,
+            gestor_cache=self.cache,
+            ejecutar_bench=(self._ejecutar_llama_bench_json if (tiene_bench and not self.es_modelo_embedding) else None),
+            notificar=self._notificar,
+            presupuesto_agotado=self._presupuesto_agotado,
+            equipo_modesto=bool(poda_hw["equipo_modesto"]),
+        )
+        hilos_def = max(1, int(perfil_hw.threads_optimos))
         if self.es_modelo_embedding:
             self._notificar(
-                "Modo Cooperativo AST activado: ngl=0 fijo (100% GPU reservada al modelo Coder) y poda de hilos CPU.",
+                formatear_mensaje_fase(
+                    1,
+                    "Modo Cooperativo AST activado: ngl=0 fijo (100% GPU reservada al modelo Coder) y poda de hilos CPU.",
+                ),
                 0.08,
             )
-            hilos_def = max(1, hilos_def // 2)
+            hilos_def = max(1, (hw.nucleos_fisicos or 4) // 2)
 
-        candidatos_bench = self._pre_filtrar_con_llama_bench(hw=hw, hilos_def=hilos_def)
+        candidatos_bench = (
+            explorar_modelo_progresivo_bench(
+                hw=hw,
+                capacidades=self.capacidades,
+                perfil_hw=perfil_hw,
+                perfil_barrido=self.perfil_barrido,
+                poda_hw=poda_hw,
+                tamano_gb=tamano_inicio_gb,
+                es_embedding=self.es_modelo_embedding,
+                ejecutar_bench=self._ejecutar_llama_bench_json,
+                evaluar_fa_kv_fn=self.evaluar_estrategia_fa_kv,
+                notificar=self._notificar,
+                presupuesto_agotado=self._presupuesto_agotado,
+            )
+            if tiene_bench
+            else None
+        )
         if candidatos_bench:
             self._notificar(
-                f"Validando Top-{len(candidatos_bench)} de llama-bench en llama-server real...",
-                0.45,
+                formatear_mensaje_fase(
+                    6,
+                    f"Validando Top-{len(candidatos_bench)} candidatos deduplicados en llama-server real...",
+                ),
+                0.72,
             )
             for idx_c, cand in enumerate(candidatos_bench):
                 if self._presupuesto_agotado():
                     break
                 kv_c = str(cand["kv"])
-                fa_c = bool(cand["flash_attn"]) or (kv_c != "f16" and getattr(self.capacidades, "soporta_flash_attn", False))
-                self.probar_configuracion(
+                kv_v_c = str(cand.get("kv_v") or kv_c)
+                fa_c = bool(cand["flash_attn"]) or (
+                    (kv_c != "f16" or kv_v_c != "f16")
+                    and getattr(self.capacidades, "soporta_flash_attn", False)
+                )
+                ctx_c = int(cand.get("ctx_size") or 2048)
+                res_val = self.probar_configuracion(
                     etapa=f"etapa_bench_top_{idx_c + 1}",
                     n_gpu_layers=int(cand["ngl"]),
                     threads=int(cand["threads"]),
                     batch_size=int(cand["batch"]),
-                    ubatch_size=min(512, int(cand["batch"])),
+                    ubatch_size=int(cand.get("ubatch") or min(512, int(cand["batch"]))),
                     kv_cache_tipo=kv_c,
-                    kv_cache_tipo_v=kv_c,
+                    kv_cache_tipo_v=kv_v_c,
                     flash_attn=fa_c,
-                    ctx_size=2048,
+                    ctx_size=ctx_c,
                     sesion_id=sesion_id,
-                    progreso_etapa=0.50 + (idx_c * 0.12),
+                    progreso_etapa=0.75 + (idx_c * 0.06),
                     spec_type="none",
+                    poll=cand.get("poll"),
+                    load_mode=cand.get("load_mode"),
+                    no_kv_offload=bool(cand.get("no_kv_offload", False)),
+                    repack=bool(cand.get("repack", True)),
                 )
+                if res_val.estado != "ok" and ctx_c > 2048 and not self._presupuesto_agotado():
+                    # Respaldo seguro si el contexto alto falló en validación real de servidor
+                    self.probar_configuracion(
+                        etapa=f"etapa_bench_top_{idx_c + 1}_ctx2048",
+                        n_gpu_layers=int(cand["ngl"]),
+                        threads=int(cand["threads"]),
+                        batch_size=int(cand["batch"]),
+                        ubatch_size=int(cand.get("ubatch") or min(512, int(cand["batch"]))),
+                        kv_cache_tipo=kv_c,
+                        kv_cache_tipo_v=kv_v_c,
+                        flash_attn=fa_c,
+                        ctx_size=2048,
+                        sesion_id=sesion_id,
+                        progreso_etapa=0.79 + (idx_c * 0.04),
+                        spec_type="none",
+                        poll=cand.get("poll"),
+                        load_mode=cand.get("load_mode"),
+                        no_kv_offload=bool(cand.get("no_kv_offload", False)),
+                        repack=bool(cand.get("repack", True)),
+                    )
 
             gan_b = self.mejor_resultado
             args_g = gan_b.args if (gan_b and gan_b.estado == "ok") else {}
@@ -1081,14 +1205,22 @@ class BuscadorAfinamientoEtapas:
             kv_v_opt = str(
                 args_g.get("kv_cache_type_v")
                 or args_g.get("kv_cache_tipo_v")
+                or candidatos_bench[0].get("kv_v")
                 or kv_opt
             )
             fa_opt = bool(args_g.get("flash_attn", candidatos_bench[0]["flash_attn"]))
+            ctx_opt_val = int(args_g.get("ctx_size", candidatos_bench[0].get("ctx_size", 2048)))
+            poll_g = args_g.get("poll", perfil_hw.poll_optimo)
+            lm_g = args_g.get("load_mode", perfil_hw.load_mode_optimo)
+            nkvo_g = bool(args_g.get("no_kv_offload", candidatos_bench[0].get("no_kv_offload", False)))
+            repack_g = bool(args_g.get("repack", perfil_hw.repack_optimo))
 
+            # Flags runtime exclusivos de llama-server sobre el ctx_opt YA elegido (nunca se pierde spec)
+            spec_gan = "none"
             if not self.es_modelo_embedding and self.capacidades.soporta_spec_ngram and not self._presupuesto_agotado():
                 vars_bin = getattr(self.capacidades, "variantes_spec_ngram", []) or []
                 sp_cand = "ngram-simple" if "ngram-simple" in vars_bin else (vars_bin[0] if vars_bin else "ngram-simple")
-                self.probar_configuracion(
+                r_sp = self.probar_configuracion(
                     etapa="etapa_bench_spec",
                     n_gpu_layers=ngl_opt,
                     threads=hilos_opt,
@@ -1097,15 +1229,28 @@ class BuscadorAfinamientoEtapas:
                     kv_cache_tipo=kv_opt,
                     kv_cache_tipo_v=kv_v_opt,
                     flash_attn=fa_opt,
-                    ctx_size=2048,
+                    ctx_size=ctx_opt_val,
                     sesion_id=sesion_id,
-                    progreso_etapa=0.80,
+                    progreso_etapa=0.88,
                     spec_type=sp_cand,
+                    poll=poll_g,
+                    load_mode=lm_g,
+                    no_kv_offload=nkvo_g,
+                    repack=repack_g,
                 )
+                if r_sp.estado == "ok" and self.mejor_resultado is r_sp:
+                    spec_gan = sp_cand
 
-            if not self.es_modelo_embedding and 4096 in getattr(self.perfil_barrido, "ctx_escalones", []) and not self._presupuesto_agotado():
+            # Modo --reasoning off en modelos híbridos (Qwen3/DeepSeek-R1) también en fast-path
+            if (
+                not self.es_modelo_embedding
+                and getattr(self.perfil_barrido, "probar_reasoning_off", True)
+                and self.capacidades.soporta_reasoning
+                and es_modelo_razonamiento_hibrido(f"{self.modelo_id} {self.modelo_path.name}")
+                and not self._presupuesto_agotado()
+            ):
                 self.probar_configuracion(
-                    etapa="etapa_bench_ctx_4096",
+                    etapa="etapa_5_reasoning",
                     n_gpu_layers=ngl_opt,
                     threads=hilos_opt,
                     batch_size=b_opt,
@@ -1113,10 +1258,15 @@ class BuscadorAfinamientoEtapas:
                     kv_cache_tipo=kv_opt,
                     kv_cache_tipo_v=kv_v_opt,
                     flash_attn=fa_opt,
-                    ctx_size=4096,
+                    ctx_size=ctx_opt_val,
                     sesion_id=sesion_id,
-                    progreso_etapa=0.92,
-                    spec_type="none",
+                    progreso_etapa=0.93,
+                    spec_type=spec_gan,
+                    poll=poll_g,
+                    load_mode=lm_g,
+                    no_kv_offload=nkvo_g,
+                    repack=repack_g,
+                    reasoning_mode="off",
                 )
 
             with self.cache.sesion() as conn:
@@ -1127,13 +1277,21 @@ class BuscadorAfinamientoEtapas:
             if self.mejor_resultado and self.mejor_resultado.estado == "ok":
                 args = self.mejor_resultado.args
                 metricas = EvaluadorScoring.extraer_metricas_resumen(self.mejor_resultado.ejecuciones_crudo)
-                tg_tok_s = metricas["tg_stats"]["mediana"] or 15.0
+                tg_tok_s = float(metricas["tg_stats"]["mediana"] or 0.0)
+                if tg_tok_s <= 0.0:
+                    tg_alt = [
+                        float(e.get("tg_tok_s") or 0.0)
+                        for e in (self.mejor_resultado.ejecuciones_crudo or [])
+                        if not e.get("es_calentamiento") and float(e.get("tg_tok_s") or 0.0) > 0.0
+                    ]
+                    tg_tok_s = (sum(tg_alt) / len(tg_alt)) if tg_alt else 0.0
                 kv_gan = str(args.get("kv_cache_type") or args.get("kv_cache_tipo") or kv_opt)
                 kv_v_gan = str(args.get("kv_cache_type_v") or args.get("kv_cache_tipo_v") or kv_gan)
                 extra_meta = {
                     "kv_cache_type_v": kv_v_gan,
                     "spec_type": args.get("spec_type"),
                     "poll": args.get("poll"),
+                    "load_mode": args.get("load_mode"),
                     "cache_ram_mib": args.get("cache_ram_mib"),
                     "reasoning_mode": args.get("reasoning_mode"),
                     "ctx_shift": bool(args.get("ctx_shift", False)),
@@ -1149,26 +1307,32 @@ class BuscadorAfinamientoEtapas:
                     "extra_args": list(args.get("extra_args") or []),
                     "sesion_id": sesion_id,
                     "pre_filtrado_llama_bench": True,
+                    "ruta_barrido": "llama_bench_progresivo",
+                    "perfil_barrido": self.perfil_barrido.nombre,
+                    "objetivo_scoring": self.perfil_barrido.objetivo_scoring,
+                    "n_ctx_train_gguf": n_ctx_train_gguf,
                 }
+                self.ruta_barrido_usada = "llama_bench_progresivo"
                 opt_reg = ConfiguracionOptimaRegistro(
                     modelo_id=self.modelo_id,
                     hash_hardware=hw.hash_hardware,
                     n_gpu_layers=args.get("n_gpu_layers", 0),
-                    ctx_size=args.get("ctx_size", 2048),
+                    ctx_size=args.get("ctx_size", ctx_opt_val),
                     batch_size=args.get("batch_size", 512),
                     kv_cache_tipo=kv_gan,
                     tok_s_medido=round(tg_tok_s, 2),
                     gtt_pico_mb=self.mejor_resultado.metricas_memoria.gtt_pico_mb,
                     fecha_afinamiento=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    motivo_descarte_o_nota=f"Ganador afinamiento (llama-bench + server, Score: {self.mejor_resultado.score:.2f})",
+                    motivo_descarte_o_nota=f"Ganador afinamiento progresivo (llama-bench + server, Score: {self.mejor_resultado.score:.2f})",
                     es_recomendada=True,
                     threads=args.get("threads", hilos_opt),
                     ubatch_size=args.get("ubatch_size", 512),
                     flash_attn=1 if args.get("flash_attn") else 0,
                     extra_args_json=json.dumps(extra_meta, ensure_ascii=False),
+                    precision_pct=metricas.get("precision_pct"),
                 )
                 self.cache.guardar_configuracion_optima(opt_reg)
-            self._notificar("Afinamiento y benchmarking completado.", 1.0)
+            self._notificar(formatear_mensaje_fase(6, "Afinamiento y benchmarking completado."), 1.0)
             return self.mejor_resultado
 
         res_base = self.probar_configuracion(
@@ -1301,12 +1465,13 @@ class BuscadorAfinamientoEtapas:
                     sesion_id=sesion_id,
                     progreso_etapa=0.25,
                 )
-                if res_99.estado == "ok":
+                if res_99.estado == "ok" and res_99.score >= (res_base.score * 0.95):
                     ngl_optimo = 99
                     mejor_ngl_res = res_99
                 else:
                     bajo, alto = 0, limite_capas_max
                     mejor_ngl_res = res_base
+                    mejor_ngl_score = float(res_base.score or 0.0)
                     while bajo <= alto:
                         medio = (bajo + alto) // 2
                         res = self.probar_configuracion(
@@ -1322,9 +1487,14 @@ class BuscadorAfinamientoEtapas:
                             progreso_etapa=0.25,
                         )
                         if res.estado == "ok":
-                            ngl_optimo = medio
-                            mejor_ngl_res = res
-                            bajo = medio + 1
+                            if res.score >= mejor_ngl_score:
+                                ngl_optimo = medio
+                                mejor_ngl_res = res
+                                mejor_ngl_score = float(res.score or 0.0)
+                                bajo = medio + 1
+                            else:
+                                # GTT lenta: más capas empeoran rendimiento -> buscar abajo
+                                alto = medio - 1
                         else:
                             alto = medio - 1
                         if self._presupuesto_agotado():
@@ -1332,6 +1502,7 @@ class BuscadorAfinamientoEtapas:
             else:
                 bajo, alto = 0, limite_capas_max
                 mejor_ngl_res = res_base
+                mejor_ngl_score = float(res_base.score or 0.0)
 
                 while bajo <= alto:
                     medio = (bajo + alto) // 2
@@ -1348,9 +1519,13 @@ class BuscadorAfinamientoEtapas:
                         progreso_etapa=0.25,
                     )
                     if res.estado == "ok":
-                        ngl_optimo = medio
-                        mejor_ngl_res = res
-                        bajo = medio + 1  # Intentar meter más capas
+                        if res.score >= mejor_ngl_score:
+                            ngl_optimo = medio
+                            mejor_ngl_res = res
+                            mejor_ngl_score = float(res.score or 0.0)
+                            bajo = medio + 1  # Intentar meter más capas mientras mejore rendimiento
+                        else:
+                            alto = medio - 1  # Más capas degradaron rendimiento (desborde GTT)
                     else:
                         alto = medio - 1  # Desbordó o falló, reducir capas
                     if self._presupuesto_agotado():
@@ -1612,9 +1787,11 @@ class BuscadorAfinamientoEtapas:
                 draft_path_opt = Path(ab_res["model_draft_path"]) if ab_res.get("model_draft_path") else None
                 draft_max_opt = ab_res.get("draft_max")
 
-            # ETAPA 6: Contexto máximo estable (con respaldo KV q8_0 en contextos >= 8192)
-            self._notificar("Determinando contexto máximo estable...", 0.90)
-            for c in self.perfil_barrido.ctx_escalones:
+            # ETAPA 6: Contexto máximo estable progresivo (con corte temprano por OOM o caída de rendimiento)
+            self._notificar(formatear_mensaje_fase(5, "Determinando contexto máximo estable progresivamente..."), 0.90)
+            score_ref_ctx = float(self.mejor_score_global or 0.0)
+            mejor_ctx_res: Optional[ResultadoIntentoConfig] = None
+            for c in sorted(set(self.perfil_barrido.ctx_escalones)):
                 if self._presupuesto_agotado():
                     break
                 r = self.probar_configuracion(
@@ -1639,7 +1816,15 @@ class BuscadorAfinamientoEtapas:
                     draft_max=draft_max_opt,
                 )
                 if r.estado == "ok":
+                    if score_ref_ctx > 0.0 and float(r.score or 0.0) < (score_ref_ctx * 0.80):
+                        self._notificar(
+                            formatear_mensaje_fase(5, f"Corte temprano en ctx={c}: rendimiento <80% del óptimo."),
+                            0.95,
+                        )
+                        break
                     ctx_opt = c
+                    if c >= 4096 and (score_ref_ctx <= 0.0 or float(r.score or 0.0) >= score_ref_ctx * 0.90):
+                        mejor_ctx_res = r
                 elif c >= 8192 and kv_opt == "f16" and self.capacidades.soporta_flash_attn and not self._presupuesto_agotado():
                     r_q8 = self.probar_configuracion(
                         etapa="etapa_6_ctx_q8",
@@ -1681,11 +1866,27 @@ class BuscadorAfinamientoEtapas:
                 (datetime.datetime.now(datetime.timezone.utc).isoformat(), sesion_id),
             )
 
+        # Si Etapa 6 confirmó un contexto mayor estable sin degradación significativa, promoverlo
+        if not self.es_modelo_embedding and locals().get("mejor_ctx_res") is not None:
+            cand_ctx = locals()["mejor_ctx_res"]
+            if cand_ctx.estado == "ok" and (
+                self.mejor_resultado is None
+                or int(cand_ctx.args.get("ctx_size", 0)) > int(self.mejor_resultado.args.get("ctx_size", 0))
+            ):
+                self.mejor_resultado = cand_ctx
+
         # Si tenemos ganador, persistir en configuraciones_optimas y benchmarks
         if self.mejor_resultado and self.mejor_resultado.estado == "ok":
             args = self.mejor_resultado.args
             metricas = EvaluadorScoring.extraer_metricas_resumen(self.mejor_resultado.ejecuciones_crudo)
-            tg_tok_s = metricas["tg_stats"]["mediana"] or 15.0
+            tg_tok_s = float(metricas["tg_stats"]["mediana"] or 0.0)
+            if tg_tok_s <= 0.0:
+                tg_alt = [
+                    float(e.get("tg_tok_s") or 0.0)
+                    for e in (self.mejor_resultado.ejecuciones_crudo or [])
+                    if not e.get("es_calentamiento") and float(e.get("tg_tok_s") or 0.0) > 0.0
+                ]
+                tg_tok_s = (sum(tg_alt) / len(tg_alt)) if tg_alt else 0.0
 
             kv_gan_f = str(args.get("kv_cache_type") or args.get("kv_cache_tipo") or kv_opt)
             kv_v_gan_f = str(args.get("kv_cache_type_v") or args.get("kv_cache_tipo_v") or kv_gan_f)
@@ -1693,6 +1894,7 @@ class BuscadorAfinamientoEtapas:
                 "kv_cache_type_v": kv_v_gan_f,
                 "spec_type": args.get("spec_type"),
                 "poll": args.get("poll"),
+                "load_mode": args.get("load_mode"),
                 "cache_ram_mib": args.get("cache_ram_mib"),
                 "reasoning_mode": args.get("reasoning_mode"),
                 "ctx_shift": bool(args.get("ctx_shift", False)),
@@ -1707,7 +1909,12 @@ class BuscadorAfinamientoEtapas:
                 "fit_mode": args.get("fit_mode"),
                 "extra_args": list(args.get("extra_args") or []),
                 "sesion_id": sesion_id,
+                "ruta_barrido": "fallback_servidor",
+                "perfil_barrido": self.perfil_barrido.nombre,
+                "objetivo_scoring": self.perfil_barrido.objetivo_scoring,
+                "n_ctx_train_gguf": n_ctx_train_gguf,
             }
+            self.ruta_barrido_usada = "fallback_servidor"
             opt_reg = ConfiguracionOptimaRegistro(
                 modelo_id=self.modelo_id,
                 hash_hardware=hw.hash_hardware,

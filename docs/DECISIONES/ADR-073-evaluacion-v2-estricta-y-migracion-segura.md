@@ -4,11 +4,11 @@
 
 - **Nombre:** Motor de Evaluación `v2_estricta` (`evaluacion_v2`), Meta-Auditor Anti-Trampa y Migración Segura v1 → v2
 - **Identificador:** `ADR-073`
-- **Versión:** `2.0.0`
+- **Versión:** `2.2.0`
 - **Fecha de creación:** `2026-12-31`
-- **Última modificación:** `2026-12-31`
-- **Estado:** Implementado (Oleadas 1 y 2)
-- **Ubicación en el proyecto:** `src/guarida_manager/evaluacion_v2/` (`contrato.py`, `generador_seed.py`, `motor_escalera.py`, `cam_v2.py`, `embeddings_v2.py`, `persistencia_v2.py`, `migracion_v2.py`, `meta_auditoria.py`, `tecnicas/`)
+- **Última modificación:** `2027-01-02`
+- **Estado:** Implementado, Unificado y Auditado (P0–P2)
+- **Ubicación en el proyecto:** `src/guarida_manager/evaluacion_v2/` (`contrato.py`, `generador_seed.py`, `motor_escalera.py`, `sandbox_codigo.py`, `parseo_v2.py`, `regimenes_temperatura.py`, `cam_v2.py`, `embeddings_v2.py`, `persistencia_v2.py`, `migracion_v2.py`, `meta_auditoria.py`, `tecnicas/`, `creativas/`), `src/guarida_manager/tuning/barrido_progresivo.py`, `src/guarida_manager/web/servicios/` (`calibracion_v2.py`, `catalogo.py`) y UI Fase 2 (`afinamiento.js`, `afinamiento_inspector.js`, `afinamiento_export.js`, `afinamiento_reglas.js`, `roles_guia.js`, `archivo.js`, `index.html`)
 - **Responsable:** Equipo GuarIdA
 
 ## 2. Problema y necesidad (Postmortem transparente de `v1`)
@@ -44,6 +44,17 @@ Tras semanas de cómputo evaluando modelos locales en `GuarIdA`, una auditoría 
 - **Ejecución adaptativa eficiente (`motor_escalera.py`):** modo `escalera_adaptativa` (corte temprano honesto tras 2 niveles consecutivos `<30%`) y modo `certificacion_completa` (`L1→L10 × k=3`).
 - **CAM v2 (`cam_v2.py`) y Embeddings v2 (`embeddings_v2.py`):** reconstruidos desde cero (CAM con aritmética, código ejecutado y abstención por `seed` + hold-out ciego; Embeddings sin duplicados `_v2` y con Hard Negatives léxicos, trampas de negación, código AST, cross-lingual y truncamiento).
 - **Meta-Auditor en CI (`meta_auditoria.py`):** ejecuta 6 atacantes tontos (`siempre_vacio`, `siempre_no_consta`, `copia_prompt`, `volcado_tokens`, `json_basura`, `trampa_obsoleta`) contra toda batería `v2`; falla CI si alguno supera `15/100`.
+- **Unificación raíz v1 → v2 (2027-01-02):**
+  - **Ejecución aislada de código (`sandbox_codigo.py`):** sustituye `exec()` en proceso en `codigo_y_abstencion.py` y `cam_v2.py` por validación AST previa (bloqueo de `Import`/`ImportFrom`, atributos dunder y *builtins* peligrosos) + subproceso aislado `python -I -c` con `timeout` duro (anti-bucle infinito y anti-escape del proceso servidor).
+  - **Parseo graduado de JSON (`parseo_v2.py`):** distingue JSON puro (`0` penalización), bloque Markdown único ```` ```json ... ``` ```` (`-15 pts` y `error_formato=True`) y prosa/JSON roto (rechazo `0`), eliminando el acantilado binario que arrojaba `0%` a modelos pequeños capaces de producir JSON válido envuelto en bloque.
+  - **Trazabilidad diagnóstica por nivel:** `contrato.py` y `motor_escalera.py` persisten `errores_formato`, `motivos_criticos` y `trazas_fallo` acotadas (`<= 2` muestras/nivel) en `desglose_niveles_json` de `evaluacion_v2.db`, visibles en el inspector web sin abrir SQLite.
+  - **CAM v2 real y sin colapso prematuro (`cam_v2.py`, `regimenes_temperatura.py`):** sonda creativa con semilla temática fija entre rondas y diversidad léxica real Jaccard sobre Ronda 1 + Ronda 2 (fin del `75.0` constante), `pass^k` calculado por caso y aritmética de rango calibrado en CAM técnico (fin del falso colapso `<40%` cuando pasan 2/3 casos), y eliminación de la puerta muerta `holdout >= 60%` en el rescate adaptativo `-1` de `calibracion_v2.py`.
+  - **Contexto y verificadores calibrados (`barrido_progresivo.py`, `tecnicas/`, `creativas/`):** Fase 5 conserva `ctx=4096` hasta caída `<= 40%` (frente al `20%` previo que recortaba modelos 3B a `ctx=2048`), prompts de `mucho_contexto` y `continuidad_desborde_ctx` dimensionados al presupuesto real, `rag_citas`/`resumenes`/`orquestador`/`musica_piano` sin falsos negativos de formato y 5 especialidades creativas híbridas con progresión real `L1–L10` y detección crítica de prescripción clínica indebida.
+  - **Contrato backend/frontend 100 % `v2_estricta` (`catalogo.py`, `calibracion_v2.py`, Fase 2 JS):** `desglose_v2` derivado directamente de `evaluacion_v2.db` (`JSON Estricto`, `Código (Tests)`, `Fidelidad`, `Instrucciones`, `Tools`, `Seguridad` desde `seguridad_revisor`, `CAM Hold-out` separado y `TTFT P95`), tarjetas con badges reales `HW · CAM v2 · 16 Téc · 10 Creat`, sin leyenda fantasma `0.65×Prec + 0.25×Vel + 0.10×Lat`, inspector consumiendo `GET /api/v2/results` en lugar del perfil `v1` y exportación CSV/Excel/JSON alineada.
+- **Consolidación de Auditoría Externa P0–P2 (2027-01-02 · `v2.2.0`):**
+  - **P0 (Integridad, validez y seguridad OS):** `run_id`, `estado_evaluacion` (`cribado_completo`, `certificado_completo`, `parcial_cancelado`, `parcial_error`), `cobertura_niveles`, rankings separados `certificacion` vs `cribado`, `nivel_techo` continuo (cierra tras 2 huecos consecutivos), semillas rotatorias reservadas (`generar_semillas_rotatorias`), equilibrio de etiquetas por semilla dentro de cada nivel en `validador_decisiones` y `seguridad_revisor`, validación estricta de `holdout >= 50%` y `min_p` homogéneo en `CAM v2` (sin inventar óptimos en empates planos ni elegir puntos podados en canario), límite duro de memoria OS en `sandbox_codigo.py` (**Windows Job Object** `256 MiB` + POSIX `RLIMIT_AS`) y aislamiento total de `evaluacion_v2.db` por controlador/caché (eliminando fugas de tests).
+  - **P1 (Mediciones reales y barrido HW):** medición real de `ram_pico_mb` (RSS de procesos de inferencia en `telemetry.py`) y separación estricta entre `ttft_p95_ms` real (`prompt_ms`) y `latencia_total_p95_ms`; perfiles HW `perfil_completo` vs parciales con continuación incremental de parámetros faltantes; timeout de `llama-bench` acotado al presupuesto restante; pesos reales de `objetivo_scoring` en `puntuar_filas_bench`; exploración de `ubatch_sizes` en Fase 4; lectura sin carga de `*.context_length` (`n_ctx_train`) en `clasificador_gguf.py` y etiquetado explícito de `ruta_barrido`.
+  - **P2 (UI Fase 2):** selectores visibles de perfil HW (`estandar` 16K / `rapido` 4K / `exhaustivo` 32K), objetivo HW y filtro de evidencia (`Certificados k=3` vs `Cribado k=2`) en rankings; corrección en `modelos_api.js` (fin de `temperatura: 0.0` forzado en lanzamientos manuales); `Score v2` ponderado `0.75×Téc + 0.25×Creat` con indicadores clave etiquetados y contexto cognitivo útil (`contexto_efectivo_tokens`); textos de guía reescritos para usuarios noveles; y separación DOM en `calibracion_ui.js` (`.cal-live-zone`, `.cal-guide-zone`, `.cal-history-zone`) para eliminar refrescos innecesarios.
 
 ## 5. Algoritmos y reglas clave
 
@@ -64,7 +75,9 @@ Python 3.12 embebido (100 % stdlib: `sqlite3` WAL + `contextlib.closing`, `ast`,
 ## 8. Plan de pruebas y verificación
 
 - `tests/test_evaluacion_v2_nucleo.py`: pesos L1–L10, penalización a fallones/críticos, generadores texto/PNG/WAV, corte temprano, CAM v2, Embeddings v2 y gatekeeper estricto de `evaluacion_v2.db`.
-- `tests/test_evaluacion_v2_tecnicas_y_migracion.py`: **Meta-Auditor de 6 atacantes tontos (`<= 15/100`)** sobre las 6 especialidades estrictas (`internet`, `resumenes`, `mucho_contexto`, `rag_citas`, `codigo_parches`, `abstencion_incertidumbre`), oráculo positivo (`100/100`) y migración segura idempotente v1 → v2.
+- `tests/test_evaluacion_v2_tecnicas_y_migracion.py`: **Meta-Auditor de 6 atacantes tontos (`<= 15/100`)** sobre las 16 especialidades técnicas estrictas, oráculo positivo (`100/100`) y migración segura idempotente v1 → v2.
+- `tests/test_v2_unificacion_y_sandbox.py`: sandbox AST + subproceso + timeout anti-bucle, parseo JSON graduado, CAM v2 con diversidad real y sin colapso en 2/3, persistencia de `trazas_fallo`, calibración de verificadores (`mucho_contexto`, `resumenes`, `orquestador`, `musica_piano`, `psicologia_psiquiatria`), retención de `ctx=4096` en `barrido_progresivo.py` y validación Node real de `catalogo.py` + `afinamiento.js` + `afinamiento_inspector.js` + `afinamiento_export.js`.
+- `tests/test_v2_auditoria_externa_p0_p1_p2.py`: límite de memoria OS en `sandbox_codigo.py` (bomba RAM bloqueada con `limite_memoria_sandbox`), estados de evaluación + cancelaciones fuera de ranking + rankings separados `k=3` vs `k=2` + `nivel_techo` continuo + semillas rotatorias, CAM v2 con hold-out estricto/empate plano/`min_p` homogéneo, equilibrio por semilla en `validador_decisiones`/`seguridad_revisor`, perfil HW parcial vs completo + `objetivo_scoring` + `ubatch` + lectura GGUF `context_length`, aislamiento BD por controlador + ponderación `75/25`, y validación Node de zonas DOM sin refresco y `modelos_api.js`.
 
 ## 9. Referencias
 
@@ -76,3 +89,5 @@ Python 3.12 embebido (100 % stdlib: `sqlite3` WAL + `contextlib.closing`, `ast`,
 ## 10. Historial de cambios
 
 - `2026-12-31`: Creación de `ADR-073` tras auditoría integral de `v1`, implementación del núcleo `evaluacion_v2/`, CAM v2, Embeddings v2, migración segura v1 → v2 y las 6 primeras especialidades `L1→L10` validadas con el Meta-Auditor.
+- `2027-01-02`: Unificación raíz v1 → v2 (`v2.1.0`): sandbox AST+subproceso (`sandbox_codigo.py`), parseo JSON graduado (`parseo_v2.py`), trazas de fallo por nivel, CAM v2 con diversidad real y sin falso colapso, retención de `ctx=4096`, calibración de verificadores técnicos/creativos y migración completa de tarjetas, filtros, inspector y exportación de Fase 2 a `v2_estricta`.
+- `2027-01-02`: Consolidación auditoría externa P0–P2 (`v2.2.0`): límite de memoria OS (Job Object/RLIMIT_AS), estados/rankings separados `k=3` vs `k=2`, validez estricta de CAM y `min_p` homogéneo, `validador_decisiones`/`seguridad_revisor` equilibrados por semilla, RAM/TTFT reales, perfil HW completo vs parcial, `ubatch`/`objetivo_scoring`/`n_ctx_train` GGUF, aislamiento de BD en tests, perfiles visibles en UI, `Score v2` ponderado `75/25`, textos para noveles y separación DOM sin refresco.

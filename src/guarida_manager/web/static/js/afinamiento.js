@@ -35,7 +35,10 @@
       case "code": return (desg.codigo_pct ?? desg.clinico_pct) != null ? Number(desg.codigo_pct ?? desg.clinico_pct) : null;
       case "factual": return desg.factual_pct != null ? Number(desg.factual_pct) : null;
       case "tok_s": return af.tok_s_medido && Number(af.tok_s_medido) > 0 ? Number(af.tok_s_medido) : null;
-      case "seguridad": return m.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct != null ? Number(m.cam_ficha.seguridad_fiabilidad.seguridad_score_pct) : null;
+      case "seguridad": {
+        const s = desg.seguridad_pct ?? esp.especialidades_scores?.seguridad_revisor ?? m.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct;
+        return s != null ? Number(s) : null;
+      }
       case "ttft_ms": return desg.ttft_p95_ms != null && Number(desg.ttft_p95_ms) > 0 ? Number(desg.ttft_p95_ms) : null;
       case "tamano_gb": return m.tamano_gb != null ? Number(m.tamano_gb) : null;
       case "esp_global": return esp.score_global != null ? Number(esp.score_global) : null;
@@ -43,6 +46,19 @@
       case "id": return String(m.id || "").toLowerCase();
       default: return null;
     }
+  }
+
+  function coincideTextoLikeOIgual(valor, patron, op) {
+    const t = String(valor || "").trim().toLowerCase();
+    const q = String(patron || "").trim().toLowerCase();
+    if (!q) return true;
+    if (op === "eq") return t === q;
+    // LIKE (contiene): admite comodines SQL '%' y '*' ademas de subcadena directa
+    if (q.includes("%") || q.includes("*")) {
+      const escaped = q.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[%*]+/g, ".*");
+      return new RegExp(`^${escaped}$`, "i").test(t);
+    }
+    return t.includes(q);
   }
 
   function filtrarYOrdenarGenerativos(lista, state, ESP_TILES, creatTiles) {
@@ -64,12 +80,20 @@
       if (estado === "sin_16esp" && has16) return false;
       if (estado === "sin_10creat" && has10) return false;
       if (estado === "completo" && !(hasLlama && hasPrec && hasCam && has16 && has10)) return false;
-      if (f.metrica && f.val != null && !Number.isNaN(f.val)) {
+      if (f.metrica === "id") {
+        const q = String(f.valTexto ?? f.val ?? "").trim();
+        if (q) {
+          const okId = coincideTextoLikeOIgual(m.id, q, f.op);
+          const okNom = coincideTextoLikeOIgual(m.nombre_legible, q, f.op);
+          if (!okId && !okNom) return false;
+        }
+      } else if (f.metrica && f.val != null && !Number.isNaN(f.val)) {
         const mv = extraerMetricaGen(m, f.metrica);
         if (mv == null) return false;
         if (f.op === "gte" && !(mv >= f.val)) return false;
         if (f.op === "lte" && !(mv <= f.val)) return false;
         if (f.op === "gt" && !(mv > f.val)) return false;
+        if (f.op === "eq" && !(Math.abs(mv - f.val) <= 1e-6)) return false;
       }
       return true;
     });
@@ -117,44 +141,60 @@
     const scoreGen = af.score_general;
     const desg = af.precision_desglose || {};
     const hasLlama = Boolean(af.tok_s_medido && Number(af.tok_s_medido) > 0);
-    const allThreeDone = hasLlama && prec != null && Boolean(m.cam_ficha);
-    const nothingDone = !hasLlama && prec == null && !m.cam_ficha;
+    const hasCam = Boolean(m.evaluacion_v2?.cam || m.cam_ficha?.temperatura_precision != null);
+    const espResPre = m.especialidades_resumen;
+    const espScoresPre = espResPre?.especialidades_scores || {};
+    const creatTilesPre = ctx.ESP_CREATIVAS_TILES || window.GuarIdARolesGuia?.ESP_CREATIVAS_TILES || [];
+    const tecCount = ESP_TILES.filter(([id]) => espScoresPre[id] != null).length;
+    const creatCount = creatTilesPre.filter(([id]) => espScoresPre[id] != null).length;
+    const allThreeDone = hasLlama && hasCam && tecCount >= ESP_TILES.length && creatCount >= creatTilesPre.length;
+    const nothingDone = !hasLlama && prec == null && !hasCam && tecCount === 0 && creatCount === 0;
     const cardStatusCls = allThreeDone ? "phase4-card-complete" : nothingDone ? "phase4-card-untouched" : "";
     const speedTier = hasLlama ? classifyGenerativeSpeed(af.tok_s_medido) : null;
     const scoreTier = classifyScoreGeneral(scoreGen);
-    const segPct = m.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct;
+    const segPct = desg.seguridad_pct ?? espScoresPre.seguridad_revisor ?? m.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct;
     const secTier = classifySecurityPct(segPct);
+    const camHoldoutPct = m.evaluacion_v2?.cam?.holdout_score_fiable ?? m.cam_ficha?.cam_holdout_pct ?? desg.cam_holdout_pct;
     const ttftTier = classifyTtftMs(desg.ttft_p95_ms);
     const selectedCls = state.selectedDetailModelId === m.id ? "phase4-card-selected" : "";
 
     const ttftMsVal = desg.ttft_p95_ms != null && Number(desg.ttft_p95_ms) > 0 ? Number(desg.ttft_p95_ms) : null;
     const ttftFmt = ttftMsVal != null ? (ttftMsVal >= 1000 ? `${(ttftMsVal / 1000).toFixed(1)} s` : `${Math.round(ttftMsVal)} ms`) : "";
     const tokSVal = hasLlama ? Number(af.tok_s_medido) : null;
-    const paramPillsHtml = (secTier || ttftTier || tokSVal != null)
+    const camValidado = m.evaluacion_v2?.cam?.es_valido_ranking ?? m.cam_ficha?.cam_validado ?? desg.cam_validado;
+    const ramMbVal = desg.ram_pico_mb != null && Number(desg.ram_pico_mb) > 0 ? Number(desg.ram_pico_mb) : null;
+    const ctxFisico = af.ctx_size != null && Number(af.ctx_size) > 0 ? Number(af.ctx_size) : null;
+    const ctxUtil = desg.contexto_efectivo_tokens != null && Number(desg.contexto_efectivo_tokens) > 0 ? Number(desg.contexto_efectivo_tokens) : null;
+    const modoEv = desg.modo_evidencia || m.evaluacion_v2?.modo_evidencia || null;
+    const evidenciaBadgeHtml = modoEv === "certificacion_completa"
+      ? `<span class="param-chip badge-emerald" title="Todas las especialidades evaluadas con 10 niveles y 3 variantes (k=3)">Certificado k=3</span>`
+      : modoEv === "mixto"
+        ? `<span class="param-chip badge-amber" title="Combina especialidades en certificación (k=3) y cribado (k=2)">Evidencia mixta</span>`
+        : modoEv === "escalera_adaptativa"
+          ? `<span class="param-chip badge-cyan" title="Cribado rápido con 2 variantes por nivel y parada temprana (k=2)">Cribado k=2</span>`
+          : "";
+    const paramPillsHtml = (secTier || camHoldoutPct != null || ttftTier || tokSVal != null || ctxFisico != null || ramMbVal != null)
       ? `<div class="phase4-param-pills">
-           ${secTier ? `<span class="param-chip ${secTier.cls}">Seguridad ${Number(segPct).toFixed(0)}%</span>` : ""}
+           ${secTier ? `<span class="param-chip ${secTier.cls}" title="Puntuación fiable de seguridad_revisor (v2)">Seguridad ${Number(segPct).toFixed(0)}%</span>` : ""}
+           ${camHoldoutPct != null ? `<span class="param-chip ${camValidado === false ? "badge-amber" : "badge-indigo"}" title="${camValidado === false ? "Hold-out CAM no superado; se usan temperaturas base seguras" : "Validación ciega hold-out de CAM v2"}">CAM Hold-out ${Number(camHoldoutPct).toFixed(0)}%${camValidado === false ? " ⚠" : ""}</span>` : ""}
            ${ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}${ttftFmt ? ` (${ttftFmt})` : ""}</span>` : ""}
            ${tokSVal != null ? `<span class="param-chip ${speedTier ? speedTier.cls : "badge-muted"}">Vel. Media ${tokSVal.toFixed(1)} tok/s</span>` : ""}
+           ${ctxFisico != null ? `<span class="param-chip badge-muted" title="Ventana física configurada en Fase 1${ctxUtil ? ` · Contexto útil verificado en texto largo: ~${ctxUtil} tokens` : ""}">Ctx ${ctxFisico}${ctxUtil ? ` (útil ~${ctxUtil})` : ""}</span>` : ""}
+           ${ramMbVal != null ? `<span class="param-chip badge-muted" title="Pico de RAM real del proceso de inferencia">RAM ${(ramMbVal / 1024).toFixed(1)} GB</span>` : ""}
          </div>`
       : `<div class="muted-text" style="font-size:11.5px;">Sin métricas de seguridad/velocidad aún</div>`;
 
-    const espResPre = m.especialidades_resumen;
-    const espScoresPre = espResPre?.especialidades_scores || {};
-    const creatTilesPre = ctx.ESP_CREATIVAS_TILES || window.GuarIdARolesGuia?.ESP_CREATIVAS_TILES || [];
-    const tecCount = ESP_TILES.filter(([id]) => espScoresPre[id] != null).length;
-    const creatCount = creatTilesPre.filter(([id]) => espScoresPre[id] != null).length;
-    const totalEspMed = tecCount + creatCount;
-    const espTotal = ESP_TILES.length + creatTilesPre.length;
     const mkStageBadge = (label, ok, partialText = null) => ok
-      ? `<span class="param-chip badge-emerald" title="${esc(label)}: calculado">${esc(label)} ✓</span>`
+      ? `<span class="param-chip badge-emerald" title="${esc(label)}: completado">${esc(label)} ✓</span>`
       : partialText
         ? `<span class="param-chip badge-amber" title="${esc(label)}: parcial">${esc(label)} ${esc(partialText)}</span>`
-        : `<span class="param-chip badge-muted" title="${esc(label)}: sin calcular todavía">${esc(label)}: Sin calcular</span>`;
+        : `<span class="param-chip badge-muted" title="${esc(label)}: pendiente">${esc(label)}: Pendiente</span>`;
     const stageBadgesHtml = `<div class="phase4-param-pills" style="margin-top:4px;">
       ${mkStageBadge("HW", hasLlama)}
-      ${mkStageBadge("Precisión", prec != null)}
-      ${mkStageBadge("CAM", Boolean(m.cam_ficha))}
-      ${mkStageBadge("26 Esp", espTotal > 0 && totalEspMed >= espTotal, totalEspMed > 0 ? `${totalEspMed}/${espTotal}` : null)}
+      ${mkStageBadge("CAM v2", hasCam && camValidado !== false, hasCam && camValidado === false ? "⚠ Hold-out" : null)}
+      ${mkStageBadge("16 Téc", ESP_TILES.length > 0 && tecCount >= ESP_TILES.length, tecCount > 0 ? `${tecCount}/${ESP_TILES.length}` : null)}
+      ${mkStageBadge("10 Creat", creatTilesPre.length > 0 && creatCount >= creatTilesPre.length, creatCount > 0 ? `${creatCount}/${creatTilesPre.length}` : null)}
+      ${evidenciaBadgeHtml}
     </div>`;
 
     const scoreLineHtml = scoreGen != null && scoreTier
@@ -196,19 +236,23 @@
       `;
     }
 
+    const tecMediaTxt = desg.score_tecnicas_pct != null ? `16 Téc: ${Number(desg.score_tecnicas_pct).toFixed(1)}%` : "";
+    const creMediaTxt = desg.score_creativas_pct != null ? `10 Creat: ${Number(desg.score_creativas_pct).toFixed(1)}%` : "";
+    const gruposTxt = [tecMediaTxt, creMediaTxt].filter(Boolean).join(" · ");
+    const formulaSub = desg.formula_score_v2 || "0.75×Téc + 0.25×Creat";
     const heroScoreHtml = scoreGen != null && scoreTier
       ? `<div class="phase4-hero-score">
            <div class="phase4-hero-score-top">
-             <span class="phase4-hero-score-val">Score: ${Number(scoreGen).toFixed(1)}/100</span>
+             <span class="phase4-hero-score-val">Score v2: ${Number(scoreGen).toFixed(1)}/100</span>
              <span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>
            </div>
-           <div class="muted-text" style="font-size:10.5px;margin-top:2px;">Batería precisión: <code>T=0.0/0.1</code> · Fórmula: <code>0.65×Prec + 0.25×Vel + 0.10×Lat</code></div>
+           <div class="muted-text" style="font-size:10.5px;margin-top:2px;">Ponderado (${esc(formulaSub)})${gruposTxt ? ` · ${esc(gruposTxt)}` : ""}</div>
            <div class="phase4-score-track"><div class="phase4-score-fill" style="width:${Math.min(100, Math.max(3, Number(scoreGen)))}%;background:${scoreTier.color};"></div></div>
          </div>`
-      : `<div class="phase4-hero-score"><div class="phase4-hero-score-top"><span class="muted-text">Score General: Sin calcular</span><span class="badge badge-muted">Sin evaluar</span></div><div class="muted-text" style="font-size:10.5px;margin-top:2px;">Batería precisión: <code>T=0.0/0.1</code> · Fórmula: <code>0.65×Prec + 0.25×Vel + 0.10×Lat</code></div></div>`;
+      : `<div class="phase4-hero-score"><div class="phase4-hero-score-top"><span class="muted-text">Score v2: Sin calcular</span><span class="badge badge-muted">Sin evaluar</span></div><div class="muted-text" style="font-size:10.5px;margin-top:2px;">Evaluación <code>v2_estricta</code> (75 % Técnicas · 25 % Creativas)</div></div>`;
 
     const isClinico = m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null);
-    const codeLabel = isClinico ? "Razonamiento clínico" : "Código AST";
+    const codeLabel = isClinico ? "Razonamiento clínico" : "Código (Tests)";
     const codeVal = isClinico ? desg.clinico_pct : desg.codigo_pct;
     const espRes = m.especialidades_resumen;
     const espScores = espRes?.especialidades_scores || {};
@@ -258,14 +302,16 @@
         ${stageBadgesHtml}
         ${paramPillsHtml}
         ${liveProgress}
-        <div class="phase4-scores">
-          ${renderMetricTileHtml("Precisión", prec, prec != null ? `${Number(prec).toFixed(1)}%` : "--", "pct", genWinners, "prec")}
-          ${renderMetricTileHtml("Formato JSON", desg.json_pct, formatearValorCategoria(desg, camPerf, desg.json_pct, "json", 0), "pct", genWinners, "json")}
-          ${renderMetricTileHtml(codeLabel, codeVal, formatearValorCategoria(desg, camPerf, codeVal, isClinico ? "clinico" : "codigo", 1), "pct", genWinners, "code")}
-          ${renderMetricTileHtml("Fidelidad", desg.factual_pct, formatearValorCategoria(desg, camPerf, desg.factual_pct, "factual", 0), "pct", genWinners, "factual")}
+        <div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">Indicadores clave (resumen de las 16 Técnicas · incluidos en Score v2)</div>
+        <div class="phase4-scores" style="margin-top:4px;">
+          ${renderMetricTileHtml("Consistencia", desg.consistencia_media_pct, desg.consistencia_media_pct != null ? `${Math.round(Number(desg.consistencia_media_pct))}%${desg.nivel_techo_medio != null ? ` · L${Number(desg.nivel_techo_medio).toFixed(1)}` : ""}` : "--", "pct", genWinners, "prec")}
+          ${renderMetricTileHtml("JSON Estricto", desg.json_pct, desg.json_pct != null ? `${Math.round(Number(desg.json_pct))}%` : "--", "pct", genWinners, "json")}
+          ${renderMetricTileHtml(codeLabel, codeVal, codeVal != null ? `${Number(codeVal).toFixed(1)}%` : "--", "pct", genWinners, "code")}
+          ${renderMetricTileHtml("Fidelidad", desg.factual_pct, desg.factual_pct != null ? `${Math.round(Number(desg.factual_pct))}%` : "--", "pct", genWinners, "factual")}
         </div>
+        <div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">16 Técnicas (75 % del Score v2)</div>
         <div class="phase4-scores" style="margin-top:4px;">${espTilesHtml}</div>
-        ${creatTilesHtml ? `<div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">10 Creativas / Humanas</div><div class="phase4-scores" style="margin-top:4px;">${creatTilesHtml}</div>` : ""}
+        ${creatTilesHtml ? `<div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">10 Creativas / Humanas (25 % del Score v2)</div><div class="phase4-scores" style="margin-top:4px;">${creatTilesHtml}</div>` : ""}
         <div class="muted-text" style="font-size:11px;margin-top:6px;">Selecciona este modelo con su checkbox superior y elige las pruebas en el <strong>Lanzador de pruebas por selección</strong>.</div>
         ${affRowsHtml}
         <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-action="gen-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Abrir ficha maestra y gráficas DEEP &rarr;</button>
@@ -287,36 +333,58 @@
       },
       "gen-auto": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando Auto 4-en-1 para '${mid}' (progreso en Consola / calibración activa)...`, "info");
-        await modelosApi.autoCalibrate(mid, {
-          nivel: $("phase4-benchmark-level")?.value || "quick",
-          modo_evaluacion: $("phase4-eval-profile")?.value || "auto",
-          modo_cam: "rapido",
-        });
+        const modo = $("launch-v2-mode")?.value || "escalera_adaptativa";
+        const perfilHw = $("launch-hw-profile")?.value || "estandar";
+        const objetivoHw = $("launch-hw-objective")?.value || "equilibrado";
+        showToast(`Iniciando Auto v2 (${modo} · HW ${perfilHw}) para '${mid}'...`, "info");
+        if (typeof modelosApi.runV2Auto === "function") {
+          await modelosApi.runV2Auto(mid, { modo_ejecucion: modo, incluir_barrido_hw: true, perfil_barrido: perfilHw, objetivo_scoring: objetivoHw, async: true });
+        } else {
+          await modelosApi.autoCalibrate(mid, { modo_cam: "rapido" });
+        }
         bus.emit("calibration:poll");
       },
       "gen-cam": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando calibración adaptativa CAM para '${mid}'...`, "info");
-        await modelosApi.calibrateCam(mid, "rapido");
+        showToast(`Iniciando calibración CAM v2 (3 regímenes) para '${mid}'...`, "info");
+        if (typeof modelosApi.runV2Cam === "function") {
+          await modelosApi.runV2Cam(mid, { async: true });
+        } else {
+          await modelosApi.calibrateCam(mid, "rapido");
+        }
         bus.emit("calibration:poll");
       },
       "gen-specialties-all": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando test de 26 Especialidades (16+10) para '${mid}' con escala canónica sin pérdidas...`, "info");
-        await modelosApi.evaluateSpecialties(mid, { capa: "standard", modo: "auto" });
+        const modo = $("launch-v2-mode")?.value || "escalera_adaptativa";
+        showToast(`Iniciando 26 Especialidades v2 (${modo}) para '${mid}'...`, "info");
+        if (typeof modelosApi.runV2Specialties === "function") {
+          await modelosApi.runV2Specialties(mid, { grupo: "todas", modo_ejecucion: modo, async: true });
+        } else {
+          await modelosApi.evaluateSpecialties(mid, { capa: "standard", modo: "auto" });
+        }
         bus.emit("calibration:poll");
       },
       "gen-specialties": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando test de 16 Especialidades técnicas para '${mid}' con escala canónica sin pérdidas...`, "info");
-        await modelosApi.evaluateSpecialties(mid, { capa: "standard", modo: "tecnicas" });
+        const modo = $("launch-v2-mode")?.value || "escalera_adaptativa";
+        showToast(`Iniciando 16 Técnicas v2 (${modo}) para '${mid}'...`, "info");
+        if (typeof modelosApi.runV2Specialties === "function") {
+          await modelosApi.runV2Specialties(mid, { grupo: "tecnicas", modo_ejecucion: modo, async: true });
+        } else {
+          await modelosApi.evaluateSpecialties(mid, { capa: "standard", modo: "tecnicas" });
+        }
         bus.emit("calibration:poll");
       },
       "gen-creative": async (btn) => {
         const mid = btn.getAttribute("data-model");
-        showToast(`Iniciando test de 10 Creativas para '${mid}' con escala canónica sin pérdidas...`, "info");
-        await modelosApi.evaluateSpecialties(mid, { capa: "standard", modo: "creativas" });
+        const modo = $("launch-v2-mode")?.value || "escalera_adaptativa";
+        showToast(`Iniciando 10 Creativas v2 (${modo}) para '${mid}'...`, "info");
+        if (typeof modelosApi.runV2Specialties === "function") {
+          await modelosApi.runV2Specialties(mid, { grupo: "creativas", modo_ejecucion: modo, async: true });
+        } else {
+          await modelosApi.evaluateSpecialties(mid, { capa: "standard", modo: "creativas" });
+        }
         bus.emit("calibration:poll");
       },
       "gen-sweep": async (btn) => {
@@ -364,26 +432,52 @@
     if (!$("btn-gen-apply-filter")) return;
     state._genFiltersWired = true;
     const readFilters = () => {
-      const valRaw = $("gen-filter-val")?.value;
+      const metrica = $("gen-filter-metrica")?.value || "";
+      const valRaw = String($("gen-filter-val")?.value ?? "").trim();
+      const valNum = metrica !== "id" && valRaw !== "" ? Number(valRaw) : null;
       state.genFilters = {
         estado: $("gen-filter-estado")?.value || "all",
-        metrica: $("gen-filter-metrica")?.value || "",
+        metrica,
         op: $("gen-filter-op")?.value || "gte",
-        val: valRaw !== "" && valRaw != null ? Number(valRaw) : null,
+        val: valNum != null && !Number.isNaN(valNum) ? valNum : null,
+        valTexto: valRaw,
         sort: $("gen-sort-metrica")?.value || "score",
         dir: $("gen-sort-dir")?.value || "desc",
       };
     };
+    $("gen-filter-metrica")?.addEventListener("change", () => {
+      const met = $("gen-filter-metrica")?.value || "";
+      const opEl = $("gen-filter-op");
+      const valEl = $("gen-filter-val");
+      if (met === "id") {
+        if (opEl && opEl.value !== "eq" && opEl.value !== "like" && opEl.value !== "contains") opEl.value = "like";
+        if (valEl) valEl.placeholder = "Nombre o ID (admite %)";
+      } else {
+        if (opEl && (opEl.value === "like" || opEl.value === "contains")) opEl.value = "gte";
+        if (valEl) valEl.placeholder = "Valor o nombre (% comodín)";
+      }
+    });
+    $("gen-filter-val")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        readFilters();
+        reRender();
+      }
+    });
     $("btn-gen-apply-filter")?.addEventListener("click", () => { readFilters(); reRender(); });
     $("btn-gen-apply-sort")?.addEventListener("click", () => { readFilters(); reRender(); });
     $("gen-filter-estado")?.addEventListener("change", () => { readFilters(); reRender(); });
     $("btn-gen-clear-filters")?.addEventListener("click", () => {
       if ($("gen-filter-estado")) $("gen-filter-estado").value = "all";
       if ($("gen-filter-metrica")) $("gen-filter-metrica").value = "";
-      if ($("gen-filter-val")) $("gen-filter-val").value = "";
+      if ($("gen-filter-op")) $("gen-filter-op").value = "gte";
+      if ($("gen-filter-val")) {
+        $("gen-filter-val").value = "";
+        $("gen-filter-val").placeholder = "Valor o nombre";
+      }
       if ($("gen-sort-metrica")) $("gen-sort-metrica").value = "score";
       if ($("gen-sort-dir")) $("gen-sort-dir").value = "desc";
-      state.genFilters = { estado: "all", metrica: "", op: "gte", val: null, sort: "score", dir: "desc" };
+      state.genFilters = { estado: "all", metrica: "", op: "gte", val: null, valTexto: "", sort: "score", dir: "desc" };
       reRender();
     });
   }
@@ -412,6 +506,7 @@
     state._affinityWired = true;
     const setStatus = (msg) => { const el = $("affinity-status"); if (el) el.textContent = msg; };
     const cargarGuardados = async () => {
+      state._affinityLoadedOnce = true;
       try {
         const res = await modelosApi.getAffinityMatrix();
         const rows = Array.isArray(res?.resultados) ? res.resultados : [];
@@ -423,6 +518,12 @@
       }
     };
     btnRef?.addEventListener("click", cargarGuardados);
+    $("phase2-affinity-card")?.addEventListener("guarida:section-expanded", () => {
+      if (!state._affinityLoadedOnce) {
+        state._affinityLoadedOnce = true;
+        void cargarGuardados();
+      }
+    });
     btnAll?.addEventListener("click", async () => {
       const isNoLlama = global.GuarIdAAfinamientoReglas?.esModeloNoLlama || (() => false);
       const gens = state.models.filter((m) => m.en_disco && m.categoria !== "embedding" && !isNoLlama(m)).map((m) => m.id);
@@ -437,6 +538,7 @@
         const res = await modelosApi.evaluateAffinityMatrix({ generativos_ids: gens, embeddings_ids: embs });
         const rows = Array.isArray(res?.resultados) ? res.resultados : [];
         state.affinityAll = rows;
+        state._affinityLoadedOnce = true;
         renderAffinityMatrixGlobal($, esc, rows);
         setStatus(`Completado: ${rows.length} pareja(s) IA × Embedding guardada(s) en SQLite.`);
         showToast(`Matriz de afinidad lista (${rows.length} parejas).`, "ok");
@@ -447,7 +549,10 @@
         btnAll.disabled = false;
       }
     });
-    cargarGuardados();
+    // Carga diferida: no consulta /api/evaluation/b2-matrix hasta que el usuario pulse Cargar guardados o Evaluar TODOS.
+    if (Array.isArray(state.affinityAll) && state.affinityAll.length) {
+      renderAffinityMatrixGlobal($, esc, state.affinityAll);
+    }
   }
 
   function wireExportButtons(ctx) {
@@ -490,9 +595,25 @@
     wireGenFilterControls(ctx, reRender);
     const isNoLlama = global.GuarIdAAfinamientoReglas?.esModeloNoLlama || (() => false);
     const todosLocales = state.models.filter((m) => m.en_disco && m.categoria !== "embedding" && !isNoLlama(m));
-    global.GuarIdALanzador?.wireLanzadorSeleccion?.(ctx, modelosApi, bus, reRender);
-    global.GuarIdAAfinamientoMetricas?.renderEstudioMetricas?.({ ...ctx, modelosApi, bus });
-    global.GuarIdAAfinamientoMetricas?.renderEspecializadosNoLlama?.(ctx);
+    const dlNames = $("gen-model-names-datalist");
+    if (dlNames) {
+      const opts = [];
+      const vistos = new Set();
+      for (const m of todosLocales) {
+        if (m.id && !vistos.has(m.id)) {
+          vistos.add(m.id);
+          opts.push(`<option value="${esc(m.id)}"></option>`);
+        }
+        if (m.nombre_legible && !vistos.has(m.nombre_legible)) {
+          vistos.add(m.nombre_legible);
+          opts.push(`<option value="${esc(m.nombre_legible)}"></option>`);
+        }
+      }
+      dlNames.innerHTML = opts.join("");
+    }
+    try { global.GuarIdALanzador?.wireLanzadorSeleccion?.(ctx, modelosApi, bus, reRender); } catch (err) { console.error("[GuarIdA] Error en lanzador de selección:", err); }
+    try { global.GuarIdAAfinamientoMetricas?.renderEstudioMetricas?.({ ...ctx, modelosApi, bus }); } catch (err) { console.error("[GuarIdA] Error en estudio de métricas:", err); }
+    try { global.GuarIdAAfinamientoMetricas?.renderEspecializadosNoLlama?.(ctx); } catch (err) { console.error("[GuarIdA] Error en motores especializados:", err); }
     if (!todosLocales.length) {
       grid.innerHTML = `<div class="card analytics-card"><p class="muted-text">No hay modelos generativos en disco. Vuelve a la Fase 1 para descargar uno.</p></div>`;
       return;
@@ -573,5 +694,5 @@
     };
   }
 
-  global.GuarIdAAfinamiento = { crear };
+  global.GuarIdAAfinamiento = { crear, filtrarYOrdenarGenerativos };
 })(window);

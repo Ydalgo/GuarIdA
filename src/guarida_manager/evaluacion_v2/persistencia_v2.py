@@ -159,21 +159,65 @@ class AlmacenEvaluacionV2:
                 CREATE INDEX IF NOT EXISTS idx_v2_mm_mod ON v2_multimodal(modalidad, modelo_id, id DESC);
                 """
             )
+            self._migrar_columnas_v2(conn)
             conn.commit()
 
     @staticmethod
-    def _validar_integridad(version_bateria: str, version_motor: str, hash_hardware: str, seeds: list[int]) -> None:
+    def _migrar_columnas_v2(conn: sqlite3.Connection) -> None:
+        """Migracion idempotente de columnas trazables (run_id, estado, RAM, TTFT, CAM, perfil_completo)."""
+        migraciones = {
+            "v2_especialidades": [
+                ("run_id", "TEXT NOT NULL DEFAULT ''"),
+                ("estado_evaluacion", "TEXT NOT NULL DEFAULT 'cribado_completo'"),
+                ("cobertura_niveles", "INTEGER NOT NULL DEFAULT 0"),
+                ("ram_pico_mb", "REAL NOT NULL DEFAULT 0.0"),
+                ("latencia_total_p95_ms", "REAL NOT NULL DEFAULT 0.0"),
+                ("ttft_es_real", "INTEGER NOT NULL DEFAULT 0"),
+                ("contexto_efectivo_tokens", "INTEGER"),
+            ],
+            "v2_cam": [
+                ("run_id", "TEXT NOT NULL DEFAULT ''"),
+                ("estado_cam", "TEXT NOT NULL DEFAULT 'validado'"),
+                ("min_p_tecnica", "REAL"),
+                ("min_p_creativa", "REAL DEFAULT 0.05"),
+                ("diferencia_demostrada", "INTEGER NOT NULL DEFAULT 1"),
+            ],
+            "v2_perfil_global_motor": [
+                ("perfil_completo", "INTEGER NOT NULL DEFAULT 1"),
+            ],
+        }
+        for tabla, cols_nuevas in migraciones.items():
+            existentes = {str(r[1]) for r in conn.execute(f"PRAGMA table_info({tabla})").fetchall()}
+            for col_nom, ddl in cols_nuevas:
+                if col_nom not in existentes:
+                    conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {col_nom} {ddl}")
+
+    @staticmethod
+    def _validar_integridad(
+        version_bateria: str,
+        version_motor: str,
+        hash_hardware: str,
+        seeds: list[int],
+        *,
+        exigir_min_seeds: bool = True,
+    ) -> None:
         if version_bateria != VERSION_BATERIA_V2:
             raise ValueError(f"Solo se admiten registros '{VERSION_BATERIA_V2}' en evaluacion_v2.db.")
         if not str(version_motor or "").strip():
             raise ValueError("Falta 'version_motor' verificada: dato rechazado en evaluacion_v2.db.")
         if not str(hash_hardware or "").strip():
             raise ValueError("Falta 'hash_hardware': dato rechazado en evaluacion_v2.db.")
-        if len(seeds or []) < 2:
+        if exigir_min_seeds and len(seeds or []) < 2:
             raise ValueError("Se exigen al menos 2 seeds para guardar resultados fiables en v2.")
 
     def guardar_especialidad(self, res: ResultadoEspecialidadV2) -> int:
-        self._validar_integridad(res.version_bateria, res.version_motor, res.hash_hardware, res.seeds_usadas)
+        self._validar_integridad(
+            res.version_bateria,
+            res.version_motor,
+            res.hash_hardware,
+            res.seeds_usadas,
+            exigir_min_seeds=bool(res.es_valido_ranking),
+        )
         with closing(self._conectar()) as conn:
             cur = conn.execute(
                 """
@@ -183,8 +227,10 @@ class AlmacenEvaluacionV2:
                     temperatura, nivel_techo, score_bruto, estabilidad_pass_k, score_fiable,
                     tasa_fallos_criticos, casos_ejecutados, casos_ok, seeds_json,
                     desglose_niveles_json, tok_s_mediana, ttft_p95_ms, vram_pico_mb,
+                    ram_pico_mb, latencia_total_p95_ms, ttft_es_real, run_id,
+                    estado_evaluacion, cobertura_niveles, contexto_efectivo_tokens,
                     config_hw_json, version_bateria, es_valido_ranking, timestamp_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     res.modelo_id, res.sha256_modelo, res.version_motor, res.hash_hardware,
@@ -192,6 +238,8 @@ class AlmacenEvaluacionV2:
                     res.temperatura, res.nivel_techo, res.score_bruto, res.estabilidad_pass_k, res.score_fiable,
                     res.tasa_fallos_criticos, res.casos_ejecutados, res.casos_ok, json.dumps(res.seeds_usadas),
                     json.dumps(res.desglose_niveles), res.tok_s_mediana, res.ttft_p95_ms, res.vram_pico_mb,
+                    res.ram_pico_mb, res.latencia_total_p95_ms, 1 if res.ttft_es_real else 0, res.run_id,
+                    res.estado_evaluacion, int(res.cobertura_niveles), res.contexto_efectivo_tokens,
                     json.dumps(res.config_hw), res.version_bateria, 1 if res.es_valido_ranking else 0, res.timestamp_utc,
                 ),
             )
@@ -208,16 +256,18 @@ class AlmacenEvaluacionV2:
                     temperatura_precision, temperatura_equilibrada, temperatura_creativa,
                     umbral_degradacion_temp, holdout_score_fiable, holdout_pass_k,
                     curva_temperatura_json, seeds_calibracion_json, seeds_holdout_json,
+                    run_id, estado_cam, min_p_tecnica, min_p_creativa, diferencia_demostrada,
                     version_bateria, es_valido_ranking, timestamp_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     res.modelo_id, res.sha256_modelo, res.version_motor, res.hash_hardware,
                     res.temperatura_precision, res.temperatura_equilibrada, res.temperatura_creativa,
                     res.umbral_degradacion_temp, res.holdout_score_fiable, res.holdout_pass_k,
                     json.dumps(res.curva_temperatura), json.dumps(res.seeds_calibracion),
-                    json.dumps(res.seeds_holdout), res.version_bateria,
-                    1 if res.es_valido_ranking else 0, res.timestamp_utc,
+                    json.dumps(res.seeds_holdout), res.run_id, res.estado_cam,
+                    res.min_p_tecnica, res.min_p_creativa, 1 if res.diferencia_demostrada else 0,
+                    res.version_bateria, 1 if res.es_valido_ranking else 0, res.timestamp_utc,
                 ),
             )
             conn.commit()
@@ -262,21 +312,23 @@ class AlmacenEvaluacionV2:
         flags_descartados: list[str],
         mediciones_backends: list[dict[str, Any]],
         timestamp_utc: str,
+        perfil_completo: bool = True,
     ) -> None:
-        """Guarda parametros globales del binario+hardware (reutilizables entre todos los modelos sin repetir barrido)."""
+        """Guarda parametros globales del binario+hardware (distinguiendo perfil completo vs parcial)."""
         with closing(self._conectar()) as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO v2_perfil_global_motor (
                     sha256_binario, hash_hardware, motor_id, version_motor,
                     backend_ganador, threads_optimos, flags_soportados_json,
-                    flags_descartados_json, mediciones_backends_json, timestamp_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    flags_descartados_json, mediciones_backends_json, perfil_completo, timestamp_utc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     sha256_binario, hash_hardware, motor_id, version_motor,
                     backend_ganador, int(threads_optimos), json.dumps(flags_soportados),
-                    json.dumps(flags_descartados), json.dumps(mediciones_backends), timestamp_utc,
+                    json.dumps(flags_descartados), json.dumps(mediciones_backends),
+                    1 if perfil_completo else 0, timestamp_utc,
                 ),
             )
             conn.commit()
@@ -291,10 +343,25 @@ class AlmacenEvaluacionV2:
             ).fetchone()
             return dict(row) if row else None
 
-    def obtener_ultimas_especialidades(self, modelo_id: str | None = None) -> list[dict[str, Any]]:
-        """Devuelve unicamente la ultima ejecucion valida v2 por (modelo_id, especialidad)."""
-        where = "WHERE es_valido_ranking = 1" + (" AND modelo_id = ?" if modelo_id else "")
-        params: tuple[Any, ...] = (modelo_id,) if modelo_id else ()
+    def obtener_ultimas_especialidades(
+        self,
+        modelo_id: str | None = None,
+        *,
+        modo_ejecucion: str | None = None,
+        solo_validos: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Devuelve la ultima ejecucion deduplicada por (modelo_id, especialidad), filtrable por modo."""
+        filtros: list[str] = []
+        params: list[Any] = []
+        if solo_validos:
+            filtros.append("es_valido_ranking = 1")
+        if modelo_id:
+            filtros.append("modelo_id = ?")
+            params.append(modelo_id)
+        if modo_ejecucion:
+            filtros.append("modo_ejecucion = ?")
+            params.append(modo_ejecucion)
+        where = ("WHERE " + " AND ".join(filtros)) if filtros else ""
         sql = f"""
             SELECT e.* FROM v2_especialidades e
             INNER JOIN (
@@ -306,12 +373,23 @@ class AlmacenEvaluacionV2:
             ORDER BY e.score_fiable DESC, e.tok_s_mediana DESC
         """
         with closing(self._conectar()) as conn:
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()]
 
-    def obtener_ultimos_cam(self, modelo_id: str | None = None) -> list[dict[str, Any]]:
-        """Devuelve la ultima calibracion CAM v2 valida por modelo."""
-        where = "WHERE es_valido_ranking = 1" + (" AND modelo_id = ?" if modelo_id else "")
-        params: tuple[Any, ...] = (modelo_id,) if modelo_id else ()
+    def obtener_ultimos_cam(
+        self,
+        modelo_id: str | None = None,
+        *,
+        solo_validos: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Devuelve la ultima calibracion CAM v2 por modelo (filtrable por validez hold-out)."""
+        filtros: list[str] = []
+        params: list[Any] = []
+        if solo_validos:
+            filtros.append("es_valido_ranking = 1")
+        if modelo_id:
+            filtros.append("modelo_id = ?")
+            params.append(modelo_id)
+        where = ("WHERE " + " AND ".join(filtros)) if filtros else ""
         sql = f"""
             SELECT c.* FROM v2_cam c
             INNER JOIN (
@@ -323,7 +401,7 @@ class AlmacenEvaluacionV2:
             ORDER BY c.holdout_score_fiable DESC
         """
         with closing(self._conectar()) as conn:
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()]
 
     def obtener_ultimos_embeddings(self, modelo_id: str | None = None) -> list[dict[str, Any]]:
         """Devuelve la ultima evaluacion Embeddings v2 valida por modelo."""

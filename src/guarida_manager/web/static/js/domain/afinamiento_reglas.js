@@ -28,7 +28,7 @@
         }
         return "⚠ Rendimiento RAG moderado/bajo en las pruebas. Úsalo solo si priorizas mínimo consumo de RAM/disco.";
       }
-      return "Ejecuta «Auto (2 en 1)» para obtener el barrido hardware óptimo y todas las métricas reales de recuperación RAG.";
+      return "Ejecuta «Auto v2» para obtener las métricas reales v2_estricta de recuperación RAG (Hard Negatives, negación, idioma y código).";
     }
 
     if (scoreGen != null && tokS != null) {
@@ -42,12 +42,12 @@
         return "🧠 Alta calidad pero lento al escribir: úsalo cuando priorices respuestas precisas sobre la inmediatez.";
       }
       if (scoreGen >= 55) {
-        return "✓ Apto para uso general moderado. Revisa las barras de Código AST, JSON y Seguridad antes de asignarle tareas críticas.";
+        return "✓ Apto para uso general moderado. Revisa las barras de Código, JSON Estricto y Seguridad antes de asignarle tareas críticas.";
       }
-      return "⚠ Rendimiento global bajo en pruebas. Recomendable solo para pruebas o tareas muy sencillas.";
+      return "⚠ Rendimiento global bajo en pruebas v2. Recomendable solo para pruebas o tareas muy sencillas.";
     }
 
-    return "Ejecuta «Auto (4 en 1)» para obtener todas las métricas reales de calidad, velocidad, CAM y 16 Especialidades.";
+    return "Ejecuta «Auto v2» para obtener HW, CAM v2 (3 regímenes) y las 26 especialidades v2_estricta.";
   }
 
   function detectarTipoNoLlama(modelo) {

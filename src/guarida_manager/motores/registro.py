@@ -26,6 +26,8 @@ class DefinicionMotor:
     estado_integracion: str
     descripcion: str
     notas_hardware: str
+    descargable_auto: bool = True
+    motivo_no_descargable: str = ""
 
 
 CATALOGO_MOTORES: dict[str, DefinicionMotor] = {
@@ -83,16 +85,18 @@ CATALOGO_MOTORES: dict[str, DefinicionMotor] = {
     ),
     "ocr-dedicado": DefinicionMotor(
         id="ocr-dedicado",
-        nombre="Motor OCR Dedicado (DeepSeek-OCR)",
+        nombre="Motor OCR Dedicado (DeepSeek-OCR · Ollama portable)",
         tipos_modelo=("ocr",),
-        binarios_win=("ocr-runner.exe",),
-        binarios_unix=("ocr-runner",),
-        repo_origen="deepseek-ai/DeepSeek-OCR",
+        binarios_win=("ollama.exe", "ocr-runner.exe"),
+        binarios_unix=("ollama", "ocr-runner"),
+        repo_origen="ollama/ollama",
         formatos=("gguf", "safetensors", "onnx"),
         soporta_barrido_hw=True,
-        estado_integracion="pendiente_binario_verificado",
-        descripcion="Motor especializado en extraccion de texto, tablas y documentos para arquitectura 'deepseekocr'.",
-        notas_hardware="Optimiza resolucion de entrada, max_tokens, batch y offload GPU/CPU.",
+        estado_integracion="activo_descargable",
+        descripcion="Motor portable Ollama para arquitectura 'deepseekocr' (DeepSeek-OCR GGUF) y extraccion de texto, tablas y documentos.",
+        notas_hardware="Optimiza num_thread, num_gpu, resolucion de entrada y max_tokens en instancia local aislada.",
+        descargable_auto=True,
+        motivo_no_descargable="",
     ),
 }
 
@@ -147,9 +151,15 @@ def _buscar_binario_local(motor: DefinicionMotor, raices: tuple[Path, ...]) -> O
             cand = raiz / nombre
             if cand.is_file():
                 return cand
-            sub = raiz / motor.id / nombre
-            if sub.is_file():
-                return sub
+            sub_dir = raiz / motor.id
+            if sub_dir.is_dir():
+                sub = sub_dir / nombre
+                if sub.is_file():
+                    return sub
+                # Soportar archivos extraidos con subcarpeta raiz (p. ej. sherpa-onnx-.../bin/sherpa-onnx-offline.exe)
+                for match in sub_dir.rglob(nombre):
+                    if match.is_file():
+                        return match
     return None
 
 
@@ -176,6 +186,8 @@ def listar_motores_con_estado(raices_busqueda: Optional[tuple[Path, ...]] = None
                 "ruta_binario": str(ruta) if ruta else None,
                 "descripcion": motor.descripcion,
                 "notas_hardware": motor.notas_hardware,
+                "descargable_auto": motor.descargable_auto,
+                "motivo_no_descargable": motor.motivo_no_descargable,
             }
         )
     return salida

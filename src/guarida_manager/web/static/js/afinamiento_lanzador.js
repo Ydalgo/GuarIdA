@@ -137,16 +137,20 @@
       return;
     }
     const modoEjecucion = $("launch-v2-mode")?.value || "escalera_adaptativa";
+    const perfilHw = $("launch-hw-profile")?.value || "estandar";
+    const objetivoHw = $("launch-hw-objective")?.value || "equilibrado";
 
     if (plan.auto) {
       for (const mid of ids) {
         await modelosApi.runV2Auto(mid, {
           modo_ejecucion: modoEjecucion,
           incluir_barrido_hw: true,
+          perfil_barrido: perfilHw,
+          objetivo_scoring: objetivoHw,
           async: true,
         });
       }
-      showToast(`Auto v2 (${modoEjecucion}) encolado para ${ids.length} modelo(s).`, "ok");
+      showToast(`Auto v2 (${modoEjecucion} · HW ${perfilHw}) encolado para ${ids.length} modelo(s).`, "ok");
       bus.emit("calibration:poll");
       return;
     }
@@ -164,8 +168,12 @@
 
     for (const mid of ids) {
       const esEmb = _esEmbeddingModelo(state, mid);
+      // Orden lógico v2: 1) Barrido HW -> 2) CAM v2 (3 regímenes) -> 3) 16 Técnicas / Emb -> 4) 10 Creativas -> métricas individuales
       if (plan.llama) {
-        await modelosApi.sweepModel(mid, { perfil: "rapido", async: true });
+        await modelosApi.sweepModel(mid, { perfil: perfilHw, objetivo_scoring: objetivoHw, async: true });
+      }
+      if (plan.cam && !esEmb) {
+        await modelosApi.runV2Cam(mid, { async: true });
       }
       if (plan.score) {
         if (esEmb) {
@@ -178,14 +186,10 @@
           });
         }
       }
-      if (plan.cam && !esEmb) {
-        await modelosApi.runV2Cam(mid, { async: true });
-      }
       if (plan.creativas && !esEmb) {
         await modelosApi.runV2Specialties(mid, {
           grupo: "creativas",
           modo_ejecucion: modoEjecucion,
-          temperatura: 0.7,
           async: true,
         });
       }

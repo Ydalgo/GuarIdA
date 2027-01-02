@@ -67,15 +67,26 @@
     `;
   }
 
-  function renderTarjetaMotorEspecializado(esc, m) {
+  function renderTarjetaMotorEspecializado(esc, m, state) {
     const badge = m.instalado
       ? `<span class="badge badge-emerald">Instalado</span>`
-      : `<span class="badge badge-muted">Motor especializado</span>`;
+      : m.descargable_auto === false
+        ? `<span class="badge badge-amber">Runtime Python</span>`
+        : `<span class="badge badge-muted">Motor especializado</span>`;
     const formatos = Array.isArray(m.formatos) ? m.formatos.join(", ").toUpperCase() : "";
     const tipos = Array.isArray(m.tipos_modelo) ? m.tipos_modelo.join(", ") : "";
+    const errJob = state?.downloadJobs?.[`motor:${m.id}`];
+    const errHtml = errJob?.estado === "error"
+      ? `<div class="muted-text" style="color:#b91c1c;font-size:11.5px;margin-top:6px;">✗ Error: ${esc(errJob.mensaje || "")}</div>`
+      : "";
+    const notaNoDl = m.descargable_auto === false && m.motivo_no_descargable
+      ? `<div class="muted-text" style="font-size:11px;margin-top:4px;color:#b45309;">ℹ ${esc(m.motivo_no_descargable)}</div>`
+      : "";
     const btnDescarga = m.instalado
       ? `<span class="muted-text">Listo en búnker</span>`
-      : `<button class="btn btn-primary btn-xs btn-dl-motor-esp" data-motor-id="${esc(m.id)}" type="button" title="Descargar última release oficial desde ${esc(m.repo_origen || "GitHub")}">Descargar motor</button>`;
+      : m.descargable_auto === false
+        ? `<button class="btn btn-outline btn-xs" type="button" disabled title="${esc(m.motivo_no_descargable || "Sin binario C++ descargable")}">Sin binario oficial</button>`
+        : `<button class="btn btn-primary btn-xs btn-dl-motor-esp" data-motor-id="${esc(m.id)}" type="button" title="Descargar última release oficial desde ${esc(m.repo_origen || "GitHub")}">Descargar motor</button>`;
     return `
       <div class="dl-card">
         <div class="dl-card-head">
@@ -84,6 +95,8 @@
         </div>
         <div class="muted-text">${esc(m.descripcion || "")}</div>
         <div class="muted-text" style="font-size:11px;margin-top:4px;">Tipos: ${esc(tipos)} · Formatos: ${esc(formatos)} · Repo: ${esc(m.repo_origen || "-")}</div>
+        ${notaNoDl}
+        ${errHtml}
         <div class="row-between" style="margin-top:8px;gap:6px;flex-wrap:wrap;">
           <button class="btn btn-outline btn-xs btn-plan-motor-esp" data-motor-id="${esc(m.id)}" type="button" title="Ver plan de optimización hardware y batería de tests">Plan HW</button>
           ${btnDescarga}
@@ -106,7 +119,7 @@
     actualizarBotonesHerramientas(ctx, bunkerCerrado, pendientesUpd);
     const tarjetasBase = (state.tools || []).map((t) => renderTarjetaHerramienta(esc, t, updMap.get(t.id)));
     const motoresEsp = (state.motoresEspecializados || []).filter((m) => m && m.id !== "llama-server");
-    const tarjetasMotores = motoresEsp.map((m) => renderTarjetaMotorEspecializado(esc, m));
+    const tarjetasMotores = motoresEsp.map((m) => renderTarjetaMotorEspecializado(esc, m, state));
     grid.innerHTML = [...tarjetasBase, ...tarjetasMotores].join("");
 
     grid.querySelectorAll(".btn-dl-tool").forEach((btn) => {
@@ -140,6 +153,7 @@
         const orig = btn.textContent;
         btn.textContent = "Descargando...";
         showToast(`Descargando motor '${mid}'...`, "info");
+        if (typeof startDownloadPolling === "function") startDownloadPolling();
         try {
           const res = await api("/api/motores/descargar", {
             method: "POST",
@@ -150,9 +164,15 @@
           renderPhase3Tools(ctx);
           showToast(`Motor '${mid}' instalado (${res?.tag_name || "latest"}).`, "ok");
         } catch (err) {
+          state.downloadJobs = state.downloadJobs || {};
+          state.downloadJobs[`motor:${mid}`] = {
+            modelo_id: `motor:${mid}`,
+            nombre: mid,
+            estado: "error",
+            mensaje: err.message || String(err),
+          };
           showToast(`Error descargando '${mid}': ${err.message || err}`, "err");
-          btn.disabled = false;
-          btn.textContent = orig;
+          renderPhase3Tools(ctx);
         }
       });
     });

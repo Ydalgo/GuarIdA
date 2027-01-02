@@ -29,10 +29,12 @@
 
   function _definirMetricasGenerativos(ESP_TILES, creatTiles) {
     const base = [
-      { id: "score_v2", label: "Media fiable v2 (L1–L10)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_global_v2, getVelocidad: _velGen, admiteRapidos80: true },
-      { id: "techo_v2", label: "Nivel techo medio (L1–L10)", unidad: "L", getValor: (m) => m.evaluacion_v2?.nivel_techo_medio, getVelocidad: _velGen, admiteRapidos80: false },
+      { id: "score_v2", label: "Score v2 (75% Téc · 25% Creat)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_global_v2, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "score_tec_v2", label: "Capacidad Técnica v2 (16 esp.)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_tecnicas_v2, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "score_cre_v2", label: "Creativa / Humana v2 (10 esp.)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_creativas_v2, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "techo_v2", label: "Nivel techo continuo (L1–L10)", unidad: "L", getValor: (m) => m.evaluacion_v2?.nivel_techo_medio, getVelocidad: _velGen, admiteRapidos80: false },
       { id: "cam_v2", label: "CAM v2 Hold-out ciego", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_score_fiable, getVelocidad: _velGen, admiteRapidos80: true },
-      { id: "cam_passk", label: "CAM v2 Estabilidad pass^k", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_pass_k, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "cam_passk", label: "CAM v2 Consistencia en variantes", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_pass_k, getVelocidad: _velGen, admiteRapidos80: true },
     ];
     const seen = new Set(base.map((x) => x.id));
     for (const [espId, espLabel] of [...(ESP_TILES || []), ...(creatTiles || [])]) {
@@ -102,9 +104,17 @@
         : `${Number(r.valor).toFixed(1)}${metrica.unidad === "%" ? "%" : ` ${metrica.unidad}`}`;
       const velTxt = r.velocidad != null && r.velocidad > 0 ? `${r.velocidad.toFixed(1)} ${unidadVel}` : "--";
       const barColor = vista === "rapidos80" ? "var(--accent-cyan, #06b6d4)" : r.puesto === 1 ? "var(--accent-emerald, #10b981)" : "var(--accent-indigo, #6366f1)";
+      const modoEvRow = r.item?.evaluacion_v2?.modo_evidencia;
+      const evPill = modoEvRow === "certificacion_completa"
+        ? ` <span class="badge badge-emerald" style="font-size:9.5px;">k=3</span>`
+        : modoEvRow === "escalera_adaptativa"
+          ? ` <span class="badge badge-cyan" style="font-size:9.5px;">k=2</span>`
+          : modoEvRow === "mixto"
+            ? ` <span class="badge badge-amber" style="font-size:9.5px;">mix</span>`
+            : "";
       return `<tr>
         <td style="white-space:nowrap;">${badgePuesto(r.puesto, r.empate)}</td>
-        <td><code>${esc(r.item?.id || "--")}</code></td>
+        <td><code>${esc(r.item?.id || "--")}</code>${evPill}</td>
         <td style="min-width:140px;">
           <div style="display:flex;align-items:center;gap:8px;">
             <div style="flex:1;height:8px;border-radius:999px;background:rgba(148,163,184,0.2);overflow:hidden;">
@@ -146,17 +156,63 @@
     if (!state._metricsStudyWired) {
       state._metricsStudyWired = true;
       btnTipos.forEach((b) => b.addEventListener("click", () => {
+        state._metricsStudyLoaded = true;
         ui.tipo = b.getAttribute("data-study-tipo") || "generativo";
         ui.metrica = "";
         renderEstudioMetricas(ctx);
       }));
       btnVistas.forEach((b) => b.addEventListener("click", () => {
+        state._metricsStudyLoaded = true;
         ui.vista = b.getAttribute("data-study-vista") || "top3_empates";
         renderEstudioMetricas(ctx);
       }));
+      $("phase2-metrics-study-section")?.addEventListener("guarida:section-expanded", () => {
+        if (!state._metricsStudyLoaded) {
+          state._metricsStudyLoaded = true;
+          renderEstudioMetricas(ctx);
+        }
+      });
     }
 
     const todos = (state.models || []).filter((m) => m.en_disco);
+    const chkCompletosPre = $("study-only-complete");
+    if (chkCompletosPre && !chkCompletosPre._wired) {
+      chkCompletosPre._wired = true;
+      chkCompletosPre.addEventListener("change", () => {
+        state._metricsStudyLoaded = true;
+        ui.soloCompletos = Boolean(chkCompletosPre.checked);
+        renderEstudioMetricas(ctx);
+      });
+    }
+    const selectPre = $("study-metric-filter");
+    if (selectPre && !state._metricsStudyLoaded) {
+      const creatPre = ctx.ESP_CREATIVAS_TILES || global.GuarIdARolesGuia?.ESP_CREATIVAS_TILES || [];
+      const metsPre = ui.tipo === "embedding"
+        ? _definirMetricasEmbeddings()
+        : _definirMetricasGenerativos(ESP_TILES, creatPre);
+      selectPre.innerHTML = `<option value="">Todas las métricas (${metsPre.length})</option>` +
+        metsPre.map((mt) => `<option value="${esc(mt.id)}">${esc(mt.label)}</option>`).join("");
+      selectPre.onchange = () => {
+        state._metricsStudyLoaded = true;
+        ui.metrica = selectPre.value || "";
+        renderEstudioMetricas(ctx);
+      };
+    }
+
+    if (!state._metricsStudyLoaded) {
+      const nGen = todos.filter((m) => m.categoria !== "embedding" && !isNoLlama(m)).length;
+      const nEmb = todos.filter((m) => m.categoria === "embedding").length;
+      const nEsp = todos.filter((m) => isNoLlama(m)).length;
+      cont.innerHTML = `<div class="row-between" style="flex-wrap:wrap;gap:8px;padding:6px 0;">
+        <span class="muted-text" style="font-size:12px;">Carga diferida activa (${nGen} generativos · ${nEmb} embeddings · ${nEsp} especializados en disco). Las 30 tablas de ranking se construyen solo cuando lo pidas.</span>
+        <button type="button" class="btn btn-primary btn-xs" id="btn-load-metrics-study">📊 Cargar Estudio de Métricas y Rankings</button>
+      </div>`;
+      $("btn-load-metrics-study")?.addEventListener("click", () => {
+        state._metricsStudyLoaded = true;
+        renderEstudioMetricas(ctx);
+      });
+      return;
+    }
     if (ui.tipo === "especializados") {
       const espNoLlama = todos.filter((m) => isNoLlama(m));
       const selectEl = $("study-metric-filter");
@@ -190,6 +246,15 @@
         renderEstudioMetricas(ctx);
       });
     }
+    const selEvidencia = $("study-evidence-filter");
+    if (selEvidencia && !selEvidencia._wired) {
+      selEvidencia._wired = true;
+      selEvidencia.addEventListener("change", () => {
+        ui.evidencia = selEvidencia.value || "todos";
+        renderEstudioMetricas(ctx);
+      });
+    }
+    const filtroEv = ui.evidencia || (selEvidencia ? selEvidencia.value : "todos") || "todos";
     const soloCompletos = ui.soloCompletos !== undefined ? ui.soloCompletos : (chkCompletos ? chkCompletos.checked : true);
     const totalEspReq = (ESP_TILES || []).length + creatTiles.length;
     const estaCompletoGen = (m) => {
@@ -199,11 +264,15 @@
       const espHechas = Number(v2.total_especialidades_v2 || 0);
       return hasCam && (totalEspReq === 0 || espHechas >= 16);
     };
+    const cumpleEvidenciaGen = (m) => {
+      if (filtroEv === "todos") return true;
+      return (m.evaluacion_v2?.modo_evidencia || "") === filtroEv;
+    };
     const estaCompletoEmb = (m) => Boolean(m.evaluacion_v2?.embedding);
 
     const pool = ui.tipo === "embedding"
       ? todos.filter((m) => m.categoria === "embedding" && (!soloCompletos || estaCompletoEmb(m)))
-      : todos.filter((m) => m.categoria !== "embedding" && !isNoLlama(m) && (!soloCompletos || estaCompletoGen(m)));
+      : todos.filter((m) => m.categoria !== "embedding" && !isNoLlama(m) && (!soloCompletos || estaCompletoGen(m)) && cumpleEvidenciaGen(m));
     const metricas = ui.tipo === "embedding"
       ? _definirMetricasEmbeddings()
       : _definirMetricasGenerativos(ESP_TILES, creatTiles);
@@ -314,13 +383,33 @@
     const isNoLlama = rules.esModeloNoLlama || (() => false);
     const isVL = rules.esModeloVL || (() => false);
     const modelos = (state.models || []).filter((m) => m.en_disco && (isNoLlama(m) || isVL(m)));
-    if (!state._motoresEstadoSolicitado && typeof api === "function") {
-      state._motoresEstadoSolicitado = true;
-      _cargarEstadoMotores(ctx).then(() => renderEspecializadosNoLlama(ctx));
+    if (!state._specializedSectionWired) {
+      state._specializedSectionWired = true;
+      $("phase2-specialized-section")?.addEventListener("guarida:section-expanded", () => {
+        if (!state._specializedLoaded) {
+          state._specializedLoaded = true;
+          renderEspecializadosNoLlama(ctx);
+        }
+      });
     }
     if (!modelos.length) {
       cont.innerHTML = `<div class="muted-text" style="font-size:12px;">No hay modelos ASR, difusión, OCR o VL descargados en disco.</div>`;
       return;
+    }
+    if (!state._specializedLoaded) {
+      cont.innerHTML = `<div class="row-between" style="grid-column:1/-1;flex-wrap:wrap;gap:8px;padding:6px 0;">
+        <span class="muted-text" style="font-size:12px;">Carga diferida activa · <strong>${modelos.length}</strong> modelo(s) especializado(s) (ASR / Difusión / OCR / VL) en disco.</span>
+        <button type="button" class="btn btn-outline btn-xs" id="btn-load-specialized-grid">🧩 Cargar modelos especializados (${modelos.length})</button>
+      </div>`;
+      $("btn-load-specialized-grid")?.addEventListener("click", () => {
+        state._specializedLoaded = true;
+        renderEspecializadosNoLlama(ctx);
+      });
+      return;
+    }
+    if (!state._motoresEstadoSolicitado && typeof api === "function") {
+      state._motoresEstadoSolicitado = true;
+      _cargarEstadoMotores(ctx).then(() => renderEspecializadosNoLlama(ctx));
     }
     const motoresMap = state.motoresEstado || {};
     cont.innerHTML = modelos.map((m) => {
@@ -373,7 +462,9 @@
             : `<button type="button" class="btn btn-primary btn-sm" data-action="gen-specialties-all" data-model="${esc(m.id)}" title="Ejecuta las 26 especialidades de texto en llama-server sobre este modelo VL">Probar 26 Esp. (texto)</button>`
           }
           ${!instalado
-            ? `<button type="button" class="btn btn-primary btn-sm" data-motor-download="${esc(motorId)}" title="Descarga la última release oficial compatible desde GitHub">Descargar motor</button>`
+            ? (motorInfo?.descargable_auto === false
+              ? `<button type="button" class="btn btn-outline btn-sm" disabled title="${esc(motorInfo.motivo_no_descargable || "Sin binario C++ oficial")}">Sin binario oficial (Python)</button>`
+              : `<button type="button" class="btn btn-primary btn-sm" data-motor-download="${esc(motorId)}" title="Descarga la última release oficial compatible desde GitHub">Descargar motor</button>`)
             : `<button type="button" class="btn btn-primary btn-sm" data-motor-run-sweep="${esc(motorId)}" data-motor-model="${esc(m.id)}" title="Ejecuta barrido de hardware y guarda la mejor configuración">Optimizar HW</button>
                <button type="button" class="btn btn-outline btn-sm" data-motor-run-test="${esc(motorId)}" data-motor-model="${esc(m.id)}" title="Ejecuta batería multimodal v2_estricta con 2 seeds">Test multimodal v2</button>`
           }
@@ -470,7 +561,8 @@
             `Test multimodal v2 '${modelId}': ${Number(res?.score_fiable || 0).toFixed(1)}% (L${res?.nivel_techo ?? 0}).`,
             "ok"
           );
-          if (typeof ctx.loadModels === "function") await ctx.loadModels();
+          if (typeof ctx.loadCatalog === "function") await ctx.loadCatalog();
+          else if (typeof ctx.loadModels === "function") await ctx.loadModels();
         } catch (err) {
           showToast?.(`Error en test multimodal '${modelId}': ${err?.message || err}`, "err");
         } finally {

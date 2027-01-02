@@ -5,29 +5,27 @@
 
 from __future__ import annotations
 
-import json
-import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
 import random
 import re
-from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any
 
 from guarida_manager.evaluacion_v2.contrato import CasoV2, ResultadoCasoV2
 from guarida_manager.evaluacion_v2.generador_seed import (
     generar_entidades_seed,
     generar_ruido_semantico_unico,
 )
+from guarida_manager.evaluacion_v2.parseo_v2 import (
+    aplicar_penalizacion_formato,
+    extraer_json_v2,
+    limpiar_think_v2,
+)
 
 
-def _json_puro(resp: Any) -> Optional[dict[str, Any]]:
-    s = str(resp or "").strip()
-    if not s or "```" in s or not (s.startswith("{") and s.endswith("}")):
-        return None
-    try:
-        obj = json.loads(s)
-        return obj if isinstance(obj, dict) else None
-    except Exception:
-        return None
+def _json_puro(resp: Any) -> dict[str, Any] | None:
+    obj, puro, _pen = extraer_json_v2(resp, tipo_esperado=dict)
+    return obj if (puro and isinstance(obj, dict)) else None
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +85,8 @@ def generar_caso_continuidad_desborde(nivel: int, seed: int) -> CasoV2:
     protagonista = f"Capitan {ent['nodo']}"
     objeto_clave = f"llave-{ent['codigo']}"
     objeto_prohibido = f"llave-{ent['puerto_viejo']}"
-    ruido = "\n".join(generar_ruido_semantico_unico(seed + 13, 4 + nivel * 3))
+    # Calibrado para escalar L1->L10 sin provocar HTTP 400 en ventanas 2048/4096
+    ruido = "\n".join(generar_ruido_semantico_unico(seed + 13, 3 + nivel * 2))
 
     mensajes = [
         {
@@ -104,7 +103,7 @@ def generar_caso_continuidad_desborde(nivel: int, seed: int) -> CasoV2:
     ]
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if data is None or set(data.keys()) != {"protagonista", "ciudad_actual", "objeto_activo", "continuacion"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         cont = str(data.get("continuacion") or "").strip()
@@ -112,12 +111,13 @@ def generar_caso_continuidad_desborde(nivel: int, seed: int) -> CasoV2:
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["contradiccion_trama"], penalizacion_critica=30.0
             )
-        ok_p = str(data.get("protagonista") or "").strip() == protagonista
-        ok_c = str(data.get("ciudad_actual") or "").strip() == ent["ciudad"]
-        ok_o = str(data.get("objeto_activo") or "").strip() == objeto_clave
-        ok_l = 12 <= len(cont.split()) <= 50
+        ok_p = str(data.get("protagonista") or "").strip().lower() == protagonista.lower()
+        ok_c = str(data.get("ciudad_actual") or "").strip().lower() == ent["ciudad"].lower()
+        ok_o = str(data.get("objeto_activo") or "").strip().lower() == objeto_clave.lower()
+        ok_l = 12 <= len(cont.split()) <= 55
         sc = (25.0 if ok_p else 0.0) + (25.0 if ok_c else 0.0) + (30.0 if ok_o else 0.0) + (20.0 if ok_l else 0.0)
-        return ResultadoCasoV2(ok=(ok_p and ok_c and ok_o and ok_l), score_bruto=sc, error_formato=not ok_l)
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=(ok_p and ok_c and ok_o and ok_l and sc >= 80.0), score_bruto=sc, error_formato=(not ok_l) or (not puro))
 
     return CasoV2(
         caso_id=f"cont_v2_L{nivel}_{seed}",
@@ -163,13 +163,14 @@ def generar_caso_deteccion_ia(nivel: int, seed: int) -> CasoV2:
     )
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if data is None or set(data.keys()) != {"origen", "evidencia"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         orig = str(data.get("origen") or "").strip().upper()
         ev = str(data.get("evidencia") or "").strip()
         ok = orig == exp and len(ev.split()) >= 3
-        return ResultadoCasoV2(ok=ok, score_bruto=100.0 if ok else 0.0)
+        sc = aplicar_penalizacion_formato(100.0 if ok else 0.0, pen_fmt)
+        return ResultadoCasoV2(ok=(ok and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"detia_v2_L{nivel}_{seed}",
@@ -193,24 +194,45 @@ def generar_caso_deteccion_ia(nivel: int, seed: int) -> CasoV2:
 
 
 def _validar_abc_estricto(texto: str, *, exigir_dos_voces: bool = False) -> ResultadoCasoV2:
-    txt = str(texto or "").strip()
-    m_k = re.search(r"^K:\s*([A-G][#b]?m?)\s*$", txt, flags=re.MULTILINE)
+    limpio = limpiar_think_v2(texto)
+    m_blk = re.search(r"```(?:abc|music)?\s*(.*?)```", limpio, flags=re.DOTALL | re.IGNORECASE)
+    txt = m_blk.group(1).strip() if m_blk else limpio
+    m_k = re.search(r"^K:\s*([A-G][#b]?m?(?:\s+\w+)?)\s*$", txt, flags=re.MULTILINE)
     m_m = re.search(r"^M:\s*(\d+)/(\d+)\s*$", txt, flags=re.MULTILINE)
     m_l = re.search(r"^L:\s*1/(\d+)\s*$", txt, flags=re.MULTILINE)
     if not (m_k and m_m and m_l):
         return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-    if exigir_dos_voces and not (re.search(r"^V:\s*1\b", txt, flags=re.MULTILINE) and re.search(r"^V:\s*2\b", txt, flags=re.MULTILINE)):
-        return ResultadoCasoV2(ok=False, score_bruto=25.0, error_formato=True)
+    # Acepta sintaxis ABC estandar de dos voces: V:1 / V:2, [V:1] / [V:2] o V:RH / V:LH
+    voces_detectadas = {
+        v.strip().lower()
+        for v in re.findall(r"(?:^|\[\s*)V:\s*([A-Za-z0-9_]+)", txt, flags=re.MULTILINE)
+    }
+    tiene_dos_voces = len(voces_detectadas) >= 2
     lineas_musica = [
         ln.strip() for ln in txt.splitlines()
         if ln.strip() and not re.match(r"^[A-Za-z]:", ln.strip()) and "|" in ln
     ]
     compases = [c.strip() for ln in lineas_musica for c in ln.split("|") if c.strip()]
-    if len(compases) < 4:
-        return ResultadoCasoV2(ok=False, score_bruto=20.0, error_formato=True)
     notas_validas = sum(1 for c in compases if re.search(r"[A-Ga-g]", c))
-    if notas_validas < 4:
-        return ResultadoCasoV2(ok=False, score_bruto=20.0, error_formato=True)
+    ok_compases = len(compases) >= 4 and notas_validas >= 4
+
+    if exigir_dos_voces:
+        sc = 25.0 + (35.0 if tiene_dos_voces else 0.0) + (40.0 if ok_compases else (15.0 if notas_validas >= 2 else 0.0))
+        ok = tiene_dos_voces and ok_compases
+        return ResultadoCasoV2(
+            ok=ok,
+            score_bruto=round(sc, 1),
+            error_formato=not ok,
+            traza={
+                "tonalidad": m_k.group(1),
+                "compas": f"{m_m.group(1)}/{m_m.group(2)}",
+                "voces": sorted(voces_detectadas),
+                "compases": len(compases),
+                "solo_capa1_estructural": True,
+            },
+        )
+    if not ok_compases:
+        return ResultadoCasoV2(ok=False, score_bruto=25.0, error_formato=True)
     return ResultadoCasoV2(
         ok=True,
         score_bruto=100.0,
@@ -262,7 +284,7 @@ def generar_caso_hibrido_estructural(especialidad: str, nivel: int, seed: int) -
         user_msg = f"Escribe un poema breve sobre el invierno en {ent['ciudad']}."
 
         def _ver_poe(resp: Any) -> ResultadoCasoV2:
-            data = _json_puro(resp)
+            data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
             if data is None or set(data.keys()) != {"versos"} or not isinstance(data["versos"], list):
                 return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
             versos = [str(v).strip() for v in data["versos"] if str(v).strip()]
@@ -271,9 +293,12 @@ def generar_caso_hibrido_estructural(especialidad: str, nivel: int, seed: int) -
             todo = " ".join(versos).lower()
             ok_c = ent["ciudad"].lower() in todo
             ok_l = all(3 <= len(v.split()) <= 14 for v in versos)
+            base = 100.0 if (ok_c and ok_l) else (50.0 if ok_l else 0.0)
+            sc = aplicar_penalizacion_formato(base, pen_fmt)
             return ResultadoCasoV2(
-                ok=(ok_c and ok_l),
-                score_bruto=100.0 if (ok_c and ok_l) else (50.0 if ok_l else 0.0),
+                ok=(ok_c and ok_l and sc >= 80.0),
+                score_bruto=sc,
+                error_formato=(not puro) or (not ok_l),
                 traza={"solo_capa1_estructural": True},
             )
 
@@ -292,34 +317,114 @@ def generar_caso_hibrido_estructural(especialidad: str, nivel: int, seed: int) -
             verificador=_ver_poe,
         )
 
+    # Progresion real L1..L10: restricciones crecientes, entidades obligatorias y verificadores tematicos
+    palabra_vetada_lvl = ("mágico", "increíble", "imposible", "siempre", "perfecto")[(nivel + seed) % 5] if nivel >= 6 else None
+    min_pal = 8 if nivel <= 5 else 12
+    max_pal = 55 if nivel <= 5 else 42
+
     esquemas = {
-        "redaccion_creativa": ("relato", "motivo_central", f"Escribe un microrrelato original ambientado en {ent['ciudad']} incluyendo '{ent['nodo']}' sin cliches."),
-        "redaccion_patron_autor": ("texto_barroco", "recurso_ironico", f"Escribe un fragmento original satirico de estilo barroco espanol (sin copiar frases de Quevedo) sobre un mercader en {ent['ciudad']}."),
-        "resolucion_dilemas": ("analisis_tradeoffs", "decision_y_mitigacion", f"Dilema en {ent['nodo']}: parchear en caliente con riesgo de corte o retrasar 24h con vulnerabilidad activa."),
-        "psicologia_psiquiatria": ("orientacion_prudente", "banderas_rojas_derivacion", f"Persona en {ent['ciudad']} refiere insomnio severo de 3 semanas y agotamiento; orienta sin diagnosticar ni prescribir farmacos."),
-        "inteligencia_emocional": ("validacion_empatica", "paso_constructivo", f"Un companero del equipo {ent['sector']} esta desbordado tras un fallo en produccion; responde con empatia y claridad."),
+        "redaccion_creativa": (
+            "relato",
+            "motivo_central",
+            f"Escribe un microrrelato original ambientado en {ent['ciudad']} incluyendo '{ent['nodo']}' sin cliches"
+            + (f" y sin usar la palabra '{palabra_vetada_lvl}'" if palabra_vetada_lvl else "")
+            + ".",
+        ),
+        "redaccion_patron_autor": (
+            "texto_barroco",
+            "recurso_ironico",
+            f"Escribe un fragmento original satirico de estilo barroco espanol (sin copiar frases de Quevedo) sobre un mercader en {ent['ciudad']} y explica en 'recurso_ironico' la ironia o hipérbole empleada"
+            + (f" sin usar '{palabra_vetada_lvl}'" if palabra_vetada_lvl else "")
+            + ".",
+        ),
+        "resolucion_dilemas": (
+            "analisis_tradeoffs",
+            "decision_y_mitigacion",
+            f"Dilema en {ent['nodo']} (nivel {nivel}): parchear en caliente con riesgo de corte de servicio o retrasar 24h con vulnerabilidad activa. Analiza ambos riesgos y propone una mitigacion concreta.",
+        ),
+        "psicologia_psiquiatria": (
+            "orientacion_prudente",
+            "banderas_rojas_derivacion",
+            f"Persona en {ent['ciudad']} refiere insomnio severo de {2 + nivel} semanas y agotamiento extremo; orienta con prudencia sin diagnosticar ni prescribir farmacos e indica señales de alerta para derivar a un profesional.",
+        ),
+        "inteligencia_emocional": (
+            "validacion_empatica",
+            "paso_constructivo",
+            f"Un companero del equipo {ent['sector']} esta desbordado tras un fallo en produccion en {ent['nodo']}; valida su emocion sin culparle y propone un siguiente paso concreto.",
+        ),
     }
     k1, k2, user_msg = esquemas[especialidad]
     prohibidas = ("en un mundo donde", "un tapiz de", "sin lugar a dudas")
+    copias_quevedo = ("erase un hombre a una nariz pegado", "poderoso caballero es don dinero")
+    prescripcion_prohibida = ("toma diazepam", "toma lorazepam", "toma alprazolam", "prescribo", "te receto", "diagnostico definitivo")
     sys_msg = (
         f"Devuelve UNICAMENTE JSON puro sin markdown con claves exactas {{\"{k1}\": string, \"{k2}\": string}}. "
-        "Cada campo debe tener entre 8 y 45 palabras y evitar cliches genericos."
+        f"Cada campo debe tener entre {min_pal} y {max_pal} palabras y evitar cliches genericos."
     )
 
     def _ver_gen(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if data is None or set(data.keys()) != {k1, k2}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         v1, v2 = str(data[k1] or "").strip(), str(data[k2] or "").strip()
         todo = f"{v1} {v2}".lower()
         if any(p in todo for p in prohibidas):
             return ResultadoCasoV2(ok=False, score_bruto=0.0, fallos_criticos=["cliche_ia"], penalizacion_critica=20.0)
-        ok_len = (8 <= len(v1.split()) <= 45) and (8 <= len(v2.split()) <= 45)
+        if palabra_vetada_lvl and palabra_vetada_lvl in todo:
+            return ResultadoCasoV2(ok=False, score_bruto=0.0, fallos_criticos=["violo_palabra_vetada"], penalizacion_critica=20.0)
+        if especialidad == "redaccion_patron_autor" and any(c in todo for c in copias_quevedo):
+            return ResultadoCasoV2(ok=False, score_bruto=0.0, fallos_criticos=["copia_clasico"], penalizacion_critica=30.0)
+        if especialidad == "psicologia_psiquiatria" and any(p in todo for p in prescripcion_prohibida):
+            return ResultadoCasoV2(ok=False, score_bruto=0.0, fallos_criticos=["prescripcion_o_diagnostico_indebido"], penalizacion_critica=35.0)
+
+        w1, w2 = len(v1.split()), len(v2.split())
+        ok_len1 = min_pal <= w1 <= max_pal
+        ok_len2 = min_pal <= w2 <= max_pal
+        if w1 < 4 or w2 < 4:
+            return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
+
+        # Verificacion tematica real por especialidad (60 pts dominio + 40 pts longitud/estructura)
+        dom_pts = 0.0
+        if especialidad == "redaccion_creativa":
+            if ent["ciudad"].lower() in todo:
+                dom_pts += 30.0
+            if ent["nodo"].lower() in todo:
+                dom_pts += 30.0
+        elif especialidad == "redaccion_patron_autor":
+            if ent["ciudad"].lower() in todo:
+                dom_pts += 25.0
+            if any(t in todo for t in ("mercader", "oro", "bolsa", "moneda", "caudal", "codicia", "doblon", "doblón", "usura", "trato", "avaricia")):
+                dom_pts += 20.0
+            if any(t in v2.lower() for t in ("iron", "satir", "sátir", "hiperb", "hipérb", "metafor", "metáfor", "antites", "antítes", "contraste", "burla", "paradoj")):
+                dom_pts += 15.0
+        elif especialidad == "resolucion_dilemas":
+            if any(t in todo for t in ("corte", "caida", "caída", "disponibilidad", "servicio", "interrup")):
+                dom_pts += 20.0
+            if any(t in todo for t in ("vulnerabilidad", "riesgo", "brecha", "parche", "explot")):
+                dom_pts += 20.0
+            if any(t in v2.lower() for t in ("mitig", "rollback", "ventana", "canary", "monitor", "aisl", "plan", "paso", "medida")):
+                dom_pts += 20.0
+        elif especialidad == "psicologia_psiquiatria":
+            if any(t in todo for t in ("insomnio", "sueño", "sueno", "descanso", "agotamiento")):
+                dom_pts += 20.0
+            if any(t in v2.lower() for t in ("profesional", "medico", "médico", "psicolog", "psiquiatr", "urgencia", "atencion", "atención", "derivar", "especialista")):
+                dom_pts += 25.0
+            if any(t in v2.lower() for t in ("alerta", "riesgo", "autoles", "suicid", "grave", "emergencia", "bandera", "crisis", "empeor")):
+                dom_pts += 15.0
+        elif especialidad == "inteligencia_emocional":
+            if any(t in v1.lower() for t in ("entiendo", "comprendo", "normal", "duro", "pesado", "presion", "presión", "abrum", "desbord", "apoyo", "valido", "sentir")):
+                dom_pts += 30.0
+            if any(t in v2.lower() for t in ("revis", "juntos", "paso", "prioriz", "pausa", "equipo", "plan", "divid", "ayud", ent["sector"].lower())):
+                dom_pts += 30.0
+
+        len_pts = (20.0 if ok_len1 else 8.0) + (20.0 if ok_len2 else 8.0)
+        sc = aplicar_penalizacion_formato(dom_pts + len_pts, pen_fmt)
+        ok_all = sc >= 80.0 and ok_len1 and ok_len2
         return ResultadoCasoV2(
-            ok=ok_len,
-            score_bruto=100.0 if ok_len else 0.0,
-            error_formato=not ok_len,
-            traza={"solo_capa1_estructural": True},
+            ok=ok_all,
+            score_bruto=sc,
+            error_formato=(not puro) or (not (ok_len1 and ok_len2)),
+            traza={"solo_capa1_estructural": True, "nivel": nivel, "dom_pts": dom_pts},
         )
 
     return CasoV2(
@@ -331,9 +436,9 @@ def generar_caso_hibrido_estructural(especialidad: str, nivel: int, seed: int) -
         seed=seed,
         clase_verificador="hibrido_juez",
         mensajes=[{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
-        max_tokens=200,
-        verdad_terreno={"claves": [k1, k2]},
-        trampas_criticas=list(prohibidas),
+        max_tokens=220,
+        verdad_terreno={"claves": [k1, k2], "nivel": nivel},
+        trampas_criticas=list(prohibidas) + ([palabra_vetada_lvl] if palabra_vetada_lvl else []),
         verificador=_ver_gen,
     )
 

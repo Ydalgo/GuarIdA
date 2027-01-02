@@ -250,6 +250,11 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
             if v2_scores
             else None
         )
+        seguridad_v2 = (
+            float(v2_scores["seguridad_revisor"])
+            if "seguridad_revisor" in v2_scores and v2_scores["seguridad_revisor"] is not None
+            else None
+        )
         cam_ficha_v2 = (
             {
                 "version_bateria": "v2_estricta",
@@ -257,19 +262,56 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
                 "temperatura_equilibrada": v2_cam.get("temperatura_equilibrada"),
                 "temperatura_creativa": v2_cam.get("temperatura_creativa"),
                 "umbral_degradacion_temp": v2_cam.get("umbral_degradacion_temp"),
+                "cam_holdout_pct": v2_cam.get("holdout_score_fiable"),
+                "cam_pass_k": v2_cam.get("holdout_pass_k"),
+                "cam_validado": bool(v2_cam.get("es_valido_ranking", True)),
+                "cam_estado": str(v2_cam.get("estado_cam") or "validado"),
+                "cam_diferencia_demostrada": bool(v2_cam.get("diferencia_demostrada", True)),
+                "curva_temperatura": v2_cam.get("curva_temperatura") or {},
+                "limites_detectados": {
+                    "punto_dulce": v2_cam.get("temperatura_precision"),
+                    "limite_fiabilidad": v2_cam.get("umbral_degradacion_temp"),
+                },
+                "validacion_holdout": {
+                    "holdout_score_pct": v2_cam.get("holdout_score_fiable"),
+                    "holdout_pass_k": v2_cam.get("holdout_pass_k"),
+                },
                 "seguridad_fiabilidad": {
-                    "seguridad_score_pct": v2_cam.get("holdout_score_fiable"),
+                    "seguridad_score_pct": seguridad_v2,
                     "estabilidad_pass_k": v2_cam.get("holdout_pass_k"),
                 },
                 "perfiles_descubiertos": {
-                    "precision": {"temperature": v2_cam.get("temperatura_precision")},
-                    "equilibrado": {"temperature": v2_cam.get("temperatura_equilibrada")},
-                    "creativo": {"temperature": v2_cam.get("temperatura_creativa")},
+                    "precision": {
+                        "nombre": "Régimen A · Precisión",
+                        "para_que": "Extracción JSON, código, citas, seguridad, obediencia y herramientas.",
+                        "temperature": v2_cam.get("temperatura_precision"),
+                    },
+                    "equilibrado": {
+                        "nombre": "Régimen B · Equilibrado",
+                        "para_que": "Resúmenes, memoria multi-turno, orquestador, multilingüe y redacción técnica.",
+                        "temperature": v2_cam.get("temperatura_equilibrada"),
+                    },
+                    "creativo": {
+                        "nombre": "Régimen C · Creativo",
+                        "para_que": "Escritura creativa, poesía, música, dilemas y psicología (con min_p=0.05).",
+                        "temperature": v2_cam.get("temperatura_creativa"),
+                    },
                 },
             }
             if v2_cam
-            else None
+            else (
+                {
+                    "version_bateria": "v2_estricta",
+                    "seguridad_fiabilidad": {"seguridad_score_pct": seguridad_v2},
+                }
+                if seguridad_v2 is not None
+                else None
+            )
         )
+
+        def _media_v2(*claves: str) -> float | None:
+            vals = [float(v2_scores[k]) for k in claves if k in v2_scores and v2_scores[k] is not None]
+            return round(sum(vals) / len(vals), 1) if vals else None
 
         desglose_v2: Optional[dict[str, Any]] = None
         score_v2: Optional[float] = None
@@ -300,6 +342,34 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
         elif ev2 and ev2.get("score_global_v2") is not None:
             score_v2 = float(ev2["score_global_v2"])
             prec_v2 = score_v2
+            desglose_v2 = {
+                "tipo": "generativo_v2",
+                "version_bateria": "v2_estricta",
+                "fuente": "derivado_v2_especialidades",
+                "json_pct": _media_v2("extraccion_estructurada", "tool_calling_json"),
+                "codigo_pct": _media_v2("codigo_parches"),
+                "factual_pct": _media_v2("abstencion_incertidumbre", "rag_citas"),
+                "instrucciones_pct": _media_v2("obediencia_prompt"),
+                "herramientas_pct": _media_v2("tool_calling_json"),
+                "seguridad_pct": seguridad_v2,
+                "cam_holdout_pct": v2_cam.get("holdout_score_fiable") if v2_cam else None,
+                "cam_validado": bool(v2_cam.get("es_valido_ranking", True)) if v2_cam else None,
+                "cam_estado": str(v2_cam.get("estado_cam") or "validado") if v2_cam else None,
+                "score_tecnicas_pct": ev2.get("score_tecnicas_v2"),
+                "score_creativas_pct": ev2.get("score_creativas_v2"),
+                "formula_score_v2": ev2.get("formula_score_v2"),
+                "nivel_techo_medio": ev2.get("nivel_techo_medio"),
+                "consistencia_media_pct": ev2.get("consistencia_media_pct"),
+                "cobertura_media_pct": ev2.get("cobertura_media_pct"),
+                "modo_evidencia": ev2.get("modo_evidencia"),
+                "certificadas_count": ev2.get("certificadas_count"),
+                "cribadas_count": ev2.get("cribadas_count"),
+                "ttft_p95_ms": ev2.get("ttft_p95_ms"),
+                "latencia_total_p95_ms": ev2.get("latencia_total_p95_ms"),
+                "ram_pico_mb": ev2.get("ram_pico_mb"),
+                "vram_pico_mb": ev2.get("vram_pico_mb"),
+                "contexto_efectivo_tokens": ev2.get("contexto_efectivo_tokens"),
+            }
 
         catalogo.append(
             {

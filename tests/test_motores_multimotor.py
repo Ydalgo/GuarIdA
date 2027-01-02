@@ -6,14 +6,17 @@
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from guarida_manager.evaluacion_v2.generador_seed import generar_png_cuadrantes_seed
 from guarida_manager.evaluacion_v2.persistencia_v2 import AlmacenEvaluacionV2
 from guarida_manager.motores import (
     CATALOGO_MOTORES,
     definir_bateria_tests_motor,
+    descargar_y_desplegar_motor,
     ejecutar_barrido_motor,
     ejecutar_test_multimodal_motor,
     generar_plan_barrido_hardware,
@@ -21,6 +24,7 @@ from guarida_manager.motores import (
     resolver_motor_para_modelo,
     seleccionar_asset_release,
 )
+from guarida_manager.motores import descargador as mod_descargador
 
 
 class TestMotoresMultimotor(unittest.TestCase):
@@ -61,11 +65,15 @@ class TestMotoresMultimotor(unittest.TestCase):
         )
 
     def test_listar_motores_estado_real(self) -> None:
-        estados = {m["id"]: m for m in listar_motores_con_estado()}
-        self.assertTrue(estados["llama-server"]["instalado"])
-        self.assertFalse(estados["stable-diffusion-cpp"]["instalado"])
-        self.assertFalse(estados["asr-dedicado"]["instalado"])
-        self.assertFalse(estados["ocr-dedicado"]["instalado"])
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = Path(tmp)
+            exe_llama = "llama-server.exe" if Path("C:/").exists() else "llama-server"
+            (raiz / exe_llama).write_bytes(b"FAKE")
+            estados = {m["id"]: m for m in listar_motores_con_estado((raiz,))}
+            self.assertTrue(estados["llama-server"]["instalado"])
+            self.assertFalse(estados["stable-diffusion-cpp"]["instalado"])
+            self.assertFalse(estados["asr-dedicado"]["instalado"])
+            self.assertFalse(estados["ocr-dedicado"]["instalado"])
 
     def test_planes_barrido_y_baterias(self) -> None:
         plan_sd = generar_plan_barrido_hardware(
@@ -199,6 +207,141 @@ class TestMotoresMultimotor(unittest.TestCase):
                     directorio_datos=datos_dir,
                     raices_busqueda=(raiz,),
                 )
+
+    def test_asr_tar_bz2_windows_y_ocr_ollama_portable_descargable(self) -> None:
+        rel_sherpa = {
+            "tag_name": "v2.0.4",
+            "assets": [
+                {
+                    "name": "sherpa-onnx-v2.0.4-win-x64-jni.tar.bz2",
+                    "browser_download_url": "https://example.invalid/jni.tar.bz2",
+                },
+                {
+                    "name": "sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts.tar.bz2",
+                    "browser_download_url": "https://example.invalid/shared.tar.bz2",
+                    "digest": "sha256:" + "c" * 64,
+                },
+            ],
+        }
+        sel = seleccionar_asset_release("asr-dedicado", rel_sherpa, sistema="Windows", usar_vulkan=True)
+        self.assertIsNotNone(sel)
+        self.assertEqual(sel.nombre_archivo, "sherpa-onnx-v2.0.4-win-x64-shared-MD-Release-no-tts.tar.bz2")
+        self.assertEqual(sel.sha256_esperado, "c" * 64)
+
+        self.assertTrue(CATALOGO_MOTORES["ocr-dedicado"].descargable_auto)
+        self.assertEqual(CATALOGO_MOTORES["ocr-dedicado"].repo_origen, "ollama/ollama")
+        rel_ollama = {
+            "tag_name": "v0.14.0",
+            "assets": [
+                {"name": "OllamaSetup.exe", "browser_download_url": "https://example.invalid/setup.exe"},
+                {"name": "ollama-windows-amd64-rocm.zip", "browser_download_url": "https://example.invalid/rocm.zip"},
+                {"name": "ollama-windows-arm64.zip", "browser_download_url": "https://example.invalid/arm64.zip"},
+                {
+                    "name": "ollama-windows-amd64.zip",
+                    "browser_download_url": "https://example.invalid/ollama-win.zip",
+                    "digest": "sha256:" + "d" * 64,
+                },
+                {"name": "ollama-linux-amd64-rocm.tgz", "browser_download_url": "https://example.invalid/lin-rocm.tgz"},
+                {
+                    "name": "ollama-linux-amd64.tgz",
+                    "browser_download_url": "https://example.invalid/ollama-lin.tgz",
+                    "digest": "sha256:" + "e" * 64,
+                },
+                {"name": "Ollama-darwin.zip", "browser_download_url": "https://example.invalid/ollama-gui.zip"},
+                {
+                    "name": "ollama-darwin.tgz",
+                    "browser_download_url": "https://example.invalid/ollama-mac.tgz",
+                    "digest": "sha256:" + "f" * 64,
+                },
+            ],
+        }
+        sel_ocr_win = seleccionar_asset_release("ocr-dedicado", rel_ollama, sistema="Windows", usar_vulkan=True)
+        self.assertIsNotNone(sel_ocr_win)
+        self.assertEqual(sel_ocr_win.nombre_archivo, "ollama-windows-amd64.zip")
+        self.assertEqual(sel_ocr_win.sha256_esperado, "d" * 64)
+
+        sel_ocr_lin = seleccionar_asset_release("ocr-dedicado", rel_ollama, sistema="Linux", usar_vulkan=True)
+        self.assertIsNotNone(sel_ocr_lin)
+        self.assertEqual(sel_ocr_lin.nombre_archivo, "ollama-linux-amd64.tgz")
+
+        sel_ocr_mac = seleccionar_asset_release("ocr-dedicado", rel_ollama, sistema="Darwin", usar_vulkan=True)
+        self.assertIsNotNone(sel_ocr_mac)
+        self.assertEqual(sel_ocr_mac.nombre_archivo, "ollama-darwin.tgz")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            nested = Path(tmp) / "asr-dedicado" / "sherpa-onnx-v2.0.4" / "bin"
+            nested.mkdir(parents=True)
+            bin_name = "sherpa-onnx-offline.exe" if Path("C:/").exists() else "sherpa-onnx-offline"
+            (nested / bin_name).write_bytes(b"FAKE")
+
+            ocr_dir = Path(tmp) / "ocr-dedicado"
+            ocr_dir.mkdir(parents=True)
+            ocr_bin = "ollama.exe" if Path("C:/").exists() else "ollama"
+            (ocr_dir / ocr_bin).write_bytes(b"FAKE_OLLAMA")
+
+            est = {m["id"]: m for m in listar_motores_con_estado((Path(tmp),))}
+            self.assertTrue(est["asr-dedicado"]["instalado"])
+            self.assertTrue(est["ocr-dedicado"]["instalado"])
+            self.assertTrue(est["ocr-dedicado"]["descargable_auto"])
+
+    def test_ocr_rechaza_paquete_mlx_y_verifica_ejecutable_post_extraccion(self) -> None:
+        rel_mlx_y_std = {
+            "tag_name": "v0.40.26",
+            "assets": [
+                {
+                    "name": "ollama-windows-amd64-mlx.zip",
+                    "browser_download_url": "https://example.invalid/ollama-mlx.zip",
+                },
+                {
+                    "name": "ollama-windows-amd64-cuda.zip",
+                    "browser_download_url": "https://example.invalid/ollama-cuda.zip",
+                },
+                {
+                    "name": "ollama-windows-amd64.zip",
+                    "browser_download_url": "https://example.invalid/ollama-std.zip",
+                    "digest": "sha256:" + "1" * 64,
+                },
+            ],
+        }
+        sel = seleccionar_asset_release("ocr-dedicado", rel_mlx_y_std, sistema="Windows", usar_vulkan=True)
+        self.assertIsNotNone(sel)
+        self.assertEqual(sel.nombre_archivo, "ollama-windows-amd64.zip")
+
+        rel_solo_mlx = {
+            "tag_name": "v0.40.26-mlx",
+            "assets": [
+                {
+                    "name": "ollama-windows-amd64-mlx.zip",
+                    "browser_download_url": "https://example.invalid/ollama-mlx.zip",
+                },
+            ],
+        }
+        self.assertIsNone(
+            seleccionar_asset_release("ocr-dedicado", rel_solo_mlx, sistema="Windows", usar_vulkan=True)
+        )
+
+        # Si el ZIP descargado no contiene ollama.exe / ollama, debe fallar en lugar de marcarse instalado
+        with tempfile.TemporaryDirectory() as tmp:
+            dir_cpu = Path(tmp) / "cpu"
+            dir_gpu = Path(tmp) / "gpu"
+
+            def _fake_download(*, url, ruta_destino, **_kw):
+                del url
+                with zipfile.ZipFile(ruta_destino, "w") as zf:
+                    zf.writestr("README_MLX.txt", "solo librerias MLX sin ejecutable")
+
+            with (
+                mock.patch.object(mod_descargador, "DIRECTORIO_BINARIOS_CPU", dir_cpu),
+                mock.patch.object(mod_descargador, "DIRECTORIO_BINARIOS_GPU", dir_gpu),
+                mock.patch.object(mod_descargador.DescargadorSeguro, "descargar_archivo", side_effect=_fake_download),
+            ):
+                with self.assertRaises(RuntimeError) as ctx_err:
+                    descargar_y_desplegar_motor(
+                        "ocr-dedicado",
+                        forzar_cpu=True,
+                        fetcher=lambda _repo, _t: rel_mlx_y_std,
+                    )
+                self.assertIn("no contiene el ejecutable esperado", str(ctx_err.exception))
 
 
 if __name__ == "__main__":

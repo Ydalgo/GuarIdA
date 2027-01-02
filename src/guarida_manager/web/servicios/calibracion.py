@@ -5,15 +5,17 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 from pathlib import Path
+import queue
 import threading
 import logging
 import time
 import uuid
 from guarida_manager import menu_actions
 from guarida_manager.engine.server import es_error_vulkan_device_lost
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from guarida_manager.comun.metricas import (
     TEMPERATURAS_AUTO_DEEP,
@@ -30,6 +32,43 @@ from guarida_manager.downloader.tools import GestorHerramientasBunker
 logger = logging.getLogger("guarida.web.calibracion")
 
 
+_LOCK_COLA_FALLBACK = threading.Lock()
+_LOCAL_LOCK_CAL = threading.local()
+
+
+def tiene_lock_calibracion_actual(ctrl: Any) -> bool:
+    """Indica si el hilo actual ya posee el lock de ejecución de calibración para `ctrl`."""
+    activos = getattr(_LOCAL_LOCK_CAL, "ctrls", None)
+    return bool(activos and id(ctrl) in activos)
+
+
+@contextmanager
+def adquirir_lock_calibracion(ctrl: Any) -> Iterator[None]:
+    """Adquiere el lock de ejecución de calibración de forma reentrante por hilo (Lock o RLock)."""
+    activos = getattr(_LOCAL_LOCK_CAL, "ctrls", None)
+    if activos is None:
+        activos = set()
+        _LOCAL_LOCK_CAL.ctrls = activos
+    cid = id(ctrl)
+    if cid in activos:
+        yield
+        return
+    lock = getattr(ctrl, "_lock_ejecucion_calibracion", None)
+    if lock is None:
+        activos.add(cid)
+        try:
+            yield
+        finally:
+            activos.discard(cid)
+        return
+    with lock:
+        activos.add(cid)
+        try:
+            yield
+        finally:
+            activos.discard(cid)
+
+
 def _obtener_cancel_event(ctrl: Any) -> threading.Event:
     ev = getattr(ctrl, "_calibracion_cancel_event", None)
     if ev is None:
@@ -44,6 +83,99 @@ def _limpiar_cancelacion(ctrl: Any) -> None:
 
 def _cancelacion_solicitada(ctrl: Any) -> bool:
     return _obtener_cancel_event(ctrl).is_set()
+
+
+def _esta_trabajo_cancelado_individual(ctrl: Any, target_id: str) -> bool:
+    lock_cal = getattr(ctrl, "_lock_calibracion", None) or _LOCK_COLA_FALLBACK
+    with lock_cal:
+        trabajos = getattr(ctrl, "_calibracion_trabajos", None) or {}
+        job = trabajos.get(target_id)
+        if not isinstance(job, dict):
+            return False
+        return job.get("estado") == "error" and "cancelado" in str(job.get("error") or "").lower()
+
+
+def _worker_cola_calibracion(ctrl: Any, cola: "queue.Queue[tuple[str, str, int, Callable[[], Any]]]") -> None:
+    """Worker FIFO único: ejecuta una sola tarea pesada de afinamiento/evaluación a la vez."""
+    lock_cal = getattr(ctrl, "_lock_calibracion", None) or _LOCK_COLA_FALLBACK
+    while True:
+        target_id, nombre_trabajo, gen_encolado, fn = cola.get()
+        try:
+            with lock_cal:
+                cancel_gen = int(getattr(ctrl, "_calibracion_cancel_generacion", 0) or 0)
+            if (
+                gen_encolado < cancel_gen
+                or _cancelacion_solicitada(ctrl)
+                or _esta_trabajo_cancelado_individual(ctrl, target_id)
+            ):
+                logger.info(
+                    "Trabajo en cola omitido por cancelación: %s (%s)",
+                    target_id,
+                    nombre_trabajo,
+                )
+                continue
+            fn()
+        except Exception as exc:
+            logger.exception(
+                "Error no capturado en worker FIFO de calibración (%s · %s): %s",
+                target_id,
+                nombre_trabajo,
+                exc,
+            )
+            if hasattr(ctrl, "_actualizar_progreso_calibracion"):
+                try:
+                    ctrl._actualizar_progreso_calibracion(
+                        modelo_id=target_id,
+                        nombre=nombre_trabajo,
+                        estado="error",
+                        paso=1,
+                        total_pasos=1,
+                        paso_texto=f"Error en {nombre_trabajo}",
+                        error=str(exc),
+                    )
+                except Exception as exc_prog:
+                    logger.debug("No se pudo actualizar progreso tras fallo FIFO: %s", exc_prog)
+            if hasattr(ctrl, "_consola"):
+                ctrl._consola(f"[{target_id}] Error en {nombre_trabajo}: {exc}", "ERROR")
+        finally:
+            with lock_cal:
+                pend = int(getattr(ctrl, "_calibracion_pendientes_fifo", 1) or 1)
+                ctrl._calibracion_pendientes_fifo = max(0, pend - 1)
+                if ctrl._calibracion_pendientes_fifo == 0 and cola.empty():
+                    _limpiar_cancelacion(ctrl)
+            cola.task_done()
+
+
+def encolar_trabajo_calibracion(
+    ctrl: Any,
+    target_id: str,
+    fn: Callable[[], Any],
+    *,
+    nombre_trabajo: str = "",
+) -> None:
+    """Encola una tarea de barrido/calibración/evaluación en el worker FIFO serializado."""
+    lock_cal = getattr(ctrl, "_lock_calibracion", None) or _LOCK_COLA_FALLBACK
+    with lock_cal:
+        cola = getattr(ctrl, "_cola_calibracion", None)
+        if cola is None:
+            cola = queue.Queue()
+            ctrl._cola_calibracion = cola
+            ctrl._calibracion_pendientes_fifo = 0
+            ctrl._calibracion_cancel_generacion = int(getattr(ctrl, "_calibracion_cancel_generacion", 0) or 0)
+            hilo = threading.Thread(
+                target=_worker_cola_calibracion,
+                args=(ctrl, cola),
+                name="guarida-calibracion-fifo",
+                daemon=True,
+            )
+            ctrl._hilo_cola_calibracion = hilo
+            hilo.start()
+        pend = int(getattr(ctrl, "_calibracion_pendientes_fifo", 0) or 0)
+        if pend <= 0 and cola.empty():
+            _limpiar_cancelacion(ctrl)
+        cancel_gen = int(getattr(ctrl, "_calibracion_cancel_generacion", 0) or 0)
+        ctrl._calibracion_pendientes_fifo = pend + 1
+        cola.put((str(target_id), str(nombre_trabajo or target_id), cancel_gen, fn))
 
 
 def cancelar_calibracion_ctrl(ctrl: Any, modelo_id: Optional[str] = None) -> dict[str, Any]:
@@ -66,6 +198,8 @@ def cancelar_calibracion_ctrl(ctrl: Any, modelo_id: Optional[str] = None) -> dic
                 job["paso_texto"] = "Cancelado por el usuario"
                 ctrl._auto_contexto.pop(mid, None)
                 cancelados.append(mid)
+        if target is None:
+            ctrl._calibracion_cancel_generacion = int(getattr(ctrl, "_calibracion_cancel_generacion", 0) or 0) + 1
         if target is None or detuvo_activa:
             ev.set()
         if cancelados:
@@ -211,9 +345,13 @@ def construir_resumen_progreso_calibracion(
         nom_t = str((trab or {}).get("nombre") or "").lower()
         mid_t = str((trab or {}).get("modelo_id") or "")
         tipo_p = (
-            "auto_3_en_1"
-            if "auto 3-en-1" in nom_t
-            else ("barrido" if ("barrido" in nom_t or "sweep" in nom_t) else ("cam" if "cam" in nom_t else "precision"))
+            "auto_v2"
+            if "auto v2" in nom_t
+            else (
+                "auto_3_en_1"
+                if "auto 3-en-1" in nom_t
+                else ("barrido" if ("barrido" in nom_t or "sweep" in nom_t) else ("cam" if "cam" in nom_t else "precision"))
+            )
         )
         try:
             mod_def = CatalogoModelos.obtener_modelo(mid_t) if mid_t else None
@@ -225,7 +363,7 @@ def construir_resumen_progreso_calibracion(
             logger.debug("Excepcion controlada en web/servicios/calibracion.py: %s", _exc_ign)
         if dur_ok:
             return sum(dur_ok) / len(dur_ok)
-        if "auto 3-en-1" in nom_t:
+        if "auto v2" in nom_t or "auto 3-en-1" in nom_t:
             return 900.0
         if "barrido" in nom_t or "sweep" in nom_t:
             return 600.0
@@ -893,7 +1031,7 @@ def ejecutar_auto_completo_modelo_ctrl(
                 else "En cola para Auto 4-en-1 (Barrido -> Tests -> CAM -> 16 Especialidades)..."
             ),
         )
-        threading.Thread(target=_ejecutar_auto, daemon=True).start()
+        encolar_trabajo_calibracion(ctrl, target_id, _ejecutar_auto, nombre_trabajo=nombre_mod)
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar_auto()
@@ -904,6 +1042,7 @@ def ejecutar_barrido_real_modelo_ctrl(
     modelo_id: str,
     perfil: str = "rapido",
     en_segundo_plano: bool = False,
+    objetivo_scoring: str | None = None,
 ) -> dict[str, Any]:
     """Ejecuta un barrido empirico real con BuscadorAfinamientoEtapas sobre llama.cpp."""
     target_id = str(modelo_id or "").strip()
@@ -922,6 +1061,12 @@ def ejecutar_barrido_real_modelo_ctrl(
     nombre_mod = f"Barrido · {mod_def.nombre_legible if mod_def else target_id}"
 
     def _ejecutar_barrido() -> dict[str, Any]:
+        with adquirir_lock_calibracion(ctrl):
+            if _cancelacion_solicitada(ctrl):
+                return {"ok": False, "cancelado": True, "modelo_id": target_id}
+            return _ejecutar_barrido_interno()
+
+    def _ejecutar_barrido_interno() -> dict[str, Any]:
         t_inicio_barrido = time.monotonic()
         try:
             ctrl._actualizar_progreso_calibracion(
@@ -930,10 +1075,11 @@ def ejecutar_barrido_real_modelo_ctrl(
                 estado="probando",
                 paso=1,
                 total_pasos=6,
-                paso_texto="Etapa 0/5: Descubriendo capacidades de llama-server...",
+                paso_texto="[FASE 1/6 · HW/Motor] Descubriendo capacidades y perfil permanente de hardware...",
             )
             from guarida_manager.tuning.buscador import BuscadorAfinamientoEtapas
             from guarida_manager.tuning.capacidades import DescubridorCapacidades
+            from guarida_manager.tuning.perfil_hardware_motor import extraer_paso_desde_mensaje
             from guarida_manager.tuning.perfiles import GestorPerfilesTuning
             from guarida_manager.tuning.scoring import EvaluadorScoring
 
@@ -945,21 +1091,21 @@ def ejecutar_barrido_real_modelo_ctrl(
                 ctrl.gestor_server.detener_servidor()
 
             def _on_sweep_prog(linea: str, pct: float) -> None:
-                pct_val = float(pct or 0.0)
-                pct_norm = pct_val if pct_val <= 1.0 else (pct_val / 100.0)
-                pct_norm = max(0.0, min(1.0, pct_norm))
-                paso_est = max(1, min(6, int(pct_norm * 5) + 1))
+                texto_linea = str(linea or "Probando configuración...")
+                paso_est = extraer_paso_desde_mensaje(texto_linea, float(pct or 0.0), total_pasos=6)
                 ctrl._actualizar_progreso_calibracion(
                     modelo_id=target_id,
                     nombre=nombre_mod,
                     estado="probando",
                     paso=paso_est,
                     total_pasos=6,
-                    paso_texto=str(linea or "Probando configuración..."),
+                    paso_texto=texto_linea,
                 )
 
             caps = DescubridorCapacidades.descubrir(Path(binario), gestor_cache=ctrl.cache)
             perfil_obj = GestorPerfilesTuning.obtener_perfil_barrido(perfil)
+            if objetivo_scoring and str(objetivo_scoring).strip():
+                perfil_obj.objetivo_scoring = str(objetivo_scoring).strip().lower()
             buscador = BuscadorAfinamientoEtapas(
                 modelo_path=Path(mod_loc["ruta_local"]),
                 modelo_id=target_id,
@@ -968,7 +1114,11 @@ def ejecutar_barrido_real_modelo_ctrl(
                 gestor_cache=ctrl.cache,
                 callback_progreso=_on_sweep_prog,
             )
-            ctrl._consola(f"[{target_id}] Iniciando barrido empírico real llama.cpp (perfil='{perfil}')...", "TUNING")
+            ctrl._consola(
+                f"[{target_id}] Iniciando barrido empírico real llama.cpp "
+                f"(perfil='{perfil_obj.nombre}', objetivo='{perfil_obj.objetivo_scoring}')...",
+                "TUNING",
+            )
             res_opt = buscador.ejecutar_barrido_completo()
             ctrl._invalidar_caches_modelos()
             if res_opt is None:
@@ -1056,7 +1206,7 @@ def ejecutar_barrido_real_modelo_ctrl(
             total_pasos=6,
             paso_texto="En cola para barrido empírico llama.cpp...",
         )
-        threading.Thread(target=_ejecutar_barrido, daemon=True).start()
+        encolar_trabajo_calibracion(ctrl, target_id, _ejecutar_barrido, nombre_trabajo=nombre_mod)
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar_barrido()
@@ -1284,7 +1434,7 @@ def evaluar_especialidades_modelo_ctrl(
             total_pasos=16,
             paso_texto="En cola para test de 16 Especialidades...",
         )
-        threading.Thread(target=_ejecutar, daemon=True).start()
+        encolar_trabajo_calibracion(ctrl, target_id, _ejecutar, nombre_trabajo=nombre_mod)
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar()
@@ -1400,7 +1550,7 @@ def calibrar_adaptativo_cam_ctrl(
             total_pasos=7,
             paso_texto="En cola para calibración CAM...",
         )
-        threading.Thread(target=_ejecutar, daemon=True).start()
+        encolar_trabajo_calibracion(ctrl, target_id, _ejecutar, nombre_trabajo=nombre_mod)
         return {"ok": True, "en_cola": True, "modelo_id": target_id}
 
     return _ejecutar()
@@ -1465,7 +1615,7 @@ def calibrar_precision_lote_ctrl(
         return resultados
 
     if en_segundo_plano:
-        threading.Thread(target=_lote, daemon=True).start()
+        encolar_trabajo_calibracion(ctrl, objetivo[0], _lote, nombre_trabajo=f"Lote precisión ({len(objetivo)})")
         return {"ok": True, "iniciado": True, "modelos": objetivo}
     res_sync = _lote()
     return {"ok": True, "iniciado": False, "modelos": objetivo, "resultados": res_sync}
@@ -1495,9 +1645,12 @@ def actualizar_progreso_calibracion_ctrl(
 
     with ctrl._lock_calibracion:
         if reiniciar_si_inactivo:
-            hay_activos = any(
-                t.get("estado") in ("probando", "en_cola")
-                for t in ctrl._calibracion_trabajos.values()
+            hay_activos = (
+                any(
+                    t.get("estado") in ("probando", "en_cola")
+                    for t in ctrl._calibracion_trabajos.values()
+                )
+                or int(getattr(ctrl, "_calibracion_pendientes_fifo", 0) or 0) > 0
             )
             if not hay_activos:
                 ctrl._calibracion_trabajos.clear()
@@ -1516,8 +1669,9 @@ def actualizar_progreso_calibracion_ctrl(
         es_subetapa_auto = bool(auto_ctx and nombre != auto_ctx.get("nombre"))
         if es_subetapa_auto and auto_ctx is not None:
             nombre = str(auto_ctx["nombre"])
-            if estado == "ok":
+            if estado == "ok" or (estado == "error" and auto_ctx.get("tolerar_error_subetapa")):
                 estado = "probando"
+                error = None
 
         prev = ctrl._calibracion_trabajos.get(modelo_id)
         if prev:
@@ -1580,9 +1734,13 @@ def actualizar_progreso_calibracion_ctrl(
             hist_reg = True
             nom_low = str(nombre or modelo_id).lower()
             tipo_proc = (
-                "auto_3_en_1"
-                if "auto 3-en-1" in nom_low
-                else ("barrido" if ("barrido" in nom_low or "sweep" in nom_low) else ("cam" if "cam" in nom_low else "precision"))
+                "auto_v2"
+                if "auto v2" in nom_low
+                else (
+                    "auto_3_en_1"
+                    if "auto 3-en-1" in nom_low
+                    else ("barrido" if ("barrido" in nom_low or "sweep" in nom_low) else ("cam" if "cam" in nom_low else "precision"))
+                )
             )
             entrada_hist_pendiente = {
                 "id": f"{modelo_id}_{int(time.time())}",
@@ -1879,6 +2037,13 @@ def obtener_progreso_calibracion_ctrl(ctrl: Any) -> dict[str, Any]:
         dur_ok = list(ctrl._calibracion_duraciones_ok)
         eventos_cal = list(ctrl._calibracion_eventos)
         historial_cal = list(reversed(ctrl._calibracion_historial))[:20]
+        pendientes_fifo = int(getattr(ctrl, "_calibracion_pendientes_fifo", 0) or 0)
+        auto_activos = {
+            str(k): dict(v)
+            for k, v in (getattr(ctrl, "_auto_contexto", None) or {}).items()
+            if isinstance(v, dict)
+        }
+        cancelando = _cancelacion_solicitada(ctrl)
 
     def _estimar_dur(tipo_p: str, mid_t: str, tam_gb: float) -> Optional[float]:
         hw_t = ctrl._obtener_hw()
@@ -1902,6 +2067,63 @@ def obtener_progreso_calibracion_ctrl(ctrl: Any) -> dict[str, Any]:
         pausa_total_ahora=MonitorTelemetriaHardware.obtener_segundos_pausa_termica(),
         estimar_duracion_fn=_estimar_dur,
     )
+    if not activa and not cancelando and (pendientes_fifo > 0 or bool(auto_activos)):
+        activa = True
+        payload["activa"] = True
+        res = payload.get("resumen")
+        if isinstance(res, dict):
+            res["pendientes"] = max(1, int(res.get("pendientes") or 0), pendientes_fifo)
+            if res.get("actual") is None:
+                trabajos_pub = payload.get("trabajos") or []
+                candidato = None
+                for mid_auto in auto_activos:
+                    candidato = next((t for t in trabajos_pub if t.get("modelo_id") == mid_auto), None)
+                    if candidato is not None:
+                        break
+                if candidato is None and trabajos_pub:
+                    candidato = trabajos_pub[-1]
+                if candidato is not None:
+                    actual_trans = dict(candidato)
+                    actual_trans["estado"] = "probando"
+                    actual_trans["error"] = None
+                    mid_cand = str(actual_trans.get("modelo_id") or "")
+                    ctx_cand = auto_activos.get(mid_cand)
+                    if ctx_cand:
+                        actual_trans["nombre"] = str(ctx_cand.get("nombre") or actual_trans.get("nombre") or mid_cand)
+                        actual_trans["etapa_actual"] = int(
+                            ctx_cand.get("etapa_actual") or actual_trans.get("etapa_actual") or 1
+                        )
+                        actual_trans["total_etapas"] = int(
+                            ctx_cand.get("total_etapas") or actual_trans.get("total_etapas") or 1
+                        )
+                        actual_trans["etapa_nombre"] = str(ctx_cand.get("etapa_nombre") or "")
+                        actual_trans["paso_texto"] = str(
+                            ctx_cand.get("etapa_nombre") or "Cambiando a la siguiente fase..."
+                        )
+                    else:
+                        actual_trans["paso_texto"] = "Cambiando a la siguiente fase en cola..."
+                    res["actual"] = actual_trans
+                elif auto_activos:
+                    mid_auto, ctx_auto = next(iter(auto_activos.items()))
+                    tot_et_a = max(1, int(ctx_auto.get("total_etapas") or 1))
+                    res["actual"] = {
+                        "modelo_id": mid_auto,
+                        "nombre": str(ctx_auto.get("nombre") or mid_auto),
+                        "estado": "probando",
+                        "paso": 1,
+                        "total_pasos": tot_et_a,
+                        "etapa_actual": int(ctx_auto.get("etapa_actual") or 1),
+                        "total_etapas": tot_et_a,
+                        "etapa_nombre": str(ctx_auto.get("etapa_nombre") or ""),
+                        "pct": 5.0,
+                        "paso_texto": str(ctx_auto.get("etapa_nombre") or "Preparando siguiente fase..."),
+                        "precision_pct": None,
+                        "score_general": None,
+                        "tg_mediana": None,
+                        "error": None,
+                    }
+            if int(res.get("total_modelos") or 0) <= 0:
+                res["total_modelos"] = max(1, pendientes_fifo, len(auto_activos))
     if activa and (ctrl._tel_progreso_cache is None or (ahora - ctrl._tel_progreso_cache_ts) >= 2.0):
         try:
             tel_obj = MonitorTelemetriaHardware.capturar_metricas()

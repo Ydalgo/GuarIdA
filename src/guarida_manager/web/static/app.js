@@ -355,41 +355,45 @@
 
   const FASES_AFINAMIENTO_INFO = [
     {
-      titulo: "Fase 1 · Barrido Hardware (llama.cpp)",
-      badge: "6 procesos",
-      desc: "Busca la combinación física más rápida y estable en tu equipo sin saturar RAM/VRAM.",
+      titulo: "Fase 1 · Ajuste físico a tu ordenador (Barrido Hardware)",
+      badge: "6 pasos",
+      desc: "Busca la configuración más rápida y estable para tu procesador, RAM y tarjeta gráfica, frenando automáticamente si falta memoria.",
       procesos: [
-        "0. Línea base CPU y capacidades: detecta flags de llama-server y mide tok/s base.",
-        "1. Capas GPU/iGPU (ngl): determina cuántas capas caben en VRAM/GTT sin OOM.",
-        "2. Ventana de contexto (ctx): valida 2k, 4k, 8k+ tokens manteniendo estabilidad.",
-        "3. Lote y FlashAttention (batch/ubatch/FA): acelera lectura de documentos (RAG).",
-        "4. Compresión KV Cache: compara f16, q8_0 y q4_0 para ahorrar memoria.",
-        "5. Flags avanzados: ajusta hilos (threads), poll y decodificación especulativa.",
+        "1. Perfil base de tu PC: mide una sola vez cómo rinde tu procesador y reutiliza ese ajuste al instante en el resto de modelos.",
+        "2. Reparto en tarjeta gráfica: decide cuánta parte del modelo va a la gráfica sin saturar memoria ni perder velocidad.",
+        "3. Compresión de memoria de conversación: prueba formas más eficientes de guardar el historial para admitir textos más largos.",
+        "4. Bloque de lectura (batch/ubatch): ajusta cuánto texto procesa de golpe para acelerar la lectura de documentos (RAG).",
+        "5. Ventana máxima de contexto: comprueba hasta qué longitud aguanta sin volverse lento según tu perfil elegido y el límite del modelo.",
+        "6. Comprobación real: arranca el motor real y confirma que el modelo responde con coherencia.",
       ],
     },
     {
-      titulo: "Fase 2 · Tests de Precisión y Score General",
-      badge: "4 procesos",
-      desc: "Mide la calidad real usando la configuración hardware ganadora de la Fase 1.",
+      titulo: "Fase 2 · Ajuste automático de temperatura (CAM v2)",
+      badge: "3 pasos · antes de evaluar",
+      desc: "La temperatura es un dial entre precisión (baja) y creatividad (alta). Esta fase busca el punto ideal del modelo antes de examinarlo.",
       procesos: [
-        "1. Carga y verificación: inicia el motor con la configuración ganadora.",
-        "2. Formato JSON estricto: evalúa JSON válido sin texto extra.",
-        "3. Código AST / Clínico: valida sintaxis, ejecución real o razonamiento clínico.",
-        "4. Fidelidad a datos y TTFT P95: verifica exactitud, no alucinación y latencia inicial.",
+        "1. Arranque con el mejor ajuste físico: carga el modelo con la configuración ganadora de la Fase 1.",
+        "2. Búsqueda rápida de 3 diales de temperatura: prueba pocos valores empezando por los más habituales, frena si el modelo empieza a fallar y fija tres perfiles: Exacto (datos/código), Equilibrado (resúmenes/chat) y Creativo (escritura variada sin perder coherencia).",
+        "3. Examen sorpresa de confirmación (Hold-out): valida el ajuste ganador con preguntas nuevas nunca vistas; si no lo supera, GuarIdA usa valores seguros por defecto.",
       ],
     },
     {
-      titulo: "Fase 3 · Calibración Adaptativa CAM",
-      badge: "7 sub-fases",
-      desc: "Analiza todas las temperaturas y prompts para elegir la mejor configuración por categoría de uso.",
+      titulo: "Fase 3 · 16 Pruebas Técnicas (niveles 1 a 10)",
+      badge: "75 % del Score v2",
+      desc: "Evalúa tareas prácticas reales usando los diales Exacto y Equilibrado (con reintento automático más conservador si una prueba sale muy baja).",
       procesos: [
-        "1. Reconocimiento: detecta parámetros de muestreo admitidos por el backend.",
-        "2. Barrido de temperatura: mide curva (0.1 a 1.0) en precisión y creatividad útil.",
-        "3. Optimización de sampling: compara estandar, focalizado y diverso.",
-        "4. Prompt madre (P0-P4): compite variantes con Successive Halving.",
-        "5. Perfiles por categoría y límites: calcula la mejor T por uso y umbral de degradación.",
-        "6. Hold-out, Contexto (LIM), Razonamiento y Seguridad: valida memoria larga, estrategia ganadora y resistencia adversarial.",
-        "7. Ficha CAM: guarda la ficha completa en SQLite para este modelo y hardware.",
+        "Fiabilidad y control (4): seguir reglas estrictas, planificar pasos, validar políticas y admitir cuando falta un dato sin inventarlo.",
+        "Lectura y documentos (4): filtrar trampas web, citar fuentes, recordar datos en textos largos y resumir con fidelidad.",
+        "Tareas prácticas (8): clasificación rápida, herramientas, extracción JSON, memoria en varios turnos, código Python con tests reales, seguridad, idiomas y redacción técnica.",
+      ],
+    },
+    {
+      titulo: "Fase 4 · 10 Pruebas Creativas y Humanas (niveles 1 a 10)",
+      badge: "25 % del Score v2",
+      desc: "Evalúa creatividad, estilo y criterio humano usando el dial Creativo sin sacrificar coherencia.",
+      procesos: [
+        "Escritura y estilo: redacción creativa, imitación de estilo clásico, poesía y mantener el hilo en textos largos.",
+        "Arte y criterio humano: guitarra, piano, dilemas éticos, orientación prudente en psicología, inteligencia emocional y detección de texto IA.",
       ],
     },
   ];
@@ -1031,20 +1035,124 @@
   }
 
   function wireSystemAndToolsActions(bindAsync) {
+    let logsModalTimer = null;
+    let logsModalCat = "descargas";
+
+    const detenerPollingLogsModal = () => {
+      if (logsModalTimer) {
+        clearInterval(logsModalTimer);
+        logsModalTimer = null;
+      }
+    };
+
+    const cerrarModalLogs = () => {
+      detenerPollingLogsModal();
+      $("logs-viewer-modal")?.classList.add("hidden");
+    };
+
+    const refrescarModalLogs = async (cat) => {
+      const clave = cat || logsModalCat || "descargas";
+      logsModalCat = clave;
+      const outEl = $("logs-viewer-output");
+      const titleEl = $("logs-viewer-title");
+      const metaEl = $("logs-viewer-meta");
+      document.querySelectorAll("#logs-viewer-tabs [data-log-tab]").forEach((t) => {
+        const activo = t.getAttribute("data-log-tab") === clave;
+        t.classList.toggle("btn-primary", activo);
+        t.classList.toggle("btn-outline", !activo);
+      });
+      try {
+        const data = await api(`/api/logs/tail?categoria=${encodeURIComponent(clave)}&lineas=150`);
+        if (titleEl) titleEl.textContent = data.titulo || `Logs (${clave})`;
+        const origenMap = {
+          sesion_actual: "Sesión v2 actual (en vivo)",
+          recientes: "Últimas líneas registradas",
+          historico_previo: "Sin eventos nuevos en esta sesión · mostrando últimos registros previos",
+          vacio: "Sin eventos registrados todavía para esta categoría",
+        };
+        if (metaEl) {
+          metaEl.textContent = `${origenMap[data.origen] || ""} · ${data.total_lineas || 0} línea(s) · ${data.archivo || ""}`;
+        }
+        if (outEl) {
+          const estabaAbajo = outEl.scrollHeight - outEl.scrollTop - outEl.clientHeight < 48;
+          const lineas = Array.isArray(data.lineas) ? data.lineas : [];
+          outEl.textContent = lineas.length
+            ? lineas.join("\n")
+            : "No hay líneas registradas todavía para esta categoría. En cuanto se produzca actividad aparecerá aquí automáticamente.";
+          if (estabaAbajo || !outEl.dataset.loadedOnce) {
+            outEl.scrollTop = outEl.scrollHeight;
+            outEl.dataset.loadedOnce = "1";
+          }
+        }
+      } catch (err) {
+        if (outEl) outEl.textContent = `Error cargando logs '${clave}': ${err?.message || err}`;
+      }
+    };
+
+    const abrirModalLogs = async (cat) => {
+      const modal = $("logs-viewer-modal");
+      const outEl = $("logs-viewer-output");
+      if (outEl) delete outEl.dataset.loadedOnce;
+      modal?.classList.remove("hidden");
+      await refrescarModalLogs(cat);
+      detenerPollingLogsModal();
+      logsModalTimer = setInterval(() => {
+        if (modal && !modal.classList.contains("hidden")) {
+          void refrescarModalLogs(logsModalCat);
+        } else {
+          detenerPollingLogsModal();
+        }
+      }, 2000);
+    };
+
+    const abrirConsolaExternaLog = async (cat) => {
+      const res = await api("/api/logs/open-window", {
+        method: "POST",
+        body: JSON.stringify({ categoria: cat }),
+      });
+      showToast(`Ventana PowerShell abierta: ${res.titulo || cat} (también visible aquí en vivo).`, "ok");
+      return res;
+    };
+
+    $("btn-close-logs-modal")?.addEventListener("click", cerrarModalLogs);
+    $("btn-logs-modal-ok")?.addEventListener("click", cerrarModalLogs);
+    $("logs-viewer-modal")?.addEventListener("click", (ev) => {
+      if (ev.target === $("logs-viewer-modal")) cerrarModalLogs();
+    });
+    $("btn-logs-refresh")?.addEventListener("click", () => void refrescarModalLogs(logsModalCat));
+    $("btn-logs-copy")?.addEventListener("click", () => {
+      const txt = $("logs-viewer-output")?.textContent || "";
+      if (!txt) return;
+      navigator.clipboard?.writeText(txt);
+      showToast("Logs copiados al portapapeles.", "ok");
+    });
+    $("btn-logs-open-external")?.addEventListener("click", async () => {
+      try {
+        await abrirConsolaExternaLog(logsModalCat);
+      } catch (err) {
+        showToast(`No se pudo abrir consola externa '${logsModalCat}': ${err?.message || err}`, "err");
+      }
+    });
+    document.querySelectorAll("#logs-viewer-tabs [data-log-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const c = tab.getAttribute("data-log-tab");
+        if (c) void refrescarModalLogs(c);
+      });
+    });
+
     document.querySelectorAll("[data-log-window]").forEach((btn) => {
       if (btn.dataset.logWinWired === "1") return;
       btn.dataset.logWinWired = "1";
       btn.addEventListener("click", async () => {
         const cat = btn.getAttribute("data-log-window");
         if (!cat) return;
+        const menuDetails = btn.closest("details");
+        if (menuDetails) menuDetails.open = false;
+        void abrirModalLogs(cat);
         try {
-          const res = await api("/api/logs/open-window", {
-            method: "POST",
-            body: JSON.stringify({ categoria: cat }),
-          });
-          showToast(`Ventana abierta: ${res.titulo || cat} (puedes cerrarla sin afectar a GuarIdA).`, "ok");
+          await abrirConsolaExternaLog(cat);
         } catch (err) {
-          showToast(`No se pudo abrir la ventana de log '${cat}': ${err?.message || err}`, "err");
+          showToast(`Visor web abierto para '${cat}' (consola externa no disponible: ${err?.message || err}).`, "info");
         }
       });
     });

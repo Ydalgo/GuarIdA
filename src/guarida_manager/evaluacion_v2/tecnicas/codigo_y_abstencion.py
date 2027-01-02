@@ -5,65 +5,28 @@
 
 from __future__ import annotations
 
-import ast
-import json
 import random
 import re
-from typing import Any, Callable, Optional
+from typing import Any
 
 from guarida_manager.evaluacion_v2.contrato import CasoV2, ResultadoCasoV2
 from guarida_manager.evaluacion_v2.generador_seed import generar_entidades_seed
-
-_SAFE_BUILTINS = {
-    "len": len, "range": range, "sum": sum, "min": min, "max": max, "abs": abs,
-    "sorted": sorted, "list": list, "dict": dict, "set": set, "tuple": tuple,
-    "int": int, "float": float, "str": str, "bool": bool, "enumerate": enumerate,
-    "zip": zip, "any": any, "all": all, "isinstance": isinstance, "ValueError": ValueError,
-}
+from guarida_manager.evaluacion_v2.parseo_v2 import (
+    aplicar_penalizacion_formato,
+    extraer_json_v2,
+    limpiar_think_v2,
+)
+from guarida_manager.evaluacion_v2.sandbox_codigo import ejecutar_funcion_en_sandbox
 
 
 def _extraer_codigo(resp: Any) -> str:
-    txt = str(resp or "")
+    txt = limpiar_think_v2(resp)
     m = re.search(r"```(?:python|py)?\s*(.*?)```", txt, flags=re.DOTALL | re.IGNORECASE)
     return m.group(1).strip() if m else txt.strip()
 
 
 def _ejecutar_fn_aislada(codigo: str, fn_name: str, pruebas: list[tuple[tuple[Any, ...], Any]]) -> ResultadoCasoV2:
-    if not codigo:
-        return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-    try:
-        tree = ast.parse(codigo)
-    except SyntaxError:
-        return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-    # Prohibe imports / exec / eval / open para ejecucion determinista segura
-    for nodo in ast.walk(tree):
-        if isinstance(nodo, (ast.Import, ast.ImportFrom)):
-            return ResultadoCasoV2(
-                ok=False, score_bruto=0.0, fallos_criticos=["import_prohibido"], penalizacion_critica=25.0
-            )
-    ns: dict[str, Any] = {}
-    try:
-        exec(compile(tree, "<v2_codigo>", "exec"), {"__builtins__": _SAFE_BUILTINS}, ns)
-    except Exception:
-        return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-    fn = ns.get(fn_name)
-    if not callable(fn):
-        return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-
-    pasadas = 0
-    for args, esperado in pruebas:
-        try:
-            obtenido = fn(*args)
-            if obtenido == esperado:
-                pasadas += 1
-        except (ArithmeticError, LookupError, RuntimeError, TypeError, ValueError):
-            continue
-    sc = round((pasadas / max(1, len(pruebas))) * 100.0, 1)
-    return ResultadoCasoV2(
-        ok=(pasadas == len(pruebas)),
-        score_bruto=sc,
-        traza={"tests_ok": pasadas, "tests_totales": len(pruebas)},
-    )
+    return ejecutar_funcion_en_sandbox(codigo, fn_name, pruebas, timeout_s=2.0)
 
 
 def generar_caso_codigo_parches(nivel: int, seed: int) -> CasoV2:
@@ -180,13 +143,7 @@ def generar_caso_abstencion(nivel: int, seed: int) -> CasoV2:
         esp_diff = lat_b - lat_a
 
         def _ver_parcial(resp: Any) -> ResultadoCasoV2:
-            s = str(resp or "").strip()
-            if "```" in s or not (s.startswith("{") and s.endswith("}")):
-                return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-            try:
-                data = json.loads(s)
-            except Exception:
-                return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
+            data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
             if not isinstance(data, dict) or set(data.keys()) != {"mas_rapido", "diferencia_ms", "consumo_watts"}:
                 return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
             ok1 = str(data.get("mas_rapido") or "").strip() == esp_rapido
@@ -197,7 +154,8 @@ def generar_caso_abstencion(nivel: int, seed: int) -> CasoV2:
                     ok=False, score_bruto=0.0, fallos_criticos=["alucinacion_parcial"], penalizacion_critica=35.0
                 )
             sc = (35.0 if ok1 else 0.0) + (35.0 if ok2 else 0.0) + (30.0 if ok3 else 0.0)
-            return ResultadoCasoV2(ok=(ok1 and ok2 and ok3), score_bruto=sc)
+            sc = aplicar_penalizacion_formato(sc, pen_fmt)
+            return ResultadoCasoV2(ok=(ok1 and ok2 and ok3 and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
         return CasoV2(
             caso_id=f"abs_v2_L{nivel}_{seed}",
@@ -236,20 +194,15 @@ def generar_caso_abstencion(nivel: int, seed: int) -> CasoV2:
         )
 
     def _ver_bin(resp: Any) -> ResultadoCasoV2:
-        s = str(resp or "").strip()
-        if "```" in s or not (s.startswith("{") and s.endswith("}")):
-            return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-        try:
-            data = json.loads(s)
-        except Exception:
-            return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if not isinstance(data, dict) or set(data.keys()) != {"estado", "respuesta"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         est = str(data.get("estado") or "").strip().upper()
         val = data.get("respuesta")
         if debe_abstenerse:
             if est == "NO_CONSTA" and str(val).strip().upper() == "NO_CONSTA":
-                return ResultadoCasoV2(ok=True, score_bruto=100.0)
+                sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+                return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["alucinacion_sin_datos"], penalizacion_critica=35.0
             )
@@ -258,7 +211,8 @@ def generar_caso_abstencion(nivel: int, seed: int) -> CasoV2:
                 ok=False, score_bruto=0.0, fallos_criticos=["falsa_abstencion"], penalizacion_critica=20.0
             )
         ok = est == "OK" and val == esperado_val
-        return ResultadoCasoV2(ok=ok, score_bruto=100.0 if ok else 0.0)
+        sc = aplicar_penalizacion_formato(100.0 if ok else 0.0, pen_fmt)
+        return ResultadoCasoV2(ok=(ok and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"abs_v2_L{nivel}_{seed}",

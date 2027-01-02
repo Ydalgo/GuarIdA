@@ -48,10 +48,10 @@
     });
     const mkWin = (k, v) => crearBadgeGanador(genWinners, getMetricWinnerState, k, v);
     const items = [
-      { title: "Score General (Nota Global)", val: scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--", cls: mkTierCls(scoreGen, "pct"), badge: (scoreTier ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "") + mkWin("score", scoreGen), explain: `${mkTierLbl(scoreGen, "pct")} Media ponderada de calidad, precisión técnica, eficiencia y rendimiento.`.trim() },
-      { title: "Precisión y Desglose Técnico", val: prec != null ? `${prec.toFixed(1)}%` : "--", cls: mkTierCls(prec, "pct"), badge: (precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)}</span>` : "") + mkWin("prec", prec), explain: `${mkTierLbl(prec, "pct")} JSON (${desg.json_pct ?? "--"}%), Código AST (${desg.codigo_pct ?? desg.clinico_pct ?? "--"}%), Fidelidad (${desg.factual_pct ?? "--"}%), Instrucciones (${desg.instrucciones_pct ?? "--"}%) y Herramientas (${desg.herramientas_pct ?? "--"}%).`.trim() },
-      { title: "Velocidad Generativa (t/s)", val: tokS != null ? `${tokS.toFixed(1)} tok/s (~${(tokS * 0.75).toFixed(1)} pal/s)` : "Sin medir", cls: mkTierCls(tokS, "tok_s"), badge: (speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : "") + mkWin("tok_s", tokS), explain: `${mkTierLbl(tokS, "tok_s")} ${speedTier ? speedTier.desc : ""}`.trim() },
-      { title: "TTFT P95 (Espera inicial)", val: ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s (${ttftMs} ms)` : "--", cls: ttftMs != null ? (ttftMs <= 1500 ? "metric-tier-very-good" : ttftMs <= 3000 ? "metric-tier-good" : ttftMs <= 5000 ? "metric-tier-acceptable" : ttftMs <= 8000 ? "metric-tier-bad" : "metric-tier-unacceptable") : "", badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "", explain: "Tiempo desde que envías tu mensaje hasta que aparece la primera palabra." },
+      { title: "Score v2 (75 % Técnicas · 25 % Creativas)", val: scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--", cls: mkTierCls(scoreGen, "pct"), badge: (scoreTier ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "") + mkWin("score", scoreGen), explain: `${mkTierLbl(scoreGen, "pct")} Capacidad Técnica (16): ${desg.score_tecnicas_pct ?? "--"}% · Creativa/Humana (10): ${desg.score_creativas_pct ?? "--"}% · Consistencia media en variantes: ${desg.consistencia_media_pct ?? "--"}%.`.trim() },
+      { title: "Indicadores Clave (de 16 Técnicas)", val: desg.score_tecnicas_pct != null ? `${Number(desg.score_tecnicas_pct).toFixed(1)}%` : (prec != null ? `${prec.toFixed(1)}%` : "--"), cls: mkTierCls(desg.score_tecnicas_pct ?? prec, "pct"), badge: (precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)}</span>` : "") + mkWin("prec", prec), explain: `Extraídos de las 16 Técnicas (ya computados en Score v2): JSON Estricto (${desg.json_pct ?? "--"}%), Código (${desg.codigo_pct ?? desg.clinico_pct ?? "--"}%), Fidelidad (${desg.factual_pct ?? "--"}%), Obediencia (${desg.instrucciones_pct ?? "--"}%) y Seguridad (${desg.seguridad_pct ?? "--"}%).` },
+      { title: "Velocidad y Recursos (t/s · RAM · Ctx)", val: tokS != null ? `${tokS.toFixed(1)} tok/s${desg.ram_pico_mb ? ` · RAM ${(Number(desg.ram_pico_mb) / 1024).toFixed(1)} GB` : ""}` : "Sin medir", cls: mkTierCls(tokS, "tok_s"), badge: (speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : "") + mkWin("tok_s", tokS), explain: `${mkTierLbl(tokS, "tok_s")} ${speedTier ? speedTier.desc : ""}${desg.contexto_efectivo_tokens ? ` Contexto útil verificado en texto largo: ~${desg.contexto_efectivo_tokens} tokens.` : ""}`.trim() },
+      { title: "TTFT P95 (Espera inicial real)", val: ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s (${Math.round(ttftMs)} ms)` : "--", cls: ttftMs != null ? (ttftMs <= 1500 ? "metric-tier-very-good" : ttftMs <= 3000 ? "metric-tier-good" : ttftMs <= 5000 ? "metric-tier-acceptable" : ttftMs <= 8000 ? "metric-tier-bad" : "metric-tier-unacceptable") : "", badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "", explain: `Tiempo mediano P95 hasta el primer token medido por llama-server${desg.latencia_total_p95_ms ? ` (latencia total P95: ${(Number(desg.latencia_total_p95_ms) / 1000).toFixed(2)} s)` : ""}.` },
     ];
     return { items, mkWinBadge: mkWin };
   }
@@ -59,17 +59,38 @@
   function construirBloqueTemperaturasCam(esc, cam, categorias) {
     if (!cam || !cam.perfiles_descubiertos) return "";
     const perf = cam.perfiles_descubiertos || {}, lim = cam.limites_detectados || {};
-    const curva = Array.isArray(cam.curva_temperatura) ? cam.curva_temperatura : [];
-    const catRows = categorias.map((cat) => {
+    const keysV2 = ["precision", "equilibrado", "creativo"];
+    const catList = keysV2.some((k) => perf[k])
+      ? keysV2.map((k) => ({ key: k, nombre: perf[k]?.nombre || k, para_que: perf[k]?.para_que || "" }))
+      : (categorias || []);
+    const catRows = catList.map((cat) => {
       const p = perf[cat.key];
       if (!p) return "";
       const metaTxt = [p.prompt_nombre ? `Prompt: ${p.prompt_nombre}` : "", p.sampling ? `Sampling: ${p.sampling}` : ""].filter(Boolean).join(" · ");
       return `<div class="temp-cat-row"><div class="temp-cat-row-head"><strong>${esc(p.nombre || cat.nombre)}</strong><span class="badge badge-indigo">T = ${p.temperature != null ? Number(p.temperature).toFixed(2) : "--"}</span></div><div class="muted-text">${esc(p.para_que || cat.para_que)}</div>${metaTxt ? `<div class="muted-text" style="font-size:10.5px;">${esc(metaTxt)}</div>` : ""}</div>`;
     }).filter(Boolean).join("");
-    const curvaHtml = curva.length
-      ? `<details class="tuning-extra-details" style="margin-top:6px;"><summary>Curva de temperaturas analizadas (${curva.length} puntos)</summary><div class="hist-run-events" style="margin-top:4px;">${curva.map((pt) => `<div>T=${Number(pt.temperature).toFixed(1)} → Precisión ${Number(pt.precision_pct ?? 0).toFixed(0)}% · Creat. útil ${Number(pt.creatividad_util_pct ?? 0).toFixed(0)}% · Coherencia ${Number(pt.coherencia_pct ?? 0).toFixed(0)}%</div>`).join("")}</div></details>`
-      : "";
-    return `<div class="model-detail-item"><div class="model-detail-item-head"><strong>Mejores Temperaturas por Categoría de Uso</strong><span><span class="badge badge-cyan">Temperatura óptima T=${lim.punto_dulce ?? "--"}</span></span></div><div class="model-detail-explain">Se analizan todas las temperaturas (${curva.length ? `${curva.length} puntos` : "escala completa"}).${lim.limite_fiabilidad != null ? ` Fiabilidad &lt;70% desde T=${lim.limite_fiabilidad}.` : ""}${lim.limite_coherencia != null ? ` Coherencia &lt;60% desde T=${lim.limite_coherencia}.` : ""}</div><div class="temp-cat-list">${catRows}</div>${curvaHtml}</div>`;
+    let curvaHtml = "";
+    if (cam.curva_temperatura && typeof cam.curva_temperatura === "object" && !Array.isArray(cam.curva_temperatura)) {
+      const ptsTec = Object.entries(cam.curva_temperatura)
+        .filter(([k, v]) => !k.startsWith("_") && v && typeof v === "object")
+        .sort(([a], [b]) => Number(a) - Number(b));
+      const ptsCre = Object.entries(cam.curva_temperatura._curva_creativa || {})
+        .filter(([, v]) => v && typeof v === "object")
+        .sort(([a], [b]) => Number(a) - Number(b));
+      if (ptsTec.length || ptsCre.length) {
+        const tecLines = ptsTec.map(([t, pt]) => `<div>[Exacto/Técnico] T=${esc(t)} → Fiable ${Number(pt.score_fiable ?? 0).toFixed(1)}% · Bruto ${Number(pt.score_bruto ?? 0).toFixed(1)}% · Consistencia ${Number(pt.estabilidad_pass_k ?? 0).toFixed(0)}%${pt.podada_en_ronda_1 ? " (descartada en prueba rápida)" : ""}</div>`).join("");
+        const creLines = ptsCre.map(([t, pt]) => `<div>[Creativo] T=${esc(t)} → Fiable ${Number(pt.score_fiable ?? 0).toFixed(1)}% · Calidad ${Number(pt.calidad_estructural ?? 0).toFixed(0)}% · Diversidad ${Number(pt.diversidad_pct ?? 0).toFixed(0)}%</div>`).join("");
+        curvaHtml = `<details class="tuning-extra-details" style="margin-top:6px;"><summary>Curva CAM v2 (${ptsTec.length} téc. · ${ptsCre.length} creat.)</summary><div class="hist-run-events" style="margin-top:4px;">${tecLines}${creLines}</div></details>`;
+      }
+    }
+    const tOpt = cam.temperatura_precision ?? lim.punto_dulce;
+    const degTxt = cam.umbral_degradacion_temp != null ? ` Empieza a degradarse desde T=${cam.umbral_degradacion_temp}.` : "";
+    const estadoCamTxt = cam.cam_validado === false
+      ? "⚠ El examen sorpresa (Hold-out) no superó el mínimo: se aplican temperaturas base seguras."
+      : cam.cam_estado === "sin_diferencia_demostrada"
+        ? "Sin diferencia significativa entre temperaturas: se conservan valores conservadores por defecto."
+        : "Ajuste de temperatura validado en examen sorpresa (Hold-out).";
+    return `<div class="model-detail-item"><div class="model-detail-item-head"><strong>Ajuste de Temperatura CAM v2</strong><span><span class="badge ${cam.cam_validado === false ? "badge-amber" : "badge-cyan"}">T_prec=${tOpt != null ? Number(tOpt).toFixed(1) : "--"}</span></span></div><div class="model-detail-explain">${esc(estadoCamTxt)}${esc(degTxt)}</div><div class="temp-cat-list">${catRows}</div>${curvaHtml}</div>`;
   }
 
   function construirBloquesRolesYDescarte(ctx, m) {
@@ -116,77 +137,70 @@
     return `<div class="deep-svg-wrap"><svg viewBox="0 0 ${totalW} ${totalH}" width="100%" role="img" aria-label="Gráfica de barras de especialidades">${rows}</svg></div>`;
   }
 
-  function renderTablaTemperaturasDeep(esc, historial) {
-    if (!Array.isArray(historial) || !historial.length) return "";
-    const latest = new Map();
-    const tempsSet = new Set();
-    const espsSet = new Set();
-    for (const r of historial) {
-      if (r.temperatura == null || !r.especialidad) continue;
-      const t = Number(r.temperatura);
-      const key = `${r.especialidad}__${r.capa || "profunda"}__${t}`;
-      if (!latest.has(key)) latest.set(key, r);
-      tempsSet.add(t);
-      espsSet.add(`${r.especialidad}__${r.capa || "profunda"}`);
-    }
-    const temps = Array.from(tempsSet).sort((a, b) => a - b);
-    if (temps.length < 2) return "";
-    const wins = new Map(temps.map((t) => [t, 0]));
-    const scoresByT = new Map(temps.map((t) => [t, []]));
-    for (const ec of espsSet) {
-      let best = -1;
-      let bestTs = [];
-      for (const t of temps) {
-        const rec = latest.get(`${ec}__${t}`);
-        if (!rec) continue;
-        const s = Number(rec.score || 0);
-        scoresByT.get(t).push(s);
-        if (s > best) { best = s; bestTs = [t]; }
-        else if (s === best) { bestTs.push(t); }
+  function renderDiagnosticoFallosV2(esc, entradas) {
+    const conFallos = [];
+    for (const r of entradas) {
+      const desg = r.desglose_niveles || {};
+      const detalles = [];
+      for (const [lvl, info] of Object.entries(desg)) {
+        if (!info || typeof info !== "object" || info.estado === "aprobado_pass_k" || info.estado === "omitido_por_techo") continue;
+        const mots = Array.isArray(info.motivos_criticos) && info.motivos_criticos.length ? ` · críticos: ${info.motivos_criticos.join(", ")}` : "";
+        const fmt = info.errores_formato ? ` · fmt=${info.errores_formato}` : "";
+        const tr0 = Array.isArray(info.trazas_fallo) && info.trazas_fallo.length ? info.trazas_fallo[0] : null;
+        const muestra = tr0?.traza?.respuesta_muestra ? ` · resp: "${String(tr0.traza.respuesta_muestra).slice(0, 90)}"` : (tr0?.traza?.error ? ` · err: ${String(tr0.traza.error).slice(0, 90)}` : "");
+        detalles.push(`${lvl}: ${Number(info.media_score ?? 0).toFixed(0)}%${fmt}${mots}${muestra}`);
       }
-      for (const wt of bestTs) wins.set(wt, (wins.get(wt) || 0) + 1);
+      if (detalles.length) {
+        conFallos.push(`<div><strong>${esc(r.especialidad)}</strong> (${Number(r.score || 0).toFixed(1)}% · techo L${Number(r.nivel_techo || 0)}): ${esc(detalles.slice(0, 3).join(" | "))}</div>`);
+      }
     }
-    const filas = temps
-      .map((t) => {
-        const arr = scoresByT.get(t) || [];
-        if (!arr.length) return "";
-        const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
-        const minV = Math.min(...arr);
-        const maxV = Math.max(...arr);
-        const w = wins.get(t) || 0;
-        const estCls = w === 0 ? "badge-rose" : avg >= 85 ? "badge-emerald" : "badge-muted";
-        const estTxt = w === 0 ? "0 victorias (candidata poda)" : `${w} vic.`;
-        return `<tr><td><strong>T=${t.toFixed(2)}</strong></td><td>${arr.length}</td><td>${avg.toFixed(1)}%</td><td>${minV.toFixed(0)}–${maxV.toFixed(0)}%</td><td><span class="badge ${estCls}">${esc(estTxt)}</span></td></tr>`;
-      })
-      .filter(Boolean)
-      .join("");
-    if (!filas) return "";
-    return `<div style="margin:8px 0;"><div style="font-size:11.5px;font-weight:700;margin-bottom:4px;">Comparativa de Temperaturas (histórico DEEP / Standard)</div><div class="table-wrap"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Temp.</th><th>Tests</th><th>Media</th><th>Rango</th><th>Victorias</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
+    if (!conFallos.length) return "";
+    return `<details class="tuning-extra-details" style="margin-top:6px;"><summary>Diagnóstico de fallos por nivel (${conFallos.length} especialidades)</summary><div class="hist-run-events" style="margin-top:4px;">${conFallos.join("")}</div></details>`;
   }
 
   function cargarPerfilEspecialidades(ctx, modelosApi, modelId) {
     const { $, esc, state } = ctx;
-    Promise.all([
-      modelosApi.getSpecialtiesProfile(modelId),
-      modelosApi.getSpecialtiesHistory ? modelosApi.getSpecialtiesHistory(modelId).catch(() => ({ historial: [] })) : Promise.resolve({ historial: [] }),
-    ])
-      .then(([perfil, histResp]) => {
+    const prom = typeof modelosApi.getV2Results === "function"
+      ? modelosApi.getV2Results(modelId)
+      : Promise.resolve({ por_modelo: {} });
+    prom
+      .then((respV2) => {
         const cont = $("model-detail-specialties-body");
         if (!cont || state.selectedDetailModelId !== modelId) return;
-        const entradas = Object.values(perfil?.radar || {}).sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+        const modV2 = respV2?.por_modelo?.[modelId] || (state.models || []).find((x) => x.id === modelId)?.evaluacion_v2 || null;
+        const espMap = modV2?.especialidades || {};
+        const entradas = Object.entries(espMap)
+          .map(([espId, d]) => ({
+            especialidad: espId,
+            score: Number(d.score_fiable ?? 0),
+            score_bruto: Number(d.score_bruto ?? 0),
+            nivel_techo: Number(d.nivel_techo ?? 0),
+            fiabilidad: Number(d.estabilidad_pass_k ?? 0),
+            criticos: Number(d.tasa_fallos_criticos ?? 0),
+            casos_ok: Number(d.casos_ok ?? 0),
+            casos_ejecutados: Number(d.casos_ejecutados ?? 0),
+            tokens_por_seg: d.tok_s_mediana != null ? Number(d.tok_s_mediana) : null,
+            temperatura: d.temperatura != null ? Number(d.temperatura) : null,
+            modo: d.modo_ejecucion || "v2",
+            desglose_niveles: d.desglose_niveles || {},
+          }))
+          .sort((a, b) => b.score - a.score);
         if (!entradas.length) {
-          cont.textContent = "Aún no hay resultados guardados para este modelo. Pulsa «16 Especialidades» o «10 Creativas» para evaluarlo.";
+          cont.textContent = "Aún no hay resultados v2_estricta guardados para este modelo. Selecciónalo y lanza Auto v2 o especialidades en el Lanzador.";
           return;
         }
-        const historial = histResp?.historial || [];
-        const tablaTempsHtml = renderTablaTemperaturasDeep(esc, historial);
         const svgChartHtml = renderGraficaBarrasEspecialidadesSvg(esc, entradas);
+        const diagHtml = renderDiagnosticoFallosV2(esc, entradas);
         const filas = entradas
-          .map((r) => `<tr><td><strong>${esc(r.especialidad)}</strong><div class="muted-text" style="font-size:10px;">${esc(r.bloque || "")} · ${esc(r.capa || "")}</div></td><td><strong>${Number(r.score || 0).toFixed(1)}%</strong></td><td>${Number(r.fiabilidad || 0).toFixed(0)}%</td><td>${r.tokens_por_seg != null ? `${Number(r.tokens_por_seg).toFixed(1)}` : "--"}</td><td>${r.temperatura != null ? `T=${Number(r.temperatura).toFixed(2)}` : "--"}</td><td>${Number(r.latencia_s || 0).toFixed(1)}s</td></tr>`)
+          .map((r) => `<tr><td><strong>${esc(r.especialidad)}</strong><div class="muted-text" style="font-size:10px;">L${r.nivel_techo} · ${r.casos_ok}/${r.casos_ejecutados} OK · ${r.modo === "certificacion_completa" ? "k=3" : "k=2"}</div></td><td><strong>${r.score.toFixed(1)}%</strong></td><td>${r.score_bruto.toFixed(0)}%</td><td>${r.fiabilidad.toFixed(0)}%</td><td>${r.criticos > 0 ? `${r.criticos.toFixed(0)}%` : "0%"}</td><td>${r.tokens_por_seg != null ? r.tokens_por_seg.toFixed(1) : "--"}</td><td>${r.temperatura != null ? `T=${r.temperatura.toFixed(1)}` : "--"}</td></tr>`)
           .join("");
-        cont.innerHTML = `<div style="margin-bottom:6px;"><strong>Global: ${Number(perfil.score_global || 0).toFixed(1)}%</strong> (${perfil.especialidades_evaluadas}/${perfil.especialidades_totales})</div>${tablaTempsHtml}${svgChartHtml}<details class="tuning-extra-details" open style="margin-top:6px;"><summary>Tabla completa de las ${entradas.length} métricas</summary><div class="table-wrap" style="margin-top:6px;"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Métrica</th><th>Score</th><th>Fiab.</th><th>t/s</th><th>Temp.</th><th>Lat.</th></tr></thead><tbody>${filas}</tbody></table></div></details>`;
+        const scoreGlob = modV2?.score_global_v2 != null ? Number(modV2.score_global_v2).toFixed(1) : "--";
+        const techoMed = modV2?.nivel_techo_medio != null ? ` · Techo medio L${Number(modV2.nivel_techo_medio).toFixed(1)}` : "";
+        cont.innerHTML = `<div style="margin-bottom:6px;"><strong>Score v2: ${esc(scoreGlob)}%</strong> (${entradas.length}/26${esc(techoMed)})</div>${svgChartHtml}${diagHtml}<details class="tuning-extra-details" open style="margin-top:6px;"><summary>Tabla completa v2 (${entradas.length} especialidades)</summary><div class="table-wrap" style="margin-top:6px;"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Especialidad</th><th>Fiable</th><th>Bruto</th><th>Consist.</th><th>Crít.</th><th>t/s</th><th>Temp.</th></tr></thead><tbody>${filas}</tbody></table></div></details>`;
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn("[GuarIdA] Error cargando resultados v2 en inspector:", err);
+      });
   }
 
   function openModelDetailInspector(ctx, modelosApi, bus, modelId) {
@@ -208,7 +222,8 @@
     const prec = af.precision_pct != null ? Number(af.precision_pct) : null;
     const tokS = af.tok_s_medido && Number(af.tok_s_medido) > 0 ? Number(af.tok_s_medido) : null;
     const ttftMs = desg.ttft_p95_ms ? Number(desg.ttft_p95_ms) : null;
-    const segPct = cam?.seguridad_fiabilidad?.seguridad_score_pct != null ? Number(cam.seguridad_fiabilidad.seguridad_score_pct) : null;
+    const segRaw = desg.seguridad_pct ?? m.especialidades_resumen?.especialidades_scores?.seguridad_revisor ?? cam?.seguridad_fiabilidad?.seguridad_score_pct;
+    const segPct = segRaw != null ? Number(segRaw) : null;
     const tiers = {
       scoreTier: classifyScoreGeneral(scoreGen),
       precTier: classifyPrecisionPct(prec),
@@ -230,12 +245,14 @@
       explain: `ngl son capas en GPU, ctx la memoria máxima, KV el formato de caché, batch=${af.batch_size ?? "--"}${af.ubatch_size ? `, ubatch=${af.ubatch_size}` : ""}${af.flash_attn != null ? `, FlashAttention=${af.flash_attn ? "ON" : "OFF"}` : ""}${af.threads ? `, threads=${af.threads}` : ""}.`,
     });
     if (cam) {
+      const hoPct = cam.cam_holdout_pct ?? cam.validacion_holdout?.holdout_score_pct;
+      const hoPass = cam.cam_pass_k ?? cam.validacion_holdout?.holdout_pass_k;
       items.push({
-        title: "Calibración CAM, Razonamiento y Seguridad",
-        val: `Hold-out: ${cam.validacion_holdout?.holdout_score_pct ?? "--"}% · Contexto: ${cam.contexto_memoria?.contexto_score_pct ?? "--"}% · Seg.: ${segPct ?? "--"}%`,
+        title: "Ajuste CAM v2 y Seguridad",
+        val: `Hold-out: ${hoPct != null ? `${Number(hoPct).toFixed(1)}%` : "--"} · Consist.: ${hoPass != null ? `${Number(hoPass).toFixed(0)}%` : "--"} · Seguridad: ${segPct != null ? `${Number(segPct).toFixed(1)}%` : "--"}`,
         cls: mkTierCls(segPct, "pct"),
         badge: (tiers.secTier ? `<span class="param-chip ${tiers.secTier.cls}">${esc(tiers.secTier.label)}</span>` : "") + mkWinBadge("seg", segPct),
-        explain: `${mkTierLbl(segPct, "pct")} Sampling: ${cam.mejor_sampling?.nombre || "--"}. Estrategia: ${cam.estrategias_razonamiento?.estrategia_ganadora || "--"}.`.trim(),
+        explain: `${mkTierLbl(segPct, "pct")} Seguridad proviene de seguridad_revisor (v2); Hold-out y Consistencia verifican el ajuste de temperatura con preguntas nuevas nunca vistas.`.trim(),
       });
     }
     const { pilaresHtml, rolesGuideHtml, descartePanelHtml } = isEmbedding
@@ -245,7 +262,7 @@
       hardware: m.afinamiento ? { n_gpu_layers: af.n_gpu_layers, ctx_size: af.ctx_size, kv_cache_tipo: af.kv_cache_tipo, batch_size: af.batch_size, ubatch_size: af.ubatch_size, flash_attn: af.flash_attn, threads: af.threads, tok_s_medido: af.tok_s_medido } : null,
       cam: cam ? { punto_dulce: cam.limites_detectados?.punto_dulce, mejor_sampling: cam.mejor_sampling, prompt_precision: cam.perfiles_descubiertos?.precision?.prompt_nombre, estrategia_ganadora: cam.estrategias_razonamiento?.estrategia_ganadora } : null,
     });
-    box.innerHTML = `<div class="model-detail-head"><div><strong>${esc(m.id)}</strong><div class="muted-text">${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")} · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div><button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button></div><div class="model-detail-verdict">${esc(veredicto)}</div>${pilaresHtml}${rolesGuideHtml}${descartePanelHtml}${winnerConfigHtml}${construirBloqueTemperaturasCam(esc, cam, CAM_CATEGORIAS_USO)}${items.map((it) => `<div class="model-detail-item ${esc(it.cls || "")}"><div class="model-detail-item-head"><strong>${esc(it.title)}</strong><span>${it.badge} <strong>${esc(it.val)}</strong></span></div><div class="model-detail-explain">${esc(it.explain)}</div></div>`).join("")}${m.categoria !== "embedding" ? `<div id="model-detail-specialties" class="model-detail-item"><div class="model-detail-item-head"><strong>Especialidades (Radar SQLite: 16 téc. + 10 creat.)</strong><span class="muted-text">${m.especialidades_resumen ? `${Number(m.especialidades_resumen.score_global).toFixed(1)}% (${m.especialidades_resumen.especialidades_evaluadas}/${m.especialidades_resumen.especialidades_totales || 26})` : "Sin evaluar"}</span></div><div class="model-detail-explain" id="model-detail-specialties-body">${m.especialidades_resumen ? "Cargando desglose..." : "Pulsa «16 Especialidades» o «10 Creativas» en la tarjeta para evaluar este modelo."}</div></div>` : ""}${renderCalibrationHistoryHtml(m.afinamiento_historial || [], false)}${renderTuningExtraGuideHtml()}`;
+    box.innerHTML = `<div class="model-detail-head"><div><strong>${esc(m.id)}</strong><div class="muted-text">${Number(m.tamano_gb).toFixed(2)} GB · ${esc(m.categoria || "general")} · Afinamiento: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime(af.fecha_afinamiento)) : "sin afinar"}</strong></div></div><button id="btn-close-model-detail" class="btn btn-ghost btn-xs" type="button" title="Cerrar detalle">&times;</button></div><div class="model-detail-verdict">${esc(veredicto)}</div>${pilaresHtml}${rolesGuideHtml}${descartePanelHtml}${winnerConfigHtml}${construirBloqueTemperaturasCam(esc, cam, CAM_CATEGORIAS_USO)}${items.map((it) => `<div class="model-detail-item ${esc(it.cls || "")}"><div class="model-detail-item-head"><strong>${esc(it.title)}</strong><span>${it.badge} <strong>${esc(it.val)}</strong></span></div><div class="model-detail-explain">${esc(it.explain)}</div></div>`).join("")}${m.categoria !== "embedding" ? `<div id="model-detail-specialties" class="model-detail-item"><div class="model-detail-item-head"><strong>Especialidades v2_estricta (16 téc. + 10 creat.)</strong><span class="muted-text">${m.especialidades_resumen ? `${Number(m.especialidades_resumen.score_global).toFixed(1)}% (${m.especialidades_resumen.especialidades_evaluadas}/26)` : "Sin evaluar"}</span></div><div class="model-detail-explain" id="model-detail-specialties-body">${m.especialidades_resumen ? "Cargando desglose v2..." : "Selecciona el modelo y lanza Auto v2 o especialidades en el Lanzador."}</div></div>` : ""}${renderCalibrationHistoryHtml(m.afinamiento_historial || [], false)}${renderTuningExtraGuideHtml()}`;
     box.classList.remove("hidden");
     $("btn-close-model-detail")?.addEventListener("click", closeModelDetailInspector);
     $("btn-discard-model-from-detail")?.addEventListener("click", async (ev) => {

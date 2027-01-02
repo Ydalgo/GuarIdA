@@ -407,8 +407,35 @@ class TestRAGChatAgentesYLogsV2(unittest.TestCase):
             self.assertTrue(any(parches_dir.glob("parche_*.diff")))
 
     def test_ventana_logs_v2_filtra_desde_sesion_v2_y_rechaza_categoria_invalida(self) -> None:
+        from guarida_manager.web.servicios import log_windows as lw
+
         with self.assertRaises(ValueError):
             abrir_ventana_log("categoria_inexistente")
+        with self.assertRaises(ValueError):
+            lw.leer_cola_log("categoria_inexistente")
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            (tdp / "guarida.log").write_text(
+                "2027-01-01 20:00:00 [INFO] [CHAT] Mensaje sesion previa\n"
+                "2027-01-01 21:00:00 [INFO] === SESION GUARIDA v2_estricta ===\n"
+                "2027-01-01 21:00:01 [INFO] [V2] Ejecutando escalera v2\n"
+                "2027-01-01 21:00:02 [CRITICAL] Fallo critico prueba\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(lw, "LOGS_DIR", tdp):
+                cola_af = lw.leer_cola_log("afinamiento")
+                self.assertTrue(cola_af["ok"])
+                self.assertEqual(cola_af["origen"], "sesion_actual")
+                self.assertTrue(any("[V2]" in ln for ln in cola_af["lineas"]))
+
+                cola_err = lw.leer_cola_log("errores")
+                self.assertTrue(any("[CRITICAL]" in ln for ln in cola_err["lineas"]))
+
+                cola_chat = lw.leer_cola_log("chat")
+                self.assertEqual(cola_chat["origen"], "historico_previo")
+                self.assertTrue(any("[CHAT]" in ln for ln in cola_chat["lineas"]))
+
         if os.name == "nt":
             fake_proc = SimpleNamespace(pid=4242)
             with mock.patch("guarida_manager.web.servicios.log_windows.subprocess.Popen", return_value=fake_proc) as m_popen:
@@ -417,6 +444,12 @@ class TestRAGChatAgentesYLogsV2(unittest.TestCase):
             cmd_args = m_popen.call_args[0][0]
             cmd_str = " ".join(cmd_args)
             self.assertIn("SESION GUARIDA v2_estricta", cmd_str)
+            self.assertIn("-Encoding UTF8", cmd_str)
+            self.assertTrue(m_popen.call_args[1].get("close_fds"))
+
+        # Guard contra regresion ReferenceError infoMotor en Fase 2
+        ruta_js = Path("src/guarida_manager/web/static/js/afinamiento_metricas.js")
+        self.assertNotIn("infoMotor", ruta_js.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

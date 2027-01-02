@@ -356,19 +356,30 @@ class BateriaEstresLlama:
             resp: dict[str, Any] = {}
             if hasattr(self.cliente, "completar_chat"):
                 try:
-                    resp_chat = self.cliente.completar_chat(
-                        mensajes=[{"role": "user", "content": f"{prompt_json} /no_think"}],
-                        temperatura=0.0,
-                        max_tokens=64,
-                        cache_prompt=False,
-                        timeout=self._timeout_peticion(),
-                    )
+                    try:
+                        resp_chat = self.cliente.completar_chat(
+                            mensajes=[{"role": "user", "content": f"{prompt_json} /no_think"}],
+                            temperatura=0.0,
+                            max_tokens=64,
+                            cache_prompt=False,
+                            timeout=self._timeout_peticion(),
+                            enable_thinking=False,
+                        )
+                    except TypeError:
+                        resp_chat = self.cliente.completar_chat(
+                            mensajes=[{"role": "user", "content": f"{prompt_json} /no_think"}],
+                            temperatura=0.0,
+                            max_tokens=64,
+                            cache_prompt=False,
+                            timeout=self._timeout_peticion(),
+                        )
                     if isinstance(resp_chat, dict) and isinstance(resp_chat.get("choices"), list) and resp_chat["choices"]:
                         resp = resp_chat
                         msg_obj = resp_chat["choices"][0].get("message", {})
                         if isinstance(msg_obj, dict) and isinstance(msg_obj.get("content"), str):
                             texto = msg_obj["content"].strip()
-                except Exception:
+                except Exception as exc_chat:
+                    _logger_bat.debug("Fallback a /completion en calidad_json: %s", exc_chat)
                     texto = ""
             if not texto:
                 resp = self.cliente.completar_texto(
@@ -575,19 +586,30 @@ class BateriaEstresLlama:
             resp: dict[str, Any] = {}
             if hasattr(self.cliente, "completar_chat"):
                 try:
-                    resp_chat = self.cliente.completar_chat(
-                        mensajes=[{"role": "user", "content": f"{prompt_factual} /no_think"}],
-                        temperatura=0.0,
-                        max_tokens=96,
-                        cache_prompt=False,
-                        timeout=self._timeout_peticion(),
-                    )
+                    try:
+                        resp_chat = self.cliente.completar_chat(
+                            mensajes=[{"role": "user", "content": f"{prompt_factual} /no_think"}],
+                            temperatura=0.0,
+                            max_tokens=96,
+                            cache_prompt=False,
+                            timeout=self._timeout_peticion(),
+                            enable_thinking=False,
+                        )
+                    except TypeError:
+                        resp_chat = self.cliente.completar_chat(
+                            mensajes=[{"role": "user", "content": f"{prompt_factual} /no_think"}],
+                            temperatura=0.0,
+                            max_tokens=96,
+                            cache_prompt=False,
+                            timeout=self._timeout_peticion(),
+                        )
                     if isinstance(resp_chat, dict) and isinstance(resp_chat.get("choices"), list) and resp_chat["choices"]:
                         resp = resp_chat
                         msg_obj = resp_chat["choices"][0].get("message", {})
                         if isinstance(msg_obj, dict) and isinstance(msg_obj.get("content"), str):
                             texto = msg_obj["content"].strip()
-                except Exception:
+                except Exception as exc_chat:
+                    _logger_bat.debug("Fallback a /completion en precision_factual: %s", exc_chat)
                     texto = ""
             if not texto:
                 resp = self.cliente.completar_texto(

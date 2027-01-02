@@ -170,6 +170,31 @@
       renderPhase3Models();
     }
 
+    function renderCatalogPanelsForPhase(num) {
+      const porFase = {
+        1: [
+          ["phase3-embeddings", renderPhase3Embeddings],
+          ["phase3-models", renderPhase3Models],
+        ],
+        2: [
+          ["phase4-tests", renderPhase4TestsGrid],
+          ["phase4-embeddings", renderPhase4EmbeddingsGrid],
+        ],
+        4: [
+          ["phase6-archive", renderPhase6ArchiveTable],
+        ],
+      };
+      const lista = porFase[num] || [];
+      for (const [nombre, fn] of lista) {
+        try {
+          fn();
+        } catch (errPanel) {
+          console.error(`[GuarIdA] Error renderizando '${nombre}':`, errPanel);
+        }
+      }
+      state._dirtyCatalogPhases?.delete?.(num);
+    }
+
     function openPhase(num, silent = false, bypassLock = false) {
       const fases = state.book?.fases || [];
       const target = fases.find((f) => f.num === num);
@@ -191,6 +216,10 @@
         el.classList.toggle("active", Number(el.getAttribute("data-phase")) === num);
       });
       renderBookRail(ctx, openPhase);
+      // Carga diferida por fase: renderiza los paneles pesados de catálogo solo al entrar en su página.
+      if (state._catalogLoaded && state._dirtyCatalogPhases?.has?.(num)) {
+        renderCatalogPanelsForPhase(num);
+      }
       if (num === 1) loadRecommendations();
       bus.emit("phase:opened", { num });
     }
@@ -269,12 +298,18 @@
       const data = await modelosApi.listModels();
       state.models = data.modelos || [];
       state.embWinners = data.emb_ganadores || null;
-      renderPhase3Embeddings();
-      renderPhase3Models();
-      renderPhase4TestsGrid();
-      renderPhase4EmbeddingsGrid();
-      renderPhase6ArchiveTable();
-      updateConfigToggleButton();
+      state._catalogLoaded = true;
+      // Carga diferida: solo renderiza la fase actualmente visible y marca el resto como pendientes.
+      state._dirtyCatalogPhases = new Set([1, 2, 4]);
+      const faseAct = Number(state.currentPhase || 1);
+      if (state._dirtyCatalogPhases.has(faseAct)) {
+        renderCatalogPanelsForPhase(faseAct);
+      }
+      try {
+        updateConfigToggleButton();
+      } catch (errBtn) {
+        console.error("[GuarIdA] Error actualizando 'config-toggle':", errBtn);
+      }
     }
 
     return {

@@ -144,6 +144,7 @@ def inspeccionar_cabecera_gguf(ruta: Path | str, *, max_kv: int = 80) -> dict[st
                 "tokenizer.ggml.model",
             }
             meta: dict[str, Any] = {}
+            context_length_val: int | None = None
             for _ in range(min(int(kv_count), max_kv)):
                 key = _leer_str(f, max_len=256)
                 raw_t = f.read(4)
@@ -152,9 +153,19 @@ def inspeccionar_cabecera_gguf(ruta: Path | str, *, max_kv: int = 80) -> dict[st
                 (vtype,) = struct.unpack("<I", raw_t)
                 if key in claves_interes and vtype == _GGUF_TYPE_STRING:
                     meta[key] = _leer_str(f, max_len=512)
-                elif key in claves_interes and vtype in (_GGUF_TYPE_UINT32, _GGUF_TYPE_INT32):
-                    fmt = "<I" if vtype == _GGUF_TYPE_UINT32 else "<i"
-                    meta[key] = struct.unpack(fmt, f.read(4))[0]
+                elif (key in claves_interes or key.endswith(".context_length")) and vtype in (
+                    _GGUF_TYPE_UINT32,
+                    _GGUF_TYPE_INT32,
+                    _GGUF_TYPE_UINT64,
+                ):
+                    if vtype == _GGUF_TYPE_UINT64:
+                        val_num = struct.unpack("<Q", f.read(8))[0]
+                    else:
+                        fmt = "<I" if vtype == _GGUF_TYPE_UINT32 else "<i"
+                        val_num = struct.unpack(fmt, f.read(4))[0]
+                    meta[key] = val_num
+                    if key.endswith(".context_length") and int(val_num) > 0:
+                        context_length_val = int(val_num)
                 else:
                     try:
                         _saltar_valor(f, vtype)
@@ -164,6 +175,7 @@ def inspeccionar_cabecera_gguf(ruta: Path | str, *, max_kv: int = 80) -> dict[st
             info["arquitectura"] = str(meta.get("general.architecture") or "").strip().lower()
             info["nombre_gguf"] = str(meta.get("general.name") or "").strip()
             info["tipo_gguf"] = str(meta.get("general.type") or "").strip().lower()
+            info["context_length"] = context_length_val
             return info
     except Exception as exc:
         if info.get("ok") and info.get("arquitectura"):

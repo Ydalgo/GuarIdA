@@ -79,8 +79,8 @@
           HW
         </button>
         <details style="position:relative;display:inline-block;" id="topbar-logs-menu">
-          <summary class="btn btn-outline btn-sm btn-pill" style="list-style:none;cursor:pointer;" title="Abrir ventanas independientes de logs (Windows PowerShell)">🪟 Logs</summary>
-          <div class="card" style="position:absolute;right:0;top:110%;z-index:200;min-width:190px;padding:6px;display:flex;flex-direction:column;gap:4px;">
+          <summary class="btn btn-outline btn-sm btn-pill" style="list-style:none;cursor:pointer;" title="Abrir visor de logs en vivo y ventanas independientes">🪟 Logs</summary>
+          <div class="card" style="position:absolute;right:0;top:110%;z-index:200;min-width:205px;padding:6px;display:flex;flex-direction:column;gap:4px;">
             <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="descargas">🪟 Descargas</button>
             <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="afinamiento">🪟 Afinamiento</button>
             <button type="button" class="btn btn-ghost btn-xs" style="justify-content:flex-start;" data-log-window="motor">🪟 Motor interno</button>
@@ -474,12 +474,12 @@
             <div>
               <span class="phase-kicker">PÁGINA 2 DE 5</span>
               <h1>Afinamiento y Tests de Precisión</h1>
-              <p class="muted-text">Aquí medimos automáticamente cada modelo descargado en <strong>Formato JSON</strong>, <strong>Código Python (AST)</strong> y <strong>Fidelidad a datos</strong>, y calculamos su <strong>Score General</strong>.</p>
+              <p class="muted-text">Flujo <strong>Auto v2</strong> en orden lógico: <strong>1) Barrido HW progresivo</strong> → <strong>2) CAM v2 (3 regímenes de temperatura + hold-out)</strong> → <strong>3) 16 Técnicas L1–L10</strong> → <strong>4) 10 Creativas L1–L10</strong>.</p>
             </div>
             <div class="toolbar-actions" style="flex-wrap:wrap;align-items:center;">
-              <span class="badge badge-indigo" title="Escala canónica única sin pérdidas definida en comun/metricas.py">Escala única: CAM [0.1, 0.2, 0.4, 0.7, 1.0] · 26 Esp [0.0..1.0]</span>
+              <span class="badge badge-indigo" title="Búsqueda direccional con poda multi-fidelidad en CAM v2 y 3 regímenes automáticos en las 26 especialidades">CAM v2: 3 regímenes (T_prec · T_eq · T_creat) + min_p · 26 Esp L1–L10</span>
               <button id="btn-tune-all-main" class="btn btn-outline btn-sm" type="button">Ajuste hardware rápido</button>
-              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto (4 en 1): 1) Barrido llama.cpp -> 2) Tests de Precisión -> 3) Calibrar CAM -> 4) 26 Especialidades (16 técnicas + 10 creativas) en todos los modelos en disco">Probar todos los modelos en disco (Auto 4 en 1)</button>
+              <button id="btn-calibrate-all-phase4" class="btn btn-primary btn-sm" type="button" title="Ejecuta Auto v2: 1) Barrido HW progresivo -> 2) CAM v2 (3 regímenes + hold-out) -> 3) 16 Técnicas v2 -> 4) 10 Creativas v2 en todos los modelos en disco">Probar todos los modelos en disco (Auto v2)</button>
             </div>
           </div>
           <div class="phase-body">
@@ -495,58 +495,51 @@
                 </div>
               </div>
               <div id="affinity-status" class="muted-text" style="font-size:12px;margin-bottom:6px;"></div>
-              <div id="affinity-matrix-container" class="table-wrap"><span class="muted-text" style="font-size:12px;">Sin medir todavía. Pulsa «Evaluar TODOS (IA × Embeddings)» para generar la matriz real.</span></div>
+              <div id="affinity-matrix-container" class="table-wrap"><span class="muted-text" style="font-size:12px;">Carga diferida activa · Pulsa «🔄 Cargar guardados» para consultar las parejas guardadas en SQLite o «🧪 Evaluar TODOS» para medirlas.</span></div>
             </div>
 
             <details class="card analytics-card" id="phase4-guide-details" style="margin-bottom:12px;">
               <summary class="finetune-summary">
-                <strong>Guía de Fases y Procesos de Afinamiento (info extra)</strong>
-                <span class="muted-text">Qué hace cada fase, cada subproceso interno y cómo se elige la configuración y temperatura ganadora</span>
+                <strong>Cómo funciona el afinamiento automático (guía sencilla · Auto v2)</strong>
+                <span class="muted-text">4 pasos automáticos: 1) Ajustar a tu PC → 2) Buscar la mejor temperatura → 3) Pruebas técnicas (16) → 4) Pruebas creativas (10)</span>
               </summary>
               <div class="tuning-guide-grid" style="margin-top:10px;">
                 <div class="tuning-guide-phase">
-                  <div class="tuning-guide-head"><strong>Fase 1 · Barrido Hardware (llama.cpp)</strong> <span class="badge badge-indigo">6 procesos</span></div>
-                  <p class="muted-text">Encuentra la combinación física más rápida y estable para tu CPU/GPU/RAM sin saturar memoria.</p>
+                  <div class="tuning-guide-head"><strong>Fase 1 · Ajuste físico a tu ordenador (Barrido Hardware)</strong> <span class="badge badge-indigo">6 pasos</span></div>
+                  <p class="muted-text">Busca la configuración más rápida y estable para tu procesador, memoria RAM y tarjeta gráfica, sin bloquear el equipo.</p>
                   <ul class="tuning-guide-list">
-                    <li><strong>0. Línea base CPU y capacidades:</strong> detecta flags soportados por <code>llama-server</code> y mide la velocidad base en CPU.</li>
-                    <li><strong>1. Capas GPU/iGPU (<code>ngl</code>):</strong> prueba cuántas capas caben en VRAM/GTT sin provocar OOM ni cuelgues.</li>
-                    <li><strong>2. Ventana de contexto (<code>ctx</code>):</strong> valida tamaños de memoria de conversación (2k, 4k, 8k+) manteniendo estabilidad.</li>
-                    <li><strong>3. Lote y FlashAttention (<code>batch</code> / <code>ubatch</code> / <code>FA</code>):</strong> optimiza el procesamiento paralelo de documentos (RAG) y atención.</li>
-                    <li><strong>4. Compresión KV Cache:</strong> compara <code>f16</code>, <code>q8_0</code> y <code>q4_0</code> para ahorrar RAM/VRAM sin perder calidad.</li>
-                    <li><strong>5. Flags avanzados y validación:</strong> ajusta hilos (<code>threads</code>), <code>poll</code> y decodificación especulativa si aplica.</li>
+                    <li><strong>1. Perfil base de tu PC:</strong> mide una sola vez cómo rinde tu procesador y guarda ese ajuste para reutilizarlo al instante en los demás modelos.</li>
+                    <li><strong>2. Reparto en tarjeta gráfica:</strong> decide cuánta parte del modelo va a la gráfica y frena en cuanto detecta falta de memoria o caída de velocidad.</li>
+                    <li><strong>3. Compresión de memoria de conversación:</strong> prueba formas más eficientes de guardar la conversación en memoria para que quepan textos más largos.</li>
+                    <li><strong>4. Tamaño de bloque de lectura:</strong> ajusta cuánto texto procesa de golpe el modelo para acelerar la lectura de documentos (RAG).</li>
+                    <li><strong>5. Ventana máxima de contexto:</strong> prueba hasta qué longitud de conversación/documentos aguanta sin volverse lento (según el perfil HW elegido y el límite real del modelo).</li>
+                    <li><strong>6. Comprobación real:</strong> arranca el motor real y verifica que el modelo responde con coherencia y sin errores.</li>
                   </ul>
                 </div>
                 <div class="tuning-guide-phase">
-                  <div class="tuning-guide-head"><strong>Fase 2 · Tests de Precisión y Score General</strong> <span class="badge badge-cyan">4 procesos</span></div>
-                  <p class="muted-text">Mide la fiabilidad real del modelo usando la configuración hardware ganadora de la Fase 1.</p>
+                  <div class="tuning-guide-head"><strong>Fase 2 · Ajuste automático de temperatura (CAM v2)</strong> <span class="badge badge-emerald">3 pasos · antes de evaluar</span></div>
+                  <p class="muted-text">La <em>temperatura</em> es como un dial entre <strong>respuestas exactas</strong> (baja) y <strong>respuestas más creativas</strong> (alta). Esta fase encuentra el punto ideal de cada modelo antes de ponerle nota.</p>
                   <ul class="tuning-guide-list">
-                    <li><strong>1. Carga y verificación del motor:</strong> levanta el servidor con los parámetros ganadores y verifica respuesta estable.</li>
-                    <li><strong>2. Formato JSON estricto:</strong> comprueba si devuelve JSON válido sin texto extra ni bloques rotos.</li>
-                    <li><strong>3. Código Python (AST) / Clínico:</strong> valida sintaxis, lógica y ejecución real (o razonamiento clínico según perfil).</li>
-                    <li><strong>4. Fidelidad a datos y TTFT P95:</strong> mide exactitud factual, honestidad para no inventar datos y tiempo hasta el primer token.</li>
+                    <li><strong>1. Arranque con el mejor ajuste físico:</strong> carga el modelo con la configuración ganadora de la Fase 1.</li>
+                    <li><strong>2. Búsqueda rápida de 3 ajustes de temperatura:</strong> prueba pocos valores empezando por los más habituales, frena en cuanto ve que el modelo empieza a fallar y fija tres diales distintos: <strong>Exacto</strong> (datos y código), <strong>Equilibrado</strong> (resúmenes y chat diario) y <strong>Creativo</strong> (redacción variada sin perder sentido).</li>
+                    <li><strong>3. Examen sorpresa de confirmación (Hold-out):</strong> comprueba el ajuste ganador con preguntas nuevas que el modelo no vio durante la búsqueda; si no aprueba este examen sorpresa, GuarIdA descarta el ajuste y usa valores seguros por defecto.</li>
                   </ul>
                 </div>
                 <div class="tuning-guide-phase">
-                  <div class="tuning-guide-head"><strong>Fase 3 · Calibración Adaptativa CAM</strong> <span class="badge badge-emerald">7 sub-fases</span></div>
-                  <p class="muted-text">Analiza todas las temperaturas y estilos de prompt para elegir la mejor configuración por categoría de uso.</p>
+                  <div class="tuning-guide-head"><strong>Fase 3 · 16 Pruebas Técnicas (niveles 1 a 10)</strong> <span class="badge badge-cyan">75 % del Score v2</span></div>
+                  <p class="muted-text">Mide si el modelo sirve de verdad para trabajo diario usando los diales <em>Exacto</em> y <em>Equilibrado</em>. Si una prueba sale muy baja, reintenta automáticamente con una temperatura más conservadora.</p>
                   <ul class="tuning-guide-list">
-                    <li><strong>1. Reconocimiento:</strong> detecta parámetros de muestreo admitidos (<code>temperature</code>, <code>top_p</code>, <code>min_p</code>, <code>repeat_penalty</code>).</li>
-                    <li><strong>2. Barrido de temperatura:</strong> evalúa la curva completa (0.1 a 1.0) midiendo precisión objetiva y creatividad útil.</li>
-                    <li><strong>3. Optimización de muestreo:</strong> compara candidatos (<code>estandar</code>, <code>focalizado</code>, <code>diverso</code>) en la temperatura óptima.</li>
-                    <li><strong>4. Prompt madre (P0-P4):</strong> compite estilos (Base, Analítico, Creativo, Conciso) con <em>Successive Halving</em>.</li>
-                    <li><strong>5. Perfiles por categoría y límites:</strong> asigna la mejor temperatura para cada uso (Precisión, Matemáticas, Código, Equilibrado, Análisis, Creatividad, Redacción, Exploración) y detecta el umbral de degradación.</li>
-                    <li><strong>6. Hold-out, Contexto (LIM), Razonamiento y Seguridad:</strong> valida preguntas reservadas, memoria en textos largos, estrategia ganadora (<em>directo</em> vs <em>reflection</em> vs <em>self-consistency</em>) y resistencia adversarial.</li>
-                    <li><strong>7. Ficha CAM:</strong> guarda la ficha completa en SQLite asociada al modelo y hardware actual.</li>
+                    <li><strong>Fiabilidad y control (4):</strong> seguir instrucciones estrictas, planificar pasos, validar normas y admitir cuando no sabe un dato sin inventarlo.</li>
+                    <li><strong>Lectura y documentos (4):</strong> filtrar trampas web, citar fuentes reales, recordar datos en textos largos y resumir sin tergiversar.</li>
+                    <li><strong>Tareas prácticas (8):</strong> clasificación rápida, uso de herramientas, extracción de datos en JSON, memoria en varios turnos, código Python comprobado con tests reales, seguridad, idiomas y redacción técnica.</li>
                   </ul>
                 </div>
                 <div class="tuning-guide-phase">
-                  <div class="tuning-guide-head"><strong>Fase 4 · 26 Especialidades (16 técnicas + 10 creativas)</strong> <span class="badge badge-violet">26 métricas</span></div>
-                  <p class="muted-text">Puedes lanzar las <strong>16 técnicas</strong> y las <strong>10 creativas</strong> por separado, o todas juntas (26) dentro de <em>Auto (4 en 1)</em>. Todo se guarda en SQLite.</p>
+                  <div class="tuning-guide-head"><strong>Fase 4 · 10 Pruebas Creativas y Humanas (niveles 1 a 10)</strong> <span class="badge badge-violet">25 % del Score v2</span></div>
+                  <p class="muted-text">Usa el dial <em>Creativo</em> para medir estilo, criterio y empatía sin dejar de ser coherente.</p>
                   <ul class="tuning-guide-list">
-                    <li><strong>Gobernanza (técnicas):</strong> obediencia al prompt/<code>AGENTS.md</code>, orquestador, validador de decisiones y abstención.</li>
-                    <li><strong>Conocimiento (técnicas):</strong> internet y anti-inyección, RAG/citas, mucho contexto y resúmenes.</li>
-                    <li><strong>Ejecución y Dominio (técnicas):</strong> triage rápido, tool calling JSON, extracción, memoria multi-turno, código AST, seguridad, multilingüe y redacción técnica.</li>
-                    <li><strong>10 Creativas / Humanas:</strong> redacción creativa, estilo Quevedo (dominio público), continuidad ante desborde de contexto, poesía, guitarra, piano, dilemas, psicología/psiquiatría, inteligencia emocional y detección de texto IA.</li>
+                    <li><strong>Escritura y estilo:</strong> redacción creativa, imitación de estilo literario clásico, poesía y mantener el hilo en textos largos.</li>
+                    <li><strong>Arte y criterio humano:</strong> guitarra, piano, dilemas éticos, orientación prudente en psicología, inteligencia emocional y detección de texto generado por IA.</li>
                   </ul>
                 </div>
               </div>
@@ -584,29 +577,40 @@
                 Evaluación v2 (<code>v2_estricta</code>): comprobando estado de base limpia y binario <code>llama-server</code>...
               </div>
               <div class="phase4-filter-bar" style="flex-wrap:wrap;gap:10px;align-items:center;">
-                <select id="launch-v2-mode" class="compact-select" aria-label="Modo de evaluación v2" style="max-width:225px;">
-                  <option value="escalera_adaptativa">v2 · Escalera adaptativa (k=2)</option>
+                <select id="launch-v2-mode" class="compact-select" aria-label="Modo de evaluación v2" style="max-width:225px;" title="Cribado (k=2) corta pronto en niveles difíciles; Certificación (k=3) evalúa siempre los 10 niveles con 3 variantes">
+                  <option value="escalera_adaptativa">v2 · Cribado adaptativo (k=2)</option>
                   <option value="certificacion_completa">v2 · Certificación L1–L10 (k=3)</option>
+                </select>
+                <select id="launch-hw-profile" class="compact-select" aria-label="Perfil de barrido hardware y contexto" style="max-width:245px;" title="Controla hasta qué ventana de contexto y profundidad llega la Fase 1 de ajuste físico">
+                  <option value="estandar" selected>HW: Estándar (ctx hasta 16K · rec.)</option>
+                  <option value="rapido">HW: Rápido (ctx hasta 4K)</option>
+                  <option value="exhaustivo">HW: Exhaustivo (máx. óptimo 32K)</option>
+                </select>
+                <select id="launch-hw-objective" class="compact-select" aria-label="Objetivo de optimización hardware" style="max-width:215px;" title="Prioridad de velocidad durante el barrido físico (generación vs lectura de documentos)">
+                  <option value="equilibrado" selected>Objetivo: Equilibrado</option>
+                  <option value="chat">Objetivo: Chat (prioriza tok/s)</option>
+                  <option value="agente_contexto_largo">Objetivo: RAG / Contexto largo</option>
+                  <option value="coder_ast">Objetivo: Código AST</option>
                 </select>
                 <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Exclusivo: ejecuta el flujo completo v2 (Barrido HW + CAM v2 + 16 Técnicas + 10 Creativas; o Embeddings v2) sin otros parámetros">
                   <input id="launch-opt-auto" type="checkbox" />
                   <strong>⚡ Auto v2 (exclusivo)</strong>
                 </label>
-                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Fase 1: Barrido HW progresivo en 2 niveles (llama.cpp)">
                   <input id="launch-opt-llama" type="checkbox" />
-                  <span>Barrido HW (llama)</span>
+                  <span>1. Barrido HW (llama)</span>
                 </label>
-                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="16 Especialidades Técnicas L1–L10 (o Embeddings v2 en modelos embedding)">
-                  <input id="launch-opt-score" type="checkbox" />
-                  <span>16 Técnicas v2 / Emb v2</span>
-                </label>
-                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Fase 2: Búsqueda direccional de 3 regímenes de temperatura (T_prec, T_eq, T_creat) + hold-out antes de las especialidades">
                   <input id="launch-opt-cam" type="checkbox" />
-                  <span>CAM v2</span>
+                  <span>2. CAM v2</span>
                 </label>
-                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Fase 3: 16 Especialidades Técnicas L1–L10 con T_prec/T_eq de CAM v2 (o Embeddings v2 en modelos embedding)">
+                  <input id="launch-opt-score" type="checkbox" />
+                  <span>3. 16 Técnicas v2 / Emb v2</span>
+                </label>
+                <label class="composer-model-wrap" style="font-size:12px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="Fase 4: 10 Especialidades Creativas L1–L10 con T_creat + min_p de CAM v2">
                   <input id="launch-opt-creativas" type="checkbox" />
-                  <span>10 Creativas v2</span>
+                  <span>4. 10 Creativas v2</span>
                 </label>
                 <select id="launch-opt-esp-select" class="compact-select" aria-label="Añadir métrica individual" style="max-width:210px;">
                   <option value="">Añadir métrica individual...</option>
@@ -622,8 +626,8 @@
             <div class="downloads-section card" id="phase2-gen-models-section" style="margin-top:8px;">
               <div class="card-header row-between" style="flex-wrap:wrap;gap:8px;">
                 <div>
-                  <h3>Modelos Generativos (JSON, Código AST y Fidelidad)</h3>
-                  <span class="muted-text" style="font-size:11.5px;">1 clic: expandir/comprimir · 2º clic en ficha expandida: ficha maestra completa</span>
+                  <h3>Modelos Generativos (Evaluación v2_estricta · 26 Especialidades)</h3>
+                  <span class="muted-text" style="font-size:11.5px;">1 clic: expandir/comprimir · 2º clic en ficha expandida: ficha maestra v2 con trazas de fallo</span>
                 </div>
                 <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
                   <select id="gen-export-format" class="compact-select" aria-label="Formato de exportación generativos" style="max-width:86px;">
@@ -631,7 +635,7 @@
                     <option value="xls">XLS</option>
                     <option value="ods">ODS</option>
                   </select>
-                  <button id="btn-gen-export" class="btn btn-outline btn-xs" type="button" title="Exporta las 38 columnas (fila 2 con descripción) de modelos generativos">Exportar generativos</button>
+                  <button id="btn-gen-export" class="btn btn-outline btn-xs" type="button" title="Exporta las 39 columnas v2 (fila 2 con descripción) de modelos generativos">Exportar generativos</button>
                 </div>
               </div>
               <div id="phase2-gen-filters-bar" class="phase4-filter-bar">
@@ -640,18 +644,19 @@
                   <option value="pendientes">Con afinamientos pendientes</option>
                   <option value="sin_nada">Sin ningún afinamiento</option>
                   <option value="sin_barrido">Sin barrido HW</option>
-                  <option value="sin_precision">Sin tests precisión</option>
-                  <option value="sin_cam">Sin calibración CAM</option>
-                  <option value="sin_16esp">Sin 16 Especialidades</option>
-                  <option value="sin_10creat">Sin 10 Creativas</option>
+                  <option value="sin_precision">Sin evaluación v2</option>
+                  <option value="sin_cam">Sin calibración CAM v2</option>
+                  <option value="sin_16esp">Sin 16 Técnicas v2</option>
+                  <option value="sin_10creat">Sin 10 Creativas v2</option>
                   <option value="completo">Afinamiento completo</option>
                 </select>
                 <select id="gen-filter-metrica" class="compact-select" aria-label="Métrica para filtrar">
-                  <option value="">Filtrar por métrica...</option>
-                  <option value="score">Score General</option>
-                  <option value="prec">Precisión (%)</option>
-                  <option value="json">Formato JSON (%)</option>
-                  <option value="code">Código AST / Clínico (%)</option>
+                  <option value="">Filtrar por métrica o nombre...</option>
+                  <option value="id">Nombre del modelo</option>
+                  <option value="score">Score v2</option>
+                  <option value="prec">Media v2 (%)</option>
+                  <option value="json">JSON Estricto (%)</option>
+                  <option value="code">Código / Tests (%)</option>
                   <option value="factual">Fidelidad (%)</option>
                   <option value="tok_s">Velocidad (tok/s)</option>
                   <option value="seguridad">Seguridad (%)</option>
@@ -659,23 +664,26 @@
                   <option value="tamano_gb">Tamaño (GB)</option>
                   <option value="esp_global">Media 26 Esp. (%)</option>
                 </select>
-                <select id="gen-filter-op" class="compact-select" aria-label="Operador filtro" style="max-width:74px;">
+                <select id="gen-filter-op" class="compact-select" aria-label="Operador filtro" style="max-width:138px;">
                   <option value="gte">&ge;</option>
                   <option value="lte">&le;</option>
                   <option value="gt">&gt;</option>
+                  <option value="eq">=</option>
+                  <option value="like">LIKE (contiene)</option>
                 </select>
-                <input id="gen-filter-val" type="number" step="any" placeholder="Valor" class="compact-input" style="width:76px;" />
+                <input id="gen-filter-val" type="text" list="gen-model-names-datalist" placeholder="Valor o nombre (% comodín)" class="compact-input" style="width:165px;" />
+                <datalist id="gen-model-names-datalist"></datalist>
                 <button id="btn-gen-apply-filter" class="btn btn-outline btn-xs" type="button">Aplicar filtro</button>
                 <select id="gen-sort-metrica" class="compact-select" aria-label="Ordenar por métrica">
-                  <option value="score">Ordenar: Score General</option>
-                  <option value="prec">Ordenar: Precisión</option>
+                  <option value="score">Ordenar: Score v2</option>
+                  <option value="prec">Ordenar: Media v2</option>
                   <option value="tok_s">Ordenar: Velocidad (tok/s)</option>
                   <option value="seguridad">Ordenar: Seguridad</option>
                   <option value="ttft_ms">Ordenar: TTFT (ms)</option>
                   <option value="tamano_gb">Ordenar: Tamaño (GB)</option>
                   <option value="esp_global">Ordenar: Media 26 Esp.</option>
-                  <option value="json">Ordenar: Formato JSON</option>
-                  <option value="code">Ordenar: Código AST</option>
+                  <option value="json">Ordenar: JSON Estricto</option>
+                  <option value="code">Ordenar: Código / Tests</option>
                   <option value="factual">Ordenar: Fidelidad</option>
                   <option value="fecha">Ordenar: Fecha afinamiento</option>
                   <option value="id">Ordenar: Nombre (A-Z)</option>
@@ -710,18 +718,23 @@
                   <input id="study-only-complete" type="checkbox" checked />
                   <span>Solo completos</span>
                 </label>
+                <select id="study-evidence-filter" class="compact-select" aria-label="Filtrar rankings por nivel de evidencia" style="max-width:195px;" title="Separa rankings de Certificación completa (k=3) frente a Cribado adaptativo (k=2)">
+                  <option value="todos">Evidencia: Todos</option>
+                  <option value="certificacion_completa">Solo Certificados (k=3)</option>
+                  <option value="escalera_adaptativa">Solo Cribado (k=2)</option>
+                </select>
                 <select id="study-metric-filter" class="compact-select" aria-label="Filtrar métrica en estudio" style="margin-left:auto;">
                   <option value="">Todas las métricas</option>
                 </select>
               </div>
-              <div id="phase2-metrics-study-body" class="muted-text" style="font-size:12px;">Cargando rankings desde las métricas guardadas...</div>
+              <div id="phase2-metrics-study-body" class="muted-text" style="font-size:12px;">Carga diferida activa · Pulsa el botón inferior o cualquier pestaña superior para construir los rankings bajo demanda.</div>
             </div>
 
             <div class="downloads-section card" id="phase2-specialized-section" style="margin-top:12px;">
               <div class="subview-toolbar" style="padding:0 0 10px 0;">
                 <div>
                   <h3 style="margin:0;">Modelos Especializados (ASR / Difusión / OCR)</h3>
-                  <p class="muted-text" style="margin:4px 0 0 0;">Detectados automáticamente como incompatibles con <code>Auto 4-en-1</code> de <code>llama-server</code>. El botón queda deshabilitado hasta contar con su motor y métricas propias.</p>
+                  <p class="muted-text" style="margin:4px 0 0 0;">Detectados automáticamente como incompatibles con <code>Auto v2</code> de <code>llama-server</code>. Usan su propio motor y baterías multimodales.</p>
                 </div>
               </div>
               <div id="phase2-specialized-grid" class="phase4-grid"></div>
@@ -753,7 +766,8 @@
                   <option value="evaluado">Evaluados</option>
                 </select>
                 <select id="emb-filter-metrica" class="compact-select" aria-label="Métrica embedding para filtrar">
-                  <option value="">Filtrar por métrica...</option>
+                  <option value="">Filtrar por métrica o nombre...</option>
+                  <option value="id">Nombre del modelo</option>
                   <option value="score">Score General</option>
                   <option value="top1">Top-1 (%)</option>
                   <option value="recall3">Recall@3 (%)</option>
@@ -768,12 +782,15 @@
                   <option value="p95">Latencia P95 (ms)</option>
                   <option value="tamano_gb">Tamaño (GB)</option>
                 </select>
-                <select id="emb-filter-op" class="compact-select" style="max-width:74px;">
+                <select id="emb-filter-op" class="compact-select" aria-label="Operador filtro embeddings" style="max-width:138px;">
                   <option value="gte">&ge;</option>
                   <option value="lte">&le;</option>
                   <option value="gt">&gt;</option>
+                  <option value="eq">=</option>
+                  <option value="like">LIKE (contiene)</option>
                 </select>
-                <input id="emb-filter-val" type="number" step="any" placeholder="Valor" class="compact-input" style="width:76px;" />
+                <input id="emb-filter-val" type="text" list="emb-model-names-datalist" placeholder="Valor o nombre (% comodín)" class="compact-input" style="width:165px;" />
+                <datalist id="emb-model-names-datalist"></datalist>
                 <button id="btn-emb-apply-filter" class="btn btn-outline btn-xs" type="button">Aplicar filtro</button>
                 <select id="emb-sort-metrica" class="compact-select" aria-label="Ordenar embeddings">
                   <option value="score">Ordenar: Score General</option>
@@ -1671,6 +1688,37 @@
         <button id="btn-cancel-os-tuning-modal" class="btn btn-ghost btn-sm" type="button">Ahora no</button>
         <button id="btn-phase1-os-tuning-revert" class="btn btn-outline btn-sm hidden" type="button">Revertir optimización</button>
         <button id="btn-phase1-os-tuning-apply" class="btn btn-primary btn-sm" type="button">Aplicar optimización (1 sola vez)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="logs-viewer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="logs-viewer-title">
+    <div class="modal-card" style="width:min(920px, 96vw);max-width:920px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="logs-viewer-title">Visor de logs en vivo</h2>
+          <p id="logs-viewer-meta" class="muted-text" style="margin:2px 0 0 0;font-size:12px;">Cargando registros locales...</p>
+        </div>
+        <button id="btn-close-logs-modal" class="icon-btn icon-btn-plain" type="button" aria-label="Cerrar">&#10005;</button>
+      </div>
+      <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+        <div class="row-actions" id="logs-viewer-tabs" style="gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-xs" data-log-tab="descargas">Descargas</button>
+          <button type="button" class="btn btn-outline btn-xs" data-log-tab="afinamiento">Afinamiento</button>
+          <button type="button" class="btn btn-outline btn-xs" data-log-tab="motor">Motor interno</button>
+          <button type="button" class="btn btn-outline btn-xs" data-log-tab="chat">Chat</button>
+          <button type="button" class="btn btn-outline btn-xs" data-log-tab="errores">Errores</button>
+        </div>
+        <div class="row-actions" style="gap:6px;flex-wrap:wrap;">
+          <button id="btn-logs-refresh" class="btn btn-outline btn-xs" type="button">Actualizar</button>
+          <button id="btn-logs-copy" class="btn btn-outline btn-xs" type="button">Copiar</button>
+          <button id="btn-logs-open-external" class="btn btn-primary btn-xs" type="button" title="Abrir también en ventana PowerShell independiente">🪟 Abrir consola Windows</button>
+        </div>
+      </div>
+      <pre id="logs-viewer-output" style="margin:0;padding:12px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-family:Consolas,'Cascadia Mono','Courier New',monospace;font-size:12px;line-height:1.45;min-height:280px;max-height:58vh;overflow:auto;white-space:pre-wrap;word-break:break-word;user-select:text;"></pre>
+      <div class="row-between" style="font-size:11.5px;">
+        <span class="muted-text">Actualización automática cada 2 s mientras esta ventana está abierta.</span>
+        <button id="btn-logs-modal-ok" class="btn btn-ghost btn-xs" type="button">Cerrar</button>
       </div>
     </div>
   </div>

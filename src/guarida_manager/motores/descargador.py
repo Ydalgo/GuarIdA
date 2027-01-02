@@ -6,13 +6,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import platform
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+logger = logging.getLogger("guarida.motores.descargador")
 
 from guarida_manager import DIRECTORIO_BINARIOS_CPU, DIRECTORIO_BINARIOS_GPU
 from guarida_manager.downloader.core import (
@@ -21,7 +25,7 @@ from guarida_manager.downloader.core import (
     extraer_zip_seguro,
 )
 from guarida_manager.hardware import detectar_soporte_vulkan
-from guarida_manager.motores.registro import CATALOGO_MOTORES
+from guarida_manager.motores.registro import CATALOGO_MOTORES, _buscar_binario_local
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,24 @@ def _obtener_release_json(repo_github: str, timeout_s: float = 10.0) -> dict[str
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _obtener_releases_recientes_json(repo_github: str, timeout_s: float = 10.0, limite: int = 20) -> list[dict[str, Any]]:
+    if os.environ.get("GUARIDA_MODO_OFFLINE", "1") == "1":
+        raise PermissionError(
+            "Modo Búnker activo: no se puede consultar GitHub para descargar motores sin autorización."
+        )
+    url = f"https://api.github.com/repos/{repo_github}/releases?per_page={max(1, min(30, int(limite)))}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "GuarIdA-MultiMotor-Updater/1.0",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+
+
 def _extraer_sha256_digest(asset: dict[str, Any]) -> Optional[str]:
     digest = str(asset.get("digest") or "").strip()
     if digest.lower().startswith("sha256:"):
@@ -78,13 +100,13 @@ def seleccionar_asset_release(
     tag = str(release_json.get("tag_name") or "latest")
 
     if so == "Windows":
-        ext_ok = (".zip",)
+        ext_ok = (".zip", ".tar.bz2", ".tar.gz", ".tgz")
         os_toks = ("win", "windows")
     elif so == "Linux":
-        ext_ok = (".tar.gz", ".tar.bz2", ".zip")
+        ext_ok = (".tar.gz", ".tar.bz2", ".tgz", ".zip")
         os_toks = ("linux", "ubuntu")
     elif so == "Darwin":
-        ext_ok = (".tar.gz", ".zip")
+        ext_ok = (".tar.gz", ".tar.bz2", ".tgz", ".zip")
         os_toks = ("macos", "darwin", "osx")
     else:
         return None
@@ -101,8 +123,16 @@ def seleccionar_asset_release(
             continue
         if "arm64" in low and so == "Windows":
             continue
+        if "cudart" in low or "-jni" in low or "-lib." in low or "symbols" in low:
+            continue
         if motor_id == "asr-dedicado" and "shared" not in low and "static" not in low and "x64" not in low:
             continue
+        if motor_id == "ocr-dedicado":
+            if any(
+                excl in low
+                for excl in ("mlx", "cuda", "rocm", "jetpack", "arm64", "aarch64", "setup", "debug", "symbols")
+            ):
+                continue
 
         score = 10
         es_vk_asset = "vulkan" in low
@@ -114,6 +144,20 @@ def seleccionar_asset_release(
             score -= 20
         if "x64" in low or "x86_64" in low or "amd64" in low:
             score += 10
+        if "shared" in low and "no-tts" not in low:
+            score += 8
+        if motor_id == "ocr-dedicado":
+            if low in (
+                "ollama-windows-amd64.zip",
+                "ollama-linux-amd64.tgz",
+                "ollama-linux-amd64.tar.gz",
+                "ollama-darwin.tgz",
+            ):
+                score += 60
+            elif so == "Darwin" and low.endswith(".tgz"):
+                score += 12
+        elif low.endswith(".zip"):
+            score += 4
         candidatos.append((score, asset))
 
     if not candidatos:
@@ -147,14 +191,33 @@ def descargar_y_desplegar_motor(
     if motor_id not in CATALOGO_MOTORES:
         raise ValueError(f"Motor no registrado: {motor_id}")
     motor = CATALOGO_MOTORES[motor_id]
-    release_fn = fetcher or _obtener_release_json
-    release_json = release_fn(motor.repo_origen, 12.0)
-
+    if not motor.descargable_auto:
+        raise ValueError(
+            motor.motivo_no_descargable
+            or f"El motor '{motor_id}' no dispone de descarga automática de binarios desde GitHub Releases."
+        )
     usar_vk = False if forzar_cpu else detectar_soporte_vulkan()
-    asset = seleccionar_asset_release(motor_id, release_json, usar_vulkan=usar_vk)
+    asset: Optional[AssetReleaseMultimotor] = None
+    if fetcher is not None:
+        release_json = fetcher(motor.repo_origen, 12.0)
+        asset = seleccionar_asset_release(motor_id, release_json, usar_vulkan=usar_vk)
+    else:
+        try:
+            release_json = _obtener_release_json(motor.repo_origen, 12.0)
+            asset = seleccionar_asset_release(motor_id, release_json, usar_vulkan=usar_vk)
+        except (OSError, urllib.error.URLError, ValueError) as exc_lat:
+            logger.debug("Fallback a /releases recientes para '%s' tras error en /latest: %s", motor_id, exc_lat)
+            asset = None
+        # Fallback: si /releases/latest es una release de pesos o tag sin binarios (ej. sherpa-onnx / llama.cpp), buscar en las ultimas 20
+        if asset is None:
+            for rel_item in _obtener_releases_recientes_json(motor.repo_origen, 12.0, limite=20):
+                cand = seleccionar_asset_release(motor_id, rel_item, usar_vulkan=usar_vk)
+                if cand is not None:
+                    asset = cand
+                    break
     if asset is None:
         raise RuntimeError(
-            f"No se encontró un asset compatible en la última release oficial de '{motor.repo_origen}'."
+            f"No se encontró un asset compatible en las releases oficiales de '{motor.repo_origen}'."
         )
 
     asset.directorio_destino.mkdir(parents=True, exist_ok=True)
@@ -171,5 +234,16 @@ def descargar_y_desplegar_motor(
             extraer_zip_seguro(destino_archivo, asset.directorio_destino)
         else:
             extraer_tar_seguro(destino_archivo, asset.directorio_destino)
+
+    binario_verificado = _buscar_binario_local(
+        motor,
+        (asset.directorio_destino, asset.directorio_destino.parent),
+    )
+    if binario_verificado is None:
+        esperados = ", ".join(motor.binarios_win if platform.system() == "Windows" else motor.binarios_unix)
+        raise RuntimeError(
+            f"El paquete descargado '{asset.nombre_archivo}' no contiene el ejecutable esperado "
+            f"({esperados}) para '{motor_id}'."
+        )
 
     return asset

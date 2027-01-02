@@ -141,6 +141,8 @@ class ClienteLlamaOffline:
         timeout: Optional[float] = None,
         id_slot: Optional[int] = None,
         cache_prompt: Optional[bool] = None,
+        enable_thinking: Optional[bool] = None,
+        min_p: Optional[float] = None,
     ) -> dict[str, Any]:
         """Genera una respuesta de chat usando el endpoint /v1/chat/completions compatible OpenAI."""
         payload: dict[str, Any] = {
@@ -158,6 +160,10 @@ class ClienteLlamaOffline:
             payload["id_slot"] = int(id_slot)
         if cache_prompt is not None:
             payload["cache_prompt"] = bool(cache_prompt)
+        if enable_thinking is not None:
+            payload["chat_template_kwargs"] = {"enable_thinking": bool(enable_thinking)}
+        if min_p is not None:
+            payload["min_p"] = float(min_p)
 
         return self._solicitud_http("/v1/chat/completions", metodo="POST", datos=payload, timeout=timeout)
 
@@ -171,6 +177,7 @@ class ClienteLlamaOffline:
         timeout: Optional[float] = None,
         id_slot: Optional[int] = None,
         cache_prompt: Optional[bool] = None,
+        min_p: Optional[float] = None,
     ) -> Iterator[dict[str, Any]]:
         """Genera una respuesta de chat en streaming SSE emitiendo eventos `delta` y `fin`."""
         payload: dict[str, Any] = {
@@ -187,6 +194,8 @@ class ClienteLlamaOffline:
             payload["id_slot"] = int(id_slot)
         if cache_prompt is not None:
             payload["cache_prompt"] = bool(cache_prompt)
+        if min_p is not None:
+            payload["min_p"] = float(min_p)
 
         url = f"{self.base_url}/v1/chat/completions"
         tiempo_espera = timeout or self.timeout

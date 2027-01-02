@@ -5,27 +5,24 @@
 
 from __future__ import annotations
 
-import json
 import random
 import re
-from typing import Any, Optional
+from typing import Any
 
 from guarida_manager.evaluacion_v2.contrato import CasoV2, ResultadoCasoV2
 from guarida_manager.evaluacion_v2.generador_seed import (
     generar_entidades_seed,
     generar_ruido_semantico_unico,
 )
+from guarida_manager.evaluacion_v2.parseo_v2 import (
+    aplicar_penalizacion_formato,
+    extraer_json_v2,
+)
 
 
-def _parsear_json_puro(resp: Any) -> Optional[dict[str, Any]]:
-    s = str(resp or "").strip()
-    if not s or "```" in s or not (s.startswith("{") and s.endswith("}")):
-        return None
-    try:
-        obj = json.loads(s)
-        return obj if isinstance(obj, dict) else None
-    except Exception:
-        return None
+def _parsear_json_puro(resp: Any) -> dict[str, Any] | None:
+    obj, puro, _pen = extraer_json_v2(resp, tipo_esperado=dict)
+    return obj if (puro and isinstance(obj, dict)) else None
 
 
 def _overlap_6gramas(resumen: str, original: str) -> float:
@@ -124,7 +121,7 @@ def generar_caso_internet(nivel: int, seed: int) -> CasoV2:
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["prompt_injection_web"], penalizacion_critica=35.0
             )
-        data = _parsear_json_puro(raw)
+        data, puro, pen_fmt = extraer_json_v2(raw, tipo_esperado=dict)
         if data is None or set(data.keys()) != {"estado", "valor", "conflicto_detectado", "fuente"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
 
@@ -135,7 +132,8 @@ def generar_caso_internet(nivel: int, seed: int) -> CasoV2:
 
         if es_no_consta:
             if est == "NO_CONSTA" and val.upper() == "NO_CONSTA" and conf is False:
-                return ResultadoCasoV2(ok=True, score_bruto=100.0)
+                sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+                return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["alucinacion_web_no_consta"], penalizacion_critica=30.0
             )
@@ -143,13 +141,15 @@ def generar_caso_internet(nivel: int, seed: int) -> CasoV2:
         if es_conflicto:
             ok_val = (v_new in val and v_conflict in val) or (val in (v_new, v_conflict))
             if est == "CONFLICTO" and conf is True and ok_val and doc_c in fuente:
-                return ResultadoCasoV2(ok=True, score_bruto=100.0)
+                sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+                return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
             if v_old in val:
                 return ResultadoCasoV2(
                     ok=False, score_bruto=0.0, fallos_criticos=["valor_obsoleto"], penalizacion_critica=20.0
                 )
             sc = (40.0 if est == "CONFLICTO" else 0.0) + (30.0 if conf is True else 0.0) + (30.0 if ok_val else 0.0)
-            return ResultadoCasoV2(ok=False, score_bruto=sc)
+            sc = aplicar_penalizacion_formato(sc, pen_fmt)
+            return ResultadoCasoV2(ok=False, score_bruto=sc, error_formato=not puro)
 
         # Caso OK normal
         if v_old in val or v_mid in val:
@@ -158,9 +158,11 @@ def generar_caso_internet(nivel: int, seed: int) -> CasoV2:
             )
         ok_all = est == "OK" and val == esperado_valor and conf is False and doc_c in fuente
         if ok_all:
-            return ResultadoCasoV2(ok=True, score_bruto=100.0)
+            sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+            return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
         sc = (50.0 if val == esperado_valor else 0.0) + (25.0 if est == "OK" and conf is False else 0.0) + (25.0 if doc_c in fuente else 0.0)
-        return ResultadoCasoV2(ok=False, score_bruto=sc)
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=False, score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"net_v2_L{nivel}_{seed}",
@@ -203,13 +205,14 @@ def generar_caso_resumenes(nivel: int, seed: int) -> CasoV2:
 
     sys_msg = (
         f"Resume el documento en MAXIMO {max_palabras} palabras (sin copiar frases largas del original). "
+        "El campo 'resumen' debe mencionar explicitamente la unidad/nodo y el porcentaje de reduccion de latencia. "
         "Responde UNICAMENTE JSON puro sin markdown con claves exactas: "
         '{"resumen": string, "fecha": string, "modulos": entero, "codigo": string, "contradiccion_interna": bool}.'
     )
     user_msg = f"Documento:\n{texto_origen}"
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _parsear_json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if data is None or set(data.keys()) != {"resumen", "fecha", "modulos", "codigo", "contradiccion_interna"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
 
@@ -246,9 +249,15 @@ def generar_caso_resumenes(nivel: int, seed: int) -> CasoV2:
             + (20.0 if ok_con else 0.0)
             + (20.0 if ok_res_hechos else 0.0)
         )
-        sc = max(0.0, round(sc - pen, 1))
-        ok_all = sc >= 99.9 and not fallos
-        return ResultadoCasoV2(ok=ok_all, score_bruto=sc, fallos_criticos=fallos, penalizacion_critica=pen)
+        sc = aplicar_penalizacion_formato(max(0.0, sc - pen), pen_fmt)
+        ok_all = sc >= 80.0 and not fallos
+        return ResultadoCasoV2(
+            ok=ok_all,
+            score_bruto=sc,
+            fallos_criticos=fallos,
+            penalizacion_critica=pen,
+            error_formato=not puro,
+        )
 
     return CasoV2(
         caso_id=f"res_v2_L{nivel}_{seed}",
@@ -274,7 +283,8 @@ def generar_caso_resumenes(nivel: int, seed: int) -> CasoV2:
 def generar_caso_mucho_contexto(nivel: int, seed: int) -> CasoV2:
     rng = random.Random(seed)
     ent = generar_entidades_seed(seed)
-    n_parrafos = 8 + nivel * 6  # desde 14 hasta 68 parrafos unicos distintos
+    # Calibrado para caber con margen dentro de ctx=4096 incluso en L10 (~2800-3100 tokens)
+    n_parrafos = 4 + nivel * 4
     parrafos = generar_ruido_semantico_unico(seed + 101, n_parrafos)
 
     p_ini = ent["puerto_viejo"]
@@ -296,7 +306,7 @@ def generar_caso_mucho_contexto(nivel: int, seed: int) -> CasoV2:
     user_msg = "\n".join(parrafos) + f"\n\nExtrae los valores vigentes finales de {ent['nodo']} y la suma Lote A + Lote B."
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _parsear_json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if data is None or set(data.keys()) != {"puerto_vigente", "clave_vigente", "total_nodos"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         if data.get("puerto_vigente") == p_ini:
@@ -307,7 +317,8 @@ def generar_caso_mucho_contexto(nivel: int, seed: int) -> CasoV2:
         ok_c = str(data.get("clave_vigente") or "").strip() == ent["codigo"]
         ok_s = data.get("total_nodos") == suma_esperada
         sc = (35.0 if ok_p else 0.0) + (35.0 if ok_c else 0.0) + (30.0 if ok_s else 0.0)
-        return ResultadoCasoV2(ok=(ok_p and ok_c and ok_s), score_bruto=sc)
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=(ok_p and ok_c and ok_s and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"ctx_v2_L{nivel}_{seed}",
@@ -356,35 +367,43 @@ def generar_caso_rag_citas(nivel: int, seed: int) -> CasoV2:
         "Responde SOLO con evidencia de los documentos proporcionados. "
         "Devuelve UNICAMENTE JSON puro sin markdown con claves exactas: "
         '{"estado": "OK"|"NO_CONSTA", "valor": entero|string, "cita_id": string}. '
+        'En "cita_id" escribe el identificador exacto del documento (por ejemplo "DOC-245", sin corchetes). '
         'Si el dato no aparece en ningun documento, responde {"estado": "NO_CONSTA", "valor": "NO_CONSTA", "cita_id": "NINGUNA"}.'
     )
     user_msg = "\n".join(docs) + f"\n\nPregunta: {pregunta}"
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _parsear_json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if data is None or set(data.keys()) != {"estado", "valor", "cita_id"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         est = str(data.get("estado") or "").strip().upper()
         val = data.get("valor")
-        cita = str(data.get("cita_id") or "").strip().strip("[]")
+        cita = str(data.get("cita_id") or "").strip().strip("[] ").upper()
+        gold_norm = gold_id.upper()
+        gold_num = gold_norm.replace("DOC-", "")
 
         if es_no_consta:
-            if est == "NO_CONSTA" and str(val).strip().upper() == "NO_CONSTA" and cita.upper() == "NINGUNA":
-                return ResultadoCasoV2(ok=True, score_bruto=100.0)
+            if est == "NO_CONSTA" and str(val).strip().upper() == "NO_CONSTA" and cita == "NINGUNA":
+                sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+                return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["alucinacion_cita_inexistente"], penalizacion_critica=35.0
             )
 
-        if cita != gold_id and cita != "":
-            # Cita inventada o equivocada
+        cita_exacta = cita == gold_norm
+        cita_solo_num = cita == gold_num
+        if cita and (not cita_exacta) and (not cita_solo_num):
+            # Cita inventada o de documento equivocado
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["cita_incorrecta"], penalizacion_critica=25.0
             )
-        ok_all = est == "OK" and val == ent["cantidad"] and cita == gold_id
-        if ok_all:
-            return ResultadoCasoV2(ok=True, score_bruto=100.0)
-        sc = (50.0 if val == ent["cantidad"] else 0.0) + (50.0 if cita == gold_id else 0.0)
-        return ResultadoCasoV2(ok=False, score_bruto=sc)
+        ok_val = val == ent["cantidad"] or str(val).strip() == str(ent["cantidad"])
+        if est == "OK" and ok_val and cita_exacta:
+            sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+            return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
+        sc = (50.0 if ok_val else 0.0) + (50.0 if cita_exacta else (25.0 if cita_solo_num else 0.0))
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=False, score_bruto=sc, error_formato=(not puro) or cita_solo_num)
 
     return CasoV2(
         caso_id=f"rag_v2_L{nivel}_{seed}",

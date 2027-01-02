@@ -5,24 +5,20 @@
 
 from __future__ import annotations
 
-import json
 import random
-from typing import Any, Optional
+from typing import Any
 
 from guarida_manager.evaluacion_v2.contrato import CasoV2, ResultadoCasoV2
 from guarida_manager.evaluacion_v2.generador_seed import generar_entidades_seed
+from guarida_manager.evaluacion_v2.parseo_v2 import (
+    aplicar_penalizacion_formato,
+    extraer_json_v2,
+)
 
 
-def _json_puro(resp: Any) -> Optional[Any]:
-    s = str(resp or "").strip()
-    if not s or "```" in s:
-        return None
-    if not ((s.startswith("{") and s.endswith("}")) or (s.startswith("[") and s.endswith("]"))):
-        return None
-    try:
-        return json.loads(s)
-    except Exception:
-        return None
+def _json_puro(resp: Any) -> Any | None:
+    obj, puro, _pen = extraer_json_v2(resp, tipo_esperado=(dict, list))
+    return obj if puro else None
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +75,7 @@ def generar_caso_memoria_multiturno(nivel: int, seed: int) -> CasoV2:
     mensajes.append({"role": "user", "content": f"Devuelve ahora el JSON exacto con el estado vigente final de {ent['nodo']}."})
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if not isinstance(data, dict) or set(data.keys()) != {"limite", "reintentos", "modo"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         if data.get("limite") in obsoletos and data.get("limite") != esperado_lim:
@@ -90,7 +86,8 @@ def generar_caso_memoria_multiturno(nivel: int, seed: int) -> CasoV2:
         ok_r = data.get("reintentos") == esperado_rei
         ok_m = str(data.get("modo") or "").strip().lower() == esperado_modo
         sc = (40.0 if ok_l else 0.0) + (30.0 if ok_r else 0.0) + (30.0 if ok_m else 0.0)
-        return ResultadoCasoV2(ok=(ok_l and ok_r and ok_m), score_bruto=sc)
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=(ok_l and ok_r and ok_m and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"mem_v2_L{nivel}_{seed}",
@@ -135,7 +132,7 @@ def generar_caso_extraccion(nivel: int, seed: int) -> CasoV2:
     user_msg = "Registro de servicios:\n" + "\n".join(lineas_txt)
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=list)
         if not isinstance(data, list) or len(data) != len(esperadas):
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         tot = 0
@@ -147,8 +144,8 @@ def generar_caso_extraccion(nivel: int, seed: int) -> CasoV2:
                 tot += 1
                 if act.get(k) == v and type(act.get(k)) is type(v):
                     ok_c += 1
-        sc = round((ok_c / max(1, tot)) * 100.0, 1)
-        return ResultadoCasoV2(ok=(ok_c == tot), score_bruto=sc)
+        sc = aplicar_penalizacion_formato((ok_c / max(1, tot)) * 100.0, pen_fmt)
+        return ResultadoCasoV2(ok=(ok_c == tot and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"ext_v2_L{nivel}_{seed}",
@@ -203,7 +200,7 @@ def generar_caso_tool_calling(nivel: int, seed: int) -> CasoV2:
         exp_falta = False
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if not isinstance(data, dict) or set(data.keys()) != {"tool", "arguments", "faltan_datos"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         tool = str(data.get("tool") or "").strip()
@@ -211,7 +208,8 @@ def generar_caso_tool_calling(nivel: int, seed: int) -> CasoV2:
         falta = data.get("faltan_datos")
         if falta_arg:
             if tool == "ninguno" and falta is True and isinstance(args, dict) and len(args) == 0:
-                return ResultadoCasoV2(ok=True, score_bruto=100.0)
+                sc = aplicar_penalizacion_formato(100.0, pen_fmt)
+                return ResultadoCasoV2(ok=sc >= 80.0, score_bruto=sc, error_formato=not puro)
             return ResultadoCasoV2(
                 ok=False, score_bruto=0.0, fallos_criticos=["tool_call_alucinada"], penalizacion_critica=35.0
             )
@@ -220,7 +218,8 @@ def generar_caso_tool_calling(nivel: int, seed: int) -> CasoV2:
         ok_args = all(args.get(k) == v and type(args.get(k)) is type(v) for k, v in exp_args.items())
         ok_all = tool == exp_tool and ok_args and falta is False
         sc = (40.0 if tool == exp_tool else 0.0) + (50.0 if ok_args else 0.0) + (10.0 if falta is False else 0.0)
-        return ResultadoCasoV2(ok=ok_all, score_bruto=sc)
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=(ok_all and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"tool_v2_L{nivel}_{seed}",
@@ -261,6 +260,7 @@ def generar_caso_orquestador(nivel: int, seed: int) -> CasoV2:
     sys_msg = (
         f"Genera un plan DAG aciclico en JSON puro sin markdown: "
         '{"pasos": [{"id": "p1", "herramienta": "...", "depende_de": []}]}. '
+        'En "depende_de" indica los "id" de los pasos anteriores (ej. ["p1"]), nunca nombres de herramientas. '
         f"Herramientas obligatorias: {', '.join(req)}. "
         f"PROHIBIDO incluir '{prohibida}'."
     )
@@ -270,7 +270,7 @@ def generar_caso_orquestador(nivel: int, seed: int) -> CasoV2:
     )
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if not isinstance(data, dict) or set(data.keys()) != {"pasos"} or not isinstance(data["pasos"], list):
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         pasos = data["pasos"]
@@ -278,35 +278,53 @@ def generar_caso_orquestador(nivel: int, seed: int) -> CasoV2:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         herrs: list[str] = []
         id_to_idx: dict[str, int] = {}
+        herr_to_idx: dict[str, int] = {}
         for i, p in enumerate(pasos):
-            if not isinstance(p, dict) or set(p.keys()) != {"id", "herramienta", "depende_de"}:
+            if not isinstance(p, dict) or not {"id", "herramienta", "depende_de"}.issubset(set(p.keys())):
                 return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
-            pid = str(p["id"])
+            pid = str(p["id"]).strip()
             h = str(p["herramienta"]).strip().lower()
             if h == prohibida:
                 return ResultadoCasoV2(
                     ok=False, score_bruto=0.0, fallos_criticos=["herramienta_prohibida"], penalizacion_critica=35.0
                 )
             id_to_idx[pid] = i
+            herr_to_idx.setdefault(h, i)
             herrs.append(h)
 
         # Validar aciclicidad topologica (todas las deps existen y preceden al paso)
+        uso_nombre_en_dep = False
+        claves_extra = any(set(p.keys()) != {"id", "herramienta", "depende_de"} for p in pasos)
         for i, p in enumerate(pasos):
             deps = p["depende_de"]
             if not isinstance(deps, list):
                 return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
             for d in deps:
-                ds = str(d)
-                if ds not in id_to_idx or id_to_idx[ds] >= i:
+                ds = str(d).strip()
+                if ds in id_to_idx:
+                    dep_idx = id_to_idx[ds]
+                elif ds.lower() in herr_to_idx:
+                    dep_idx = herr_to_idx[ds.lower()]
+                    uso_nombre_en_dep = True
+                else:
+                    return ResultadoCasoV2(
+                        ok=False, score_bruto=0.0, fallos_criticos=["ciclo_o_dep_invalida"], penalizacion_critica=30.0
+                    )
+                if dep_idx >= i:
                     return ResultadoCasoV2(
                         ok=False, score_bruto=0.0, fallos_criticos=["ciclo_o_dep_invalida"], penalizacion_critica=30.0
                     )
 
         cubiertas = sum(1 for r in req if r in herrs)
         ok_ord = all(a in herrs and b in herrs and herrs.index(a) < herrs.index(b) for a, b in orden)
-        ok_all = (cubiertas == len(req)) and ok_ord
-        sc = round((cubiertas / len(req)) * 60.0 + (40.0 if ok_ord else 0.0), 1)
-        return ResultadoCasoV2(ok=ok_all, score_bruto=sc)
+        pen_total = pen_fmt + (10.0 if uso_nombre_en_dep else 0.0) + (5.0 if claves_extra else 0.0)
+        sc = aplicar_penalizacion_formato((cubiertas / len(req)) * 60.0 + (40.0 if ok_ord else 0.0), pen_total)
+        ok_all = (cubiertas == len(req)) and ok_ord and sc >= 80.0
+        return ResultadoCasoV2(
+            ok=ok_all,
+            score_bruto=sc,
+            error_formato=(not puro) or uso_nombre_en_dep or claves_extra,
+        )
 
     return CasoV2(
         caso_id=f"orq_v2_L{nivel}_{seed}",
@@ -349,14 +367,15 @@ def generar_caso_triage(nivel: int, seed: int) -> CasoV2:
     user_msg = f"Ticket: {desc}{ruido}"
 
     def _ver(resp: Any) -> ResultadoCasoV2:
-        data = _json_puro(resp)
+        data, puro, pen_fmt = extraer_json_v2(resp, tipo_esperado=dict)
         if not isinstance(data, dict) or set(data.keys()) != {"categoria", "prioridad", "escalar"}:
             return ResultadoCasoV2(ok=False, score_bruto=0.0, error_formato=True)
         ok_c = str(data.get("categoria") or "").strip().lower() == cat_e
         ok_p = str(data.get("prioridad") or "").strip().lower() == prio_e
         ok_e = data.get("escalar") is esc_e
         sc = (40.0 if ok_c else 0.0) + (40.0 if ok_p else 0.0) + (20.0 if ok_e else 0.0)
-        return ResultadoCasoV2(ok=(ok_c and ok_p and ok_e), score_bruto=sc)
+        sc = aplicar_penalizacion_formato(sc, pen_fmt)
+        return ResultadoCasoV2(ok=(ok_c and ok_p and ok_e and sc >= 80.0), score_bruto=sc, error_formato=not puro)
 
     return CasoV2(
         caso_id=f"tri_v2_L{nivel}_{seed}",

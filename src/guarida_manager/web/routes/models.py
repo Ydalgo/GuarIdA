@@ -120,19 +120,66 @@ def _get_motores_estado(handler: Any, _qs: dict[str, list[str]]) -> None:
 
 
 def _post_motores_descargar(handler: Any, body: dict[str, Any]) -> None:
-    from guarida_manager.motores import descargar_y_desplegar_motor
+    from guarida_manager.motores import CATALOGO_MOTORES, descargar_y_desplegar_motor
 
+    ctrl = handler.controlador
     motor_id = str(body.get("motor_id") or "").strip()
     if not motor_id:
         handler._enviar_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "Falta 'motor_id'."})
         return
+    def_mot = CATALOGO_MOTORES.get(motor_id)
+    nombre_mot = def_mot.nombre if def_mot else motor_id
+    job_id = f"motor:{motor_id}"
     autorizado = bool(body.get("autorizado_bunker"))
-    with handler.controlador.autorizar_accion_bunker(
+    ultimo_pct = [-15.0]
+
+    def _cb_motor(msg: str, pct: float) -> None:
+        p = round(float(pct or 0.0), 1)
+        desc_mb, tot_mb = ctrl._extraer_mb_progreso(msg)
+        ctrl._registrar_trabajo_descarga(
+            job_id=job_id,
+            nombre=nombre_mot,
+            tipo="herramienta",
+            estado="descargando",
+            pct=p,
+            mensaje=str(msg or ""),
+            tamano_total_mb=tot_mb,
+            descargado_mb=desc_mb,
+        )
+        if p - ultimo_pct[0] >= 15.0 or p >= 100.0:
+            ultimo_pct[0] = p
+            ctrl._consola(f"Motor [{motor_id}] {p:.0f}% · {msg}", "DESCARGA")
+
+    with ctrl.autorizar_accion_bunker(
         f"descargar motor '{motor_id}'", autorizado_explicito=autorizado
     ):
+        ctrl._consola(f"Iniciando descarga de motor especializado '{motor_id}'...", "DESCARGA")
+        ctrl._registrar_trabajo_descarga(
+            job_id=job_id,
+            nombre=nombre_mot,
+            tipo="herramienta",
+            estado="descargando",
+            pct=0.0,
+            mensaje="Consultando release oficial en GitHub...",
+            reiniciar_si_inactivo=True,
+        )
         try:
             asset = descargar_y_desplegar_motor(
-                motor_id, forzar_cpu=bool(body.get("forzar_cpu", False))
+                motor_id,
+                forzar_cpu=bool(body.get("forzar_cpu", False)),
+                callback_progreso=_cb_motor,
+            )
+            ctrl._registrar_trabajo_descarga(
+                job_id=job_id,
+                nombre=nombre_mot,
+                tipo="herramienta",
+                estado="ok",
+                pct=100.0,
+                mensaje=f"Instalado ({asset.tag_name})",
+            )
+            ctrl._consola(
+                f"Motor especializado '{motor_id}' instalado ({asset.tag_name} -> {asset.directorio_destino}).",
+                "DESCARGA",
             )
             handler._enviar_json(
                 HTTPStatus.OK,
@@ -147,7 +194,17 @@ def _post_motores_descargar(handler: Any, body: dict[str, Any]) -> None:
                 },
             )
         except Exception as exc:
-            handler._enviar_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": str(exc)})
+            ctrl._registrar_trabajo_descarga(
+                job_id=job_id,
+                nombre=nombre_mot,
+                tipo="herramienta",
+                estado="error",
+                pct=0.0,
+                mensaje=str(exc),
+            )
+            ctrl._consola(f"[DESCARGA] Error descargando motor '{motor_id}': {exc}", "ERROR")
+            status_err = HTTPStatus.BAD_REQUEST if isinstance(exc, ValueError) else HTTPStatus.BAD_GATEWAY
+            handler._enviar_json(status_err, {"ok": False, "error": str(exc)})
 
 
 def _post_motores_plan_barrido(handler: Any, body: dict[str, Any]) -> None:
@@ -258,9 +315,10 @@ def _get_v2_results(handler: Any, qs: dict[str, list[str]]) -> None:
     from guarida_manager.web.servicios.calibracion_v2 import obtener_resultados_v2_ctrl
 
     modelo_id = (qs.get("modelo_id") or [""])[0].strip() or None
+    modo_ejecucion = (qs.get("modo_ejecucion") or [""])[0].strip() or None
     handler._enviar_json(
         HTTPStatus.OK,
-        obtener_resultados_v2_ctrl(handler.controlador, modelo_id=modelo_id),
+        obtener_resultados_v2_ctrl(handler.controlador, modelo_id=modelo_id, modo_ejecucion=modo_ejecucion),
     )
 
 
@@ -274,7 +332,7 @@ def _post_v2_run_specialties(handler: Any, body: dict[str, Any]) -> None:
             especialidades=body.get("especialidades") if isinstance(body.get("especialidades"), list) else None,
             grupo=str(body.get("grupo") or "tecnicas"),
             modo_ejecucion=str(body.get("modo_ejecucion") or "escalera_adaptativa"),
-            temperatura=float(body.get("temperatura") or 0.0),
+            temperatura=(float(body["temperatura"]) if body.get("temperatura") is not None else None),
             en_segundo_plano=bool(body.get("async", True)),
         )
         handler._enviar_json(HTTPStatus.OK, res)
@@ -319,6 +377,8 @@ def _post_v2_run_auto(handler: Any, body: dict[str, Any]) -> None:
             modelo_id=str(body.get("modelo_id") or ""),
             modo_ejecucion=str(body.get("modo_ejecucion") or "escalera_adaptativa"),
             incluir_barrido_hw=bool(body.get("incluir_barrido_hw", True)),
+            perfil_barrido=str(body.get("perfil_barrido") or body.get("perfil") or "estandar"),
+            objetivo_scoring=str(body.get("objetivo_scoring") or "equilibrado"),
             en_segundo_plano=bool(body.get("async", True)),
         )
         handler._enviar_json(HTTPStatus.OK, res)
@@ -567,7 +627,8 @@ _POST_ROUTES: dict[str, PostHandler] = {
         HTTPStatus.OK,
         h.controlador.ejecutar_barrido_real_modelo(
             modelo_id=str(b.get("modelo_id") or ""),
-            perfil=str(b.get("perfil") or "rapido"),
+            perfil=str(b.get("perfil") or b.get("perfil_barrido") or "estandar"),
+            objetivo_scoring=(str(b.get("objetivo_scoring") or "").strip() or None),
             en_segundo_plano=bool(b.get("async", False)),
         ),
     ),

@@ -8,7 +8,7 @@
 
   const PASOS_LABELS_MAP = {
     7: ["1. Recon.", "2. Temp.", "3. Muestreo", "4. Prompt", "5. Perfiles", "6. Hold-out", "7. Ficha"],
-    6: ["0. Base", "1. GPU (ngl)", "2. Ctx", "3. Batch/FA", "4. KV Cache", "5. Flags"],
+    6: ["1. HW/Motor", "2. GPU (ngl)", "3. KV/FA", "4. Batch", "5. Contexto", "6. Flags/Valid."],
     4: ["1. Carga", "2. JSON", "3. Código AST", "4. Factual"],
     3: ["1. Barrido HW", "2. Tests Precisión", "3. Calibración CAM"],
   };
@@ -47,16 +47,27 @@
         })
         .join("");
     const autoEtapasHtml =
-      totalEtapas === 3
-        ? `<div class="cal-steps-row" style="margin-bottom:4px;">${renderPills(["1. Barrido HW", "2. Precisión", "3. CAM"], etapaAct)}</div>`
-        : "";
-    const pasosLabels = PASOS_LABELS_MAP[totalPasos] || [];
+      totalEtapas === 4
+        ? `<div class="cal-steps-row" style="margin-bottom:4px;">${renderPills(["1. Barrido HW", "2. CAM v2", "3. 16 Técnicas", "4. 10 Creativas"], etapaAct)}</div>`
+        : totalEtapas === 3
+          ? `<div class="cal-steps-row" style="margin-bottom:4px;">${renderPills(["1. Barrido HW", "2. CAM v2", "3. Especialidades"], etapaAct)}</div>`
+          : "";
+    const nombreLow = String(actual?.nombre || "").toLowerCase();
+    const pasoLow = String(actual?.paso_texto || "").toLowerCase();
+    let pasosLabels = PASOS_LABELS_MAP[totalPasos] || [];
+    if (totalPasos === 3) {
+      if ((totalEtapas === 4 && etapaAct === 2) || nombreLow.includes("cam v2") || pasoLow.includes("cam v2")) {
+        pasosLabels = ["1. Motor", "2. 3 Regímenes", "3. Hold-out"];
+      } else if (nombreLow.includes("embeddings v2") || pasoLow.includes("embedding")) {
+        pasosLabels = ["1. Motor Emb.", "2. Hard Neg./AST", "3. Ficha v2"];
+      }
+    }
     const subStepsHtml = pasosLabels.length
       ? `<div class="cal-steps-row">${renderPills(pasosLabels, pasoAct)}</div>`
       : "";
     const badgePasoTxt =
-      totalEtapas === 3
-        ? `Fase ${etapaAct}/3 · ${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`
+      totalEtapas >= 3
+        ? `Fase ${etapaAct}/${totalEtapas} · ${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`
         : `${totalPasos === 7 ? "Sub-fase" : "Paso"} ${pasoAct}/${totalPasos}`;
     return { camStepsHtml: autoEtapasHtml + subStepsHtml, badgePasoTxt };
   }
@@ -71,15 +82,52 @@
     </div>`;
   }
 
-  function renderBannerEnContenedores(banners, html, wireDetails, extraFn) {
+  function _firmaHistorial(historial) {
+    if (!Array.isArray(historial) || !historial.length) return "empty";
+    return historial
+      .map((h) => `${h.id || h.modelo_id || ""}:${h.estado || ""}:${h.fin_hora || ""}:${(h.eventos || []).length}`)
+      .join("|");
+  }
+
+  function _asegurarZonasBanner(container) {
+    let liveEl = container.querySelector(".cal-live-zone");
+    let guideEl = container.querySelector(".cal-guide-zone");
+    let histEl = container.querySelector(".cal-history-zone");
+    if (!liveEl || !guideEl || !histEl) {
+      container.innerHTML = `<div class="cal-live-zone"></div><div class="cal-guide-zone"></div><div class="cal-history-zone"></div>`;
+      liveEl = container.querySelector(".cal-live-zone");
+      guideEl = container.querySelector(".cal-guide-zone");
+      histEl = container.querySelector(".cal-history-zone");
+    }
+    return { liveEl, guideEl, histEl };
+  }
+
+  function renderBannerEnContenedores(banners, opts, wireDetails, extraFn) {
+    const { liveHtml, historial, renderHistoryHtml, renderGuideHtml, state } = opts;
+    const firmaHist = _firmaHistorial(historial);
     banners.forEach((b) => {
-      const prevHistScroll = b.querySelector(".hist-run-list")?.scrollTop || 0;
-      b.innerHTML = html;
+      const { liveEl, guideEl, histEl } = _asegurarZonasBanner(b);
       b.classList.remove("hidden");
-      const listEl = b.querySelector(".hist-run-list");
-      if (listEl && prevHistScroll > 0) listEl.scrollTop = prevHistScroll;
-      wireDetails(b);
-      if (extraFn) extraFn(b);
+      liveEl.innerHTML = liveHtml;
+
+      // La guia estatica se monta UNA sola vez y jamas se vuelve a refrescar en el polling
+      if (guideEl.getAttribute("data-rendered") !== "1") {
+        guideEl.innerHTML = renderGuideHtml(state.calGuideOpen);
+        guideEl.setAttribute("data-rendered", "1");
+        wireDetails(guideEl);
+      }
+
+      // El historico SOLO se refresca cuando cambia realmente (al finalizar un proceso)
+      if (histEl.getAttribute("data-hist-sig") !== firmaHist) {
+        const prevHistScroll = histEl.querySelector(".hist-run-list")?.scrollTop || 0;
+        histEl.innerHTML = renderHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen);
+        histEl.setAttribute("data-hist-sig", firmaHist);
+        const listEl = histEl.querySelector(".hist-run-list");
+        if (listEl && prevHistScroll > 0) listEl.scrollTop = prevHistScroll;
+        wireDetails(histEl);
+      }
+
+      if (extraFn) extraFn(liveEl, b);
     });
   }
 
@@ -115,15 +163,17 @@
 
     if (!calData || (!calData.activa && !hayErrores)) {
       if (historial.length > 0) {
-        const histHtml = `
+        const liveHtml = `
           <div class="row-between">
             <strong>Cola de Afinamiento (en reposo · ${historial.length} ejecución/es en histórico)</strong>
             <span class="badge badge-muted">Histórico disponible</span>
           </div>
-          ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
-          ${renderTuningExtraGuideHtml(state.calGuideOpen)}
         `;
-        renderBannerEnContenedores(banners, histHtml, wireCalibrationDetailsState);
+        renderBannerEnContenedores(
+          banners,
+          { liveHtml, historial, renderHistoryHtml: renderCalibrationHistoryHtml, renderGuideHtml: renderTuningExtraGuideHtml, state },
+          wireCalibrationDetailsState
+        );
       } else {
         banners.forEach((b) => { b.classList.add("hidden"); b.innerHTML = ""; });
       }
@@ -137,22 +187,25 @@
         .filter((t) => t.estado === "error")
         .map((t) => `<li><strong>${esc(t.nombre || t.modelo_id)}:</strong> ${esc(t.error || "Error")}</li>`)
         .join("");
-      const errHtml = `
+      const liveHtml = `
         <div class="row-between">
           <strong>Tests finalizados con ${res.errores} aviso(s) y ${res.completados} modelo(s) calibrado(s)</strong>
           <button class="btn btn-ghost btn-xs btn-close-cal-banner" type="button">Ocultar</button>
         </div>
         <ul style="margin:4px 0 6px 18px;font-size:12px;color:#fda4af;">${erroresList}</ul>
         <div class="dl-live-queue">${chipsHtml}</div>
-        ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
-        ${renderTuningExtraGuideHtml(state.calGuideOpen)}
       `;
-      renderBannerEnContenedores(banners, errHtml, wireCalibrationDetailsState, (b) => {
-        b.querySelector(".btn-close-cal-banner")?.addEventListener("click", () => {
-          b.classList.add("hidden");
-          syncRightActivityState(undefined, 0);
-        });
-      });
+      renderBannerEnContenedores(
+        banners,
+        { liveHtml, historial, renderHistoryHtml: renderCalibrationHistoryHtml, renderGuideHtml: renderTuningExtraGuideHtml, state },
+        wireCalibrationDetailsState,
+        (liveEl, b) => {
+          liveEl.querySelector(".btn-close-cal-banner")?.addEventListener("click", () => {
+            b.classList.add("hidden");
+            syncRightActivityState(undefined, 0);
+          });
+        }
+      );
       syncRightActivityState(undefined, 0);
       return;
     }
@@ -162,8 +215,16 @@
     const { camStepsHtml, badgePasoTxt } = construirPasosHtml(actual);
     const hintTxt = explicarParametroPaso(actual?.paso_texto);
     const eventos = calData?.eventos || [];
+    const ultimoEv = eventos.length ? String(eventos[eventos.length - 1]) : "";
+    const ahoraMs = Date.now();
+    if (ultimoEv !== state._calLastEventLine) {
+      state._calLastEventLine = ultimoEv;
+      state._calLastEventTs = ahoraMs;
+    }
+    const segSinCambio = state._calLastEventTs ? Math.max(0, Math.floor((ahoraMs - state._calLastEventTs) / 1000)) : 0;
+    const pulsoBadge = `<span class="badge badge-muted" title="Tiempo desde la última traza recibida del motor">⚡ Paso activo · ${segSinCambio}s</span>`;
     const feedHtml = eventos.length
-      ? `<div class="cal-live-feed">${eventos.slice(-7).map((ev) => `<div class="cal-live-feed-line">${esc(ev)}</div>`).join("")}</div>`
+      ? `<div class="cal-live-feed">${eventos.slice(-10).map((ev) => `<div class="cal-live-feed-line">${esc(ev)}</div>`).join("")}</div>`
       : "";
     const pausaTermicaBadge = res.pausa_termica_activa
       ? `<span class="badge badge-amber" style="margin-left:6px;">⏸ Pausa térmica${res.pausa_termica_temp_c != null ? ` (${Number(res.pausa_termica_temp_c).toFixed(0)}°C)` : ""}</span>`
@@ -172,13 +233,13 @@
       ? ` · Pausa térmica: <strong>${esc(formatEta(res.pausa_termica_s))}</strong> (no puntúa)`
       : "";
     const finEstTxt = res.pausa_termica_activa ? "En pausa térmica" : res.hora_fin_est ? `~${res.hora_fin_est}` : "--:--:--";
-    const calHtml = `
+    const liveHtml = `
       <div class="dl-live-grid">
         <div class="dl-live-col">
           <div class="dl-live-head">
             <strong>Proceso actual (${posActual}/${res.total_modelos || 1}): ${esc(actual ? (actual.nombre || actual.modelo_id) : "...")}</strong>
             <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="badge badge-indigo">${esc(badgePasoTxt)}</span>${pausaTermicaBadge}
+              <span class="badge badge-indigo">${esc(badgePasoTxt)}</span>${pulsoBadge}${pausaTermicaBadge}
               <button class="btn btn-outline btn-xs btn-stop-cal" type="button" data-model="${esc(actual?.modelo_id || "")}" title="Detener la tarea de calibración o evaluación en curso">⏹ Parar tarea</button>
             </span>
           </div>
@@ -209,53 +270,56 @@
       </div>
       ${feedHtml}
       <div class="dl-live-queue">${chipsHtml}</div>
-      ${renderTuningExtraGuideHtml(state.calGuideOpen)}
-      ${renderCalibrationHistoryHtml(historial, state.calHistoryOpen, state.calHistoryRunOpen)}
     `;
-    renderBannerEnContenedores(banners, calHtml, wireCalibrationDetailsState, (b) => {
-      const feedEl = b.querySelector(".cal-live-feed");
-      if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
-      b.querySelectorAll(".btn-cancel-queue-item").forEach((btnItem) => {
-        btnItem.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          const mid = btnItem.getAttribute("data-model") || "";
-          if (!mid) return;
-          btnItem.disabled = true;
-          btnItem.textContent = "…";
+    renderBannerEnContenedores(
+      banners,
+      { liveHtml, historial, renderHistoryHtml: renderCalibrationHistoryHtml, renderGuideHtml: renderTuningExtraGuideHtml, state },
+      wireCalibrationDetailsState,
+      (liveEl) => {
+        const feedEl = liveEl.querySelector(".cal-live-feed");
+        if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+        liveEl.querySelectorAll(".btn-cancel-queue-item").forEach((btnItem) => {
+          btnItem.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const mid = btnItem.getAttribute("data-model") || "";
+            if (!mid) return;
+            btnItem.disabled = true;
+            btnItem.textContent = "…";
+            try {
+              const resp = await ctx.api("/api/calibration/cancel", {
+                method: "POST",
+                body: JSON.stringify({ modelo_id: mid }),
+              });
+              const msg = resp?.detencion_activa
+                ? `Detención solicitada para '${mid}'.`
+                : `Tarea '${mid}' quitada de la cola.`;
+              ctx.showToast(msg, "info");
+            } catch (err) {
+              btnItem.disabled = false;
+              btnItem.textContent = "×";
+              ctx.showToast(err.message || "No se pudo cancelar la tarea", "error");
+            }
+          });
+        });
+        liveEl.querySelector(".btn-stop-cal")?.addEventListener("click", async (ev) => {
+          const btn = ev.currentTarget;
+          const mid = btn.getAttribute("data-model") || "";
+          btn.disabled = true;
+          btn.textContent = "Parando...";
           try {
-            const resp = await ctx.api("/api/calibration/cancel", {
+            await ctx.api("/api/calibration/cancel", {
               method: "POST",
-              body: JSON.stringify({ modelo_id: mid }),
+              body: JSON.stringify(mid ? { modelo_id: mid } : {}),
             });
-            const msg = resp?.detencion_activa
-              ? `Detención solicitada para '${mid}'.`
-              : `Tarea '${mid}' quitada de la cola.`;
-            ctx.showToast(msg, "info");
+            ctx.showToast("Detención solicitada. La tarea actual se parará al finalizar el paso en curso.", "info");
           } catch (err) {
-            btnItem.disabled = false;
-            btnItem.textContent = "×";
-            ctx.showToast(err.message || "No se pudo cancelar la tarea", "error");
+            btn.disabled = false;
+            btn.textContent = "⏹ Parar tarea";
+            ctx.showToast(err.message || "No se pudo detener la tarea", "error");
           }
         });
-      });
-      b.querySelector(".btn-stop-cal")?.addEventListener("click", async (ev) => {
-        const btn = ev.currentTarget;
-        const mid = btn.getAttribute("data-model") || "";
-        btn.disabled = true;
-        btn.textContent = "Parando...";
-        try {
-          await ctx.api("/api/calibration/cancel", {
-            method: "POST",
-            body: JSON.stringify(mid ? { modelo_id: mid } : {}),
-          });
-          ctx.showToast("Detención solicitada. La tarea actual se parará al finalizar el paso en curso.", "info");
-        } catch (err) {
-          btn.disabled = false;
-          btn.textContent = "⏹ Parar tarea";
-          ctx.showToast(err.message || "No se pudo detener la tarea", "error");
-        }
-      });
-    });
+      }
+    );
     syncRightActivityState(undefined, Number(res.pendientes || trabajos.length || 1));
   }
 
@@ -287,6 +351,7 @@
     if (allBtn) allBtn.disabled = true;
     if (embBtn) embBtn.disabled = true;
     if (launchBtn) launchBtn.disabled = true;
+    let idleConfirmTicks = 0;
     const tick = async () => {
       try {
         const data = await api("/api/calibration/progress");
@@ -300,6 +365,15 @@
         const cambioEstado = state._calGridSig !== nuevaFirma;
         state._calGridSig = nuevaFirma;
         state.calibrationJobs = map;
+        if (!data.activa) {
+          idleConfirmTicks += 1;
+          // Histeresis de 2 ciclos consecutivos (~2.4s) para evitar falsos cierres entre subfases o trabajos FIFO enlazados
+          if (idleConfirmTicks < 2) {
+            return;
+          }
+        } else {
+          idleConfirmTicks = 0;
+        }
         // Solo actualiza el banner/cola en cada tick; NO recarga toda la pagina si no cambio el estado de ninguna tarea.
         renderCalibrationBanner(ctx, data);
         if (cambioEstado) {

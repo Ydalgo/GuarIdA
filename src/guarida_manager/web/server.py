@@ -1315,12 +1315,17 @@ class ControladorWebGuarida:
         modelo_id: str,
         perfil: str = "rapido",
         en_segundo_plano: bool = False,
+        objetivo_scoring: Optional[str] = None,
     ) -> dict[str, Any]:
         """Delega el barrido empirico real de llama.cpp en `web.servicios.calibracion`."""
         from guarida_manager.web.servicios.calibracion import ejecutar_barrido_real_modelo_ctrl
 
         return ejecutar_barrido_real_modelo_ctrl(
-            ctrl=self, modelo_id=modelo_id, perfil=perfil, en_segundo_plano=en_segundo_plano
+            ctrl=self,
+            modelo_id=modelo_id,
+            perfil=perfil,
+            en_segundo_plano=en_segundo_plano,
+            objetivo_scoring=objetivo_scoring,
         )
 
     def afinar_modelos(self, modelo_id: Optional[str] = None) -> list[dict[str, Any]]:
@@ -2177,8 +2182,16 @@ class ControladorWebGuarida:
                     autorizado_explicito=True,
                 ):
                     self._ejecutar_descarga_modelo_sync(modelo_id)
-            except Exception as _exc_ign:
-                logger.debug("Excepcion controlada en server.py: %s", _exc_ign)
+            except Exception as exc_w:
+                self._registrar_trabajo_descarga(
+                    job_id=modelo_id,
+                    nombre=mod_def.nombre_legible if mod_def else modelo_id,
+                    tipo="modelo",
+                    estado="error",
+                    pct=0.0,
+                    mensaje=str(exc_w),
+                )
+                self._consola(f"[DESCARGA] Error en descarga en segundo plano de '{modelo_id}': {exc_w}", "ERROR")
 
         threading.Thread(target=_worker, daemon=True).start()
         return {"ok": True, "iniciado": True, "modelo_id": modelo_id}
@@ -3535,6 +3548,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
             return
         except PermissionError as exc:
             msg = str(exc)
+            if any(tok in ruta for tok in ("download", "motores", "tools", "updates")):
+                ctrl._consola(f"[DESCARGA] Permiso requerido en POST {ruta}: {msg}", "ERROR")
             self._enviar_json(
                 HTTPStatus.FORBIDDEN,
                 {
@@ -3543,6 +3558,8 @@ document.getElementById('f').addEventListener('submit', async (e) => {
                 },
             )
         except (ValueError, FileNotFoundError) as exc:
+            if any(tok in ruta for tok in ("download", "motores", "tools", "updates")):
+                ctrl._consola(f"[DESCARGA] Error en POST {ruta}: {exc}", "ERROR")
             self._enviar_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except Exception as exc:
             ctrl._consola(f"Error en POST {ruta}: {exc}", "ERROR")

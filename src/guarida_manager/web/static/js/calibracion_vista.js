@@ -7,12 +7,17 @@
   "use strict";
 
   const REGLAS_PARAMETRO_PASO = [
-    [["ngl", "etapa_1", "capas"], "Qué afina: cuántas capas del modelo caben en GPU/iGPU sin saturar memoria."],
-    [["ctx", "contexto", "etapa_2"], "Qué afina: tamaño máximo de conversación y documentos que soporta sin perder velocidad."],
-    [["kv", "cache_type", "etapa_4"], "Qué afina: compresión de la memoria de conversación (f16 vs q8_0/q4_0) para ahorrar RAM/VRAM."],
-    [["batch", "ubatch", "flash", "etapa_3"], "Qué afina: tamaño de lote (batch) y FlashAttention para acelerar la lectura de documentos (RAG)."],
-    [["poll", "spec", "etapa_5", "flags"], "Qué afina: flags avanzados de CPU y decodificación especulativa para ganar tok/s."],
-    [["baseline", "etapa_0", "capacidades"], "Qué mide: línea base en CPU y capacidades reales soportadas por tu binario llama-server."],
+    [["[fase 1/6", "hw/motor", "perfil permanente", "etapa_0", "etapa_hw", "baseline", "capacidades"], "Qué afina: perfil permanente del equipo y motor (hilos CPU, --poll, modo de carga y flags; se guarda una vez y se reutiliza en todos los modelos)."],
+    [["[fase 2/6", "gpu (ngl)", "etapa_1", "etapa_bench_ngl", "capas gpu", "reparto gpu"], "Qué afina: cuántas capas del modelo (ngl / expertos MoE) rinden más en GPU/iGPU, cortando si desborda memoria o cae la velocidad."],
+    [["[fase 3/6", "kv/fa", "etapa_4", "etapa_bench_kv", "flash attention", "nkvo", "cache_type"], "Qué afina: FlashAttention, cuantización de caché KV (K/V) y descarga KV a RAM (-nkvo) para ahorrar VRAM/GTT sin perder calidad."],
+    [["[fase 4/6", "etapa_3", "etapa_bench_batch", "lotes (batch"], "Qué afina: tamaño de lote (batch/ubatch) progresivo para acelerar la lectura de documentos (prefill/RAG) sin agotar memoria."],
+    [["[fase 5/6", "etapa_6", "etapa_bench_ctx", "ventana de contexto", "contexto máximo"], "Qué afina: escalado progresivo de ventana de contexto (2048 → 4096 → …) con corte temprano si desborda o degrada tok/s."],
+    [["[fase 6/6", "flags/valid", "etapa_5", "etapa_bench_spec", "etapa_bench_top", "validando", "cache_ram", "reasoning"], "Qué afina: validación real en llama-server, puerta de calidad y flags runtime (spec-type, cache-ram, reasoning)."],
+    [["ngl", "capas"], "Qué afina: cuántas capas del modelo caben y rinden mejor en GPU/iGPU sin saturar memoria."],
+    [["ctx", "contexto"], "Qué afina: tamaño máximo de conversación y documentos que soporta sin perder velocidad."],
+    [["kv"], "Qué afina: compresión de la memoria de conversación (f16 vs q8_0/q4_0) para ahorrar RAM/VRAM."],
+    [["batch", "ubatch", "flash"], "Qué afina: tamaño de lote (batch) y FlashAttention para acelerar la lectura de documentos (RAG)."],
+    [["poll", "spec", "flags"], "Qué afina: flags avanzados de CPU y decodificación especulativa para ganar tok/s."],
     [["temperatura", "t="], "Qué afina: equilibrio entre respuestas exactas (T baja) y creatividad útil (T media/alta)."],
     [["muestreo", "sampling"], "Qué afina: filtrado de tokens (top_p, min_p, repeat_penalty) para evitar repeticiones."],
     [["prompt", "p0", "p1", "p2"], "Qué afina: qué estilo de prompt madre (Analítico, Creativo, Conciso) rinde mejor en este modelo."],

@@ -28,18 +28,38 @@
     }
   }
 
+  function coincideTextoLikeOIgual(valor, patron, op) {
+    const t = String(valor || "").trim().toLowerCase();
+    const q = String(patron || "").trim().toLowerCase();
+    if (!q) return true;
+    if (op === "eq") return t === q;
+    if (q.includes("%") || q.includes("*")) {
+      const escaped = q.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[%*]+/g, ".*");
+      return new RegExp(`^${escaped}$`, "i").test(t);
+    }
+    return t.includes(q);
+  }
+
   function filtrarYOrdenarEmbeddings(embs, state) {
-    const f = state.embFilters || { estado: "all", metrica: "", op: "gte", val: null, sort: "score", dir: "desc" };
+    const f = state.embFilters || { estado: "all", metrica: "", op: "gte", val: null, valTexto: "", sort: "score", dir: "desc" };
     const out = embs.filter((m) => {
       const has = m.afinamiento?.precision_desglose?.tipo === "embedding";
       if (f.estado === "sin_nada" && has) return false;
       if (f.estado === "evaluado" && !has) return false;
-      if (f.metrica && f.val != null && !Number.isNaN(f.val)) {
+      if (f.metrica === "id") {
+        const q = String(f.valTexto ?? f.val ?? "").trim();
+        if (q) {
+          const okId = coincideTextoLikeOIgual(m.id, q, f.op);
+          const okNom = coincideTextoLikeOIgual(m.nombre_legible, q, f.op);
+          if (!okId && !okNom) return false;
+        }
+      } else if (f.metrica && f.val != null && !Number.isNaN(f.val)) {
         const mv = extraerMetricaEmb(m, f.metrica);
         if (mv == null) return false;
         if (f.op === "gte" && !(mv >= f.val)) return false;
         if (f.op === "lte" && !(mv <= f.val)) return false;
         if (f.op === "gt" && !(mv > f.val)) return false;
+        if (f.op === "eq" && !(Math.abs(mv - f.val) <= 1e-6)) return false;
       }
       return true;
     });
@@ -263,29 +283,58 @@
     if (!$("btn-emb-apply-filter")) return;
     state._embFiltersWired = true;
     const readFilters = () => {
-      const valRaw = $("emb-filter-val")?.value;
+      const metrica = $("emb-filter-metrica")?.value || "";
+      const valRaw = String($("emb-filter-val")?.value ?? "").trim();
+      const valNum = metrica !== "id" && valRaw !== "" ? Number(valRaw) : null;
       state.embFilters = {
         estado: $("emb-filter-estado")?.value || "all",
-        metrica: $("emb-filter-metrica")?.value || "",
+        metrica,
         op: $("emb-filter-op")?.value || "gte",
-        val: valRaw !== "" && valRaw != null ? Number(valRaw) : null,
+        val: valNum != null && !Number.isNaN(valNum) ? valNum : null,
+        valTexto: valRaw,
         sort: $("emb-sort-metrica")?.value || "score",
         dir: $("emb-sort-dir")?.value || "desc",
       };
     };
+    $("emb-filter-metrica")?.addEventListener("change", () => {
+      const met = $("emb-filter-metrica")?.value || "";
+      const opEl = $("emb-filter-op");
+      const valEl = $("emb-filter-val");
+      if (met === "id") {
+        if (opEl && opEl.value !== "eq" && opEl.value !== "like" && opEl.value !== "contains") opEl.value = "like";
+        if (valEl) valEl.placeholder = "Nombre o ID (admite %)";
+      } else {
+        if (opEl && (opEl.value === "like" || opEl.value === "contains")) opEl.value = "gte";
+        if (valEl) valEl.placeholder = "Valor o nombre (% comodín)";
+      }
+    });
+    $("emb-filter-val")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        readFilters();
+        reRender();
+      }
+    });
     $("btn-emb-apply-filter")?.addEventListener("click", () => { readFilters(); reRender(); });
     $("btn-emb-apply-sort")?.addEventListener("click", () => { readFilters(); reRender(); });
     $("emb-filter-estado")?.addEventListener("change", () => { readFilters(); reRender(); });
     $("btn-emb-clear-filters")?.addEventListener("click", () => {
       if ($("emb-filter-estado")) $("emb-filter-estado").value = "all";
       if ($("emb-filter-metrica")) $("emb-filter-metrica").value = "";
-      if ($("emb-filter-val")) $("emb-filter-val").value = "";
+      if ($("emb-filter-op")) $("emb-filter-op").value = "gte";
+      if ($("emb-filter-val")) {
+        $("emb-filter-val").value = "";
+        $("emb-filter-val").placeholder = "Valor o nombre (% comodín)";
+      }
       if ($("emb-sort-metrica")) $("emb-sort-metrica").value = "score";
       if ($("emb-sort-dir")) $("emb-sort-dir").value = "desc";
-      state.embFilters = { estado: "all", metrica: "", op: "gte", val: null, sort: "score", dir: "desc" };
+      state.embFilters = { estado: "all", metrica: "", op: "gte", val: null, valTexto: "", sort: "score", dir: "desc" };
       reRender();
     });
-    $("btn-emb-compute-hybrids")?.addEventListener("click", () => renderStacksHibridos($, esc, allEmbsFn()));
+    $("btn-emb-compute-hybrids")?.addEventListener("click", () => {
+      state._embHybridsLoaded = true;
+      renderStacksHibridos($, esc, allEmbsFn());
+    });
   }
 
   function renderPhase4EmbeddingsGrid(ctx, modelosApi, bus) {
@@ -297,9 +346,28 @@
     wireEmbFilterControls(ctx, reRender, allEmbsFn);
 
     const allEmbs = allEmbsFn();
+    const dlEmb = $("emb-model-names-datalist");
+    if (dlEmb) {
+      const opts = [];
+      const vistos = new Set();
+      for (const m of allEmbs) {
+        if (m.id && !vistos.has(m.id)) {
+          vistos.add(m.id);
+          opts.push(`<option value="${esc(m.id)}"></option>`);
+        }
+        if (m.nombre_legible && !vistos.has(m.nombre_legible)) {
+          vistos.add(m.nombre_legible);
+          opts.push(`<option value="${esc(m.nombre_legible)}"></option>`);
+        }
+      }
+      dlEmb.innerHTML = opts.join("");
+    }
     const winners = state.embWinners || {};
     renderGanadorEmbeddings($("phase4-emb-winner"), esc, winners);
-    renderStacksHibridos($, esc, allEmbs);
+    // Carga diferida: solo calcula combinaciones 2x/3x cuando el usuario pulse "Recalcular stacks 2x y 3x"
+    if (state._embHybridsLoaded) {
+      renderStacksHibridos($, esc, allEmbs);
+    }
     if (!allEmbs.length) {
       grid.innerHTML = `<div class="muted-text">No hay motores de embeddings en disco. Descárgalos en la Fase 1 para probarlos.</div>`;
       return;
@@ -392,5 +460,5 @@
     };
   }
 
-  global.GuarIdAAfinamientoEmbeddings = { crear };
+  global.GuarIdAAfinamientoEmbeddings = { crear, filtrarYOrdenarEmbeddings };
 })(window);

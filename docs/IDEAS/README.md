@@ -119,5 +119,7 @@
 | **IDEA-101** | `IMPLEMENTADAS` | Perfil de 16 especialidades de modelos y almacen historico SQLite de metricas | Evaluacion / Calibracion / SQLite | [`IDEA-101`](IMPLEMENTADAS/IDEA-101-perfil-16-especialidades-y-almacen-metricas.md) |
 | **IDEA-102** | `PLANIFICADAS` | Plan maestro de unificacion arquitectonica, constantes centralizadas y bateria de verificacion | Arquitectura / Calidad / Pruebas | [`IDEA-102`](PLANIFICADAS/IDEA-102-plan-maestro-unificacion-y-verificacion.md) |
 | **IDEA-103** | `PLANIFICADAS` | Integracion opcional de `gt`, `gtm` y `norma` en descargas y contrato asincrono no bloqueante de dos carriles | Descargas / Worker / Chat / MCP | [`IDEA-103`](PLANIFICADAS/IDEA-103-integracion-gt-gtm-norma-y-handoff-asincrono-chat.md) |
+| **IDEA-104** | `PENDIENTES` | Acceso movil Android/iOS sin APK independiente mediante PWA, red local (LAN) y tunel seguro (Opcion 1) | Web UI / Tunel / Seguridad | [`IDEA-104`](PENDIENTES/IDEA-104-acceso-movil-pwa-sin-apk-lan-y-tunel.md) |
+| **IDEA-105** | `PENDIENTES` | Ejecucion 100 % local de GuarIdA dentro de Android ARM64 mediante Termux sin APK independiente (Opcion 2) | Movil / Motor / Telemetria | [`IDEA-105`](PENDIENTES/IDEA-105-ejecucion-local-android-termux-sin-apk.md) |
 
 [Volver al indice principal de documentacion](../README.md)

@@ -581,7 +581,7 @@ class LlamaServerConfig:
     @staticmethod
     def _parsear_extra_args_optima(optima: dict[str, Any]) -> dict[str, Any]:
         claves_meta = (
-            "kv_cache_type_v", "spec_type", "poll", "cache_ram_mib", "reasoning_mode",
+            "kv_cache_type_v", "spec_type", "poll", "load_mode", "cache_ram_mib", "reasoning_mode",
             "cpu_moe", "n_cpu_moe", "moe_cache_mib", "moe_cache_cpu_share", "moe_cache_fit",
             "ctx_shift", "lookup_cache", "model_draft_path", "draft_max", "fit_mode",
         )
@@ -650,6 +650,7 @@ class LlamaServerConfig:
             flash_attn=fa,
             spec_type=parsed["spec_type"],
             poll=parsed["poll"],
+            load_mode=parsed["load_mode"],
             cache_ram_mib=parsed["cache_ram_mib"],
             reasoning_mode=parsed["reasoning_mode"],
             cpu_moe=bool(parsed.get("cpu_moe")),

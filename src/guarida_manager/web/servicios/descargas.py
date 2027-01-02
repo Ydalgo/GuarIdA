@@ -203,7 +203,7 @@ def descargar_herramienta_bunker_ctrl(ctrl: Any, herramienta_id: str, forzar: bo
                     pct=0.0,
                     mensaje=str(exc),
                 )
-                ctrl._consola(f"Error descargando herramienta '{est.id}': {exc}", "ERROR")
+                ctrl._consola(f"[DESCARGA] Error descargando herramienta '{est.id}': {exc}", "ERROR")
                 if est.es_critica:
                     raise
         return {
@@ -262,7 +262,7 @@ def descargar_herramienta_bunker_ctrl(ctrl: Any, herramienta_id: str, forzar: bo
             pct=0.0,
             mensaje=str(exc),
         )
-        ctrl._consola(f"Error descargando herramienta '{hid}': {exc}", "ERROR")
+        ctrl._consola(f"[DESCARGA] Error descargando herramienta '{hid}': {exc}", "ERROR")
         raise
 
 
@@ -390,7 +390,7 @@ def ejecutar_descarga_modelo_sync_ctrl(ctrl: Any, modelo_id: str) -> dict[str, A
             pct=0.0,
             mensaje=str(exc),
         )
-        ctrl._consola(f"Error descargando '{modelo_id}': {exc}", "ERROR")
+        ctrl._consola(f"[DESCARGA] Error descargando '{modelo_id}': {exc}", "ERROR")
         raise
     finally:
         with ctrl._lock_descargas:
@@ -415,16 +415,29 @@ def _ejecutar_lote_modelos_descarga(
 ) -> dict[str, Any]:
     def _lote() -> list[str]:
         ok_ids: list[str] = []
-        with ctrl.autorizar_accion_bunker(
-            f"descargar lote de {len(modelos_ids)} modelo(s)",
-            autorizado_explicito=True,
-        ):
+        try:
+            with ctrl.autorizar_accion_bunker(
+                f"descargar lote de {len(modelos_ids)} modelo(s)",
+                autorizado_explicito=True,
+            ):
+                for mid in modelos_ids:
+                    try:
+                        ctrl._ejecutar_descarga_modelo_sync(mid)
+                        ok_ids.append(mid)
+                    except Exception as exc_item:
+                        ctrl._consola(f"[DESCARGA] Fallo en lote al descargar '{mid}': {exc_item}", "ERROR")
+        except Exception as exc_lote:
             for mid in modelos_ids:
-                try:
-                    ctrl._ejecutar_descarga_modelo_sync(mid)
-                    ok_ids.append(mid)
-                except Exception as _exc_ign:
-                    logger.debug("Excepcion controlada en descargas.py: %s", _exc_ign)
+                if mid not in ok_ids:
+                    ctrl._registrar_trabajo_descarga(
+                        job_id=mid,
+                        nombre=mid,
+                        tipo="modelo",
+                        estado="error",
+                        pct=0.0,
+                        mensaje=str(exc_lote),
+                    )
+            ctrl._consola(f"[DESCARGA] Error en lote de descargas: {exc_lote}", "ERROR")
         return ok_ids
 
     base = {"ok": True, **(extra or {})}

@@ -5,12 +5,18 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import logging
+import os
 import re
+import socket
 import subprocess
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -35,6 +41,11 @@ from guarida_manager.motores.baterias_multimodales import (
 )
 from guarida_manager.motores.registro import CATALOGO_MOTORES, listar_motores_con_estado
 from guarida_manager.telemetry import MonitorTelemetriaHardware
+from guarida_manager.tuning.perfil_hardware_motor import (
+    PerfilHardwareMotor,
+    cargar_perfil_hardware_motor,
+    guardar_perfil_hardware_motor,
+)
 
 logger = logging.getLogger("guarida.motores.ejecutor")
 
@@ -202,6 +213,142 @@ def _construir_comando_candidato(
     return [str(binario), "-m", str(ruta_modelo)]
 
 
+def _es_binario_ollama(binario: Path) -> bool:
+    return binario.name.lower() in {"ollama.exe", "ollama"}
+
+
+def _ejecutar_ocr_con_ollama_aislado(
+    *,
+    binario: Path,
+    ruta_modelo: Path,
+    ruta_imagen: Optional[Path],
+    prompt: str,
+    cand: dict[str, Any],
+    cwd: Path,
+    timeout_s: float = 180.0,
+) -> subprocess.CompletedProcess[str]:
+    """Ejecuta un modelo GGUF 'deepseekocr' via instancia local aislada y efimera de ollama portable."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        puerto = int(s.getsockname()[1])
+
+    models_dir = cwd / f"ollama_models_{puerto}"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    host_addr = f"127.0.0.1:{puerto}"
+    env = dict(os.environ)
+    env.update(
+        {
+            "OLLAMA_HOST": host_addr,
+            "OLLAMA_MODELS": str(models_dir),
+            "OLLAMA_ORIGINS": "http://127.0.0.1",
+            "OLLAMA_NOHISTORY": "1",
+            "OLLAMA_NUM_PARALLEL": "1",
+        }
+    )
+    popen_kw: dict[str, Any] = {
+        "cwd": str(cwd),
+        "env": env,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+    if hasattr(subprocess, "CREATE_NO_WINDOW"):
+        popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    srv = subprocess.Popen([str(binario), "serve"], **popen_kw)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    base_url = f"http://{host_addr}"
+    try:
+        listo = False
+        limite_srv = time.monotonic() + 15.0
+        while time.monotonic() < limite_srv:
+            if srv.poll() is not None:
+                break
+            try:
+                with opener.open(f"{base_url}/api/version", timeout=1.5) as resp:
+                    if resp.status == 200:
+                        listo = True
+                        break
+            except (urllib.error.URLError, TimeoutError, OSError):
+                time.sleep(0.25)
+        if not listo:
+            err_srv = ""
+            if srv.stderr is not None and srv.poll() is not None:
+                err_srv = (srv.stderr.read() or "")[:240]
+            return subprocess.CompletedProcess(
+                [str(binario), "serve"],
+                1,
+                "",
+                f"No se pudo iniciar instancia local aislada de Ollama OCR: {err_srv}",
+            )
+
+        modelfile = cwd / f"Modelfile.ocr.{puerto}"
+        num_gpu = 0 if str(cand.get("device") or "").lower() == "cpu" else 99
+        num_threads = max(1, int(cand.get("threads", 4)))
+        modelfile.write_text(
+            f"FROM {ruta_modelo.resolve()}\n"
+            f"PARAMETER num_thread {num_threads}\n"
+            f"PARAMETER num_gpu {num_gpu}\n",
+            encoding="utf-8",
+        )
+        run_kw: dict[str, Any] = {
+            "cwd": str(cwd),
+            "env": env,
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": min(timeout_s, 120.0),
+            "check": False,
+        }
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            run_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+        proc_create = subprocess.run(
+            [str(binario), "create", "guarida-ocr-eval", "-f", str(modelfile)],
+            **run_kw,
+        )
+        if proc_create.returncode != 0:
+            return proc_create
+
+        imagenes: list[str] = []
+        if ruta_imagen is not None and ruta_imagen.is_file():
+            imagenes.append(base64.b64encode(ruta_imagen.read_bytes()).decode("ascii"))
+        payload = {
+            "model": "guarida-ocr-eval",
+            "prompt": prompt or "Free OCR.",
+            "images": imagenes,
+            "stream": False,
+            "options": {
+                "temperature": 0.0,
+                "num_predict": int(cand.get("max_tokens", 512)),
+            },
+        }
+        req = urllib.request.Request(
+            f"{base_url}/api/generate",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        texto = str(data.get("response") or "")
+        return subprocess.CompletedProcess([str(binario), "generate"], 0, texto, "")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return subprocess.CompletedProcess([str(binario), "generate"], 1, "", str(exc))
+    finally:
+        try:
+            srv.terminate()
+            srv.wait(timeout=4)
+        except (OSError, subprocess.SubprocessError) as exc_term:
+            logger.debug("No se pudo terminar suavemente Ollama OCR aislado: %s", exc_term)
+            try:
+                srv.kill()
+            except OSError as exc_kill:
+                logger.debug("No se pudo forzar cierre de Ollama OCR aislado: %s", exc_kill)
+
+
 def ejecutar_barrido_motor(
     motor_id: str,
     modelo_id: str,
@@ -224,6 +371,14 @@ def ejecutar_barrido_motor(
     flags_set = set(info_bin["flags_soportados"])
 
     hw_info = hw or obtener_informacion_hardware()
+    datos_dir = Path(directorio_datos) if directorio_datos is not None else Path(DIRECTORIO_RAIZ_GUARIDA)
+    hash_hw = str(getattr(hw_info, "hash_hardware", "hw_local") or "hw_local")
+    perfil_hw_prev = cargar_perfil_hardware_motor(
+        motor_id=motor_id,
+        hash_hardware=hash_hw,
+        sha256_binario=info_bin["sha256_binario"],
+        directorio_datos=datos_dir,
+    )
     tam_gb = round(modelo_p.stat().st_size / (1024**3), 2) if modelo_p.is_file() else 1.0
     plan = generar_plan_barrido_hardware(
         motor_id,
@@ -232,12 +387,15 @@ def ejecutar_barrido_motor(
         vram_gb=float(getattr(hw_info, "gtt_disponible_gb", 0.0) or 0.0),
         tamano_gb=tam_gb,
         tiene_gpu=bool(getattr(hw_info, "tiene_aceleracion_gpu", False)),
+        perfil_hw=perfil_hw_prev.a_dict() if perfil_hw_prev else None,
     )
 
     mediciones: list[dict[str, Any]] = []
     mejor_cand: Optional[dict[str, Any]] = None
     mejor_lat = float("inf")
     ultimo_error: Optional[str] = None
+    backends_descartados: set[str] = set()
+    backends_lentos: set[str] = set()
 
     with tempfile.TemporaryDirectory(prefix=f"guarida_barrido_{motor_id}_") as tmp_dir:
         tmp_path = Path(tmp_dir)
@@ -252,6 +410,24 @@ def ejecutar_barrido_motor(
             entrada_aux.write_bytes(wav_bytes)
 
         for idx, cand in enumerate(plan):
+            bk_cand = str(cand.get("backend") or cand.get("device") or cand.get("provider") or "cpu").lower()
+            es_pesado = bool(cand.get("escalon_pesado"))
+            if es_pesado and (bk_cand in backends_descartados or bk_cand in backends_lentos):
+                motivo_poda = (
+                    "desbordamiento/error en escalón previo del mismo backend"
+                    if bk_cand in backends_descartados
+                    else "latencia elevada en escalón base (equipo de recursos limitados)"
+                )
+                mediciones.append(
+                    {
+                        "etapa": cand.get("etapa", f"etapa_{idx}"),
+                        "config": dict(cand),
+                        "ok": False,
+                        "omitido_por_poda": True,
+                        "motivo": motivo_poda,
+                    }
+                )
+                continue
             out_png = tmp_path / f"out_{idx}.png"
             cmd = _construir_comando_candidato(
                 motor_id,
@@ -266,7 +442,18 @@ def ejecutar_barrido_motor(
             )
             t0 = time.perf_counter()
             try:
-                proc = runner(cmd, cwd=tmp_path, timeout_s=timeout_por_etapa_s)
+                if motor_id == "ocr-dedicado" and _es_binario_ollama(binario) and ejecutor_cmd is None:
+                    proc = _ejecutar_ocr_con_ollama_aislado(
+                        binario=binario,
+                        ruta_modelo=modelo_p,
+                        ruta_imagen=entrada_aux,
+                        prompt="Free OCR.",
+                        cand=cand,
+                        cwd=tmp_path,
+                        timeout_s=timeout_por_etapa_s,
+                    )
+                else:
+                    proc = runner(cmd, cwd=tmp_path, timeout_s=timeout_por_etapa_s)
                 lat_s = round(time.perf_counter() - t0, 3)
                 vram_mb = round(max(0.0, MonitorTelemetriaHardware.obtener_vram_usada_real_gb()) * 1024.0, 1)
                 salida_ok = proc.returncode == 0
@@ -292,9 +479,13 @@ def ejecutar_barrido_motor(
                 if salida_ok and lat_s < mejor_lat:
                     mejor_lat = lat_s
                     mejor_cand = dict(cand)
+                if salida_ok and not es_pesado and lat_s > (float(timeout_por_etapa_s) * 0.55):
+                    backends_lentos.add(bk_cand)
                 elif not salida_ok:
+                    backends_descartados.add(bk_cand)
                     ultimo_error = (proc.stderr or proc.stdout or detalle_val.get("error") or f"exit={proc.returncode}")[:240]
             except (OSError, subprocess.SubprocessError) as exc:
+                backends_descartados.add(bk_cand)
                 ultimo_error = str(exc)
                 mediciones.append(
                     {
@@ -314,21 +505,19 @@ def ejecutar_barrido_motor(
             error=ultimo_error or f"Ninguna etapa del barrido de '{motor_id}' completo con exito.",
         )
 
-    datos_dir = Path(directorio_datos) if directorio_datos is not None else Path(DIRECTORIO_RAIZ_GUARIDA)
-    almacen = AlmacenEvaluacionV2(datos_dir / "evaluacion_v2.db")
-    hash_hw = str(getattr(hw_info, "hash_hardware", "hw_local") or "hw_local")
-    almacen.guardar_perfil_global_motor(
-        sha256_binario=info_bin["sha256_binario"],
-        hash_hardware=hash_hw,
+    perfil_nuevo = PerfilHardwareMotor(
         motor_id=motor_id,
+        hash_hardware=hash_hw,
+        sha256_binario=info_bin["sha256_binario"],
         version_motor=info_bin["version_motor"],
         backend_ganador=str(mejor_cand.get("backend") or mejor_cand.get("device") or mejor_cand.get("provider") or "cpu"),
         threads_optimos=int(mejor_cand.get("threads", 4)),
         flags_soportados=info_bin["flags_soportados"],
         flags_descartados=[],
-        mediciones_backends=mediciones,
+        mediciones_hardware=mediciones,
         timestamp_utc=datetime.now(UTC).isoformat(),
     )
+    guardar_perfil_hardware_motor(perfil_nuevo, directorio_datos=datos_dir)
 
     pasos = int(mejor_cand.get("steps") or 0)
     pasos_s = round(pasos / max(0.01, mejor_lat), 2) if pasos > 0 else 0.0
@@ -414,7 +603,18 @@ def ejecutar_test_multimodal_motor(
                 seed=seed,
             )
             t0 = time.perf_counter()
-            proc = runner(cmd, cwd=tmp_path, timeout_s=timeout_por_caso_s)
+            if motor_id == "ocr-dedicado" and _es_binario_ollama(binario) and ejecutor_cmd is None:
+                proc = _ejecutar_ocr_con_ollama_aislado(
+                    binario=binario,
+                    ruta_modelo=modelo_p,
+                    ruta_imagen=entrada_aux,
+                    prompt=prompt,
+                    cand=cfg,
+                    cwd=tmp_path,
+                    timeout_s=timeout_por_caso_s,
+                )
+            else:
+                proc = runner(cmd, cwd=tmp_path, timeout_s=timeout_por_caso_s)
             lat_s = round(time.perf_counter() - t0, 3)
 
             if motor_id == "stable-diffusion-cpp":
