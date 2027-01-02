@@ -167,33 +167,33 @@
     const ctxUtil = desg.contexto_efectivo_tokens != null && Number(desg.contexto_efectivo_tokens) > 0 ? Number(desg.contexto_efectivo_tokens) : null;
     const modoEv = desg.modo_evidencia || m.evaluacion_v2?.modo_evidencia || null;
     const evidenciaBadgeHtml = modoEv === "certificacion_completa"
-      ? `<span class="param-chip badge-emerald" title="Todas las especialidades evaluadas con 10 niveles y 3 variantes (k=3)">Certificado k=3</span>`
+      ? `<span class="param-chip badge-emerald" title="Examen completo: evaluado en los 10 niveles con 3 preguntas distintas por nivel (k=3). Fiable para decidir si conservar este modelo.">Certificado k=3</span>`
       : modoEv === "mixto"
-        ? `<span class="param-chip badge-amber" title="Combina especialidades en certificación (k=3) y cribado (k=2)">Evidencia mixta</span>`
+        ? `<span class="param-chip badge-amber" title="Algunas especialidades pasaron examen completo (k=3) y otras solo cribado rápido (k=2).">Evidencia mixta</span>`
         : modoEv === "escalera_adaptativa"
-          ? `<span class="param-chip badge-cyan" title="Cribado rápido con 2 variantes por nivel y parada temprana (k=2)">Cribado k=2</span>`
+          ? `<span class="param-chip badge-cyan" title="Prueba rápida de descarte (k=2): 2 preguntas por nivel y frena tras 2 niveles fallados seguidos.">Cribado k=2</span>`
           : "";
     const paramPillsHtml = (secTier || camHoldoutPct != null || ttftTier || tokSVal != null || ctxFisico != null || ramMbVal != null)
       ? `<div class="phase4-param-pills">
-           ${secTier ? `<span class="param-chip ${secTier.cls}" title="Puntuación fiable de seguridad_revisor (v2)">Seguridad ${Number(segPct).toFixed(0)}%</span>` : ""}
-           ${camHoldoutPct != null ? `<span class="param-chip ${camValidado === false ? "badge-amber" : "badge-indigo"}" title="${camValidado === false ? "Hold-out CAM no superado; se usan temperaturas base seguras" : "Validación ciega hold-out de CAM v2"}">CAM Hold-out ${Number(camHoldoutPct).toFixed(0)}%${camValidado === false ? " ⚠" : ""}</span>` : ""}
-           ${ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}${ttftFmt ? ` (${ttftFmt})` : ""}</span>` : ""}
-           ${tokSVal != null ? `<span class="param-chip ${speedTier ? speedTier.cls : "badge-muted"}">Vel. Media ${tokSVal.toFixed(1)} tok/s</span>` : ""}
-           ${ctxFisico != null ? `<span class="param-chip badge-muted" title="Ventana física configurada en Fase 1${ctxUtil ? ` · Contexto útil verificado en texto largo: ~${ctxUtil} tokens` : ""}">Ctx ${ctxFisico}${ctxUtil ? ` (útil ~${ctxUtil})` : ""}</span>` : ""}
-           ${ramMbVal != null ? `<span class="param-chip badge-muted" title="Pico de RAM real del proceso de inferencia">RAM ${(ramMbVal / 1024).toFixed(1)} GB</span>` : ""}
+           ${secTier ? `<span class="param-chip ${secTier.cls}" title="Capacidad para detectar vulnerabilidades, fugas y trampas de seguridad (prueba Revisor de las 16 Técnicas)">Seguridad ${Number(segPct).toFixed(0)}%</span>` : ""}
+           ${camHoldoutPct != null ? `<span class="param-chip ${camValidado === false ? "badge-amber" : "badge-indigo"}" title="${camValidado === false ? "Aviso: el examen sorpresa (Hold-out) no alcanzó el 50 %; GuarIdA protege tus resultados usando temperaturas base seguras" : "Nota del examen sorpresa (Hold-out) con preguntas nuevas para confirmar que la temperatura elegida funciona de verdad"}">CAM Hold-out ${Number(camHoldoutPct).toFixed(0)}%${camValidado === false ? " ⚠" : ""}</span>` : ""}
+           ${ttftTier ? `<span class="param-chip ${ttftTier.cls}" title="Espera inicial real (TTFT P95): cuánto tarda el modelo en empezar a escribir la primera palabra">${esc(ttftTier.label)}${ttftFmt ? ` (${ttftFmt})` : ""}</span>` : ""}
+           ${tokSVal != null ? `<span class="param-chip ${speedTier ? speedTier.cls : "badge-muted"}" title="Velocidad media escribiendo respuestas (tokens por segundo; ~15–20 tok/s equivale a lectura cómoda en tiempo real)">Vel. Media ${tokSVal.toFixed(1)} tok/s</span>` : ""}
+           ${ctxFisico != null ? `<span class="param-chip badge-muted" title="Memoria de texto configurada en tu PC: ${ctxFisico} tokens (~${Math.round(ctxFisico * 0.75)} palabras)${ctxUtil ? ` · Contexto útil verificado sin despistarse en texto largo: ~${ctxUtil} tokens` : ""}">Ctx ${ctxFisico}${ctxUtil ? ` (útil ~${ctxUtil})` : ""}</span>` : ""}
+           ${ramMbVal != null ? `<span class="param-chip badge-muted" title="Memoria RAM real máxima que usó tu ordenador para ejecutar este modelo durante las pruebas">RAM ${(ramMbVal / 1024).toFixed(1)} GB</span>` : ""}
          </div>`
       : `<div class="muted-text" style="font-size:11.5px;">Sin métricas de seguridad/velocidad aún</div>`;
 
-    const mkStageBadge = (label, ok, partialText = null) => ok
-      ? `<span class="param-chip badge-emerald" title="${esc(label)}: completado">${esc(label)} ✓</span>`
+    const mkStageBadge = (label, ok, partialText = null, helpTxt = "") => ok
+      ? `<span class="param-chip badge-emerald" title="${esc(helpTxt || `${label}: completado`)}">${esc(label)} ✓</span>`
       : partialText
-        ? `<span class="param-chip badge-amber" title="${esc(label)}: parcial">${esc(label)} ${esc(partialText)}</span>`
-        : `<span class="param-chip badge-muted" title="${esc(label)}: pendiente">${esc(label)}: Pendiente</span>`;
+        ? `<span class="param-chip badge-amber" title="${esc(helpTxt || `${label}: parcial`)}">${esc(label)} ${esc(partialText)}</span>`
+        : `<span class="param-chip badge-muted" title="${esc(helpTxt || `${label}: pendiente`)}">${esc(label)}: Pendiente</span>`;
     const stageBadgesHtml = `<div class="phase4-param-pills" style="margin-top:4px;">
-      ${mkStageBadge("HW", hasLlama)}
-      ${mkStageBadge("CAM v2", hasCam && camValidado !== false, hasCam && camValidado === false ? "⚠ Hold-out" : null)}
-      ${mkStageBadge("16 Téc", ESP_TILES.length > 0 && tecCount >= ESP_TILES.length, tecCount > 0 ? `${tecCount}/${ESP_TILES.length}` : null)}
-      ${mkStageBadge("10 Creat", creatTilesPre.length > 0 && creatCount >= creatTilesPre.length, creatCount > 0 ? `${creatCount}/${creatTilesPre.length}` : null)}
+      ${mkStageBadge("HW", hasLlama, null, "Fase 1 · Ajuste físico de velocidad y memoria a tu ordenador")}
+      ${mkStageBadge("CAM v2", hasCam && camValidado !== false, hasCam && camValidado === false ? "⚠ Hold-out" : null, hasCam && camValidado === false ? "Fase 2 · El examen sorpresa no se superó; se usan temperaturas base seguras" : "Fase 2 · Ajuste automático de temperatura confirmado en examen sorpresa")}
+      ${mkStageBadge("16 Téc", ESP_TILES.length > 0 && tecCount >= ESP_TILES.length, tecCount > 0 ? `${tecCount}/${ESP_TILES.length}` : null, "Fase 3 · 16 pruebas técnicas prácticas (pesan el 75 % del Score v2)")}
+      ${mkStageBadge("10 Creat", creatTilesPre.length > 0 && creatCount >= creatTilesPre.length, creatCount > 0 ? `${creatCount}/${creatTilesPre.length}` : null, "Fase 4 · 10 pruebas creativas y de criterio humano (pesan el 25 % del Score v2)")}
       ${evidenciaBadgeHtml}
     </div>`;
 
@@ -241,7 +241,7 @@
     const gruposTxt = [tecMediaTxt, creMediaTxt].filter(Boolean).join(" · ");
     const formulaSub = desg.formula_score_v2 || "0.75×Téc + 0.25×Creat";
     const heroScoreHtml = scoreGen != null && scoreTier
-      ? `<div class="phase4-hero-score">
+      ? `<div class="phase4-hero-score" title="Nota global ponderada: 75 % pruebas técnicas + 25 % pruebas creativas/humanas. Los 4 indicadores clave ya están incluidos dentro de las 16 técnicas.">
            <div class="phase4-hero-score-top">
              <span class="phase4-hero-score-val">Score v2: ${Number(scoreGen).toFixed(1)}/100</span>
              <span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>
@@ -249,7 +249,7 @@
            <div class="muted-text" style="font-size:10.5px;margin-top:2px;">Ponderado (${esc(formulaSub)})${gruposTxt ? ` · ${esc(gruposTxt)}` : ""}</div>
            <div class="phase4-score-track"><div class="phase4-score-fill" style="width:${Math.min(100, Math.max(3, Number(scoreGen)))}%;background:${scoreTier.color};"></div></div>
          </div>`
-      : `<div class="phase4-hero-score"><div class="phase4-hero-score-top"><span class="muted-text">Score v2: Sin calcular</span><span class="badge badge-muted">Sin evaluar</span></div><div class="muted-text" style="font-size:10.5px;margin-top:2px;">Evaluación <code>v2_estricta</code> (75 % Técnicas · 25 % Creativas)</div></div>`;
+      : `<div class="phase4-hero-score"><div class="phase4-hero-score-top"><span class="muted-text">Score v2: Sin calcular</span><span class="badge badge-muted">Sin evaluar</span></div><div class="muted-text" style="font-size:10.5px;margin-top:2px;">Evaluación <code>v2_estricta</code> (75 % Pruebas Técnicas · 25 % Creativas)</div></div>`;
 
     const isClinico = m.categoria === "clinico" || (desg.clinico_pct != null && desg.codigo_pct == null);
     const codeLabel = isClinico ? "Razonamiento clínico" : "Código (Tests)";
@@ -302,7 +302,7 @@
         ${stageBadgesHtml}
         ${paramPillsHtml}
         ${liveProgress}
-        <div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">Indicadores clave (resumen de las 16 Técnicas · incluidos en Score v2)</div>
+        <div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;" title="Resumen rápido de 4 aspectos clave extraídos de las 16 Pruebas Técnicas; ya forman parte del Score v2 (no se suman aparte)">Indicadores clave (resumen de 16 Técnicas · ya cuentan en Score v2)</div>
         <div class="phase4-scores" style="margin-top:4px;">
           ${renderMetricTileHtml("Consistencia", desg.consistencia_media_pct, desg.consistencia_media_pct != null ? `${Math.round(Number(desg.consistencia_media_pct))}%${desg.nivel_techo_medio != null ? ` · L${Number(desg.nivel_techo_medio).toFixed(1)}` : ""}` : "--", "pct", genWinners, "prec")}
           ${renderMetricTileHtml("JSON Estricto", desg.json_pct, desg.json_pct != null ? `${Math.round(Number(desg.json_pct))}%` : "--", "pct", genWinners, "json")}
@@ -312,9 +312,9 @@
         <div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">16 Técnicas (75 % del Score v2)</div>
         <div class="phase4-scores" style="margin-top:4px;">${espTilesHtml}</div>
         ${creatTilesHtml ? `<div class="muted-text" style="font-size:10.5px;font-weight:700;margin-top:6px;letter-spacing:0.03em;text-transform:uppercase;">10 Creativas / Humanas (25 % del Score v2)</div><div class="phase4-scores" style="margin-top:4px;">${creatTilesHtml}</div>` : ""}
-        <div class="muted-text" style="font-size:11px;margin-top:6px;">Selecciona este modelo con su checkbox superior y elige las pruebas en el <strong>Lanzador de pruebas por selección</strong>.</div>
+        <div class="muted-text" style="font-size:11px;margin-top:6px;">Selecciona este modelo con su casilla superior y elige las pruebas en el <strong>Lanzador de pruebas por selección</strong>.</div>
         ${affRowsHtml}
-        <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-action="gen-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Abrir ficha maestra y gráficas DEEP &rarr;</button>
+        <button type="button" class="btn btn-ghost btn-xs phase4-card-hint btn-phase4-open-detail" data-action="gen-detail" data-model="${esc(m.id)}" style="width:100%;justify-content:flex-end;margin-top:4px;">Abrir ficha detallada, consejos y fallos &rarr;</button>
       </div>
     `;
   }

@@ -47,11 +47,27 @@
       seg: (x) => x.cam_ficha?.seguridad_fiabilidad?.seguridad_score_pct,
     });
     const mkWin = (k, v) => crearBadgeGanador(genWinners, getMetricWinnerState, k, v);
+    const modoEv = desg.modo_evidencia || m.evaluacion_v2?.modo_evidencia || null;
+    const evLabel = modoEv === "certificacion_completa"
+      ? "Certificado completo (k=3)"
+      : modoEv === "mixto"
+        ? "Evidencia mixta (k=2 y k=3)"
+        : modoEv === "escalera_adaptativa"
+          ? "Cribado rápido (k=2)"
+          : "Sin pruebas v2 aún";
+    const evExplain = modoEv === "certificacion_completa"
+      ? "Evaluado al completo en los 10 niveles de dificultad con 3 preguntas distintas por nivel: resultado fiable para decidir si conservar este modelo."
+      : modoEv === "mixto"
+        ? "Combina especialidades con examen completo (k=3) y otras con cribado rápido (k=2). Repite las pendientes en modo Certificación para igualar comparativas."
+        : modoEv === "escalera_adaptativa"
+          ? "Evaluado con cribado rápido (2 preguntas por nivel y parada temprana tras 2 fallos seguidos). Útil para descartar rápido; pasa a Certificación (k=3) si piensas quedártelo."
+          : "Lanza Auto v2 desde el Lanzador para medir este modelo.";
     const items = [
-      { title: "Score v2 (75 % Técnicas · 25 % Creativas)", val: scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--", cls: mkTierCls(scoreGen, "pct"), badge: (scoreTier ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "") + mkWin("score", scoreGen), explain: `${mkTierLbl(scoreGen, "pct")} Capacidad Técnica (16): ${desg.score_tecnicas_pct ?? "--"}% · Creativa/Humana (10): ${desg.score_creativas_pct ?? "--"}% · Consistencia media en variantes: ${desg.consistencia_media_pct ?? "--"}%.`.trim() },
-      { title: "Indicadores Clave (de 16 Técnicas)", val: desg.score_tecnicas_pct != null ? `${Number(desg.score_tecnicas_pct).toFixed(1)}%` : (prec != null ? `${prec.toFixed(1)}%` : "--"), cls: mkTierCls(desg.score_tecnicas_pct ?? prec, "pct"), badge: (precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)}</span>` : "") + mkWin("prec", prec), explain: `Extraídos de las 16 Técnicas (ya computados en Score v2): JSON Estricto (${desg.json_pct ?? "--"}%), Código (${desg.codigo_pct ?? desg.clinico_pct ?? "--"}%), Fidelidad (${desg.factual_pct ?? "--"}%), Obediencia (${desg.instrucciones_pct ?? "--"}%) y Seguridad (${desg.seguridad_pct ?? "--"}%).` },
-      { title: "Velocidad y Recursos (t/s · RAM · Ctx)", val: tokS != null ? `${tokS.toFixed(1)} tok/s${desg.ram_pico_mb ? ` · RAM ${(Number(desg.ram_pico_mb) / 1024).toFixed(1)} GB` : ""}` : "Sin medir", cls: mkTierCls(tokS, "tok_s"), badge: (speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : "") + mkWin("tok_s", tokS), explain: `${mkTierLbl(tokS, "tok_s")} ${speedTier ? speedTier.desc : ""}${desg.contexto_efectivo_tokens ? ` Contexto útil verificado en texto largo: ~${desg.contexto_efectivo_tokens} tokens.` : ""}`.trim() },
-      { title: "TTFT P95 (Espera inicial real)", val: ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s (${Math.round(ttftMs)} ms)` : "--", cls: ttftMs != null ? (ttftMs <= 1500 ? "metric-tier-very-good" : ttftMs <= 3000 ? "metric-tier-good" : ttftMs <= 5000 ? "metric-tier-acceptable" : ttftMs <= 8000 ? "metric-tier-bad" : "metric-tier-unacceptable") : "", badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "", explain: `Tiempo mediano P95 hasta el primer token medido por llama-server${desg.latencia_total_p95_ms ? ` (latencia total P95: ${(Number(desg.latencia_total_p95_ms) / 1000).toFixed(2)} s)` : ""}.` },
+      { title: "Nivel de Evidencia y Cobertura", val: `${evLabel}${desg.cobertura_media_pct != null ? ` · ${Math.round(Number(desg.cobertura_media_pct))}% niveles` : ""}`, cls: "", badge: modoEv === "certificacion_completa" ? `<span class="param-chip badge-emerald">k=3</span>` : modoEv === "escalera_adaptativa" ? `<span class="param-chip badge-cyan">k=2</span>` : modoEv === "mixto" ? `<span class="param-chip badge-amber">Mixto</span>` : "", explain: evExplain },
+      { title: "Score v2 (75 % Técnicas · 25 % Creativas)", val: scoreGen != null ? `${scoreGen.toFixed(1)}/100` : "--", cls: mkTierCls(scoreGen, "pct"), badge: (scoreTier ? `<span class="param-chip ${scoreTier.cls}">${esc(scoreTier.label)}</span>` : "") + mkWin("score", scoreGen), explain: `${mkTierLbl(scoreGen, "pct")} Nota final ponderada: Pruebas Técnicas (16) = ${desg.score_tecnicas_pct ?? "--"}% · Creativas/Humanas (10) = ${desg.score_creativas_pct ?? "--"}% · Consistencia estable en variantes = ${desg.consistencia_media_pct ?? "--"}%${desg.nivel_techo_medio != null ? ` · Nivel techo medio = L${Number(desg.nivel_techo_medio).toFixed(1)}/10` : ""}.`.trim() },
+      { title: "Indicadores Clave (resumen de las 16 Técnicas)", val: desg.score_tecnicas_pct != null ? `${Number(desg.score_tecnicas_pct).toFixed(1)}%` : (prec != null ? `${prec.toFixed(1)}%` : "--"), cls: mkTierCls(desg.score_tecnicas_pct ?? prec, "pct"), badge: (precTier ? `<span class="param-chip ${precTier.cls}">${esc(precTier.label)}</span>` : "") + mkWin("prec", prec), explain: `Salen directamente de las 16 Técnicas y ya cuentan dentro del Score v2 (no se suman aparte): JSON Estricto (${desg.json_pct ?? "--"}%), Código comprobado con tests (${desg.codigo_pct ?? desg.clinico_pct ?? "--"}%), Fidelidad sin inventar datos (${desg.factual_pct ?? "--"}%), Obediencia (${desg.instrucciones_pct ?? "--"}%) y Seguridad (${desg.seguridad_pct ?? "--"}%).` },
+      { title: "Velocidad, RAM y Contexto Útil", val: tokS != null ? `${tokS.toFixed(1)} tok/s${desg.ram_pico_mb ? ` · RAM ${(Number(desg.ram_pico_mb) / 1024).toFixed(1)} GB` : ""}` : "Sin medir", cls: mkTierCls(tokS, "tok_s"), badge: (speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : "") + mkWin("tok_s", tokS), explain: `${mkTierLbl(tokS, "tok_s")} ${speedTier ? speedTier.desc : ""} RAM es la memoria real máxima consumida en tu PC durante las pruebas.${desg.contexto_efectivo_tokens ? ` Contexto útil verificado: aunque quepan ${af.ctx_size ?? "--"} tokens en memoria, recuerda con fiabilidad hasta ~${desg.contexto_efectivo_tokens} tokens en textos largos.` : ""}`.trim() },
+      { title: "Espera inicial real (TTFT P95)", val: ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s (${Math.round(ttftMs)} ms)` : "--", cls: ttftMs != null ? (ttftMs <= 1500 ? "metric-tier-very-good" : ttftMs <= 3000 ? "metric-tier-good" : ttftMs <= 5000 ? "metric-tier-acceptable" : ttftMs <= 8000 ? "metric-tier-bad" : "metric-tier-unacceptable") : "", badge: ttftTier ? `<span class="param-chip ${ttftTier.cls}">${esc(ttftTier.label)}</span>` : "", explain: `Tiempo que tarda el modelo en escribir su primera palabra (el 95 % de las veces tarda esto o menos; cuanto menor, más ágil se siente el chat).${desg.latencia_total_p95_ms ? ` Duración total de respuesta P95: ${(Number(desg.latencia_total_p95_ms) / 1000).toFixed(2)} s.` : ""}` },
     ];
     return { items, mkWinBadge: mkWin };
   }
@@ -86,11 +102,11 @@
     const tOpt = cam.temperatura_precision ?? lim.punto_dulce;
     const degTxt = cam.umbral_degradacion_temp != null ? ` Empieza a degradarse desde T=${cam.umbral_degradacion_temp}.` : "";
     const estadoCamTxt = cam.cam_validado === false
-      ? "⚠ El examen sorpresa (Hold-out) no superó el mínimo: se aplican temperaturas base seguras."
+      ? "⚠ El examen sorpresa (Hold-out) no superó el mínimo (50 %): GuarIdA protege tus resultados usando temperaturas base seguras."
       : cam.cam_estado === "sin_diferencia_demostrada"
-        ? "Sin diferencia significativa entre temperaturas: se conservan valores conservadores por defecto."
-        : "Ajuste de temperatura validado en examen sorpresa (Hold-out).";
-    return `<div class="model-detail-item"><div class="model-detail-item-head"><strong>Ajuste de Temperatura CAM v2</strong><span><span class="badge ${cam.cam_validado === false ? "badge-amber" : "badge-cyan"}">T_prec=${tOpt != null ? Number(tOpt).toFixed(1) : "--"}</span></span></div><div class="model-detail-explain">${esc(estadoCamTxt)}${esc(degTxt)}</div><div class="temp-cat-list">${catRows}</div>${curvaHtml}</div>`;
+        ? "Sin diferencia clara entre temperaturas probadas: se conservan valores prudentes por defecto sin inventar un óptimo."
+        : "Temperatura validada con éxito en el examen sorpresa (Hold-out) con preguntas nuevas.";
+    return `<div class="model-detail-item"><div class="model-detail-item-head"><strong>Ajuste de Temperatura CAM v2</strong><span><span class="badge ${cam.cam_validado === false ? "badge-amber" : "badge-cyan"}" title="Temperatura baja recomendada para respuestas exactas y código">Exacto T=${tOpt != null ? Number(tOpt).toFixed(1) : "--"}</span></span></div><div class="model-detail-explain">La temperatura regula el equilibrio entre exactitud (baja) y creatividad (alta). ${esc(estadoCamTxt)}${esc(degTxt)}</div><div class="temp-cat-list">${catRows}</div>${curvaHtml}</div>`;
   }
 
   function construirBloquesRolesYDescarte(ctx, m) {
@@ -155,7 +171,7 @@
       }
     }
     if (!conFallos.length) return "";
-    return `<details class="tuning-extra-details" style="margin-top:6px;"><summary>Diagnóstico de fallos por nivel (${conFallos.length} especialidades)</summary><div class="hist-run-events" style="margin-top:4px;">${conFallos.join("")}</div></details>`;
+    return `<details class="tuning-extra-details" style="margin-top:6px;"><summary>Diagnóstico de fallos por nivel (${conFallos.length} especialidades)</summary><div class="muted-text" style="font-size:10.5px;margin-top:4px;">Muestra en qué nivel falló y por qué: <code>fmt</code> = no respetó el formato pedido · <code>críticos</code> = fallo grave (seguridad, código roto o inventar datos).</div><div class="hist-run-events" style="margin-top:4px;">${conFallos.join("")}</div></details>`;
   }
 
   function cargarPerfilEspecialidades(ctx, modelosApi, modelId) {
@@ -196,7 +212,7 @@
           .join("");
         const scoreGlob = modV2?.score_global_v2 != null ? Number(modV2.score_global_v2).toFixed(1) : "--";
         const techoMed = modV2?.nivel_techo_medio != null ? ` · Techo medio L${Number(modV2.nivel_techo_medio).toFixed(1)}` : "";
-        cont.innerHTML = `<div style="margin-bottom:6px;"><strong>Score v2: ${esc(scoreGlob)}%</strong> (${entradas.length}/26${esc(techoMed)})</div>${svgChartHtml}${diagHtml}<details class="tuning-extra-details" open style="margin-top:6px;"><summary>Tabla completa v2 (${entradas.length} especialidades)</summary><div class="table-wrap" style="margin-top:6px;"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th>Especialidad</th><th>Fiable</th><th>Bruto</th><th>Consist.</th><th>Crít.</th><th>t/s</th><th>Temp.</th></tr></thead><tbody>${filas}</tbody></table></div></details>`;
+        cont.innerHTML = `<div style="margin-bottom:6px;"><strong>Score v2: ${esc(scoreGlob)}%</strong> (${entradas.length}/26${esc(techoMed)})</div><div class="muted-text" style="font-size:10.5px;margin-bottom:6px;"><strong>Guía de columnas:</strong> <em>Fiable</em> = nota final exigente · <em>Bruto</em> = acierto medio · <em>Consist.</em> = estabilidad entre variantes · <em>Crít.</em> = fallos graves · <em>L1–L10</em> = nivel seguido alcanzado.</div>${svgChartHtml}${diagHtml}<details class="tuning-extra-details" open style="margin-top:6px;"><summary>Tabla completa v2 (${entradas.length} especialidades)</summary><div class="table-wrap" style="margin-top:6px;"><table class="catalog-table deep-temp-table" style="font-size:11px;"><thead><tr><th title="Nombre de la prueba, nivel techo alcanzado y modo k=2 o k=3">Especialidad</th><th title="Nota final fiable tras exigir consistencia y descontar fallos graves">Fiable</th><th title="Puntuación media directa antes de exigir consistencia entre variantes">Bruto</th><th title="Porcentaje de niveles donde acertó de forma estable en todas las variantes">Consist.</th><th title="Porcentaje de casos con fallo grave (seguridad, formato roto o alucinación)">Crít.</th><th title="Velocidad media escribiendo en esta especialidad (tokens por segundo)">t/s</th><th title="Temperatura con la que se evaluó esta especialidad">Temp.</th></tr></thead><tbody>${filas}</tbody></table></div></details>`;
       })
       .catch((err) => {
         console.warn("[GuarIdA] Error cargando resultados v2 en inspector:", err);
@@ -239,20 +255,20 @@
       ? construirItemsEmbedding(ctx, m, af, desg, scoreGen, tiers.scoreTier, mkTierCls, mkTierLbl)
       : construirItemsGenerativo(ctx, m, af, desg, scoreGen, prec, tokS, ttftMs, tiers, mkTierCls, mkTierLbl);
     items.push({
-      title: "Configuración Hardware (ngl · ctx · KV · batch)",
-      val: `ngl=${af.n_gpu_layers ?? "--"} · ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")}`,
+      title: "Ajuste físico en tu PC (Hardware)",
+      val: `GPU ngl=${af.n_gpu_layers ?? "--"} · Ctx=${af.ctx_size ?? "--"} · KV=${esc(af.kv_cache_tipo || "--")}`,
       badge: "",
-      explain: `ngl son capas en GPU, ctx la memoria máxima, KV el formato de caché, batch=${af.batch_size ?? "--"}${af.ubatch_size ? `, ubatch=${af.ubatch_size}` : ""}${af.flash_attn != null ? `, FlashAttention=${af.flash_attn ? "ON" : "OFF"}` : ""}${af.threads ? `, threads=${af.threads}` : ""}.`,
+      explain: `Configuración automática que mejor rindió en tu equipo: ngl indica cuántas capas se ejecutan en tu tarjeta gráfica; ctx es el tamaño máximo de conversación/documentos; KV es cómo comprime la memoria de conversación para ahorrar RAM; batch=${af.batch_size ?? "--"}${af.ubatch_size ? ` / ubatch=${af.ubatch_size}` : ""} controla cuánto texto lee de golpe${af.flash_attn != null ? `; FlashAttention=${af.flash_attn ? "ON" : "OFF"}` : ""}${af.threads ? `; hilos CPU=${af.threads}` : ""}.`,
     });
     if (cam) {
       const hoPct = cam.cam_holdout_pct ?? cam.validacion_holdout?.holdout_score_pct;
       const hoPass = cam.cam_pass_k ?? cam.validacion_holdout?.holdout_pass_k;
       items.push({
-        title: "Ajuste CAM v2 y Seguridad",
-        val: `Hold-out: ${hoPct != null ? `${Number(hoPct).toFixed(1)}%` : "--"} · Consist.: ${hoPass != null ? `${Number(hoPass).toFixed(0)}%` : "--"} · Seguridad: ${segPct != null ? `${Number(segPct).toFixed(1)}%` : "--"}`,
+        title: "Confirmación CAM v2 (Hold-out) y Seguridad",
+        val: `Examen sorpresa: ${hoPct != null ? `${Number(hoPct).toFixed(1)}%` : "--"} · Consist.: ${hoPass != null ? `${Number(hoPass).toFixed(0)}%` : "--"} · Seguridad: ${segPct != null ? `${Number(segPct).toFixed(1)}%` : "--"}`,
         cls: mkTierCls(segPct, "pct"),
         badge: (tiers.secTier ? `<span class="param-chip ${tiers.secTier.cls}">${esc(tiers.secTier.label)}</span>` : "") + mkWinBadge("seg", segPct),
-        explain: `${mkTierLbl(segPct, "pct")} Seguridad proviene de seguridad_revisor (v2); Hold-out y Consistencia verifican el ajuste de temperatura con preguntas nuevas nunca vistas.`.trim(),
+        explain: `${mkTierLbl(segPct, "pct")} Seguridad mide si detecta trampas, fugas y vulnerabilidades (prueba Revisor). El examen sorpresa (Hold-out) comprueba con preguntas nuevas que la temperatura elegida funciona de verdad.`.trim(),
       });
     }
     const { pilaresHtml, rolesGuideHtml, descartePanelHtml } = isEmbedding

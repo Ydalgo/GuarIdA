@@ -95,8 +95,8 @@
       ? `<div style="margin-top:3px;font-size:11.5px;color:var(--text-muted);">${esc(chk.motivo)}</div>`
       : "";
     bar.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <span class="badge badge-indigo">BD limpia: evaluacion_v2.db</span>
-      <span><strong>${Number(c.modelos_con_especialidades || 0)}</strong> modelos con especialidades v2 · <strong>${Number(c.modelos_con_cam || 0)}</strong> CAM v2 · <strong>${Number(c.modelos_con_embeddings || 0)}</strong> Embeddings v2</span>
+      <span class="badge badge-indigo" title="Base de datos independiente que solo guarda resultados limpios y comparables de v2_estricta">Base limpia: evaluacion_v2.db</span>
+      <span><strong>${Number(c.modelos_con_especialidades || 0)}</strong> modelos con pruebas v2 · <strong>${Number(c.modelos_con_cam || 0)}</strong> con temperatura CAM v2 · <strong>${Number(c.modelos_con_embeddings || 0)}</strong> Embeddings v2</span>
       ${badgeBin}
     </div>${avisoMig}${avisoChk}`;
   }

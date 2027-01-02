@@ -396,6 +396,18 @@
         "Arte y criterio humano: guitarra, piano, dilemas éticos, orientación prudente en psicología, inteligencia emocional y detección de texto IA.",
       ],
     },
+    {
+      titulo: "Cómo leer los controles, evidencia y notas (diccionario rápido)",
+      badge: "Guía para noveles",
+      desc: "Significado directo de los selectores del lanzador y de las etiquetas que aparecen en cada ficha de modelo.",
+      procesos: [
+        "Cribado (k=2) vs Certificación (k=3): Cribado prueba 2 versiones por nivel y frena tras 2 niveles fallados (rápido para descartar); Certificación hace los 10 niveles con 3 versiones para confirmar qué modelos conservar.",
+        "Ventana HW (4K / 16K / 32K) y Objetivo: marca cuánta conversación o texto de documentos intenta abrir a la vez (sin superar el límite real del modelo ni de tu PC) y si prioriza Chat, Documentos/RAG, Código o Equilibrado.",
+        "Score v2 (75 % Técnicas + 25 % Creativas): los Indicadores clave (Consistencia, JSON Estricto, Código y Fidelidad) y Seguridad salen de esas 16 pruebas técnicas y ya forman parte del Score v2.",
+        "Consistencia, Techo (L1–L10), Ctx útil, RAM y TTFT: Consistencia mide estabilidad sin aciertos por suerte; Techo marca hasta qué nivel llega seguido; Ctx útil es cuánto recuerda en texto largo; RAM es el consumo real; TTFT los segundos hasta la primera palabra.",
+        "CAM Hold-out (⚠): examen sorpresa con preguntas nuevas; si sale ⚠, la temperatura buscada no aprobó y GuarIdA protege la evaluación usando valores base seguros.",
+      ],
+    },
   ];
 
   const CAM_CATEGORIAS_USO = [

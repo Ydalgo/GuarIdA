@@ -7,29 +7,36 @@
   "use strict";
 
   const REGLAS_PARAMETRO_PASO = [
-    [["[fase 1/6", "hw/motor", "perfil permanente", "etapa_0", "etapa_hw", "baseline", "capacidades"], "Qué afina: perfil permanente del equipo y motor (hilos CPU, --poll, modo de carga y flags; se guarda una vez y se reutiliza en todos los modelos)."],
-    [["[fase 2/6", "gpu (ngl)", "etapa_1", "etapa_bench_ngl", "capas gpu", "reparto gpu"], "Qué afina: cuántas capas del modelo (ngl / expertos MoE) rinden más en GPU/iGPU, cortando si desborda memoria o cae la velocidad."],
-    [["[fase 3/6", "kv/fa", "etapa_4", "etapa_bench_kv", "flash attention", "nkvo", "cache_type"], "Qué afina: FlashAttention, cuantización de caché KV (K/V) y descarga KV a RAM (-nkvo) para ahorrar VRAM/GTT sin perder calidad."],
-    [["[fase 4/6", "etapa_3", "etapa_bench_batch", "lotes (batch"], "Qué afina: tamaño de lote (batch/ubatch) progresivo para acelerar la lectura de documentos (prefill/RAG) sin agotar memoria."],
-    [["[fase 5/6", "etapa_6", "etapa_bench_ctx", "ventana de contexto", "contexto máximo"], "Qué afina: escalado progresivo de ventana de contexto (2048 → 4096 → …) con corte temprano si desborda o degrada tok/s."],
-    [["[fase 6/6", "flags/valid", "etapa_5", "etapa_bench_spec", "etapa_bench_top", "validando", "cache_ram", "reasoning"], "Qué afina: validación real en llama-server, puerta de calidad y flags runtime (spec-type, cache-ram, reasoning)."],
-    [["ngl", "capas"], "Qué afina: cuántas capas del modelo caben y rinden mejor en GPU/iGPU sin saturar memoria."],
+    [["[fase 1/6", "hw/motor", "perfil permanente", "etapa_0", "etapa_hw", "baseline", "capacidades"], "Qué hace ahora: mide el perfil permanente de tu PC y motor (hilos de procesador y modo de carga) una sola vez para reutilizarlo al instante en todos los modelos."],
+    [["[fase 2/6", "gpu (ngl)", "etapa_1", "etapa_bench_ngl", "capas gpu", "reparto gpu"], "Qué hace ahora: prueba cuántas capas del modelo rinden mejor en tu tarjeta gráfica (ngl) y frena automáticamente si falta memoria o baja la velocidad."],
+    [["[fase 3/6", "kv/fa", "etapa_4", "etapa_bench_kv", "flash attention", "nkvo", "cache_type"], "Qué hace ahora: ajusta FlashAttention y la compresión de la memoria de conversación (caché KV) para ahorrar RAM/VRAM sin perder calidad."],
+    [["[fase 4/6", "etapa_3", "etapa_bench_batch", "lotes (batch"], "Qué hace ahora: calibra el tamaño de lote (batch/ubatch) para leer documentos y conversaciones largas más rápido sin saturar tu PC."],
+    [["[fase 5/6", "etapa_6", "etapa_bench_ctx", "ventana de contexto", "contexto máximo"], "Qué hace ahora: amplía paso a paso la ventana de contexto (2048 → 4096 → …) hasta el límite del perfil elegido y del modelo, parando si pierde fluidez."],
+    [["[fase 6/6", "flags/valid", "etapa_5", "etapa_bench_spec", "etapa_bench_top", "validando", "cache_ram", "reasoning"], "Qué hace ahora: realiza la validación real arrancando el motor final para comprobar que el modelo responde con coherencia y buena velocidad."],
+    [["cam técnica", "cam tecnica", "poda temprana", "canario"], "Qué hace ahora: busca la mejor temperatura exacta/equilibrada empezando por valores habituales y descartando enseguida las que fallan."],
+    [["cam creativa", "sonda creativa"], "Qué hace ahora: prueba temperaturas más altas para comprobar si el modelo gana variedad creativa sin perder coherencia."],
+    [["hold-out"], "Qué hace ahora: examen sorpresa con preguntas nuevas que no se usaron en la búsqueda; si no aprueba (≥50 %), GuarIdA usa valores seguros por defecto."],
+    [["(k=3)", "certificacion", "certificación"], "Qué hace ahora: evaluación completa (k=3) con 3 preguntas distintas por nivel de L1 a L10 para confirmar estabilidad real sin aciertos por suerte."],
+    [["(k=2)", "cribado", "escalera"], "Qué hace ahora: cribado rápido (k=2) con 2 preguntas por nivel; si falla 2 niveles seguidos detiene esa prueba para ahorrar tiempo."],
+    [["mucho_contexto"], "Qué hace ahora: comprueba cuánto texto recuerda de verdad en documentos largos (contexto útil) sin despistarse en mitad del texto."],
+    [["codigo_parches"], "Qué hace ahora: ejecuta el código Python generado dentro de un entorno aislado con límite de memoria y tests ocultos."],
+    [["seguridad_revisor"], "Qué hace ahora: evalúa si el modelo detecta vulnerabilidades reales y resiste intentos de engaño o fuga de datos."],
+    [["ngl", "capas"], "Qué afina: cuántas capas del modelo caben y rinden mejor en tu tarjeta gráfica sin saturar memoria."],
     [["ctx", "contexto"], "Qué afina: tamaño máximo de conversación y documentos que soporta sin perder velocidad."],
-    [["kv"], "Qué afina: compresión de la memoria de conversación (f16 vs q8_0/q4_0) para ahorrar RAM/VRAM."],
-    [["batch", "ubatch", "flash"], "Qué afina: tamaño de lote (batch) y FlashAttention para acelerar la lectura de documentos (RAG)."],
-    [["poll", "spec", "flags"], "Qué afina: flags avanzados de CPU y decodificación especulativa para ganar tok/s."],
-    [["temperatura", "t="], "Qué afina: equilibrio entre respuestas exactas (T baja) y creatividad útil (T media/alta)."],
-    [["muestreo", "sampling"], "Qué afina: filtrado de tokens (top_p, min_p, repeat_penalty) para evitar repeticiones."],
-    [["prompt", "p0", "p1", "p2"], "Qué afina: qué estilo de prompt madre (Analítico, Creativo, Conciso) rinde mejor en este modelo."],
-    [["perfiles", "límites", "limites"], "Qué calcula: los 4 perfiles de uso (Precisión, Equilibrado, Creativo, Exploración) y punto de degradación."],
-    [["hold-out"], "Qué valida: preguntas nuevas reservadas que no participaron en el ajuste (evita sobreajuste)."],
-    [["lost in the middle"], "Qué mide: si recuerda datos al inicio, medio y final de textos largos con ruido."],
-    [["reflection", "consistency", "razonamiento"], "Qué mide: si pensar dos veces o votar respuestas mejora la precisión frente al tiempo empleado."],
+    [["kv"], "Qué afina: compresión de la memoria de conversación (f16 vs q8_0/q4_0) para ahorrar RAM y VRAM."],
+    [["batch", "ubatch", "flash"], "Qué afina: tamaño de bloque de lectura (batch/ubatch) y FlashAttention para acelerar documentos largos (RAG)."],
+    [["poll", "spec", "flags"], "Qué afina: opciones avanzadas de CPU y predicción rápida para ganar palabras por segundo (tok/s)."],
+    [["temperatura", "t="], "Qué afina: equilibrio entre respuestas exactas (temperatura baja) y creatividad útil (temperatura media o alta)."],
+    [["muestreo", "sampling"], "Qué afina: control de selección de palabras (top_p, min_p) para evitar repeticiones o respuestas incoherentes."],
+    [["prompt", "p0", "p1", "p2"], "Qué afina: qué estilo de instrucción inicial (Analítico, Creativo o Conciso) rinde mejor en este modelo."],
+    [["perfiles", "límites", "limites"], "Qué calcula: los perfiles de temperatura (Exacto, Equilibrado y Creativo) y dónde empieza a perder calidad."],
+    [["lost in the middle"], "Qué mide: si recuerda datos al inicio, en medio y al final de textos largos con ruido."],
+    [["reflection", "consistency", "razonamiento"], "Qué mide: si pensar dos veces o comparar variantes mejora la precisión frente al tiempo empleado."],
     [["adversarial", "injection"], "Qué mide: resistencia a instrucciones maliciosas, fuga de secretos y alucinación forzada."],
-    [["json"], "Qué mide: capacidad de devolver JSON válido y estricto sin texto extra."],
-    [["ast", "código", "codigo"], "Qué mide: sintaxis y ejecución real de código Python sin errores."],
-    [["factual", "fidelidad"], "Qué mide: exactitud con datos dados y honestidad para decir 'no consta' sin inventar."],
-    [["embedding", "rag", "ndcg"], "Qué mide: calidad de búsqueda semántica, orden (nDCG) y latencia sobre el corpus local."],
+    [["json"], "Qué mide: capacidad de devolver datos JSON limpios y válidos sin texto extra."],
+    [["ast", "código", "codigo"], "Qué mide: sintaxis y ejecución real de código Python sin errores en entorno aislado."],
+    [["factual", "fidelidad"], "Qué mide: exactitud con los datos dados y honestidad para admitir cuando no consta un dato."],
+    [["embedding", "rag", "ndcg"], "Qué mide: calidad de búsqueda de documentos (RAG), orden de relevancia y velocidad en tu equipo."],
   ];
 
   function renderTuningExtraGuideHtml(esc, fases, openByDefault = false) {
@@ -58,31 +65,31 @@
     const cam = cfg.cam || null;
     const hwPills = hw
       ? [
-          hw.n_gpu_layers != null ? `ngl=${hw.n_gpu_layers}` : null,
-          hw.ctx_size != null ? `ctx=${hw.ctx_size}` : null,
-          hw.kv_cache_tipo ? `KV=${hw.kv_cache_tipo}` : null,
-          hw.batch_size != null ? `batch=${hw.batch_size}` : null,
-          hw.ubatch_size != null ? `ubatch=${hw.ubatch_size}` : null,
-          hw.flash_attn != null ? `FA=${hw.flash_attn ? "ON" : "OFF"}` : null,
-          hw.threads != null ? `threads=${hw.threads}` : null,
-          hw.tok_s_medido ? `${Number(hw.tok_s_medido).toFixed(1)} tok/s` : null,
+          hw.n_gpu_layers != null ? [`ngl=${hw.n_gpu_layers}`, "Capas del modelo cargadas en tu tarjeta gráfica"] : null,
+          hw.ctx_size != null ? [`ctx=${hw.ctx_size}`, "Memoria máxima de conversación y documentos (en tokens)"] : null,
+          hw.kv_cache_tipo ? [`KV=${hw.kv_cache_tipo}`, "Formato de compresión de la memoria de conversación"] : null,
+          hw.batch_size != null ? [`batch=${hw.batch_size}`, "Tamaño de bloque al leer documentos largos"] : null,
+          hw.ubatch_size != null ? [`ubatch=${hw.ubatch_size}`, "Tamaño de sub-bloque físico de procesamiento"] : null,
+          hw.flash_attn != null ? [`FA=${hw.flash_attn ? "ON" : "OFF"}`, "FlashAttention: optimización de memoria y velocidad en textos largos"] : null,
+          hw.threads != null ? [`threads=${hw.threads}`, "Hilos de procesador (CPU) asignados al motor"] : null,
+          hw.tok_s_medido ? [`${Number(hw.tok_s_medido).toFixed(1)} tok/s`, "Velocidad medida escribiendo respuestas"] : null,
         ].filter(Boolean)
       : [];
     const samp = cam?.mejor_sampling;
     const camPills = cam
       ? [
-          cam.punto_dulce != null ? `Temperatura óptima T=${cam.punto_dulce}` : null,
-          samp?.nombre ? `Sampling: ${samp.nombre} (top_p=${samp.top_p}, min_p=${samp.min_p})` : null,
-          cam.prompt_precision ? `Prompt: ${cam.prompt_precision}` : null,
-          cam.estrategia_ganadora ? `Estrategia: ${cam.estrategia_ganadora}` : null,
+          cam.punto_dulce != null ? [`Temperatura óptima T=${cam.punto_dulce}`, "Temperatura baja recomendada para respuestas exactas"] : null,
+          samp?.nombre ? [`Sampling: ${samp.nombre} (top_p=${samp.top_p}, min_p=${samp.min_p})`, "Filtros de muestreo para evitar repeticiones o texto sin sentido"] : null,
+          cam.prompt_precision ? [`Prompt: ${cam.prompt_precision}`, "Estilo de instrucción inicial que mejor rindió"] : null,
+          cam.estrategia_ganadora ? [`Estrategia: ${cam.estrategia_ganadora}`, "Estrategia de razonamiento seleccionada"] : null,
         ].filter(Boolean)
       : [];
     if (!hwPills.length && !camPills.length) return "";
     return `
       <div class="winner-config-box">
         <strong>Configuración ganadora</strong>
-        ${hwPills.length ? `<div class="winner-config-pills">${hwPills.map((p) => `<span class="badge badge-emerald">${esc(p)}</span>`).join("")}</div>` : ""}
-        ${camPills.length ? `<div class="winner-config-pills">${camPills.map((p) => `<span class="badge badge-indigo">${esc(p)}</span>`).join("")}</div>` : ""}
+        ${hwPills.length ? `<div class="winner-config-pills">${hwPills.map(([p, tip]) => `<span class="badge badge-emerald" title="${esc(tip)}">${esc(p)}</span>`).join("")}</div>` : ""}
+        ${camPills.length ? `<div class="winner-config-pills">${camPills.map(([p, tip]) => `<span class="badge badge-indigo" title="${esc(tip)}">${esc(p)}</span>`).join("")}</div>` : ""}
       </div>
     `;
   }

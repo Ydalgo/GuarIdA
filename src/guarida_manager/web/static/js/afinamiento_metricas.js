@@ -29,12 +29,12 @@
 
   function _definirMetricasGenerativos(ESP_TILES, creatTiles) {
     const base = [
-      { id: "score_v2", label: "Score v2 (75% Téc · 25% Creat)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_global_v2, getVelocidad: _velGen, admiteRapidos80: true },
-      { id: "score_tec_v2", label: "Capacidad Técnica v2 (16 esp.)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_tecnicas_v2, getVelocidad: _velGen, admiteRapidos80: true },
-      { id: "score_cre_v2", label: "Creativa / Humana v2 (10 esp.)", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_creativas_v2, getVelocidad: _velGen, admiteRapidos80: true },
-      { id: "techo_v2", label: "Nivel techo continuo (L1–L10)", unidad: "L", getValor: (m) => m.evaluacion_v2?.nivel_techo_medio, getVelocidad: _velGen, admiteRapidos80: false },
-      { id: "cam_v2", label: "CAM v2 Hold-out ciego", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_score_fiable, getVelocidad: _velGen, admiteRapidos80: true },
-      { id: "cam_passk", label: "CAM v2 Consistencia en variantes", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_pass_k, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "score_v2", label: "Score v2 (75% Téc · 25% Creat)", desc: "Nota global ponderada (tres cuartos pruebas técnicas y un cuarto creativas/humanas).", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_global_v2, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "score_tec_v2", label: "Capacidad Técnica v2 (16 esp.)", desc: "Media de las 16 pruebas prácticas (código, JSON, RAG, seguridad, obediencia y precisión).", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_tecnicas_v2, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "score_cre_v2", label: "Creativa / Humana v2 (10 esp.)", desc: "Media de las 10 pruebas de redacción creativa, poesía, música, dilemas y empatía.", unidad: "%", getValor: (m) => m.evaluacion_v2?.score_creativas_v2, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "techo_v2", label: "Nivel techo continuo (L1–L10)", desc: "Dificultad máxima (de 1 a 10) que alcanza de forma seguida antes de fallar dos niveles consecutivos.", unidad: "L", getValor: (m) => m.evaluacion_v2?.nivel_techo_medio, getVelocidad: _velGen, admiteRapidos80: false },
+      { id: "cam_v2", label: "CAM v2 · Examen sorpresa (Hold-out)", desc: "Nota con preguntas nuevas no vistas durante la búsqueda de temperatura; por debajo de 50 % se usan valores base seguros.", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_score_fiable, getVelocidad: _velGen, admiteRapidos80: true },
+      { id: "cam_passk", label: "CAM v2 · Consistencia en variantes", desc: "Estabilidad del ajuste de temperatura repitiendo varias variantes distintas del examen sorpresa.", unidad: "%", getValor: (m) => m.evaluacion_v2?.cam?.holdout_pass_k, getVelocidad: _velGen, admiteRapidos80: true },
     ];
     const seen = new Set(base.map((x) => x.id));
     for (const [espId, espLabel] of [...(ESP_TILES || []), ...(creatTiles || [])]) {
@@ -106,11 +106,11 @@
       const barColor = vista === "rapidos80" ? "var(--accent-cyan, #06b6d4)" : r.puesto === 1 ? "var(--accent-emerald, #10b981)" : "var(--accent-indigo, #6366f1)";
       const modoEvRow = r.item?.evaluacion_v2?.modo_evidencia;
       const evPill = modoEvRow === "certificacion_completa"
-        ? ` <span class="badge badge-emerald" style="font-size:9.5px;">k=3</span>`
+        ? ` <span class="badge badge-emerald" style="font-size:9.5px;" title="Certificación completa: 10 niveles con 3 variantes por nivel (k=3)">k=3</span>`
         : modoEvRow === "escalera_adaptativa"
-          ? ` <span class="badge badge-cyan" style="font-size:9.5px;">k=2</span>`
+          ? ` <span class="badge badge-cyan" style="font-size:9.5px;" title="Cribado rápido: 2 variantes por nivel con parada temprana (k=2)">k=2</span>`
           : modoEvRow === "mixto"
-            ? ` <span class="badge badge-amber" style="font-size:9.5px;">mix</span>`
+            ? ` <span class="badge badge-amber" style="font-size:9.5px;" title="Mezcla pruebas de certificación (k=3) y de cribado rápido (k=2)">mix</span>`
             : "";
       return `<tr>
         <td style="white-space:nowrap;">${badgePuesto(r.puesto, r.empate)}</td>
@@ -290,9 +290,14 @@
     }
 
     if (!pool.length) {
+      const filtrosActivos = [];
+      if (soloCompletos) filtrosActivos.push("<em>Solo completos</em>");
+      if (ui.tipo === "generativo" && filtroEv === "certificacion_completa") filtrosActivos.push("<em>Solo Certificados (k=3)</em>");
+      if (ui.tipo === "generativo" && filtroEv === "escalera_adaptativa") filtrosActivos.push("<em>Solo Cribado (k=2)</em>");
+      const filtrosTxt = filtrosActivos.length ? ` con los filtros ${filtrosActivos.join(" y ")}` : "";
       cont.innerHTML = `<div class="muted-text" style="font-size:12px;padding:8px 0;">
         <span class="badge badge-emerald" style="margin-right:6px;">v2_estricta</span>
-        Aún no hay modelos de tipo <strong>${esc(ui.tipo)}</strong> con mediciones limpias en <code>evaluacion_v2.db</code>${soloCompletos ? " (con el filtro <em>Solo completos</em> activo)" : ""}. Marca uno o más modelos con su checkbox arriba y pulsa <strong>▶ Lanzar tests v2</strong>.
+        No hay modelos de tipo <strong>${esc(ui.tipo)}</strong> que coincidan${filtrosTxt}. Prueba a cambiar el filtro de <strong>Evidencia</strong> a <em>Todos</em>, desmarcar <em>Solo completos</em> o lanzar pruebas desde el <strong>Lanzador</strong>.
       </div>`;
       return;
     }
@@ -320,7 +325,7 @@
         ? `<button type="button" class="btn btn-outline btn-xs" data-run-single-metric="${esc(mt.id)}" title="Mide solo esta métrica v2 sobre los modelos marcados con checkbox">▶ Medir esta métrica v2</button>`
         : "";
       return `<div class="mini-card" style="margin-bottom:10px;">
-        <div class="row-between" style="flex-wrap:wrap;gap:6px;margin-bottom:6px;">
+        <div class="row-between" style="flex-wrap:wrap;gap:6px;margin-bottom:4px;">
           <strong>${esc(mt.label)}</strong>
           <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <span class="badge badge-emerald">v2_estricta</span>
@@ -328,6 +333,7 @@
             ${btnMedirHtml}
           </span>
         </div>
+        ${mt.desc ? `<div class="muted-text" style="font-size:11px;margin-bottom:6px;">${esc(mt.desc)}</div>` : ""}
         ${_renderBarrasYTabla(esc, filas, mt, ui.vista, unidadVel)}
       </div>`;
     }).filter(Boolean);

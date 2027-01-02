@@ -10,7 +10,23 @@
     7: ["1. Recon.", "2. Temp.", "3. Muestreo", "4. Prompt", "5. Perfiles", "6. Hold-out", "7. Ficha"],
     6: ["1. HW/Motor", "2. GPU (ngl)", "3. KV/FA", "4. Batch", "5. Contexto", "6. Flags/Valid."],
     4: ["1. Carga", "2. JSON", "3. Código AST", "4. Factual"],
-    3: ["1. Barrido HW", "2. Tests Precisión", "3. Calibración CAM"],
+    3: ["1. Barrido HW", "2. CAM v2", "3. Especialidades"],
+  };
+
+  const PASOS_TIPS_MAP = {
+    "1. Barrido HW": "Ajuste físico de velocidad, GPU, RAM y ventana de contexto a tu PC",
+    "2. CAM v2": "Búsqueda automática de 3 temperaturas (Exacta, Equilibrada y Creativa) + examen sorpresa",
+    "3. 16 Técnicas": "16 pruebas técnicas prácticas (pesan el 75 % del Score v2)",
+    "4. 10 Creativas": "10 pruebas creativas y de criterio humano (pesan el 25 % del Score v2)",
+    "1. Motor": "Arranca el modelo con la configuración física ganadora",
+    "2. 3 Regímenes": "Busca las 3 temperaturas óptimas descartando rápido las que fallan",
+    "3. Hold-out": "Examen sorpresa con preguntas nuevas para confirmar la temperatura",
+    "1. HW/Motor": "Perfil base de tu procesador y modo de carga",
+    "2. GPU (ngl)": "Cuántas capas del modelo rinden mejor en tu tarjeta gráfica",
+    "3. KV/FA": "Compresión de memoria de conversación y FlashAttention",
+    "4. Batch": "Bloques de lectura para acelerar documentos largos (RAG)",
+    "5. Contexto": "Escalado progresivo de ventana máxima de conversación/documentos",
+    "6. Flags/Valid.": "Comprobación real en el motor para asegurar estabilidad y coherencia",
   };
 
   function construirChipsCola(esc, trabajos) {
@@ -43,7 +59,8 @@
           const idx = i + 1;
           const cls = idx < activo ? "is-done" : idx === activo ? "is-active" : "";
           const ico = idx < activo ? "✓" : idx === activo ? "⚙" : "○";
-          return `<span class="cal-step-pill ${cls}">${ico} ${lbl}</span>`;
+          const tip = PASOS_TIPS_MAP[lbl] ? ` title="${PASOS_TIPS_MAP[lbl]}"` : "";
+          return `<span class="cal-step-pill ${cls}"${tip}>${ico} ${lbl}</span>`;
         })
         .join("");
     const autoEtapasHtml =
@@ -75,10 +92,10 @@
   function construirHwStripHtml(tel) {
     if (!tel) return "";
     return `<div class="cal-hw-strip">
-      <span>CPU: <strong>${Number(tel.cpu_pct ?? 0).toFixed(0)}%</strong></span>
-      <span>RAM: <strong>${Number(tel.ram_usada_gb ?? 0).toFixed(1)}/${Number(tel.ram_total_gb ?? 0).toFixed(0)} GB</strong></span>
-      <span>${tel.vram_total_gb > 0 ? `VRAM/GTT: <strong>${Number(tel.vram_usada_gb ?? 0).toFixed(1)}/${Number(tel.vram_total_gb).toFixed(0)} GB</strong>` : "GPU: <strong>CPU</strong>"}</span>
-      <span>Temp: <strong>${tel.temperatura_c != null ? `${Number(tel.temperatura_c).toFixed(0)}°C` : "--"}</strong></span>
+      <span title="Uso actual del procesador (CPU)">CPU: <strong>${Number(tel.cpu_pct ?? 0).toFixed(0)}%</strong></span>
+      <span title="Memoria RAM usada en tu ordenador frente al total instalado">RAM: <strong>${Number(tel.ram_usada_gb ?? 0).toFixed(1)}/${Number(tel.ram_total_gb ?? 0).toFixed(0)} GB</strong></span>
+      <span title="Memoria de tarjeta gráfica (VRAM o compartida GTT) usada frente al total">${tel.vram_total_gb > 0 ? `VRAM/GTT: <strong>${Number(tel.vram_usada_gb ?? 0).toFixed(1)}/${Number(tel.vram_total_gb).toFixed(0)} GB</strong>` : "GPU: <strong>CPU</strong>"}</span>
+      <span title="Temperatura del silicio (si supera 84 °C GuarIdA pausa automáticamente para enfriar sin penalizar tiempos)">Temp: <strong>${tel.temperatura_c != null ? `${Number(tel.temperatura_c).toFixed(0)}°C` : "--"}</strong></span>
     </div>`;
   }
 

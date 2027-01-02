@@ -4,6 +4,17 @@
 
 ---
 
+## [Claridad UX para usuarios noveles en Fase 2 y Descartes (guías, tooltips, evidencia k=2/k=3, Ctx útil, RAM y TTFT)] — 2027-01-02
+
+- **Guías contextuales y diccionario rápido ([`web/static/index.html`](../../src/guarida_manager/web/static/index.html), [`web/static/app.js`](../../src/guarida_manager/web/static/app.js)):**
+  - Eliminadas siglas crudas (`T_prec`, `T_eq`, `T_creat`, `min_p`, `gráficas DEEP`) de la cabecera, lanzador y fichas de Fase 2.
+  - Añadido diccionario rápido en `#phase4-guide-details` y `FASES_AFINAMIENTO_INFO`, más desplegables de ayuda progresiva en el Lanzador (`#launcher-beginner-help`) y en Estudio de Métricas (`#study-beginner-help`) explicando *Cribado (`k=2`) vs Certificación (`k=3`)*, *Ventana HW (`4K`/`16K`/`32K`) y Objetivo*, fórmula `75/25` de `Score v2`, *Consistencia/Techo*, *Contexto físico vs útil*, *RAM*, *TTFT* y aviso `CAM Hold-out ⚠`.
+- **Tarjetas, Inspector, Rankings, Cola en vivo, Descartes y Exportación ([`afinamiento.js`](../../src/guarida_manager/web/static/js/afinamiento.js), [`afinamiento_inspector.js`](../../src/guarida_manager/web/static/js/afinamiento_inspector.js), [`afinamiento_metricas.js`](../../src/guarida_manager/web/static/js/afinamiento_metricas.js), [`afinamiento_lanzador.js`](../../src/guarida_manager/web/static/js/afinamiento_lanzador.js), [`afinamiento_export.js`](../../src/guarida_manager/web/static/js/afinamiento_export.js), [`calibracion_vista.js`](../../src/guarida_manager/web/static/js/calibracion_vista.js), [`calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js), [`archivo.js`](../../src/guarida_manager/web/static/js/archivo.js)):**
+  - Añadido bloque explícito de **Nivel de Evidencia y Cobertura**, leyendas de columnas en la tabla v2, aclaraciones en `Diagnóstico de fallos por nivel` y explicaciones claras de hardware (`ngl`, `ctx`, `KV`, `batch/ubatch`), `RAM`, `Ctx útil` y `TTFT P95` en el inspector y en la tabla de Descartes de Fase 4.
+  - Ampliado `explicarParametroPaso` en `calibracion_vista.js` con explicaciones en vivo para `(k=3)`, `(k=2)`, `CAM Técnica`, `CAM Creativa`, `Hold-out`, `mucho_contexto`, `codigo_parches` y `seguridad_revisor`, más tooltips en todos los chips de progreso, configuración ganadora, rankings y descripciones de fila 2 en CSV/XLS/ODS.
+
+---
+
 ## [Consolidación Auditoría Externa Fase 2 (P0–P2): estados/rankings k=3 vs k=2, CAM estricto, sandbox OS, RAM/TTFT reales, perfiles visibles y UI sin refresco] — 2027-01-02
 
 - **P0 — Integridad, validez de rankings y seguridad OS ([`evaluacion_v2/sandbox_codigo.py`](../../src/guarida_manager/evaluacion_v2/sandbox_codigo.py), [`evaluacion_v2/contrato.py`](../../src/guarida_manager/evaluacion_v2/contrato.py), [`evaluacion_v2/motor_escalera.py`](../../src/guarida_manager/evaluacion_v2/motor_escalera.py), [`evaluacion_v2/cam_v2.py`](../../src/guarida_manager/evaluacion_v2/cam_v2.py), [`evaluacion_v2/regimenes_temperatura.py`](../../src/guarida_manager/evaluacion_v2/regimenes_temperatura.py), [`evaluacion_v2/persistencia_v2.py`](../../src/guarida_manager/evaluacion_v2/persistencia_v2.py), [`evaluacion_v2/tecnicas/gobernanza_y_dominio.py`](../../src/guarida_manager/evaluacion_v2/tecnicas/gobernanza_y_dominio.py)):**

@@ -440,8 +440,15 @@ class TestV2AuditoriaExternaP0P1P2(unittest.TestCase):
         self.assertIn('id="launch-hw-profile"', html_txt)
         self.assertIn('id="launch-hw-objective"', html_txt)
         self.assertIn('id="study-evidence-filter"', html_txt)
+        self.assertIn('id="launcher-beginner-help"', html_txt)
+        self.assertIn('id="study-beginner-help"', html_txt)
+        self.assertIn("Cómo entender los controles, las etiquetas y las notas", html_txt)
         self.assertNotIn("Successive Halving", html_txt)
         self.assertNotIn("T_prior", html_txt)
+        self.assertNotIn("T_prec", html_txt)
+        self.assertNotIn("T_creat", html_txt)
+        af_txt = Path("src/guarida_manager/web/static/js/afinamiento.js").read_text(encoding="utf-8")
+        self.assertNotIn("gráficas DEEP", af_txt)
 
         node = shutil.which("node")
         if not node:
@@ -527,6 +534,16 @@ const after3Ticks = {
   guideWrites: banner.querySelector('.cal-guide-zone').writes,
   histWrites: banner.querySelector('.cal-history-zone').writes,
 };
+// 3. Verificar calibracion_vista.js: explicaciones claras en vivo para pasos v2 (k=3, k=2, CAM, contexto)
+const ctxVista = { window: {}, console };
+ctxVista.window = ctxVista;
+vm.runInNewContext(fs.readFileSync('src/guarida_manager/web/static/js/calibracion_vista.js', 'utf8'), ctxVista);
+const vista = ctxVista.GuarIdACalibracionVista.crear({ esc: (s) => String(s ?? ''), FASES_AFINAMIENTO_INFO: [], state: {} });
+const expK3 = vista.explicarParametroPaso('v2 (3/16) · mucho_contexto [PREC T=0.0] · L10/10 (k=3) evaluando...');
+const expK2 = vista.explicarParametroPaso('v2 (1/16) · resumenes [EQ T=0.2] · L2/10 (k=2) evaluando...');
+const expCam = vista.explicarParametroPaso('CAM Técnica T=0.4 · poda temprana en canario');
+const expCtx = vista.explicarParametroPaso('Evaluando mucho_contexto en documento largo');
+
 // Solo cuando cambia el historial (termina un proceso) debe refrescarse hist
 ui.renderCalibrationBanner(calTick(90, 3));
 console.log(JSON.stringify({
@@ -537,6 +554,10 @@ console.log(JSON.stringify({
   after3Ticks,
   guideWritesAfterHistChange: banner.querySelector('.cal-guide-zone').writes,
   histWritesAfterHistChange: banner.querySelector('.cal-history-zone').writes,
+  expK3,
+  expK2,
+  expCam,
+  expCtx,
 }));
 """
         proc = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=15, check=False)
@@ -551,6 +572,10 @@ console.log(JSON.stringify({
         self.assertEqual(out["after3Ticks"]["histWrites"], 1)
         self.assertEqual(out["guideWritesAfterHistChange"], 1)
         self.assertEqual(out["histWritesAfterHistChange"], 2)
+        self.assertIn("3 preguntas", out["expK3"])
+        self.assertIn("2 preguntas", out["expK2"])
+        self.assertIn("temperatura", out["expCam"].lower())
+        self.assertIn("contexto útil", out["expCtx"].lower())
 
 
 if __name__ == "__main__":

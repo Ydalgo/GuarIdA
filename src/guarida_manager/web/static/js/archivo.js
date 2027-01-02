@@ -142,24 +142,36 @@
     const speedTier = tokVal != null ? classifyGenerativeSpeed(tokVal) : null;
     const ttftMs = desg.ttft_p95_ms ? Number(desg.ttft_p95_ms) : null;
     const desgloseParts = [
-      desg.json_pct != null ? `JSON ${desg.json_pct}%` : null,
-      desg.codigo_pct != null ? `Cód ${desg.codigo_pct}%` : null,
-      desg.factual_pct != null ? `Fact ${desg.factual_pct}%` : null,
-      desg.herramientas_pct != null ? `Tools ${desg.herramientas_pct}%` : null,
-      cam?.seguridad_fiabilidad?.seguridad_score_pct != null ? `Seg ${cam.seguridad_fiabilidad.seguridad_score_pct}%` : null,
+      desg.json_pct != null ? `JSON ${Math.round(Number(desg.json_pct))}%` : null,
+      desg.codigo_pct != null ? `Cód ${Number(desg.codigo_pct).toFixed(0)}%` : null,
+      desg.factual_pct != null ? `Fid ${Math.round(Number(desg.factual_pct))}%` : null,
+      desg.herramientas_pct != null ? `Tools ${Math.round(Number(desg.herramientas_pct))}%` : null,
+      (desg.seguridad_pct ?? cam?.seguridad_fiabilidad?.seguridad_score_pct) != null ? `Seg ${Math.round(Number(desg.seguridad_pct ?? cam?.seguridad_fiabilidad?.seguridad_score_pct))}%` : null,
     ].filter(Boolean);
+    const modoEv = desg.modo_evidencia || m.evaluacion_v2?.modo_evidencia || null;
+    const evBadgeHtml = modoEv === "certificacion_completa"
+      ? ` <span class="badge badge-emerald" style="font-size:10px;" title="Examen completo: 10 niveles con 3 variantes (k=3)">Certificado k=3</span>`
+      : modoEv === "escalera_adaptativa"
+        ? ` <span class="badge badge-cyan" style="font-size:10px;" title="Cribado rápido de descarte (k=2)">Cribado k=2</span>`
+        : modoEv === "mixto"
+          ? ` <span class="badge badge-amber" style="font-size:10px;" title="Mezcla pruebas k=3 y k=2">Evidencia mixta</span>`
+          : "";
+    const ramMbVal = desg.ram_pico_mb != null && Number(desg.ram_pico_mb) > 0 ? Number(desg.ram_pico_mb) : null;
+    const ctxUtil = desg.contexto_efectivo_tokens != null && Number(desg.contexto_efectivo_tokens) > 0 ? Number(desg.contexto_efectivo_tokens) : null;
     const cfgParts = [
       af.n_gpu_layers != null ? `ngl=${af.n_gpu_layers}` : null,
-      af.ctx_size != null ? `ctx=${af.ctx_size}` : null,
+      af.ctx_size != null ? `ctx=${af.ctx_size}${ctxUtil ? ` (útil ~${ctxUtil})` : ""}` : null,
+      ramMbVal != null ? `RAM ${(ramMbVal / 1024).toFixed(1)} GB` : null,
       af.kv_cache_tipo ? `KV=${af.kv_cache_tipo}` : null,
       cam?.limites_detectados?.punto_dulce != null ? `T=${cam.limites_detectados.punto_dulce}` : null,
     ].filter(Boolean);
-    const aptitud = tokVal != null ? (tokVal >= 10 && (!ttftMs || ttftMs <= 4000) ? "Apto sin timeouts" : tokVal < 5 ? "Solo tareas sin prisa" : "Uso moderado") : "Sin medir";
+    const aptitud = tokVal != null ? (tokVal >= 10 && (!ttftMs || ttftMs <= 4000) ? "Apto sin esperas largas" : tokVal < 5 ? "Solo tareas sin prisa" : "Uso moderado") : "Sin medir";
     const esUltimoGen = m.en_disco && m.categoria !== "embedding" && genEnDiscoCount <= 1;
+    const consistTxt = desg.consistencia_media_pct != null ? `Consist: <strong>${Math.round(Number(desg.consistencia_media_pct))}%</strong>` : (af.precision_pct != null ? `Media: <strong>${Number(af.precision_pct).toFixed(1)}%</strong>` : `Media: <strong>--</strong>`);
     const cellsMap = {
-      modelo: `<td><button type="button" class="btn btn-ghost btn-xs btn-phase6-detail" data-model="${esc(m.id)}" style="padding:0;font-weight:700;text-align:left;">${esc(m.nombre_legible)}</button><div>${m.categoria === "embedding" ? `<span class="badge badge-cyan">Embedding</span>` : `<span class="badge badge-indigo">${esc(m.categoria || "Generativo")}</span>`}</div><div class="muted-text" style="font-size:11px;">${esc(m.id)}</div></td>`,
-      calidad: `<td><div>Score: <strong>${af.score_general != null ? `${Number(af.score_general).toFixed(1)}/100` : "--"}</strong> · Prec: <strong>${af.precision_pct != null ? `${Number(af.precision_pct).toFixed(1)}%` : "--"}</strong></div>${desgloseParts.length ? `<div class="muted-text" style="font-size:11px;">${esc(desgloseParts.join(" · "))}</div>` : ""}</td>`,
-      velocidad: `<td>${tokVal != null ? `<div><strong>${tokVal.toFixed(1)} tok/s</strong> ${speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : ""}</div><div class="muted-text" style="font-size:11px;">TTFT: ${ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s` : "--"} · ${esc(aptitud)}</div>` : `<div class="muted-text">Sin medir</div>`}</td>`,
+      modelo: `<td><button type="button" class="btn btn-ghost btn-xs btn-phase6-detail" data-model="${esc(m.id)}" style="padding:0;font-weight:700;text-align:left;">${esc(m.nombre_legible)}</button><div>${m.categoria === "embedding" ? `<span class="badge badge-cyan">Embedding</span>` : `<span class="badge badge-indigo">${esc(m.categoria || "Generativo")}</span>`}${evBadgeHtml}</div><div class="muted-text" style="font-size:11px;">${esc(m.id)}</div></td>`,
+      calidad: `<td><div title="Score v2 ponderado (75 % Técnicas + 25 % Creativas) y estabilidad en variantes">Score v2: <strong>${af.score_general != null ? `${Number(af.score_general).toFixed(1)}/100` : "--"}</strong> · ${consistTxt}</div>${desgloseParts.length ? `<div class="muted-text" style="font-size:11px;">${esc(desgloseParts.join(" · "))}</div>` : ""}</td>`,
+      velocidad: `<td>${tokVal != null ? `<div><strong>${tokVal.toFixed(1)} tok/s</strong> ${speedTier ? `<span class="speed-tier-badge speed-tier-badge-sm ${speedTier.cls}">${esc(speedTier.label)}</span>` : ""}</div><div class="muted-text" style="font-size:11px;" title="Tiempo hasta la primera palabra (TTFT P95 real)">Inicio: ${ttftMs != null ? `${(ttftMs / 1000).toFixed(2)}s` : "--"} · ${esc(aptitud)}</div>` : `<div class="muted-text">Sin medir</div>`}</td>`,
       config: `<td><div><strong>${Number(m.tamano_gb || 0).toFixed(2)} GB</strong></div>${cfgParts.length ? `<div class="muted-text" style="font-size:11px;">${esc(cfgParts.join(" · "))}</div>` : ""}<div class="muted-text" style="font-size:10.5px;">Afinado: <strong>${af.fecha_afinamiento ? esc(formatTuningDateTime ? formatTuningDateTime(af.fecha_afinamiento) : af.fecha_afinamiento) : "sin afinar"}</strong></div></td>`,
       recomendacion: `<td>${evalRec(m).html}</td>`,
       estado: `<td><div>${m.en_disco ? `<span class="badge badge-emerald">En disco (${m.tamano_mb || "?"} MB)</span>${esUltimoGen ? ' <span class="badge badge-amber">Último generativo</span>' : ""}` : `<span class="badge badge-indigo">Archivado en SQLite</span>`}</div><div>${m.en_disco ? `<button type="button" class="btn btn-outline btn-xs btn-archive-model" data-model="${esc(m.id)}" data-last-gen="${esUltimoGen ? "1" : "0"}" style="margin-top:4px;">Descartar y liberar</button>` : `<span class="muted-text" style="font-size:11px;">Datos conservados</span>`}</div></td>`,
