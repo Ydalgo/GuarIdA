@@ -366,6 +366,31 @@ def obtener_estado_v2_ctrl(
     }
 
 
+def seleccionar_fecha_mas_reciente_iso(*fechas: Any) -> str | None:
+    """Devuelve la fecha ISO-8601 más reciente entre varias marcas (HW, CAM, especialidades, embeddings)."""
+    mejor_dt: datetime | None = None
+    mejor_raw: str | None = None
+    for raw in fechas:
+        txt = str(raw or "").strip()
+        if not txt:
+            continue
+        try:
+            norm = txt[:-1] + "+00:00" if txt.endswith("Z") else txt
+            dt = datetime.fromisoformat(norm)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            else:
+                dt = dt.astimezone(UTC)
+        except ValueError:
+            if mejor_raw is None:
+                mejor_raw = txt
+            continue
+        if mejor_dt is None or dt > mejor_dt:
+            mejor_dt = dt
+            mejor_raw = txt
+    return mejor_raw
+
+
 def obtener_resultados_v2_ctrl(
     ctrl: Any,
     *,
@@ -619,6 +644,15 @@ def obtener_resultados_v2_ctrl(
         entry["ram_pico_mb"] = round(max(ram_vals), 1) if ram_vals else None
         entry["vram_pico_mb"] = round(max(vram_vals), 1) if vram_vals else None
         entry["contexto_efectivo_tokens"] = max(ctx_ef_vals) if ctx_ef_vals else None
+        fechas_v2: list[Any] = [v.get("timestamp_utc") for v in esps_vals]
+        if isinstance(entry.get("cam"), dict):
+            fechas_v2.append(entry["cam"].get("timestamp_utc"))
+        if isinstance(entry.get("embedding"), dict):
+            fechas_v2.append(entry["embedding"].get("timestamp_utc"))
+        for v_mm in (entry.get("multimodal") or {}).values():
+            if isinstance(v_mm, dict):
+                fechas_v2.append(v_mm.get("timestamp_utc"))
+        entry["ultima_fecha_utc"] = seleccionar_fecha_mas_reciente_iso(*fechas_v2)
 
     ranking_cert = sorted(
         [
@@ -1339,6 +1373,8 @@ def ejecutar_auto_v2_ctrl(
                     run_id=run_id_auto,
                 )
                 resumen["ok"] = bool(resumen["tecnicas"].get("ok") or resumen["creativas"].get("ok"))
+                if hasattr(ctrl, "_catalogo_cache"):
+                    ctrl._catalogo_cache = None
                 _limpiar_auto_ctx()
                 media_tec = resumen["tecnicas"].get("score_fiable_medio")
                 ctrl._actualizar_progreso_calibracion(

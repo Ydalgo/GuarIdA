@@ -391,11 +391,25 @@
         } else {
           idleConfirmTicks = 0;
         }
-        // Solo actualiza el banner/cola en cada tick; NO recarga toda la pagina si no cambio el estado de ninguna tarea.
+        // Solo actualiza el banner/cola en cada tick; si cambia fase o termina un trabajo en cola, refresca el catálogo para actualizar fecha y notas al instante.
         renderCalibrationBanner(ctx, data);
         if (cambioEstado) {
           renderPhase4TestsGrid();
           renderPhase4EmbeddingsGrid();
+          if (data.activa && !state._calCatalogRefreshing && typeof loadCatalog === "function") {
+            state._calCatalogRefreshing = true;
+            Promise.resolve(loadCatalog())
+              .then(() => {
+                renderPhase4TestsGrid();
+                renderPhase4EmbeddingsGrid();
+              })
+              .catch((errCat) => {
+                console.debug("[GuarIdA] Error refrescando catálogo durante transición de fase:", errCat);
+              })
+              .finally(() => {
+                state._calCatalogRefreshing = false;
+              });
+          }
         }
         if (!data.activa) {
           clearInterval(state.calPollTimer);

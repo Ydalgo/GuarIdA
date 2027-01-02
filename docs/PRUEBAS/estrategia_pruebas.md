@@ -13,6 +13,11 @@
 - **Ubicación en el proyecto:** `tests/` y `herramientas/bench_adr0015.py`
 - **Responsable:** Equipo GuarIdA
 
+> **Registro 2027-01-02 (Fix `fecha_afinamiento` más reciente entre barrido HW y evaluación `v2_estricta` + refresco entre fases):**
+> - Ampliada [`tests/test_v2_auditoria_externa_p0_p1_p2.py`](../../tests/test_v2_auditoria_externa_p0_p1_p2.py) (`seleccionar_fecha_mas_reciente_iso` y `ultima_fecha_utc`): **`7/7 OK`** (`3.471s`); regresión `test_v2_unificacion_y_sandbox.py` (**`7/7 OK`**, `4.391s`) y `test_v2_web_y_telemetria.py` (**`10/10 OK`**, `3.291s`) — total **`24/24 OK`**.
+> - Verificación real sobre `datos/evaluacion_v2.db`: `qwen2.5-3b-chat-q4` resuelve `2027-01-02T15:48:10.565717+00:00` (`16:48` local) frente a la fecha previa del barrido HW (`13:15:28+00:00`).
+> - Calidad estática y normativa: `ruff check --select E9,F63,F7,F82,S102` **`0` errores**, `node --check calibracion_ui.js` **`OK`**, `norma auditar documentacion` **`14/14 superados`** y `norma --detalle minimo ejecutar --flujo entrega` (`run_id: ad78abf31335447ca7f69c99aeca48a7`, `0` incidencias nuevas).
+
 > **Registro 2027-01-02 (Claridad UX para usuarios noveles en Fase 2 y Descartes):**
 > - Ampliada [`tests/test_v2_auditoria_externa_p0_p1_p2.py`](../../tests/test_v2_auditoria_externa_p0_p1_p2.py): **`7/7 OK`** (`4.279s`, verificando guías desplegables `#launcher-beginner-help`, `#study-beginner-help`, diccionario rápido en `#phase4-guide-details`, retirada de siglas crudas `T_prec`/`T_creat`/`gráficas DEEP` y explicaciones vivas en `calibracion_vista.js` para `(k=3)`, `(k=2)`, `CAM Técnica` y `mucho_contexto`).
 > - Suites de regresión ejecutadas con `.\runtime\python\python.exe -m unittest discover -s tests ...`: `test_v2_unificacion_y_sandbox.py` (**`7/7 OK`**, `5.334s`), `test_regimenes_temperatura_cam_v2.py` (**`6/6 OK`**, `8.593s`), `test_barrido_progresivo_dos_niveles.py` (**`5/5 OK`**, `7.394s`) y `test_v2_web_y_telemetria.py` (**`10/10 OK`**, `5.525s`) — total **`35/35 OK`**.

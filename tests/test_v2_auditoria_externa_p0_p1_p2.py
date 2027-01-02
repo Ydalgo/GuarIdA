@@ -434,6 +434,14 @@ class TestV2AuditoriaExternaP0P1P2(unittest.TestCase):
             self.assertEqual(mod_r["modo_evidencia"], "certificacion_completa")
             self.assertEqual(len(res["rankings_separados"]["certificacion"]), 1)
             self.assertEqual(len(res["rankings_separados"]["cribado"]), 0)
+            self.assertTrue(bool(mod_r.get("ultima_fecha_utc")))
+
+            # La fecha mas reciente debe prevalecer aunque el barrido HW fuese horas antes
+            f_hw = "2027-01-02T09:00:00+00:00"
+            f_v2 = "2027-01-02T15:48:10+00:00"
+            self.assertEqual(calibracion_v2.seleccionar_fecha_mas_reciente_iso(f_hw, f_v2), f_v2)
+            self.assertEqual(calibracion_v2.seleccionar_fecha_mas_reciente_iso(None, f_v2), f_v2)
+            self.assertEqual(calibracion_v2.seleccionar_fecha_mas_reciente_iso(f_hw, None), f_hw)
 
     def test_p2_ui_dom_sin_refresco_perfiles_visibles_y_manual_sin_temp_forzada(self) -> None:
         html_txt = Path("src/guarida_manager/web/static/index.html").read_text(encoding="utf-8")

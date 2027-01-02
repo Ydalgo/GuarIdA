@@ -4,6 +4,16 @@
 
 ---
 
+## [Fix fecha de último afinamiento (`fecha_afinamiento`) y refresco de catálogo entre fases] — 2027-01-02
+
+- **Fecha real más reciente ([`web/servicios/calibracion_v2.py`](../../src/guarida_manager/web/servicios/calibracion_v2.py), [`web/servicios/catalogo.py`](../../src/guarida_manager/web/servicios/catalogo.py)):**
+  - Añadido `seleccionar_fecha_mas_reciente_iso()` y `ultima_fecha_utc` en `obtener_resultados_v2_ctrl` combinando `v2_especialidades`, `v2_cam`, `v2_embeddings` y `v2_multimodal`.
+  - `listar_catalogo_modelos_ctrl` asigna ahora a `afinamiento.fecha_afinamiento` la marca ISO-8601 UTC más reciente entre el barrido HW (`configuraciones_optimas`) y la última evaluación `v2_estricta` (exponiendo además `fecha_barrido_hw` y `fecha_evaluacion_v2`), e invalida `_catalogo_cache` también al cerrar `ejecutar_auto_v2_ctrl`.
+- **Refresco en transiciones de fase ([`web/static/js/calibracion_ui.js`](../../src/guarida_manager/web/static/js/calibracion_ui.js)):**
+  - Al cambiar el estado o la etapa de un modelo durante el sondeo activo (`cambioEstado`), recarga el catálogo de forma no bloqueante para actualizar fecha, insignias y notas en las fichas sin esperar al final de toda la cola.
+
+---
+
 ## [Claridad UX para usuarios noveles en Fase 2 y Descartes (guías, tooltips, evidencia k=2/k=3, Ctx útil, RAM y TTFT)] — 2027-01-02
 
 - **Guías contextuales y diccionario rápido ([`web/static/index.html`](../../src/guarida_manager/web/static/index.html), [`web/static/app.js`](../../src/guarida_manager/web/static/app.js)):**

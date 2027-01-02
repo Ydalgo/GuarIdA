@@ -159,7 +159,10 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
     if ctrl._catalogo_cache is not None:
         return ctrl._catalogo_cache
     from guarida_manager.comun.repositorio_sql import listar_estados_modelos
-    from guarida_manager.web.servicios.calibracion_v2 import obtener_resultados_v2_ctrl
+    from guarida_manager.web.servicios.calibracion_v2 import (
+        obtener_resultados_v2_ctrl,
+        seleccionar_fecha_mas_reciente_iso,
+    )
 
     hw = ctrl._obtener_hw()
     loc_cfg = ctrl.obtener_config_idioma_normativa()
@@ -371,6 +374,10 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
                 "contexto_efectivo_tokens": ev2.get("contexto_efectivo_tokens"),
             }
 
+        fecha_hw = opt.get("fecha_afinamiento") if opt else None
+        fecha_v2 = (ev2 or {}).get("ultima_fecha_utc")
+        fecha_afinamiento_reciente = seleccionar_fecha_mas_reciente_iso(fecha_hw, fecha_v2)
+
         catalogo.append(
             {
                 "id": mod.id,
@@ -414,7 +421,9 @@ def listar_catalogo_modelos_ctrl(ctrl: Any) -> list[dict[str, Any]]:
                         "tok_s_medido": tok_medido,
                         "gtt_pico_mb": opt.get("gtt_pico_mb") if opt else None,
                         "threads": opt.get("threads") if opt else None,
-                        "fecha_afinamiento": opt.get("fecha_afinamiento") if opt else None,
+                        "fecha_afinamiento": fecha_afinamiento_reciente,
+                        "fecha_barrido_hw": fecha_hw,
+                        "fecha_evaluacion_v2": fecha_v2,
                         "nota": opt.get("motivo_descarte_o_nota") if opt else None,
                         "precision_pct": prec_v2,
                         "score_general": score_v2,
